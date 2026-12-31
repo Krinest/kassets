@@ -22,6 +22,8 @@ use kassets_core::changes::Looks;
 use kassets_core::fixings::{self, Cut, FixingFacts, Near, Reason, turned_off};
 use kassets_core::made_of::{Ends, Fixing};
 use kassets_core::project;
+use kassets_core::report::Finding;
+use kassets_core::solids::grouped;
 use kassets_render::{Loaded, PieceKey, Prepared, Told};
 
 use super::breaking::{Drawing, says, to_write, wrong};
@@ -44,6 +46,8 @@ const WHY_ROW: f32 = 16.0;
 const AROUND: f32 = 4.0 * LINE;
 /// With more of them, the section comes folded.
 const MANY: usize = 12;
+/// The models that are named over the lines as their fixings are not looked at: a yard may place a thousand of them.
+const MOST_REFUSED: usize = 3;
 
 /// What a search is asked for, and its answer is of.
 #[derive(Clone, PartialEq)]
@@ -61,8 +65,10 @@ struct Found {
     /// By the path of each point, which tells a fixing from the others when the model is read again. One that is
     /// not there has nothing to say.
     judged: HashMap<String, Judged>,
-    /// Why they were not looked at, or their pieces.
+    /// Why they were not looked at, all of them or those of some models.
     unseen: Option<String>,
+    /// Why the pieces that carry them were not looked for.
+    uncarried: Option<String>,
 }
 
 #[derive(Default)]
@@ -132,6 +138,19 @@ impl Wanted {
         // Without their pieces, there is nothing more to say.
         let has_pieces = asked.pieces.is_none() || self.pieces == asked.pieces;
         has_pieces && self.model == asked.model && self.hidden == asked.hidden
+    }
+}
+
+impl Found {
+    /// What is said over the lines, of the fixings and then of their pieces: each as long as what it was found for is
+    /// what is seen. Its numbers are of nothing else.
+    fn over(&self, model: u64, are_broken: bool) -> [Option<&str>; 2] {
+        let unseen = self.unseen.as_deref();
+        let uncarried = self.uncarried.as_deref();
+        [
+            unseen.filter(|_| self.of.model == model),
+            uncarried.filter(|_| are_broken),
+        ]
     }
 }
 
@@ -216,20 +235,24 @@ impl ModelView {
         self.sections
             .holds_many((Section::Fixings, is_whole), of, count > MANY);
         self.fixings.is_drawn = self.sections.is_open(Section::Fixings, is_whole);
-        let mut note = vec![count.to_string()];
+        let mut note = vec![grouped(count as u64)];
         match listed.wrong {
             0 => {}
             1 => note.push("1 holds nothing".to_owned()),
-            many => note.push(format!("{many} hold nothing")),
+            many => note.push(format!("{} hold nothing", grouped(many as u64))),
         }
         if listed.left_out > 0 {
-            note.push(format!("{} left out", listed.left_out));
+            note.push(format!("{} left out", grouped(listed.left_out as u64)));
         }
         let note = note.join(", ");
         let off = fixings_off(&read, &listed.rows, is_whole, cx);
-        let unseen = self.fixings.found.as_ref();
-        let unseen = unseen.and_then(|found| found.unseen.as_ref());
+        let model = self.shown.as_ref()?.id();
+        let are_broken = self.fixings_carried().is_some();
+        let found = self.fixings.found.as_ref();
+        let over = found.map(|found| found.over(model, are_broken));
+        let [unseen, uncarried] = over.unwrap_or_default();
         let unseen = unseen.map(|why| wrong("fixings-unseen", why, cx));
+        let uncarried = uncarried.map(|why| wrong("fixings-uncarried", why, cx));
         let lines = self.fixing_lines(&read, &listed, window, cx);
         let tall = self.fixings.head.clone();
         let measure = move |bounds: Bounds<Pixels>, window: &mut Window, _: &mut App| {
@@ -243,6 +266,7 @@ impl ModelView {
             .flex_none()
             .children(off)
             .children(unseen)
+            .children(uncarried)
             .child(canvas(measure, |_, (), _, _| {}).absolute().size_full());
         let body = div().flex().flex_col().pb(px(8.0)).child(head).child(lines);
         let is_finding = self.fixings.finding.is_some();
@@ -421,7 +445,12 @@ impl ModelView {
         }
         let are_broken = self.fixings_carried().is_some();
         let judged = self.judged(&path);
-        let is_error = judged.is_some_and(|it| it.left_out == Some(Reason::TooFar));
+        let is_left_out = |why: Reason| judged.is_some_and(|it| it.left_out == Some(why));
+        // As in the table of `ka inspect`. Why is over the lines, once for all of them.
+        if is_left_out(Reason::NotLookedAt) {
+            ends.push("not looked at".to_owned());
+        }
+        let is_error = is_left_out(Reason::TooFar);
         let why = judged.and_then(|judged| judged.said(are_broken)).cloned();
         let mut words = vec![name.to_string()];
         words.extend(role.as_ref().map(ToString::to_string));
@@ -695,11 +724,16 @@ impl ModelView {
             hidden,
             pieces: prepared.as_ref().map(|prepared| prepared.id),
         };
-        let found = self.fixings.found.as_ref().map(|found| &found.of);
-        let finding = self.fixings.finding.as_ref().map(|(of, _)| of);
-        let known = [found, finding];
-        let is_known = known.iter().flatten().any(|of| of.answers(&wanted));
-        if is_known {
+        let found = self.fixings.found.as_ref();
+        if found.is_some_and(|found| found.of.answers(&wanted)) {
+            // What is looked for is not wanted any more, and would come over what is.
+            if self.fixings.finding.take().is_some() {
+                window.request_animation_frame();
+            }
+            return;
+        }
+        let finding = self.fixings.finding.as_ref();
+        if finding.is_some_and(|(of, _)| of.answers(&wanted)) {
             return;
         }
         let made = prepared.zip(self.shards().map(|shards| shards.told()));
@@ -707,6 +741,7 @@ impl ModelView {
         let still = is_wanted.clone();
         #[cfg(test)]
         let gate = self.fixings.gate.clone();
+        let of = wanted.clone();
         let found = cx.background_spawn(async move {
             #[cfg(test)]
             {
@@ -715,16 +750,15 @@ impl ModelView {
                     let _ = gate.recv().await;
                 }
             }
-            look_at(&read, &looks, made.as_ref(), &still)
+            look_at(&read, &looks, made.as_ref(), &still, of)
         });
-        let of = wanted.clone();
         let task = cx.spawn(async move |view, cx| {
-            let (judged, unseen) = found.await;
+            let found = found.await;
             // The view may be closed.
             let _ = view.update(cx, |view, cx| {
                 view.fixings.finding = None;
                 view.fixings.heard += 1;
-                view.fixings.found = Some(Found { of, judged, unseen });
+                view.fixings.found = Some(found);
                 cx.notify();
             });
         });
@@ -856,22 +890,31 @@ fn fixings_off(
 }
 
 /// Looks at the fixings of a model, with the pieces that carry them when it is `made` in its pieces: what there is to
-/// say of each, by its path, and why they were not looked at, or their pieces. It takes the time to measure each to
-/// its parts, unless it is not wanted any more: what it gives is then for nobody.
+/// say of each, by its path, and why some were not looked at, or their pieces. It takes the time to measure each to
+/// its parts, unless it is not wanted any more: what it gives is then for nobody. `of` is what it is asked for.
 fn look_at(
     read: &Loaded,
     looks: &Looks,
     made: Option<&(Arc<Prepared>, Told)>,
     is_wanted: &Wish,
-) -> (HashMap<String, Judged>, Option<String>) {
+    of: Wanted,
+) -> Found {
     let (model, made_of) = (&*read.model, &*read.script.made_of);
     let still = is_wanted.clone();
-    let mut facts = match fixings::facts(model, made_of, looks, move || still.is_there()) {
-        Ok(facts) => facts,
-        Err(why) => return (HashMap::new(), Some(fixings::not_looked_at(&why).what)),
+    let known = fixings::facts(model, made_of, looks, move || still.is_there());
+    let (mut facts, refused) = match known {
+        Ok(known) => known,
+        Err(why) => {
+            return Found {
+                of,
+                judged: HashMap::new(),
+                unseen: Some(why),
+                uncarried: None,
+            };
+        }
     };
     let carriers = made.map(|made| carry(&made_of.fixings, &mut facts, made, is_wanted));
-    let (carriers, unseen) = match carriers {
+    let (carriers, uncarried) = match carriers {
         Some(Ok(carriers)) => (carriers, None),
         Some(Err(Cut)) => {
             // Which ones were found goes by their order alone.
@@ -893,11 +936,32 @@ fn look_at(
             said: (!said.is_empty()).then(|| said.join(" ").into()),
             carriers: carriers.next().unwrap_or_default(),
         };
-        if one.said.is_some() || one.carriers.iter().any(Option::is_some) {
+        let is_carried = one.carriers.iter().any(Option::is_some);
+        if one.left_out.is_some() || one.said.is_some() || is_carried {
             judged.insert(facts.path, one);
         }
     }
-    (judged, unseen)
+    Found {
+        of,
+        judged,
+        unseen: refusals(&refused),
+        uncarried,
+    }
+}
+
+/// What is said over the lines of the models whose fixings are not looked at. None when there is none.
+fn refusals(refused: &[Finding]) -> Option<String> {
+    let first = refused.iter().take(MOST_REFUSED);
+    let mut said: Vec<String> = first.map(|finding| sentence(&finding.what)).collect();
+    match refused.len().saturating_sub(MOST_REFUSED) {
+        0 => {}
+        1 => said.push("Nor are those of 1 other model.".to_owned()),
+        more => said.push(format!(
+            "Nor are those of {} other models.",
+            grouped(more as u64)
+        )),
+    }
+    (!said.is_empty()).then(|| said.join(" "))
 }
 
 /// Finds the piece that carries each end of the fixings that hold, and puts it in their facts. Its lines are made once,
@@ -954,4 +1018,52 @@ fn carry(
         carriers.push(own_carriers);
     }
     Ok(carriers)
+}
+
+#[cfg(test)]
+mod tests {
+    use kassets_core::report::FindingKind;
+
+    use super::*;
+
+    #[test]
+    fn what_is_said_over_the_lines_goes_with_what_it_is_said_of() {
+        let of = Wanted {
+            model: 1,
+            hidden: Vec::new().into(),
+            pieces: Some(7),
+        };
+        let found = Found {
+            of,
+            judged: HashMap::new(),
+            unseen: Some("fixings".to_owned()),
+            uncarried: Some("pieces".to_owned()),
+        };
+        assert_eq!(found.over(1, true), [Some("fixings"), Some("pieces")]);
+        // The pieces are let go of.
+        assert_eq!(found.over(1, false), [Some("fixings"), None]);
+        // The model is read again.
+        assert_eq!(found.over(2, false), [None, None]);
+    }
+
+    #[test]
+    fn a_few_of_the_models_that_are_refused_are_named() {
+        let refused = |count: usize| {
+            let all = (1..=count).map(|at| {
+                let what = format!("those of yard {at} are not looked at");
+                Finding::new(FindingKind::NotRead, "fixings", what)
+            });
+            refusals(&all.collect::<Vec<_>>())
+        };
+        assert_eq!(refused(0), None);
+        let two = "Those of yard 1 are not looked at. Those of yard 2 are not looked at.";
+        assert_eq!(refused(2).as_deref(), Some(two));
+        let ends = |count: usize, end: &str| refused(count).is_some_and(|it| it.ends_with(end));
+        assert!(ends(3, "yard 3 are not looked at."));
+        assert!(ends(
+            4,
+            "yard 3 are not looked at. Nor are those of 1 other model."
+        ));
+        assert!(ends(1_003, " Nor are those of 1,000 other models."));
+    }
 }

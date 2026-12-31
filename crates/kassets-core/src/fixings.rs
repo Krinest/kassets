@@ -44,6 +44,9 @@ const MOST_NAMES: usize = 16 << 20;
 /// which has them one by one: it is for a command, that a script could keep for hours with many models.
 const MOST_LOOKS: usize = 2_000_000_000;
 
+/// Why nothing is said of any model, whichever is met first.
+const TOGETHER: &str = "the fixings are not looked at, as those of all that is placed take too long together, and a build may be refused: check the models one by one, or run ka export --all --plan";
+
 /// What mends fixings that take too long to look at.
 const HOLD_LESS: &str = "hold parts of fewer triangles, or say fewer fixings on them";
 
@@ -346,12 +349,14 @@ fn closed(triangles: &[Face]) -> Vec<bool> {
     all.map(|at| !open.contains(&groups.root(at).0)).collect()
 }
 
-/// Why a fixing does not hold.
+/// Why a fixing is not said to hold.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Reason {
     TooFar,
     Hidden,
+    /// Those of its model take too long to look at. Never in a build, which is refused then.
+    NotLookedAt,
 }
 
 /// A fixing that does not hold, and what is said of it.
@@ -423,6 +428,8 @@ pub(crate) struct Judge<'a> {
     models: HashMap<usize, OfModel>,
     /// For all that is really measured, whichever model says it.
     all: Work,
+    /// The roots of the models whose fixings are not looked at, each with the sentence that says it.
+    refused: Vec<(usize, String)>,
 }
 
 impl<'a> Judge<'a> {
@@ -450,6 +457,7 @@ impl<'a> Judge<'a> {
             known: HashMap::new(),
             models: models.collect(),
             all: Work::of_most(MOST_LOOKS),
+            refused: Vec::new(),
         }
     }
 
@@ -459,7 +467,8 @@ impl<'a> Judge<'a> {
         too_long(of_model.count) + &self.heaviest(of_model, fixing)
     }
 
-    /// The same for a command, which goes on. A build that leaves them out, without the module, is made.
+    /// The same for a command, which goes on with the other models. A build that leaves them out, without the module,
+    /// is made.
     fn not_looked_at(&self, fixing: &Fixing) -> String {
         let root = said_by(self.model, self.made_of, fixing);
         let of_model = &self.models[&root];
@@ -472,9 +481,6 @@ impl<'a> Judge<'a> {
             None => format!("its {what}"),
             Some(_) => format!("the {what} of {}", quoted(&self.model.part_path(root))),
         };
-        if self.all.is_over() {
-            return "the fixings are not looked at, as those of all that is placed take too long together, and a build may be refused: check the models one by one".to_owned();
-        }
         let heaviest = self.heaviest(of_model, fixing);
         format!(
             "{who} {are} not looked at, as that takes too long, and a build that has {them} is refused: {HOLD_LESS}{heaviest}"
@@ -491,6 +497,45 @@ impl<'a> Judge<'a> {
         let name = quoted(&called(of, self.identities, root, part));
         let triangles = grouped(triangles as u64);
         format!(". The heaviest is {name}, of {triangles} triangles")
+    }
+
+    /// Whether the fixings of the model that says this one take too long. What was found of the others before is then not
+    /// to be said either: it goes by their order.
+    fn is_refused(&self, fixing: &Fixing) -> bool {
+        let root = said_by(self.model, self.made_of, fixing);
+        self.models[&root].work.is_over()
+    }
+
+    /// The same as [`Judge::of`], for a command: of a model that is refused nothing is known, and the others are looked
+    /// at. An error is the sentence that gives them all up, or nothing when nobody waits any more.
+    fn known(&mut self, fixing: &Fixing) -> Result<Judged, String> {
+        if !self.is_refused(fixing) {
+            match self.of(fixing) {
+                Ok(judged) => return Ok(judged),
+                Err(Cut) if self.all.is_over() => return Err(TOGETHER.to_owned()),
+                Err(Cut) if !self.is_refused(fixing) => return Err(String::new()),
+                Err(Cut) => {
+                    let root = said_by(self.model, self.made_of, fixing);
+                    let what = self.not_looked_at(fixing);
+                    self.refused.push((root, what));
+                }
+            }
+        }
+        Ok(Judged {
+            far: vec![None; fixing.ends.all().len()],
+            left_out: None,
+        })
+    }
+
+    /// What is said of the models that are refused, once for each. The whole model is no object: it has no part around
+    /// it to be told from.
+    fn refusals(&self, left: &mut usize) -> Result<Vec<Finding>, String> {
+        let said = self.refused.iter().map(|(root, what)| {
+            let is_placed = self.model.parts[*root].parent.is_some();
+            let path = is_placed.then(|| kept(self.model.part_path(*root), left));
+            Ok(not_looked_at(what).about(path.transpose()?, None))
+        });
+        said.collect()
     }
 
     pub fn of(&mut self, fixing: &Fixing) -> Result<Judged, Cut> {
@@ -514,12 +559,12 @@ impl<'a> Judge<'a> {
             let part = name(end.part);
             Some((
                 Reason::Hidden,
-                format!("{who} is left out: a variant hides the part {part}"),
+                format!("{who} is left out: the part {part} is hidden"),
             ))
         } else if is_point_hidden {
             Some((
                 Reason::Hidden,
-                format!("{who} is left out: a variant hides its point"),
+                format!("{who} is left out: its point is hidden"),
             ))
         } else {
             let far = ends.iter().zip(far.iter().flatten());
@@ -611,10 +656,12 @@ impl<'a> Judge<'a> {
             }
             Entry::Vacant(place) => {
                 let before = work.taken();
-                let far = near.far(point, work)?;
+                let far = near.far(point, work);
                 let looks = work.taken() - before;
-                place.insert((far, looks));
+                // Those of one that is cut too, as the other models are still looked at.
                 self.all.take(looks)?;
+                let far = far?;
+                place.insert((far, looks));
                 Ok(Some(far))
             }
         }
@@ -755,7 +802,7 @@ pub fn findings(model: &Model, made_of: &MadeOf) -> Vec<Finding> {
     found.unwrap_or_else(|why| vec![not_looked_at(&why)])
 }
 
-/// An error is the sentence that says that they are not looked at.
+/// With what is said of the models that are refused, first. An error is the sentence that says that none is looked at.
 fn hold_nothing(
     (model, made_of): (&Model, &MadeOf),
     looks: Option<&Looks>,
@@ -763,16 +810,18 @@ fn hold_nothing(
     let identities = identities_of(model, made_of);
     let all = &made_of.fixings;
     let mut judge = Judge::new((model, made_of), looks, &identities, all.iter());
-    let (mut left, mut findings) = (MOST_NAMES, Vec::new());
+    let (mut left, mut found) = (MOST_NAMES, Vec::new());
     for fixing in all {
-        let judged = judge.of(fixing);
-        let judged = judged.map_err(|Cut| judge.not_looked_at(fixing))?;
-        if let Some(mut left_out) = judged.left_out {
+        if let Some(mut left_out) = judge.known(fixing)?.left_out {
             left_out.what = kept(left_out.what, &mut left)?;
             let path = kept(model.part_path(fixing.point), &mut left)?;
-            findings.extend(finding_of(&left_out, path, false));
+            found.extend(finding_of(&left_out, path, false).map(|it| (fixing, it)));
         }
     }
+    let mut findings = judge.refusals(&mut left)?;
+    let known = found.into_iter();
+    let known = known.filter(|(fixing, _)| !judge.is_refused(fixing));
+    findings.extend(known.map(|(_, finding)| finding));
     Ok(findings)
 }
 
@@ -795,7 +844,8 @@ fn finding_of(left_out: &LeftOut, path: String, all: bool) -> Option<Finding> {
     let kind = match left_out.reason {
         Reason::TooFar => FindingKind::HoldsNothing,
         Reason::Hidden if all => FindingKind::FixingLeftOut,
-        Reason::Hidden => return None,
+        // Its model says it, once for all of them.
+        Reason::Hidden | Reason::NotLookedAt => return None,
     };
     let finding = Finding::new(kind, path.clone(), left_out.what.clone());
     Some(finding.about(Some(path), None))
@@ -816,7 +866,7 @@ pub struct FixingFacts {
     pub ends: Vec<EndFacts>,
     /// Whether what is at the other end is not in the model.
     pub outside: bool,
-    /// Why it does not hold. None when it does.
+    /// Why it is not said to hold. None when it does.
     pub left_out: Option<Reason>,
     #[serde(skip)]
     pub what: Option<String>,
@@ -828,7 +878,8 @@ pub struct EndFacts {
     /// What the part is called in a sentence, as a build does.
     #[serde(skip)]
     name: String,
-    /// In metres, to the micrometre: nothing inside. None for a part that is hidden, or that has no triangle.
+    /// In metres, to the micrometre: nothing inside. None for a part that is hidden, that has no triangle, or that is
+    /// not looked at.
     pub distance: Option<f64>,
     /// The number, in its part, of the piece that carries it. None when it was not asked, and when the part is not
     /// broken.
@@ -837,18 +888,18 @@ pub struct EndFacts {
     pub beside: Option<u32>,
 }
 
-/// The fixings of a model that `looks` dresses, without their pieces, in the order of [`MadeOf::fixings`]. An error is
-/// the sentence that says that they are not looked at, for [`not_looked_at`]. Once `go_on` says no, there is one too,
-/// for nobody.
+/// The fixings of a model that `looks` dresses, without their pieces, in the order of [`MadeOf::fixings`], and what is
+/// said of the models among them whose fixings are not looked at. An error is the sentence that says that none is, for
+/// [`not_looked_at`]. Once `go_on` says no, there is one too, for nobody.
 pub fn facts(
     model: &Model,
     made_of: &MadeOf,
     looks: &Looks,
     go_on: impl Fn() -> bool + 'static,
-) -> Result<Vec<FixingFacts>, String> {
+) -> Result<(Vec<FixingFacts>, Vec<Finding>), String> {
     let all = &made_of.fixings;
     if all.is_empty() {
-        return Ok(Vec::new());
+        return Ok((Vec::new(), Vec::new()));
     }
     let of = (model, made_of);
     let identities = identities_of(model, made_of);
@@ -862,8 +913,11 @@ pub fn facts(
     let left = &mut { MOST_NAMES };
     let mut facts = Vec::with_capacity(all.len());
     for fixing in all {
-        let judged = judge.of(fixing);
-        let Judged { far, left_out } = judged.map_err(|Cut| judge.not_looked_at(fixing))?;
+        // Each model counts its own looks, and may have too few of them to ask.
+        if !go_on() {
+            return Err(String::new());
+        }
+        let Judged { far, left_out } = judge.known(fixing)?;
         let (mut who, mut ends) = (String::new(), Vec::with_capacity(far.len()));
         for (end, far) in fixing.ends.all().iter().zip(far) {
             let (its, name) = names(of, &identities, fixing, end);
@@ -891,7 +945,13 @@ pub fn facts(
             what,
         });
     }
-    Ok(facts)
+    let refused = all.iter().zip(&mut facts);
+    for (_, facts) in refused.filter(|(fixing, _)| judge.is_refused(fixing)) {
+        facts.left_out = Some(Reason::NotLookedAt);
+        facts.what = None;
+        facts.ends.iter_mut().for_each(|end| end.distance = None);
+    }
+    Ok((facts, judge.refusals(left)?))
 }
 
 impl FixingFacts {
@@ -917,6 +977,7 @@ impl FixingFacts {
 
 #[cfg(test)]
 mod tests {
+    use std::cell::Cell;
     use std::sync::Arc;
 
     use glam::Mat4;
@@ -1136,7 +1197,9 @@ mod tests {
 
     fn facts_of((model, made_of): &(Model, MadeOf)) -> Result<Vec<FixingFacts>, String> {
         let looks = Places::of(model).looks(&Changes::default());
-        facts(model, made_of, &looks, || true)
+        let (facts, refused) = facts(model, made_of, &looks, || true)?;
+        assert!(refused.is_empty(), "{refused:?}");
+        Ok(facts)
     }
 
     #[test]
@@ -1349,11 +1412,106 @@ mod tests {
         let all = &made_of.fixings;
         let mut judge = Judge::new((&model, &made_of), None, &identities, all.iter());
         judge.all = Work::of_most(1);
-        assert!(judge.of(&all[0]).is_err());
-        let what = judge.not_looked_at(&all[0]);
-        assert!(what.contains("take too long together"), "{what}");
-        // One alone never reaches it: a run holds 2,000,000 triangles at the most.
-        const { assert!(20_000_000 + 400 * 2_000_000 < MOST_LOOKS) };
+        let what = judge.known(&all[0]).err();
+        assert_eq!(what.as_deref(), Some(TOGETHER));
+        // Nor is another one looked at, and none of them is refused for itself.
+        assert!(all.iter().all(|fixing| judge.known(fixing).is_err()));
+        assert!(judge.refused.is_empty());
+        // One alone never reaches it, with all the triangles of a run.
+        let most = Budget::default().triangles as usize;
+        assert!(20_000_000 + 400 * most < MOST_LOOKS);
+    }
+
+    /// The street, whose pin is too far from its wall, and whose yards have so many anchors more: on four thousand boxes
+    /// at one place, which a ray meets all. A place is measured once, and counts for each of them. The first one of each
+    /// yard is too far too.
+    fn crowded(west: usize, east: usize) -> (Model, MadeOf) {
+        let (mut model, mut made_of) = street();
+        let boxes = &mut model.meshes[0].surfaces[0].triangles;
+        *boxes = boxes.repeat(4_000);
+        let [wall, posts @ ..] = &made_of.fixings[..] else {
+            panic!("{:?}", made_of.fixings)
+        };
+        let away = |fixing: &Fixing| {
+            let end = fixing.ends.all()[0].clone();
+            let place = Place::HERE.moved([3.0, 0.13, 0.21]).unwrap();
+            anchored(fixing.point, End { place, ..end })
+        };
+        let mut fixings = vec![away(wall)];
+        for (post, more) in posts.iter().zip([west, east]) {
+            fixings.push(away(post));
+            fixings.extend(vec![post.clone(); more]);
+        }
+        made_of.fixings = fixings;
+        (model, made_of)
+    }
+
+    #[test]
+    fn a_model_that_is_refused_silences_no_other() {
+        let (model, made_of) = crowded(4_000, 1);
+        let found = findings(&model, &made_of);
+        let said = |found: &[Finding]| -> Vec<(FindingKind, Option<String>)> {
+            let all = found.iter();
+            all.map(|it| (it.kind, it.object.clone())).collect()
+        };
+        let about = |kind: FindingKind, path: &str| (kind, Some(path.to_owned()));
+        // What was found in it before its end is not said.
+        let wanted = [
+            about(FindingKind::NotRead, "street/west"),
+            about(FindingKind::HoldsNothing, "street/pin"),
+            about(FindingKind::HoldsNothing, "street/east/pin_0"),
+        ];
+        assert_eq!(said(&found), wanted);
+        let what = "the 4,001 fixings of \"street/west\" are not looked at, as that takes too long, and a build that has them is refused: ";
+        assert!(found[0].what.starts_with(what), "{}", found[0].what);
+        let heaviest = "The heaviest is \"post\", of 48,000 triangles";
+        assert!(found[0].what.ends_with(heaviest), "{}", found[0].what);
+
+        // Each has its line, with the mark of those that are not looked at.
+        let looks = Places::of(&model).looks(&Changes::default());
+        let (all, refused) = facts(&model, &made_of, &looks, || true).unwrap();
+        assert_eq!(refused, found[..1]);
+        assert_eq!(all.len(), made_of.fixings.len());
+        assert_eq!(all[0].left_out, Some(Reason::TooFar));
+        let (west, east) = all[1..].split_at(4_001);
+        assert!(west.iter().all(|fixing| {
+            let is_marked = fixing.left_out == Some(Reason::NotLookedAt);
+            is_marked && fixing.what.is_none() && fixing.ends[0].distance.is_none()
+        }));
+        assert_eq!(west[0].ends[0].path, "street/west/post");
+        assert!(west[0].findings().is_empty());
+        assert_eq!(east[0].left_out, Some(Reason::TooFar));
+        assert_eq!(
+            (east[1].left_out, east[1].ends[0].distance),
+            (None, Some(0.0))
+        );
+
+        // Two of them are said, each once.
+        let (model, made_of) = crowded(4_000, 4_000);
+        let wanted = [
+            about(FindingKind::NotRead, "street/west"),
+            about(FindingKind::NotRead, "street/east"),
+            about(FindingKind::HoldsNothing, "street/pin"),
+        ];
+        assert_eq!(said(&findings(&model, &made_of)), wanted);
+    }
+
+    #[test]
+    fn a_search_that_nobody_waits_for_stops() {
+        let (model, made_of) = street();
+        let looks = Places::of(&model).looks(&Changes::default());
+        // Between two fixings: none of these has enough looks to ask.
+        let given_up = facts(&model, &made_of, &looks, || false);
+        assert_eq!(given_up.err().as_deref(), Some(""));
+        // In one that is long, which was asked once before it.
+        let (model, mut made_of) = crowded(1, 1);
+        let looks = Places::of(&model).looks(&Changes::default());
+        made_of.fixings = vec![made_of.fixings[2].clone()];
+        let asked = Cell::new(0);
+        let given_up = facts(&model, &made_of, &looks, move || {
+            asked.replace(asked.get() + 1) == 0
+        });
+        assert_eq!(given_up.err().as_deref(), Some(""));
     }
 
     #[test]
@@ -1371,6 +1529,14 @@ mod tests {
         // It counts for each, as it would in a build of it alone.
         let taken = [3_usize, 6].map(|root| judge.models[&root].work.taken());
         assert!(taken[0] > 0 && taken[0] == taken[1], "{taken:?}");
+        // And once in what all of them take, whichever comes first.
+        let once = judge.all.taken();
+        assert_eq!(once, judge.models[&0].work.taken() + taken[0]);
+        let mut other_way = Judge::new((&model, &made_of), None, &identities, all.iter());
+        for fixing in all.iter().rev() {
+            assert!(other_way.of(fixing).is_ok());
+        }
+        assert_eq!(other_way.all.taken(), once);
     }
 
     #[test]

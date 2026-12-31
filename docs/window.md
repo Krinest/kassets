@@ -644,7 +644,7 @@ those that it is in, and for a point its own.
 | Let go of it | Choose something else | Escape |
 
 - **One that holds nothing comes first, with why**, in the words of [`ka validate`](fixings.md#what-is-checked): it is too
-  far from a part. So does one that is left out as a variant, or a trial, hides its part: the title counts it apart. So
+  far from a part. So does one that is left out as its part is hidden, by hand or by a variant: the title counts it apart. So
   does one that [a hair ties to a piece](fixings.md#which-piece-carries-it) and not to its neighbour, once the pieces are
   seen.
 - **The line under the pointer lights both its parts**, with the outline of what is pointed at. The one that is chosen
@@ -663,7 +663,9 @@ those that it is in, and for a point its own.
   it more of them. A model without any has no section.
 - **Their names and their ends are there at once.** How far each is from its parts, and the pieces, are looked for away
   from the window, only while the section is open and once a hand rests: a ring in the title says it. When they take [too
-  long to look at](hostile-files.md#what-bounds-a-reading), one sentence over the lines says so, as `ka validate` does.
+  long to look at](hostile-files.md#what-bounds-a-reading), a sentence over the lines says so, as `ka validate` does. When
+  it is those of some models that are placed, their lines say `not looked at`, three of the models are named, and the others
+  are counted.
 - It is looked at: nothing here writes. The script says what holds.
 
 ### The script beside its model

@@ -633,16 +633,16 @@ end })
     assert_eq!(ids(&open["fixings"]), ["foot"]);
     let wanted = json!([
         { "id": "hinge_top", "reason": "hidden",
-          "what": "the fixing \"hinge_top\" is left out: a variant hides the part \"leaf\"" },
+          "what": "the fixing \"hinge_top\" is left out: the part \"leaf\" is hidden" },
         { "id": "hinge_low", "reason": "hidden",
-          "what": "the fixing \"hinge_low\" is left out: a variant hides the part \"leaf\"" },
+          "what": "the fixing \"hinge_low\" is left out: the part \"leaf\" is hidden" },
     ]);
     assert_eq!(open["fixings_left_out"], wanted);
     // The points are still there, with their words: nothing is made of these.
     let nodes = list(&open["nodes"]).iter();
     let hinges = nodes.filter(|node| node["role"] == "hinge");
     assert_eq!(hinges.count(), 2);
-    let lost = "gate~open: the fixing \"hinge_top\" is left out: a variant hides the part \"leaf\"";
+    let lost = "gate~open: the fixing \"hinge_top\" is left out: the part \"leaf\" is hidden";
     assert!(list(&report["lost"]).contains(&json!(lost)));
     // Without one that holds, both lists are there.
     let none = yard.output("gate~none");
@@ -902,6 +902,7 @@ return ka.model({ version = 1, make = function()
 		gate:make():mirror('x'):move(-2, 0, 0):named('turned'),
 		arch:make():move(4, 0, 0):named('near'),
 		arch:make():mirror('x'):move(6, 0, 0):named('far'),
+		ka.point('lug'):anchors('far/beam'):move(6.3, 1.1, 0),
 	})
 end })
 ";
@@ -957,6 +958,14 @@ end })
         assert!(pieces.iter().all(Value::is_u64), "{id}: {pieces:?}");
         assert_eq!(found_in[occurrence], pieces, "{occurrence}");
     }
+    // The points of the arch are on the plane of its mirror. This one is beside it, and across is 0.6 m away.
+    let output = yard.output("yard");
+    let end = &output["fixings"][0]["anchored"];
+    assert_eq!(end["path"], json!(["far", "beam"]));
+    let centre = yard.part("arch", "beam").centres[piece_of(end)];
+    let away = Vec3::from(centre).distance(at(end));
+    assert!(away < 0.3, "{away}: {end:#}");
+    assert_eq!(found_in["lug"], [end["piece"].clone()]);
 }
 
 /// A yard that places `bench.gltf`, with these points beside it.
@@ -1032,7 +1041,7 @@ end })
     yard.builds("street.kasset");
     let output = yard.output("gate~open");
     assert_eq!(ids(&output["fixings"]), ["hinge_low", "foot"]);
-    let what = "the fixing \"hinge_top\" is left out: a variant hides its point";
+    let what = "the fixing \"hinge_top\" is left out: its point is hidden";
     let wanted = json!([{ "id": "hinge_top", "reason": "hidden", "what": what }]);
     assert_eq!(output["fixings_left_out"], wanted);
     // Its identity is no node.
@@ -1067,10 +1076,8 @@ fn a_variant_that_hides_all_that_is_held_still_asks_for_the_module() {
     assert!(error.contains(wanted), "{error}");
 }
 
-#[test]
-fn fixings_that_take_too_long_are_not_looked_at() {
-    // Each point is in a thousand boxes, one in the other: no tree spares a ray any of them.
-    let yard = "\
+/// Each point is in a thousand boxes, one in the other: no tree spares a ray any of them.
+const CROWDED: &str = "\
 return ka.model({ version = 1, make = function()
 	local boxes = {}
 	for i = 1, 1000 do
@@ -1084,7 +1091,52 @@ return ka.model({ version = 1, make = function()
 	return ka.part('yard', things)
 end })
 ";
-    let yard = Yard::new(ON, &[("yard.kasset", yard)]);
+
+#[test]
+fn what_is_known_of_a_model_is_said_beside_one_that_is_refused() {
+    let street = "\
+local yard = require('./yard.kasset')
+return ka.model({ version = 1, make = function()
+	return ka.part('street', {
+		ka.part('post', { ka.box(0.12, 1.4, 0.12) }),
+		ka.point('hook'):anchors('post'):move(0.46, 0, 0),
+		yard:make():move(5, 0, 0):named('yard'),
+	})
+end })
+";
+    let files = [("street.kasset", street), ("yard.kasset", CROWDED)];
+    let yard = Yard::new(ON, &files);
+    // The code is that of the hook.
+    let checked = yard.says(&["validate", "street.kasset", "--json"], 1);
+    let findings = &checked["models"][0]["findings"];
+    let hook = "the anchor \"hook\" is 0.4 m from the part \"post\"";
+    let far = said(findings, "holds_nothing");
+    assert!(far.len() == 1 && far[0].1.starts_with(hook), "{far:?}");
+    let mut refused = list(findings).iter();
+    let refused = refused.find(|it| it["place"] == "fixings");
+    let refused = refused.unwrap_or_else(|| panic!("{findings:#}"));
+    let what = "the 5,000 fixings of \"street/yard\" are not looked at";
+    let message = refused["message"].as_str().unwrap();
+    assert!(message.starts_with(what), "{message}");
+    assert_eq!(refused["object"], "street/yard");
+
+    let found = yard.says(&["inspect", "street.kasset", "--json"], 0);
+    let listed = list(&found["fixings"]);
+    assert_eq!(listed.len(), 5_001);
+    assert_eq!(listed[0]["left_out"], "too_far");
+    assert_eq!(listed[1]["left_out"], "not_looked_at");
+    let page = text(&yard.run(&["inspect", "street.kasset"]).stdout);
+    let ends = |name: &str, end: &str| {
+        let mut rows = page.lines().filter(|line| line.contains(name));
+        rows.any(|row| row.ends_with(end))
+    };
+    assert!(ends("street/hook ", "holds nothing"), "{page}");
+    assert!(ends("street/yard/pin_1 ", "not looked at"), "{page}");
+}
+
+#[test]
+fn fixings_that_take_too_long_are_not_looked_at() {
+    let yard = Yard::new(ON, &[("yard.kasset", CROWDED)]);
     let mends = "hold parts of fewer triangles, or say fewer fixings on them. The heaviest is \"stack\", of 12,000 triangles";
     let why = format!("its 5,000 fixings take too long to look at: {mends}");
     let output = yard.run(&["export", "yard.kasset", "--engine"]);
@@ -1105,7 +1157,10 @@ end })
     assert!(is_said(&checked["models"][0]["findings"]));
     let found = yard.says(&["inspect", "yard.kasset", "--json"], 0);
     assert!(is_said(&found["findings"]));
-    assert_eq!(found["fixings"], json!([]));
+    let listed = list(&found["fixings"]);
+    assert_eq!(listed.len(), 5000);
+    assert!(listed.iter().all(|it| it["left_out"] == "not_looked_at"));
+    assert_eq!(listed[0]["ends"][0]["distance"], Value::Null);
     assert_eq!(list(&found["parts"]).len(), 5002);
     // Without the module, it is still fixings that are left out, and not pieces.
     yard.put("kassets.toml", OFF);

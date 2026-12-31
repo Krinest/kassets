@@ -184,7 +184,7 @@ pub enum FindingKind {
     HoldsNothing,
     /// A fixing is as near to two pieces of a part, or nearly: a hair decides which one it goes with.
     BetweenPieces,
-    /// A fixing is left out, as a variant hides what it holds.
+    /// A fixing is left out, as what it holds is hidden, or its point.
     FixingLeftOut,
     /// A script asks for a module, and the project does not say whether it is on, or what it says is not
     /// understood.

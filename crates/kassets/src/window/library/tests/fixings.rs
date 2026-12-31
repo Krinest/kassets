@@ -127,6 +127,34 @@ impl Bench {
         })
     }
 
+    /// The piece that carries each end of a fixing, by its place among those of the model, as `ka inspect` finds it: its
+    /// number, how far its lines come to the end, and how many they are.
+    fn carried(&self, fixing: usize) -> Vec<(u32, f32, usize)> {
+        let told: Told = self
+            .of_fixings(ModelView::shards)
+            .expect("they were asked for")
+            .told();
+        let made_of = self.of_fixings(|view| {
+            let read = view.shown().and_then(|shown| shown.read.clone());
+            read.expect("it was read").script.made_of.clone()
+        });
+        let ends = made_of.fixings[fixing].ends.all().iter();
+        let carried = ends.map(|end| {
+            let at = *told.parts[end.part].as_ref().unwrap().as_ref().unwrap();
+            let own = told.breaks[at].as_ref().unwrap().as_ref().unwrap();
+            let near = Near::of_broken(&own.broken).unwrap();
+            let mut work = work_on([&near].into_iter());
+            let carrier = near.carrier(end, &mut work).expect("it is short");
+            let piece = carrier.expect("a piece").piece;
+            let outline = own.broken.pieces[piece as usize].outline(own.inside);
+            let [x, y, z] = end.place.at().map(|it| it as f32);
+            let corners = outline.iter().flatten();
+            let far = corners.map(|corner| corner.distance(Vec3::new(x, y, z)));
+            (piece, far.fold(f32::INFINITY, f32::min), outline.len())
+        });
+        carried.collect()
+    }
+
     fn clicks_mark(&mut self, row: usize) {
         let marks = self.fixings_marked();
         let mark = marks.iter().find(|it| it.row == row).expect("its mark");
@@ -188,7 +216,7 @@ fn a_fixing_that_holds_nothing_is_said_first(cx: &mut TestAppContext) {
     bench.press("h");
     bench.press("escape");
     assert_eq!(bench.label("fixings"), "Fixings, 3, 2 left out");
-    let why = "The fixing \"hinge_top\" is left out: a variant hides the part \"leaf\".";
+    let why = "The fixing \"hinge_top\" is left out: the part \"leaf\" is hidden.";
     let said = format!("hinge_top, hinge, post, leaf, {why}");
     assert_eq!(bench.fixing_said(0), said);
 }
@@ -267,30 +295,7 @@ fn the_pieces_that_carry_a_fixing_are_lit_with_it(cx: &mut TestAppContext) {
         bench.of_fixings(|view| view.pieces_drawn().is_some())
     });
     bench.settle();
-    let told: Told = bench
-        .of_fixings(ModelView::shards)
-        .expect("they were asked for")
-        .told();
-    let made_of = bench.of_fixings(|view| {
-        let read = view.shown().and_then(|shown| shown.read.clone());
-        read.expect("it was read").script.made_of.clone()
-    });
-    // As the pieces of `ka inspect` are found.
-    let pieces: Vec<(u32, usize)> = made_of.fixings[0]
-        .ends
-        .all()
-        .iter()
-        .map(|end| {
-            let at = *told.parts[end.part].as_ref().unwrap().as_ref().unwrap();
-            let own = told.breaks[at].as_ref().unwrap().as_ref().unwrap();
-            let near = Near::of_broken(&own.broken).unwrap();
-            let mut work = work_on([&near].into_iter());
-            let carrier = near.carrier(end, &mut work).expect("it is short");
-            let piece = carrier.expect("a piece").piece;
-            let outline = own.broken.pieces[piece as usize].outline(own.inside);
-            (piece, outline.len())
-        })
-        .collect();
+    let pieces = bench.carried(0);
     let said = format!(
         "hinge_top, hinge, post, piece {}, leaf, piece {}",
         pieces[0].0, pieces[1].0
@@ -301,7 +306,7 @@ fn the_pieces_that_carry_a_fixing_are_lit_with_it(cx: &mut TestAppContext) {
     assert_eq!(bench.fixing_lit(), (Vec::new(), 2));
     // All of their lines, laid once while nothing moves.
     let (lines, times) = bench.fixings_drawn();
-    assert_eq!(lines, pieces[0].1 + pieces[1].1);
+    assert_eq!(lines, pieces[0].2 + pieces[1].2);
     bench.settle();
     assert_eq!(bench.fixings_drawn(), (lines, times));
     // A click goes near them: they are elsewhere in the picture.
@@ -527,10 +532,30 @@ fn what_is_not_found_yet_is_named_and_said_to_be_looked_for(cx: &mut TestAppCont
     assert!(!bench.sees("fixings-sought"));
     assert_eq!(bench.label("fixings"), "Fixings, 3, 1 holds nothing");
     assert_eq!(bench.of_fixings(ModelView::fixings_found)[0], 1);
-    // What was held gives nothing to this one.
+    // Nobody waits for what was held any more.
+    assert!(held.is_closed());
+}
+
+#[gpui_kit::test]
+fn what_is_shown_again_is_not_said_to_be_hidden(cx: &mut TestAppContext) {
+    let mut bench = gate(GATE, ON, cx);
+    let heard = |bench: &Bench| bench.of_fixings(ModelView::fixings_found)[0];
+    let first = heard(&bench);
+    let held = bench.holds_fixings();
+    bench.click_row(LEAF);
+    bench.press("h");
+    assert!(bench.sees("fixings-sought"));
+    // Before it is known what that hides.
+    bench.press("h");
+    bench.press("escape");
+    assert!(!bench.sees("fixings-sought"));
+    bench.gates(None);
+    assert!(held.is_closed(), "it is still looked for");
     drop(held);
     bench.settle();
-    assert_eq!(bench.of_fixings(ModelView::fixings_found)[0], 1);
+    assert_eq!(heard(&bench), first);
+    assert_eq!(bench.label("fixings"), "Fixings, 3");
+    assert_eq!(bench.fixing_said(0), "hinge_top, hinge, post, leaf");
 }
 
 #[gpui_kit::test]
@@ -550,14 +575,91 @@ end
 return ka.part('yard', things)
 end })
 ";
-    let mut bench = gate(text, ON, cx);
-    assert_eq!(bench.label("fixings"), "Fixings, 4000");
+    let (mut bench, folder) = gate_in(text, ON, cx);
+    assert_eq!(bench.label("fixings"), "Fixings, 4,000");
     bench.click("fixings");
     let why = "Its 4,000 fixings are not looked at, as that takes too long, and a build that has them is \
                refused: hold parts of fewer triangles, or say fewer fixings on them. The heaviest is \
                \"stack\", of 12,000 triangles.";
     assert_eq!(bench.label("fixings-unseen"), why);
+    assert_eq!(bench.fixing_said(0), "pin_1, stack, outside, not looked at");
+
+    // Read again with a few of them, the count is not that of this model, whose answer is on its way.
+    let held = bench.holds_fixings();
+    bench.reads_again(&folder, &text.replace("4000", "3"));
+    assert!(bench.sees("fixings-sought") && !bench.sees("fixings-unseen"));
+    drop(held);
+    bench.settle();
+    assert!(!bench.sees("fixings-sought") && !bench.sees("fixings-unseen"));
+    assert_eq!(bench.label("fixings"), "Fixings, 3");
     assert_eq!(bench.fixing_said(0), "pin_1, stack, outside");
+}
+
+/// A drive with the gate twice, turned and in a mirror. Its leaf has a latch at its far end, which is on the other side of
+/// the leaf in a mirror.
+const DRIVE: &str = "\
+local gate = require('./gate.kasset')
+return ka.model({ version = 1, make = function()
+return ka.part('drive', {
+gate:make():turn('y', 90):move(0, 0, -3):named('turned'),
+gate:make():mirror('x'):move(-2, 0, 0):named('mirrored') })
+end })
+";
+
+#[gpui_kit::test]
+fn an_occurrence_that_is_turned_or_mirrored_lights_its_own_parts(cx: &mut TestAppContext) {
+    let low = "hinge:move(0.0625, 0.3, 0):named('hinge_low'),";
+    let latch = "ka.point('latch'):anchors('leaf'):move(1.06, 1.1, 0),";
+    let gate = GATE.replace(low, latch);
+    // The first one of the list is opened.
+    let files = [
+        ("drive.kasset", DRIVE),
+        ("gate.kasset", gate.as_str()),
+        ("kassets.toml", ON),
+    ];
+    let (mut bench, _) = trusted(&files, cx);
+    bench.wait("the drive", |bench| {
+        bench.shown().as_deref() == Some("drive")
+    });
+    bench.settle();
+    bench.press("enter");
+    bench.resize(1500.0, 1200.0);
+    assert_eq!(bench.label("fixings"), "Fixings, 6");
+    // Each has a root of its own, then the parts of a gate.
+    let roots = [("turned", 1), ("mirrored", 2 + LAMP)];
+    let line = |name: &str, point: &str| format!("fixing-drive/{name}/{point}");
+    for (name, root) in roots {
+        let [hinge, latch] = ["hinge_top", "latch"].map(|point| line(name, point));
+        let said = format!("{name}/hinge_top, hinge, {name}/post, {name}/leaf");
+        assert_eq!(bench.label(&hinge), said);
+        bench.goes_over(&hinge);
+        assert_eq!(bench.fixing_lit(), (vec![root + POST, root + LEAF], 0));
+        bench.goes_over(&latch);
+        assert_eq!(bench.fixing_lit(), (vec![root + LEAF], 0));
+    }
+
+    bench.press("shift-b");
+    bench.sees_pieces();
+    // By their places in the script.
+    for (first, (name, _)) in [0, 3].into_iter().zip(roots) {
+        let [hinge, latch] = ["hinge_top", "latch"].map(|point| line(name, point));
+        let ends = bench.carried(first);
+        // A hair may decide one, which is then said after it.
+        let said = format!(
+            "{name}/hinge_top, hinge, {name}/post, piece {}, {name}/leaf, piece {}",
+            ends[0].0, ends[1].0
+        );
+        let label = bench.label(&hinge);
+        assert!(label.starts_with(&said), "{label}, not {said}");
+        bench.goes_over(&hinge);
+        assert_eq!(bench.fixing_lit(), (Vec::new(), 2));
+        // On the side of the leaf that its point is on, and not a metre from it.
+        let ends = bench.carried(first + 1);
+        assert!(ends[0].1 < 0.3, "{name}: {ends:?}");
+        let said = format!("{name}/latch, {name}/leaf, piece {}, outside", ends[0].0);
+        let label = bench.label(&latch);
+        assert!(label.starts_with(&said), "{label}, not {said}");
+    }
 }
 
 #[gpui_kit::test]

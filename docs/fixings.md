@@ -310,6 +310,7 @@ broken for it:
 | From both | Error, `holds_nothing` | `the fixing "hinge_top" is on neither of its parts: 0.034 m from "post" and 0.41 m from "leaf", 0.01 m at most` |
 | A part of a file that has none | Error, `holds_nothing` | `the fixing "hinge_top" holds the part "leaf", which has no triangle` |
 | [Too much to look at](hostile-files.md#what-bounds-a-reading) | Warning, `not_read` | `its 5,000 fixings are not looked at, as that takes too long, and a build that has them is refused: hold parts of fewer triangles, or say fewer fixings on them. The heaviest is "wall", of 1,000,000 triangles` |
+| The same, for all the models together | Warning, `not_read` | `the fixings are not looked at, as those of all that is placed take too long together, and a build may be refused: check the models one by one, or run ka export --all --plan` |
 
 They are errors, as a script that [is not what it says](assemblies.md#what-a-script-says-it-is): the author wrote that it
 holds. They do not stop a build, which [leaves the fixing out](#what-is-left-out) and says it. Without a line for the
@@ -322,19 +323,22 @@ module, `ka validate` says `module_not_said`, and a build stops, as for [pieces]
 |---|---|
 | Too far | The sentences above, `holds_nothing` |
 | Between two pieces | `between_pieces`: `the fixing "hinge_top" is between the pieces 4 and 9 of the part "leaf", and goes with 4: move the point, or give the matter another seed` |
-| A part is hidden | `fixing_left_out`: `the fixing "hinge_top" is left out: a variant hides the part "leaf"` |
-| The point is hidden | `fixing_left_out`: `the fixing "hinge_top" is left out: a variant hides its point` |
+| A part is hidden | `fixing_left_out`: `the fixing "hinge_top" is left out: the part "leaf" is hidden` |
+| The point is hidden | `fixing_left_out`: `the fixing "hinge_top" is left out: its point is hidden` |
 | `destruction = false`, for a build | `2 fixings, "hinge_top" first, are left out, as kassets.toml says destruction = false` |
 
 **Fixings that take too long to look at stop a build and its plan**: `its 5,000 fixings take too long to look at`, with what
 mends it as above. One that was not looked at is never said to be too far. The limit is that of each model for its own
-fixings, in a build as in the commands: what one of them refuses, the other does. A model that is placed is named, `the 40
-fixings of "yard/gate" are not looked at`, and ten occurrences of it are looked at once.
+fixings, in a build as in the commands: what one of them refuses, the other does, but for the limit of all the models
+together, which only the commands have. A model that is placed is named, `the 40 fixings of "yard/gate" are not looked at`,
+and ten occurrences of it are looked at once. **What is known of the others is still said**: a hinge of the yard that is too
+far is an error beside it. Nothing is said of any for the limit of all together, or when
+[their names](hostile-files.md#what-bounds-a-reading) take too much.
 
-`ka inspect` has none of them then, says it as `ka validate` does, and goes on with the rest. With `--pieces`, when it is the
-pieces that take too long, it has the fixings without their pieces, and says so: that limit is one for the whole model there,
-and one for each output in a build, which may be refused or not. **`ka validate` never looks for the pieces**, and says nothing
-of it.
+`ka inspect` lists those of such a model as `not looked at`, says it as `ka validate` does, and goes on with the rest.
+With `--pieces`, when it is the pieces that take too long, it has the fixings without their pieces, and says so: that
+limit is one for the whole model there, and one for each output in a build, which may be refused or not. **`ka validate`
+never looks for the pieces**, and says nothing of it.
 
 An end on a part that [cannot be broken](pieces.md#what-is-not-broken) has its place and no `piece`: nothing more is said.
 

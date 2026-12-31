@@ -463,8 +463,8 @@ fn inspect(asked: &Asked, noting: bool, breaking: bool) -> Result<Inspection, Fa
     // Before a variant takes parts away: what it hides is said.
     let fixings = fixings_of(&opened.reading.model, &opened.made_of, &opened.changes);
     let (mut fixings, unseen) = match fixings {
-        Ok(fixings) => (fixings, None),
-        Err(what) => (Vec::new(), Some(fixings::not_looked_at(&what))),
+        Ok(known) => known,
+        Err(what) => (Vec::new(), vec![fixings::not_looked_at(&what)]),
     };
     // As a build does, which goes by what the script says: a variant may hide all that asks.
     let has_fixings = !opened.made_of.fixings.is_empty();
@@ -674,15 +674,15 @@ pub(crate) fn breaks_of(
     })
 }
 
-/// What the points of a model hold, once the changes are put on it. The model is as its run gave it, without its
-/// zones. An error is the sentence that says that they are not looked at.
+/// What the points of a model hold, once the changes are put on it, and what is said of those that are not looked at.
+/// The model is as its run gave it, without its zones. An error is the sentence that says that none is.
 fn fixings_of(
     model: &Model,
     made_of: &MadeOf,
     changes: &Changes,
-) -> Result<Vec<FixingFacts>, String> {
+) -> Result<(Vec<FixingFacts>, Vec<Finding>), String> {
     if made_of.fixings.is_empty() {
-        return Ok(Vec::new());
+        return Ok((Vec::new(), Vec::new()));
     }
     let (with_zones, _) = zones::on(model, changes);
     let looks = Places::of(&with_zones).looks(changes);
@@ -709,9 +709,11 @@ fn count_pieces(
     let all = breaks_of(script.given(), folder, (model, &made.made_of), changes)?;
     // The first part of each break, with what is said of it.
     let mut known: Vec<Option<(String, PiecesFacts)>> = vec![None; all.breaks.len()];
-    // The breaks that a fixing is on, by the parts that it holds, and their pieces once they are known.
-    let holding = made.made_of.fixings.iter();
-    let held = holding.flat_map(|fixing| fixing.ends.all().iter().map(|end| end.part));
+    // The breaks that a fixing is on, by the parts that it holds, and their pieces once they are known. Those of one
+    // that is left out would allow more looks than a build does.
+    let holding = made.made_of.fixings.iter().zip(fixings.iter());
+    let holding = holding.filter(|(_, facts)| facts.left_out.is_none());
+    let held = holding.flat_map(|(fixing, _)| fixing.ends.all().iter().map(|end| end.part));
     let break_of: HashMap<usize, usize> = held
         .filter_map(|part| match &all.parts[part] {
             Some(Ok(own)) => Some((part, own.at)),
@@ -1270,8 +1272,10 @@ fn fixings_listed(lines: &mut Vec<String>, fixings: &[FixingFacts]) {
         if fixing.outside {
             row.push("outside".to_owned());
         }
-        if fixing.left_out.is_some() {
-            row.push("holds nothing".to_owned());
+        match fixing.left_out {
+            None => {}
+            Some(fixings::Reason::NotLookedAt) => row.push("not looked at".to_owned()),
+            Some(_) => row.push("holds nothing".to_owned()),
         }
         row
     });
