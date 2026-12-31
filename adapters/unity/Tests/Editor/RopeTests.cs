@@ -620,6 +620,8 @@ namespace Kassets.Tests
                 cord.Real.transform.parent.position += 25 * Vector3.up;
                 cord.Step(0.02f);
             }
+            // Once it hangs there as it did: it was carried at more than 1,000 m/s.
+            cord.Step(10);
             var end = cord.PlaceAt(10).y;
             Assert.That(end, Is.EqualTo(3003f).Within(0.01f));
 
