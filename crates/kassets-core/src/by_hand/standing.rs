@@ -267,11 +267,18 @@ impl Placer {
         let [before, seen, given, kept] =
             [place, seen, given, kept].map(|it| to_millimetre(it.at()));
         // One that the script moved since is still said to be.
-        let is_followed = at.is_none() || was.map(to_millimetre) == Some(before);
-        (seen != kept).then(|| Gesture::Moves {
-            at: Some(seen),
+        let is_followed = match was.map(to_millimetre) {
+            Some(was) => was == before,
+            None => at.is_none(),
+        };
+        let is_moved = seen != kept;
+        // One that is only turned stays by itself as its root goes up, and its `was` is another one all the same.
+        let has_was = was.is_some() && before != given;
+        let was = (is_followed && !is_added && (is_moved || has_was)).then_some(given);
+        (is_moved || was.is_some()).then(|| Gesture::Moves {
+            at: is_moved.then_some(seen),
             turn: None,
-            was: (is_followed && !is_added).then_some(given),
+            was,
         })
     }
 

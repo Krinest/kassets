@@ -204,7 +204,10 @@ fn not_taken(said: &ByHand, gestures: &[(String, Gesture)], from: &str) -> Optio
     let has_table = |it: &Gesture| {
         matches!(
             it,
-            Gesture::Moves { .. } | Gesture::Adds { .. } | Gesture::TakesAway { .. }
+            Gesture::Moves { .. }
+                | Gesture::Adds { .. }
+                | Gesture::TakesAway { .. }
+                | Gesture::Keeps(_)
         )
     };
     let mut gestures = gestures.iter();

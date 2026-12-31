@@ -1152,19 +1152,23 @@ fn the_script_gives_its_settings_back() {
     assert_pivots(&project, &[("yard/crate_3", Some([6.0, 0.0, 0.0]))]);
 }
 
-#[test]
-fn a_piece_stays_where_it_is_as_its_settings_are_kept() {
-    let project = project();
-    with_heights(&project);
-    // Its root is at half its height, and its foot on the ground.
-    let half = read(&project, "crate.kasset").unwrap();
+/// The same, with its root at half its height, and its foot on the ground.
+fn with_roots_at_half(project: &TempDir) {
+    with_heights(project);
+    let half = read(project, "crate.kasset").unwrap();
     let half = half
         .replace(
             "ka.box(1, s.high, 1):move(0, s.high / 2, 0)",
             "ka.box(1, s.high, 1)",
         )
         .replace("\t\t})\n\tend", "\t\t}):move(0, s.high / 2, 0)\n\tend");
-    write(&project, "crate.kasset", &half);
+    write(project, "crate.kasset", &half);
+}
+
+#[test]
+fn a_piece_stays_where_it_is_as_its_settings_are_kept() {
+    let project = project();
+    with_roots_at_half(&project);
     let foot = |key: &str| box_of(&made(&project, "yard.kasset").model, key)[0].y;
     let is_on_the_ground = |key: &str| foot(key).abs() < 1e-4;
     done(&project, &["yard/crate_3", "--at", "6,0.35,1"]);
@@ -1199,6 +1203,41 @@ fn a_piece_stays_where_it_is_as_its_settings_are_kept() {
         text.contains("key = \"yard/crate_2\"\nsettings = { high = 2 }\n\n"),
         "{text}"
     );
+}
+
+#[test]
+fn a_piece_that_its_settings_raise_is_not_moved_by_its_script() {
+    for after in [&["--away"][..], &["--turn", "15"]] {
+        let project = project();
+        with_roots_at_half(&project);
+        done(&project, &["yard/crate_3", "--setting", "high=2"]);
+        done(&project, &[&["yard/crate_3"][..], after].concat());
+        assert!(moved_since(&project).is_empty(), "{after:?}");
+        if after[0] == "--turn" {
+            done(&project, &["yard/crate_3", "--setting", "high=1"]);
+            assert!(moved_since(&project).is_empty(), "{after:?}");
+        }
+    }
+}
+
+#[test]
+fn a_piece_that_comes_back_home_with_other_settings_has_no_place() {
+    let project = project();
+    with_roots_at_half(&project);
+    done(&project, &["yard/crate_3", "--by", "0,0,1"]);
+    let more = [
+        "yard/crate_3",
+        "--by",
+        "0,0,-1",
+        "--setting",
+        "high=2",
+        "--json",
+    ];
+    let said: Value = serde_json::from_str(&done(&project, &more)).unwrap();
+    assert_eq!(said["at"], json!([6.0, 1.0, 0.0]));
+    assert_eq!(said["given"], said["at"]);
+    let table = "version = 1\n\n[[placed]]\nkey = \"yard/crate_3\"\nsettings = { high = 2 }\n";
+    assert_eq!(placed(&project).as_deref(), Some(table));
 }
 
 #[test]

@@ -402,7 +402,8 @@ before and knows nothing of them: a cable that it hung on a lamp stays where it 
 - [`ka place`](cli.md#place) writes it, a piece or several at once with what stands on them, and so does [a hand on the
   picture](window.md#placing-the-pieces-by-hand). Whoever types it does too: each keeps what the
   others wrote. A piece that a gesture brings back where its script puts it, and as turned, loses its table, unless that
-  one says something else, as `meant`, a key that is not known or a comment: it then stays, with `turn = 0`. The tables are
+  one says something else, as `settings`, `variant`, `meant`, a key that is not known or a comment: it then stays, without a
+  place, and with `turn = 0` when it needs it to be read. The tables are
   put in the order of their keys. Two branches that move two pieces merge without a conflict when each piece has a table, or
   when another table is between the two that are new; two new ones side by side conflict, and both are kept.
 - **A text that something else changed meanwhile is not written over**, and it is said. Only two that are written in the

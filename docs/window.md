@@ -1421,7 +1421,7 @@ it. The script is not touched, but for the line that asks for that text, the fir
 | Move several together | Choose them, with Ctrl and a click, then drag one of them | The same keys as for one |
 | Line it up with nothing | Alt, while it is dragged | |
 | Raise it, lower it | `Y`, in the panel | Page Up, Page Down, by the same |
-| Turn it, or several around their middle | The handle of the ring at the foot, by 5° | R, by 15°; Alt R, the other way |
+| Turn it, or several around the mean of their pivots | The handle of the ring at the foot, by 5° | R, by 15°; Alt R, the other way |
 | Take away what is chosen | `Take away`, in the panel | Delete |
 | Put one more model down | `Put down`, in the bar, or in the panel with nothing chosen; then a click | Enter, in the middle of the picture |
 | Repeat what is chosen | `Repeat`, in the panel: how many, how far apart, and which way | Ctrl D: one more, against it, along X; again, one more after that |

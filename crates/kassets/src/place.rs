@@ -359,9 +359,7 @@ pub fn run(options: &Options, json: bool) -> Result<Code, Failure> {
         false => None,
     };
     // The place that is asked with settings is written as it is: they may move its root.
-    if !keeps {
-        planned.goes_home();
-    }
+    planned.goes_home(!keeps || options.at.is_none());
     let before = assembly.text();
     let is_there = |word: &&String| {
         let back = (planned.key.clone(), Gesture::TakesBack((*word).clone()));
@@ -379,12 +377,12 @@ pub fn run(options: &Options, json: bool) -> Result<Code, Failure> {
     let words = [planned.words.as_str(), &kept_words, &meant_words];
     let words = words.into_iter().filter(|it| !it.is_empty());
     planned.words = words.collect::<Vec<_>>().join(", ");
-    let gestures = planned.all();
-    let gestures = gestures.filter_map(|it| Some((it.key.clone(), it.gesture.clone()?)));
-    let mut gestures: Vec<(String, Gesture)> = gestures.collect();
     let key = &planned.key;
+    // What is kept comes first, as in the window.
     let keeping = kept.clone().map(|kept| (key.clone(), Gesture::Keeps(kept)));
-    gestures.extend(keeping);
+    let mut gestures: Vec<(String, Gesture)> = keeping.into_iter().collect();
+    let placing = planned.all();
+    gestures.extend(placing.filter_map(|it| Some((it.key.clone(), it.gesture.clone()?))));
     let meant = options.meant.iter().map(|it| Gesture::Means(it.clone()));
     let not_meant = options.not_meant.iter();
     let not_meant = not_meant.map(|it| Gesture::TakesBack(it.clone()));
@@ -405,7 +403,7 @@ pub fn run(options: &Options, json: bool) -> Result<Code, Failure> {
     let is_still = is_many && after == before;
     let line = match is_still || (planned.name == "meant" && options.meant.is_empty()) {
         true => None,
-        false => assembly.line(&planned, !options.meant.is_empty())?,
+        false => assembly.line(&planned, keeps || !options.meant.is_empty())?,
     };
     let is_unchanged = after == before && line.is_none();
     let read = by_hand::read(&after).ok();
@@ -431,6 +429,11 @@ pub fn run(options: &Options, json: bool) -> Result<Code, Failure> {
         }
         not_known = assembly.met(&script, &now, &planned.key, &options.meant)?;
         (undone, fixings_not_read) = assembly.undone(&planned, &now);
+        // What is kept may have moved its root.
+        let there = now.placed.iter().find(|it| it.key == planned.key);
+        if let Some(there) = there.filter(|_| keeps) {
+            (planned.at, planned.given) = (there.at, there.given);
+        }
         if line.is_some() {
             // One that stays has its table written by the gesture too, unless it had a place.
             let is_new = |key: &str| assembly.says(key).is_none();
@@ -1388,13 +1391,16 @@ impl<'a> Assembly<'a> {
         let Some(Gesture::Moves { at, was, .. }) = stays else {
             return Ok(());
         };
-        let (turn, own) = match planned.gesture {
-            Some(Gesture::Moves { turn, was, .. }) => (turn, was),
-            _ => (None, None),
+        let (own_at, turn, own) = match planned.gesture {
+            Some(Gesture::Moves { at, turn, was }) => (at, turn, was),
+            _ => (None, None, None),
         };
-        let was = was.or(own);
+        let (at, was) = (at.or(own_at), was.or(own));
         planned.gesture = Some(Gesture::Moves { at, turn, was });
-        planned.at = at;
+        // Without a place in the text, it is where the script puts it.
+        planned.at = at.or(was).or(planned.at);
+        // Where the script puts it once that is kept: it may be back there.
+        planned.given = planned.given.and(was);
         Ok(())
     }
 
@@ -1474,8 +1480,9 @@ impl<'a> Assembly<'a> {
     /// The fixings that the gesture undoes, which held before it: those of the pieces that it moves, too far from a part
     /// `now`, and those that it takes a part from. Then why some of them were not looked at.
     fn undone(&self, planned: &Planned, now: &Made) -> (Vec<Undone>, Vec<String>) {
-        // One that is only meant, or repeated, stays where it is.
-        let moved = planned.all().filter(|it| it.gesture.is_some());
+        // One that is only meant, or repeated, stays as it is. Another setting may take a part from its fixing.
+        let moved = planned.all();
+        let moved = moved.filter(|it| it.gesture.is_some() || it.name == "kept");
         let moved: Vec<&str> = moved.map(|it| it.key.as_str()).collect();
         // As `ka validate` goes by it, which says when it is not understood.
         let modules = project::modules(self.script.folder());
@@ -1639,10 +1646,14 @@ impl<'a> Assembly<'a> {
 
     /// The line that the script needs to ask for its places, and its whole text with it. None when it does
     /// already, or when there is nothing to ask for: a piece that is where the script puts it needs no line,
-    /// unless it `means` something.
-    fn line(&self, planned: &Planned, means: bool) -> Result<Option<(String, Change)>, Failure> {
+    /// unless its table `says_more`.
+    fn line(
+        &self,
+        planned: &Planned,
+        says_more: bool,
+    ) -> Result<Option<(String, Change)>, Failure> {
         let is_home = |it: &Planned| matches!(it.gesture, Some(Gesture::Leaves | Gesture::Returns));
-        if self.is_asked || (!means && planned.all().all(is_home)) {
+        if self.is_asked || (!says_more && planned.all().all(is_home)) {
             return Ok(None);
         }
         self.asking().map(Some)
@@ -1775,8 +1786,8 @@ impl Planned {
     }
 
     /// Nothing is said any more of the place of those that go back where the script puts them, as turned: the
-    /// same as under a hand.
-    fn goes_home(&mut self) {
+    /// same as under a hand. Of the piece itself, only when where that is `is_known`.
+    fn goes_home(&mut self, is_known: bool) {
         let is_home = |it: &Self| {
             let is_moved = matches!(it.gesture, Some(Gesture::Moves { .. }));
             let both = it.at.zip(it.given);
@@ -1784,7 +1795,7 @@ impl Planned {
                 && it.turn == 0.0
                 && both.is_some_and(|(at, given)| to_millimetre(at) == to_millimetre(given))
         };
-        if is_home(self) {
+        if is_known && is_home(self) {
             self.gesture = Some(Gesture::Returns);
         }
         for it in &mut self.beside.also {

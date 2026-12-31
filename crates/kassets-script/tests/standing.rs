@@ -314,6 +314,14 @@ fn a_piece_stays_where_it_is_seen_once_what_is_tried_is_kept() {
     let was = to_millimetre(given.unwrap());
     let text = format!("{text}{at}was = {was:?}\n");
     keeps_where_it_is_seen(&project, &text, "yard/crate");
+
+    // One that is only turned stays by itself as its root goes up, and the same is so of it.
+    project.write("crate.kasset", CRATE.as_bytes());
+    let text = "version = 1\n\n[[placed]]\nkey = 'yard/row/crate_2'\nsettings = { high = 0.4 }\n";
+    let given = run(&project, text, &Asked::default()).placed[0].given;
+    let was = to_millimetre(given.unwrap());
+    let text = format!("{text}turn = 15\nwas = {was:?}\n");
+    keeps_where_it_is_seen(&project, &text, "yard/row/crate_2");
 }
 
 #[test]

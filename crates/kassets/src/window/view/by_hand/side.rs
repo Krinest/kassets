@@ -21,7 +21,7 @@ use super::super::ModelView;
 use super::super::script::{NOT_SAVED, Save};
 use super::super::sections::{Drawn, Section};
 use super::super::setting::SIDE;
-use super::{ByHand, Stood, name_of, stood};
+use super::{ByHand, Stood, does, name_of, stood};
 use crate::window::parts::last_step;
 use crate::window::said::MOST_LINES;
 
@@ -164,7 +164,12 @@ impl ModelView {
                         .px(px(SIDE));
                     body = body.child(line.children(fields));
                 }
-                if !chosen.of_script.is_empty() {
+                // One that only has settings of its own did not move.
+                let is_moved = |key: &String| {
+                    let does = does(&chosen.there, key);
+                    matches!(does, Some(Does::Moves(it)) if it.at.is_some() || it.turn != 0.0)
+                };
+                if chosen.of_script.iter().any(is_moved) {
                     let script = self.script_name();
                     let what = match chosen.pieces.len() {
                         1 => "piece",

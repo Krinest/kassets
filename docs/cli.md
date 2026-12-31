@@ -970,7 +970,7 @@ moves once, and a part of one that is named goes with it.
   `turn = 0`, beside its `meant`. From then on `ka validate` judges that piece, also once the word is taken back:
   `--as-script` takes its table away. What `meant` had that is no path is taken out of it, and is said.
 - **A [fixing](fixings.md) that held, and that the gesture undoes, is said**, in the words of `ka validate`, and nothing is
-  refused. What moves is now too far: `the fixing "strap" is 1 m from the part "crate_7": 0.01 m at most`. With `--away`, it
+  refused. What moves, or what another setting makes smaller, is now too far: `the fixing "strap" is 1 m from the part "crate_7": 0.01 m at most`. With `--away`, it
   has lost a part: `the fixing "strap" is left out: a hand took "crate_7" away`. An anchor whose part went holds nothing
   any more, and is not said. It goes by the module, as there: without `destruction`, only what holds a rope is said. When they [take too long to look
   at](hostile-files.md#what-bounds-a-reading), that is said in their place: nobody knows then what is undone.

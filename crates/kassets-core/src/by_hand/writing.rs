@@ -219,6 +219,10 @@ fn change(table: &mut Table, gesture: &Gesture) {
             (Some(*at), *turn)
         }
         Gesture::TakesAway { was } => {
+            // It was there with what was kept of its settings, which may move its root and go with it: its script
+            // alone may put it elsewhere, and would be said to have moved it.
+            let is_made = table.contains_key(SETTINGS) || table.contains_key(VARIANT);
+            let was = was.filter(|_| !is_made);
             for name in [AT, TURN, SETTINGS, VARIANT] {
                 table.remove(name);
             }
@@ -226,17 +230,19 @@ fn change(table: &mut Table, gesture: &Gesture) {
             if was.is_none() {
                 table.remove(WAS);
             }
-            put_place(table, WAS, *was);
+            put_place(table, WAS, was);
             return;
         }
         Gesture::Returns => {
             for name in [GONE, AT, WAS] {
                 table.remove(name);
             }
+            let is_turned = number(table.get(TURN).and_then(Item::as_value)) != Some(0.0);
             // A table that says nothing of its piece is not read.
-            if table.contains_key(SETTINGS) || table.contains_key(VARIANT) {
+            let is_made = table.contains_key(SETTINGS) || table.contains_key(VARIANT);
+            if is_turned && is_made {
                 table.remove(TURN);
-            } else if number(table.get(TURN).and_then(Item::as_value)) != Some(0.0) {
+            } else if is_turned {
                 put(table, TURN, Some(written_number(0.0)));
             }
             return;

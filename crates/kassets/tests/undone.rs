@@ -306,6 +306,29 @@ fn a_piece_taken_away_is_said_alike_by_the_gesture_the_check_and_the_build() {
 }
 
 #[test]
+fn a_setting_that_takes_a_part_from_its_fixing_is_said_at_once() {
+    let yard = project(ON, "");
+    let wide = "\
+return ka.model({
+	version = 1,
+	settings = { ka.length('wide', 1, { min = 0.5, max = 2 }) },
+	make = function(s)
+		return ka.part('crate', { ka.box(s.wide, 1, 1):move(0, 0.5, 0) })
+	end,
+})
+";
+    put(&yard, "crate.kasset", wide);
+    let said = says_json(&yard, &place(&["--setting", "wide=0.5", "--json"]), 0);
+    let undone = undone(&said);
+    let paths: Vec<&str> = undone.iter().map(|(path, _)| *path).collect();
+    assert_eq!(paths, ["yard/strap", "yard/start"]);
+    let words: Vec<&str> = undone.iter().map(|(_, what)| *what).collect();
+    let checked = says_json(&yard, &["validate", "yard.kasset", "--json"], 1);
+    let findings = &checked["models"][0]["findings"];
+    assert_eq!(of_kind(findings, "holds_nothing"), words);
+}
+
+#[test]
 fn a_crate_and_its_post_moved_together_are_said_alike_by_all() {
     let yard = project(ON, "");
     // Only what comes from another script has a place that a hand gives.
