@@ -973,15 +973,42 @@ fn place_says_once_that_the_piece_may_leave_a_movement() {
     let by = ["--by", "0,0,0.5"];
     let tried = document(&place(&[&by[..], &["--try", "--json"]].concat()));
     assert_eq!(tried["may_leave_a_motion"], true);
-    let what = "yard.placed.toml: yard.kasset has movements, and may not move it along them any more: ka \
-                validate says it\n";
+    let what = "yard.placed.toml: yard.kasset has movements, which may not move it any more: ka validate \
+                says it\n";
     let said = text(&place(&by).stdout);
     assert!(said.contains(what), "{said}");
     // It has left it already.
     let said = text(&place(&by).stdout);
     assert!(!said.contains("has movements"), "{said}");
     // What the warning says is taken.
-    place(&["--meant", "push"]);
+    let said = text(&place(&["--meant", "push"]).stdout);
+    let what = "yard.placed.toml: yard/crate_1 may not go along the movement \"push\"\n";
+    assert!(said.contains(what), "{said}");
     let places = fs::read_to_string(folder.path().join("yard.placed.toml")).unwrap();
     assert!(places.contains("meant = [\"push\"]"), "{places}");
+    // With one more that had no place.
+    let said = text(&place(&["yard/crate_2", "--by", "0,0,0.5"]).stdout);
+    let what = "yard.placed.toml: yard.kasset has movements, which may not move these pieces any more: ka \
+                validate says it\n";
+    assert!(said.contains(what), "{said}");
+}
+
+#[test]
+fn place_says_that_the_copies_of_a_piece_do_not_go_along_a_movement() {
+    let folder = folder(&pushed(2), GATE, "");
+    let args = [
+        "place",
+        "yard.kasset",
+        "yard/crate_1",
+        "--by",
+        "0,0,1",
+        "--repeat",
+        "2",
+    ];
+    let output = run(folder.path(), &args[..]);
+    assert_eq!(output.status.code(), Some(0), "{}", text(&output.stderr));
+    let said = text(&output.stdout);
+    let what = "yard.placed.toml: the copies may not go along \"push\"\n";
+    assert!(said.contains(what), "{said}");
+    assert!(!said.contains("has movements"), "{said}");
 }

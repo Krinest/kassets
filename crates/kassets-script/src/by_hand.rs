@@ -4,16 +4,18 @@
 
 use std::cell::{Cell, OnceCell, RefCell};
 use std::collections::{BTreeMap, HashMap};
+use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::Arc;
 
 use kassets_core::by_hand::standing::{Before, put_by_hand};
 use kassets_core::by_hand::{Added, Does, ENDING, MOST_BYTES, MOST_SAID, Piece, is_by_hand, read};
+use kassets_core::folder::FolderError;
 use kassets_core::is_model;
 use kassets_core::model::{Ranks, key};
 use kassets_core::report::{Finding, FindingKind};
-use kassets_core::scripts::is_script;
+use kassets_core::scripts::{MOST_BYTES as SCRIPT_BYTES, asking, is_script};
 use kassets_core::solids::{Detail, Place};
 use mlua::Lua;
 
@@ -26,7 +28,7 @@ use crate::lines::Calls;
 use crate::settings::{Given, Setting, met};
 use crate::shelf::{Shelf, Told};
 use crate::things::{Content, DETAIL, Held, Home, Making, Model, Occurrence, Part, held};
-use crate::words::quoted;
+use crate::words::{nearest, quoted};
 
 /// What a text takes once it is read, for each of its bytes, by excess.
 const FOR_A_BYTE: usize = 16;
@@ -213,6 +215,46 @@ fn through(pieces: &[Piece]) -> Vec<Option<usize>> {
     pieces.iter().map(of).collect()
 }
 
+/// Why a text of places that a script asks for is not read. Of one that is not there, the text of another model
+/// is never proposed: one that another script beside it asks for, or that has the name of one.
+fn why_not_read(
+    desk: &Desk,
+    (written, script): (&str, Option<&str>),
+    refused: &FolderError,
+) -> String {
+    let whole = desk.folder.whole(&desk.from, written);
+    let Some(whole) = whole.filter(|_| matches!(refused, FolderError::NotFound)) else {
+        return why_not(&desk.folder, &desk.used, &desk.from, written, refused);
+    };
+    // The script is right once it comes.
+    desk.used.missing(&whole);
+    let names = desk.folder.names_beside(&whole);
+    let own = script.and_then(|script| Path::new(script).file_name());
+    let is_other = |name: &&String| is_script(Path::new(name)) && Some(OsStr::new(name)) != own;
+    let texts = names.iter().filter(is_other).filter_map(|name| {
+        let path = whole.with_file_name(name);
+        let text = desk.scripts.source(&path, SCRIPT_BYTES);
+        String::from_utf8(text.ok()?).ok()
+    });
+    let texts: Vec<String> = texts.collect();
+    let is_of_another = |name: &str| {
+        let stem = name.strip_suffix(ENDING).unwrap_or(name);
+        let mut scripts = names.iter().filter(is_other);
+        let is_named = scripts.any(|it| Path::new(it).file_stem() == Some(OsStr::new(stem)));
+        is_named || texts.iter().any(|text| asking::names(text, name))
+    };
+    let places = names.iter().map(String::as_str);
+    let places = places.filter(|name| is_by_hand(Path::new(name)) && !is_of_another(*name));
+    let name = whole.file_name().and_then(|name| name.to_str());
+    match name.and_then(|name| nearest(name, places)) {
+        Some(near) => format!("{refused}: {near:?}?"),
+        None => format!(
+            "{refused}. Take the line placed out of the script when no piece is placed any more, or bring \
+             the file back"
+        ),
+    }
+}
+
 impl ByHand {
     /// Reads the text that a script asks for, and asks for each model that it puts down as `require` and
     /// `ka.file` do. What is wrong there is an error, as it is with them.
@@ -234,15 +276,16 @@ impl ByHand {
             let typed = whole.filter(|it| desk.scripts.is_typed(it));
             typed.ok_or(refused)
         });
-        let path = found.map_err(|refused| {
-            unreadable(why_not(
-                &desk.folder,
-                &desk.used,
-                &desk.from,
-                written,
-                &refused,
-            ))
-        })?;
+        let path = match found {
+            Ok(path) => path,
+            Err(refused) => {
+                let calls = desk.bench.calls(lua)?;
+                let script = calls.first().map(|line| line.script as usize);
+                let script = script.map(|script| desk.shelf.script_named(script));
+                let why = why_not_read(desk, (written, script.as_deref()), &refused);
+                return Err(unreadable(why));
+            }
+        };
         // A link has a name of its own: what it leads to is not to be read by its errors either.
         if !is_by_hand(&path) {
             return Err(unreadable(format!(

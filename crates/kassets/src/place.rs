@@ -370,6 +370,7 @@ pub fn run(options: &Options, json: bool) -> Result<Code, Failure> {
     let mut others = 0;
     let mut not_known = Vec::new();
     let mut may_leave_a_motion = false;
+    let mut movements: Vec<String> = Vec::new();
     if !is_unchanged {
         let changes = assembly.changes(&after, line.as_ref());
         let (now, script) = assembly.checked(&planned, &changes)?;
@@ -381,8 +382,12 @@ pub fn run(options: &Options, json: bool) -> Result<Code, Failure> {
                 None => beside.is_load_unknown = true,
             }
         }
-        // To know it takes a run of the script at each moment.
-        may_leave_a_motion = !now.motions.is_empty() && planned.all().any(|it| assembly.fixes(it));
+        // To know it takes a run of the script at each moment. Copies are pieces of their own, that no movement
+        // of the script moves.
+        let is_repeated = planned.name == "repeated";
+        let fixes = || planned.all().any(|it| assembly.fixes(it));
+        may_leave_a_motion = !now.motions.is_empty() && (is_repeated || fixes());
+        movements = now.motions.iter().map(|it| it.name.clone()).collect();
         if line.is_some() {
             // One that is only meant has its table written by the gesture too, unless it had a place.
             let is_new = |key: &str| assembly.says(key).is_none();
@@ -521,9 +526,20 @@ pub fn run(options: &Options, json: bool) -> Result<Code, Failure> {
         said.push_str(&format!("{name}: {what}\n"));
     }
     if may_leave_a_motion {
-        said.push_str(&format!(
-            "{name}: {of} has movements, and may not move {it} along them any more: ka validate says it\n"
-        ));
+        let what = match planned.name {
+            "repeated" => {
+                let movements = movements.iter().map(|it| format!("{it:?}"));
+                let movements = shown(&movements.collect::<Vec<_>>().join(" or "));
+                format!("the copies may not go along {movements}")
+            }
+            _ => {
+                let them = if is_many { "these pieces" } else { "it" };
+                format!(
+                    "{of} has movements, which may not move {them} any more: ka validate says it"
+                )
+            }
+        };
+        said.push_str(&format!("{name}: {what}\n"));
     }
     if let Some(line) = line {
         said.push_str(&format!(
@@ -551,12 +567,17 @@ pub fn run(options: &Options, json: bool) -> Result<Code, Failure> {
 
 /// What is said of what is meant and taken back.
 fn said_of_meant(meant: &[String], back: &[&String]) -> String {
+    // A path begins with the root of the model: what has none is a movement, which is not met.
     let meant = meant.iter().map(|word| match word.as_str() {
         AIR => "may touch nothing".to_owned(),
+        word if !word.contains('/') => format!("may not go along the movement {word:?}"),
         word => format!("may meet {word:?}"),
     });
     let back = back.iter().map(|word| match word.as_str() {
         AIR => "is warned again when it touches nothing".to_owned(),
+        word if !word.contains('/') => {
+            format!("is warned again when it does not go along the movement {word:?}")
+        }
         word => format!("is warned again when it meets {word:?}"),
     });
     meant.chain(back).collect::<Vec<_>>().join(", ")
