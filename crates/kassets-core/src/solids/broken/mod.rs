@@ -163,8 +163,8 @@ impl Solid {
         self.broken_while(size, seed, inside, budget, &|| true)
     }
 
-    /// The same, for whoever may stop it: `go_on` is asked often enough for the work to end within a second
-    /// of its first false, and stays false from then on.
+    /// The same, for whoever may stop it: `go_on` is asked all along, for each face, each cell and each side that is
+    /// shared out, and stays false from its first false on.
     pub fn broken_while(
         &self,
         size: f64,
@@ -203,9 +203,13 @@ impl Solid {
             }
             Source::Mesh(mesh) => mesh,
         };
-        let flats = Flats::new(mesh).ok_or_else(|| {
-            Refusal::new("the shape is not closed: nothing says what is inside it, to be broken")
-        })?;
+        let Some(flats) = Flats::new(mesh, go_on) else {
+            let open = "the shape is not closed: nothing says what is inside it, to be broken";
+            return Err(match go_on() {
+                true => Refusal::new(open),
+                false => stopped(),
+            });
+        };
         let mut first = None;
         for trial in 0..TRIALS {
             let Some(cells) = Cells::new(&grid, seed, trial, go_on) else {
@@ -309,6 +313,7 @@ impl Solid {
         let outside = split.outside();
         let mut contacts: Vec<(usize, Contact)> = Vec::with_capacity(shared.len());
         for (index, both) in shared.iter().enumerate() {
+            split.goes_on()?;
             // Too thin.
             if !both.is_contact {
                 continue;
@@ -354,6 +359,7 @@ impl Solid {
             let patches = bit.patches.iter().map(|&patch| &patches[owner][patch]);
             let mut made = Making::new(split, shared, owner as u32, cuts, inside);
             for patch in patches {
+                split.goes_on()?;
                 made.add(patch, &contact_of);
             }
             let geometry = Arc::new(made.mesh().dress());
@@ -587,16 +593,15 @@ impl<'a> Split<'a> {
     fn made(&mut self, budget: &mut Budget) -> Result<Filled, Failed> {
         self.share_out(budget)?;
         self.goes_on()?;
-        self.join_inside().ok_or_else(crossed)?;
-        self.goes_on()?;
-        self.join_points();
+        self.join_inside()?;
+        self.join_points()?;
         let filled = self.fill(budget)?;
         let Some(owner_of) = self.joined(&filled)? else {
             return Ok(filled);
         };
-        self.share_again(&filled, &owner_of);
+        self.share_again(&filled, &owner_of)?;
         // A point where only two bits that are one now met is on a line for nothing.
-        self.join_points();
+        self.join_points()?;
         self.fill(budget)
     }
 
@@ -725,13 +730,16 @@ impl<'a> Split<'a> {
     }
 
     /// Adds to what two cells share its sides along a third one: the parts of the lines between three
-    /// cells that are in the shape. None when what is known of the lines does not agree.
-    fn join_inside(&mut self) -> Option<()> {
-        let lines = self.lines();
-        let inside = ends_inside(&lines)?;
+    /// cells that are in the shape. It fails when what is known of the lines does not agree.
+    fn join_inside(&mut self) -> Result<(), Failed> {
+        let lines = self.lines()?;
+        let inside = ends_inside(&lines).ok_or_else(crossed)?;
         for line in lines {
+            self.goes_on()?;
             let [starts, stops] = line.ends.map(|end| inside.get(&end.name).copied());
-            let (starts, stops) = (starts?, stops?);
+            let (Some(starts), Some(stops)) = (starts, stops) else {
+                return Err(crossed());
+            };
             let [first, last] = line.ends;
             let mut points = Vec::with_capacity(line.meets.len() + 2);
             if starts {
@@ -740,13 +748,13 @@ impl<'a> Split<'a> {
             let mut is_in = starts;
             for &(point, leaves) in &line.meets {
                 if leaves != is_in {
-                    return None;
+                    return Err(crossed());
                 }
                 is_in = !is_in;
                 points.push(point);
             }
             if is_in != stops {
-                return None;
+                return Err(crossed());
             }
             if stops {
                 points.push(self.number(last.name, last.place));
@@ -765,14 +773,18 @@ impl<'a> Split<'a> {
             }
         }
         // What is left goes through the outside along no line that was found.
-        self.meets.is_empty().then_some(())
+        match self.meets.is_empty() {
+            true => Ok(()),
+            false => Err(crossed()),
+        }
     }
 
     /// The lines between three cells, each found by the lowest of them.
-    fn lines(&mut self) -> Vec<Line> {
+    fn lines(&mut self) -> Result<Vec<Line>, Failed> {
         let cells = self.cells;
         let mut lines = Vec::new();
         for one in 0..cells.count() {
+            self.goes_on()?;
             for facet in cells.facets(one).filter(|facet| facet.to > one) {
                 let next = facet.corners.iter().cycle().skip(1);
                 for (corner, next) in facet.corners.iter().zip(next) {
@@ -809,45 +821,51 @@ impl<'a> Split<'a> {
                 }
             }
         }
-        lines
+        Ok(lines)
     }
 
     /// Takes off the points that are only on a straight line between two others: where the outside was
     /// split inside a flat piece, there is one on the way for nothing. Then makes one of those that are
     /// nearer than [`ON`] along a side. In this order, as a point that moves bends the lines through it,
     /// and what is on them would stay. All is done for all the pieces at once.
-    fn join_points(&mut self) {
+    fn join_points(&mut self) -> Result<(), Failed> {
         // The sides inside a flat piece go there and back.
         let same: Vec<u32> = (0..self.names.len() as u32).collect();
-        self.rename(&same);
-        self.take_straight();
-        self.join_near();
-        self.take_straight();
+        self.rename(&same)?;
+        self.take_straight()?;
+        self.join_near()?;
+        self.take_straight()
     }
 
-    fn join_near(&mut self) {
+    fn join_near(&mut self) -> Result<(), Failed> {
         let mut one: Vec<u32> = (0..self.names.len() as u32).collect();
-        for &(p, q) in self.skins.values().chain(self.facets.values()).flatten() {
-            let (p, q) = (last_of(&one, p), last_of(&one, q));
-            let [a, b] = [p, q].map(|point| self.places[point as usize]);
-            if p == q || a.distance(b) >= ON {
-                continue;
-            }
-            // A point of the shape is kept before one of an edge, and that before one of a face.
-            let is_first = self.names[p as usize] < self.names[q as usize];
-            let (kept, other) = if is_first { (p, q) } else { (q, p) };
-            if !matches!(self.names[other as usize], Name::Corner(_)) {
-                one[other as usize] = kept;
+        for sides in self.skins.values().chain(self.facets.values()) {
+            self.goes_on()?;
+            for &(p, q) in sides {
+                let (p, q) = (last_of(&one, p), last_of(&one, q));
+                let [a, b] = [p, q].map(|point| self.places[point as usize]);
+                if p == q || a.distance(b) >= ON {
+                    continue;
+                }
+                // A point of the shape is kept before one of an edge, and that before one of a face.
+                let is_first = self.names[p as usize] < self.names[q as usize];
+                let (kept, other) = if is_first { (p, q) } else { (q, p) };
+                if !matches!(self.names[other as usize], Name::Corner(_)) {
+                    one[other as usize] = kept;
+                }
             }
         }
-        self.rename(&one);
+        self.rename(&one)
     }
 
-    fn take_straight(&mut self) {
+    fn take_straight(&mut self) -> Result<(), Failed> {
         let mut beside: Vec<Vec<u32>> = vec![Vec::new(); self.names.len()];
-        for &(p, q) in self.skins.values().chain(self.facets.values()).flatten() {
-            beside[p as usize].push(q);
-            beside[q as usize].push(p);
+        for sides in self.skins.values().chain(self.facets.values()) {
+            self.goes_on()?;
+            for &(p, q) in sides {
+                beside[p as usize].push(q);
+                beside[q as usize].push(p);
+            }
         }
         for others in &mut beside {
             others.sort_unstable();
@@ -855,6 +873,10 @@ impl<'a> Split<'a> {
         }
         let mut one: Vec<u32> = (0..self.names.len() as u32).collect();
         for point in 0..self.names.len() as u32 {
+            // There may be a million, each looked at in no time.
+            if point % 1_024 == 0 {
+                self.goes_on()?;
+            }
             let &[a, b] = &beside[point as usize][..] else {
                 continue;
             };
@@ -877,13 +899,16 @@ impl<'a> Split<'a> {
                 }
             }
         }
-        self.rename(&one);
+        self.rename(&one)
     }
 
     /// Gives each point the name of the one it became. Sides that go there and back are no sides.
-    fn rename(&mut self, one: &[u32]) {
+    fn rename(&mut self, one: &[u32]) -> Result<(), Failed> {
         let facets = self.facets.values_mut();
         for sides in self.skins.values_mut().chain(facets) {
+            if !(self.go_on)() {
+                return Err(stopped().into());
+            }
             let mut all: Vec<(u32, u32, i32)> = Vec::with_capacity(sides.len());
             for &(p, q) in sides.iter() {
                 let (p, q) = (last_of(one, p), last_of(one, q));
@@ -902,6 +927,7 @@ impl<'a> Split<'a> {
         }
         self.skins.retain(|_, sides| !sides.is_empty());
         self.facets.retain(|_, sides| !sides.is_empty());
+        Ok(())
     }
 
     /// Joins each bit that is too small to be a piece to the neighbour that it shares the most with, the
@@ -939,6 +965,7 @@ impl<'a> Split<'a> {
         // The area between each bit and those that it touches.
         let mut beside: Vec<BTreeMap<u32, f64>> = vec![BTreeMap::new(); count as usize];
         for both in shared {
+            self.goes_on()?;
             let [one, other] = both.owners(&owner_of);
             if one.max(other) >= count {
                 continue;
@@ -987,10 +1014,11 @@ impl<'a> Split<'a> {
 
     /// Takes the sides again from the triangles, by the new owners of the patches. Those inside a face go
     /// there and back, and what is between two patches of one owner is left out.
-    fn share_again(&mut self, filled: &Filled, owner_of: &[Vec<u32>]) {
+    fn share_again(&mut self, filled: &Filled, owner_of: &[Vec<u32>]) -> Result<(), Failed> {
         self.skins.clear();
         self.facets.clear();
         for (patches, owners) in filled.patches.iter().zip(owner_of) {
+            self.goes_on()?;
             for (patch, &owner) in patches.iter().zip(owners) {
                 if let Of::Skin(flat) = patch.of {
                     let skin = self.skins.entry((owner, flat)).or_default();
@@ -999,6 +1027,7 @@ impl<'a> Split<'a> {
             }
         }
         for both in &filled.shared {
+            self.goes_on()?;
             let owners = both.owners(owner_of);
             let order = match owners[0].cmp(&owners[1]) {
                 Ordering::Less => [0, 1],
@@ -1014,6 +1043,7 @@ impl<'a> Split<'a> {
             let facet = self.facets.entry(between).or_default();
             facet.extend(sides_of(&patch.triangles));
         }
+        Ok(())
     }
 
     /// The outlines that some sides make, each with the points that it goes through once, and how many

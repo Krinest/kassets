@@ -1,7 +1,7 @@
 //! A closed shape broken into pieces: closed, side by side the whole, each with its envelope and what it
 //! touches. What is asked of them is found from their triangles, not from what is said of them.
 
-use std::cell::{Cell, RefCell};
+use std::cell::Cell;
 use std::collections::{HashMap, HashSet};
 use std::time::{Duration, Instant};
 
@@ -752,34 +752,45 @@ fn what_no_other_chance_mends_is_not_tried_again() {
 }
 
 #[test]
-fn a_breaking_that_is_stopped_ends_within_a_second() {
+fn a_breaking_that_is_stopped_ends_soon() {
     // 1,728 cells: near the most.
     let block = cuboid([12.0; 3], 0.0, Detail::Fine, &mut Budget::default()).unwrap();
-    let while_ = |go_on: &dyn Fn() -> bool| {
-        block.broken_while(1.0, 1, INSIDE, &mut Budget::default(), go_on)
+    // The longest that nothing asks whether it goes on.
+    let longest = || {
+        let (last, longest) = (Cell::new(Instant::now()), Cell::new(Duration::ZERO));
+        let look = || {
+            let now = Instant::now();
+            longest.set(longest.get().max(now - last.replace(now)));
+            true
+        };
+        let whole = block.broken_while(1.0, 1, INSIDE, &mut Budget::default(), &look);
+        assert!(whole.is_ok());
+        look();
+        longest.get()
     };
-    let asked = RefCell::new(vec![Instant::now()]);
-    let whole = while_(&|| {
-        asked.borrow_mut().push(Instant::now());
-        true
-    });
-    assert!(whole.is_ok());
-    let mut asked = asked.into_inner();
-    let calls = asked.len() - 1;
-    asked.push(Instant::now());
-    let longest = asked.windows(2).map(|both| both[1] - both[0]).max();
-    assert!(longest < Some(Duration::from_secs(1)), "{longest:?}");
+    // The best of three: a machine that does something else is not what is looked at.
+    let least = (0..3).map(|_| longest()).min().unwrap();
+    assert!(least < Duration::from_millis(100), "{least:?}");
+}
 
-    // Before anything, among the cells, and at the last piece.
-    for before in [0, 100, calls - 1] {
-        let left = Cell::new(before);
-        let refusal = while_(&|| {
-            let goes_on = left.get() > 0;
-            left.set(left.get().saturating_sub(1));
-            goes_on
-        });
-        let refusal = refusal.unwrap_err();
-        assert_eq!(refusal.what, "it was stopped", "{before}");
-        assert!(!refusal.over_budget);
+#[test]
+fn a_breaking_that_is_stopped_gives_nothing() {
+    for (what, solid, size) in each() {
+        let asked = Cell::new(0_usize);
+        let stopped_after = |most: usize| {
+            asked.set(0);
+            solid.broken_while(size, 1, INSIDE, &mut Budget::default(), &|| {
+                asked.set(asked.get() + 1);
+                asked.get() <= most
+            })
+        };
+        assert!(stopped_after(usize::MAX).is_ok(), "{what}");
+        let last = asked.get() - 1;
+        // At once, all along, and at the last piece.
+        for tenth in 0..=10 {
+            let refusal = stopped_after(last * tenth / 10).unwrap_err();
+            assert_eq!(refusal.what, "it was stopped", "{what}, {tenth}");
+            assert!(!refusal.over_budget);
+        }
     }
 }

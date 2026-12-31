@@ -32,9 +32,13 @@ pub(super) struct Flats<'a> {
 }
 
 impl<'a> Flats<'a> {
-    /// None when the shape is not closed.
-    pub fn new(mesh: &'a Mesh) -> Option<Self> {
-        let one = welded(&mesh.points, |_| true);
+    /// None when the shape is not closed, and when `go_on`, asked all along, says false.
+    pub fn new(mesh: &'a Mesh, go_on: &dyn Fn() -> bool) -> Option<Self> {
+        // Once it is stopped, no point is looked at.
+        let one = welded(&mesh.points, |_| go_on());
+        if !go_on() {
+            return None;
+        }
         let mut faces = mesh.faces.clone();
         for face in &mut faces {
             face.points = face.points.map(|point| one[point as usize]);
@@ -56,8 +60,11 @@ impl<'a> Flats<'a> {
             round: HashSet::new(),
         };
         let beside = flats.beside()?;
-        flats.join(&beside);
+        flats.join(&beside, go_on)?;
         for (face, &flat) in flats.faces.iter().zip(&flats.of) {
+            if !go_on() {
+                return None;
+            }
             for corner in 0..3 {
                 let point = face.points[corner];
                 flats
@@ -98,8 +105,8 @@ impl<'a> Flats<'a> {
     }
 
     /// Finds the flat pieces, each from the largest face that is in none: what lies on it is told with
-    /// the least error.
-    fn join(&mut self, beside: &[[Option<u32>; 3]]) {
+    /// the least error. None when it is stopped.
+    fn join(&mut self, beside: &[[Option<u32>; 3]], go_on: &dyn Fn() -> bool) -> Option<()> {
         let mut order: Vec<u32> = (0..self.faces.len() as u32).collect();
         let area = |face: u32| self.faces[face as usize].area.length();
         let larger =
@@ -109,6 +116,9 @@ impl<'a> Flats<'a> {
         for first in order {
             if self.of[first as usize] != u32::MAX {
                 continue;
+            }
+            if !go_on() {
+                return None;
             }
             let flat = self.largest.len() as u32;
             self.largest.push(first);
@@ -123,6 +133,7 @@ impl<'a> Flats<'a> {
                 }
             }
         }
+        Some(())
     }
 
     /// Whether a face lies on the plane of another one, is seen from the same side, and has the picture

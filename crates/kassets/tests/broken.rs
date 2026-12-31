@@ -1752,7 +1752,7 @@ end })
     let made = kassets_script::model(&runnable, &asked, &limits, &stop, &mut files).unwrap();
     let model = &made.reading.model;
     let looks = Places::of(model).looks(&Changes::default());
-    let all = Breaks::of(model, &made.made_of, &looks, &folder).unwrap();
+    let all = Breaks::of(model, &made.made_of, &looks, &folder, &|| true).unwrap();
     let seen = all.breaks.iter();
     let seen = seen.map(|it| (it.from, it.pieces().unwrap().pieces.len()));
     let seen: BTreeSet<([u8; 32], usize)> = seen.collect();

@@ -57,7 +57,7 @@ libfuzzer_sys::fuzz_target!(|bytes: &[u8]| {
 /// Breaks the parts of a model as a command does, whatever they are: in pieces, or with a sentence.
 fn break_all(folder: &Folder, model: &Model, made_of: &MadeOf, budget: &Budget) {
     let looks = Places::of(model).looks(&Changes::default());
-    let Ok(all) = Breaks::of(model, made_of, &looks, folder) else {
+    let Ok(all) = Breaks::of(model, made_of, &looks, folder, &|| true) else {
         return;
     };
     let mut together = Together::new(budget.clone());

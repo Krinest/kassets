@@ -263,6 +263,7 @@ and of the picture. The window shows it and adds nothing to it.
 | Say `Always`, `On demand` or `Never` of it | The three words of the panel | Tab to them, then ← → |
 | Go to what places it, or to what it places | Click on its name in the panel | Tab to them, ↑ ↓, then Enter |
 | See those that are the same | `Show` | Tab to it, then Enter |
+| See all that became of the parts of an output | `Show 3 more` | Tab to it, then Enter |
 | Write the build | `Export 3` | Tab to it, then Enter |
 
 - **Nothing is written by itself.** One of the three words writes its line, in `kassets.toml` for a model and in its
@@ -285,6 +286,10 @@ and of the picture. The window shows it and adds nothing to it.
   chosen by itself.
 - **A word that cannot be said stays there, faded, and the line under it says why**: `Always` of a file, which an engine
   gets with what places it, and any word of a model that stays in the script of another one.
+- **What became of the parts of an output is under its line**, in the words of [the command](engine.md#the-plan): those
+  that went, that came, and that have other pieces or none any more. What was noted of them that is lost has the mark of
+  a warning and comes first; a part that only came has none. More than two lines are folded under the first one. They
+  stay once the build is written, until the next plan.
 - What the build does not say as the models do is said over the lines, as the command says it. A material or a picture
   that changed is in the first line of the page: the outputs that wear it may be the same, and there is something to
   export. So it is when only what is said of the outputs changed, as why one is there, and when a file of the build is

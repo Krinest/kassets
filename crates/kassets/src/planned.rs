@@ -320,8 +320,13 @@ fn text(root: &Path, plan: &Plan) -> String {
     text
 }
 
-/// What became of the parts of an output, in a sentence. The JSON names them all.
-pub fn of_parts(parts: &PartsOf) -> String {
+/// What is lost with a part that went or that has other pieces, and what keeps one.
+pub const LOST: &str = "What was noted of a part that is gone, or of pieces that are not the same, is \
+                        lost. A part that is renamed stays the same with `id`";
+
+/// What became of the parts of an output, in words: those that went, that came, that have other pieces and that
+/// have none any more. The JSON names them all.
+pub fn fates(parts: &PartsOf) -> [Option<String>; 4] {
     let said = |ids: &[String], one: &str, several: &str| {
         let ids = ids.iter().map(|id| match id.as_str() {
             "" => "its root",
@@ -331,7 +336,7 @@ pub fn of_parts(parts: &PartsOf) -> String {
         let does = if ids.len() == 1 { one } else { several };
         (!ids.is_empty()).then(|| format!("{} {does}", listed(&ids, MOST_PARTS)))
     };
-    let all = [
+    [
         said(&parts.gone, "is gone", "are gone"),
         said(&parts.came, "is new", "are new"),
         said(&parts.other_pieces, "has other pieces", "have other pieces"),
@@ -340,14 +345,15 @@ pub fn of_parts(parts: &PartsOf) -> String {
             "has no pieces any more",
             "have no pieces any more",
         ),
-    ];
-    let all: Vec<String> = all.into_iter().flatten().collect();
+    ]
+}
+
+/// The same in a sentence, with what is lost.
+pub fn of_parts(parts: &PartsOf) -> String {
+    let all: Vec<String> = fates(parts).into_iter().flatten().collect();
     let mut text = format!("in {}, {}", parts.output, all.join("; "));
     if parts.is_lost() {
-        text.push_str(
-            ". What was noted of a part that is gone, or of pieces that are not the same, is lost. A part that is \
-             renamed stays the same with `id`",
-        );
+        text.push_str(&format!(". {LOST}"));
     }
     text
 }

@@ -123,6 +123,29 @@ pub fn yards() -> Plan {
     }
 }
 
+/// The same, where parts of the lamp are lost, and the leaf only has one more.
+pub fn of_other_parts() -> Plan {
+    let ids = |ids: &[&str]| ids.iter().map(|id| (*id).to_owned()).collect();
+    let lamp = PartsOf {
+        output: "parts/lamp".into(),
+        gone: ids(&["pole"]),
+        came: ids(&["foot", "arm"]),
+        other_pieces: ids(&[""]),
+        no_pieces: Vec::new(),
+    };
+    let leaf = PartsOf {
+        output: "gates/leaf".into(),
+        gone: Vec::new(),
+        came: ids(&["hinge"]),
+        other_pieces: Vec::new(),
+        no_pieces: Vec::new(),
+    };
+    Plan {
+        parts: vec![lamp, leaf],
+        ..yards()
+    }
+}
+
 /// The same, all of it written already, whose leaf is never made.
 pub fn stopped() -> Plan {
     let mut plan = written(yards());
@@ -156,6 +179,16 @@ fn said(lines: &[Line]) -> Vec<String> {
     let lines = lines.iter().map(|line| match line {
         Line::Heading { name, count, .. } => format!("{name} {count}"),
         Line::Output { id, why, state, .. } => format!("{id} | {why} | {state}"),
+        Line::Parts {
+            said,
+            is_lost,
+            fold,
+            ..
+        } => {
+            let mark = if *is_lost { "! " } else { "" };
+            let fold = fold.map(|it| format!(" ({} more, {})", it.more, it.is_open));
+            format!("{mark}{said}{}", fold.unwrap_or_default())
+        }
     });
     lines.collect()
 }
@@ -180,10 +213,55 @@ fn the_plan_says_why_each_output_is_there() {
         "parts/crate | On demand, and nothing places it | ",
         "trials/bridge | Never made | ",
     ];
-    assert_eq!(said(&lines(&plan, false)), folded);
-    let open = said(&lines(&plan, true));
+    assert_eq!(said(&lines(&plan, false, &HashSet::new())), folded);
+    let open = said(&lines(&plan, true, &HashSet::new()));
     assert_eq!(open.len(), folded.len() + 5);
     assert!(open.contains(&"yards/yard | Always | The same".to_owned()));
+}
+
+#[test]
+fn what_became_of_the_parts_is_under_their_output() {
+    let plan = of_other_parts();
+    let folded = [
+        "To write 3",
+        "parts/crate~worn | Placed by depot | New",
+        "parts/lamp | Placed by yard and depot | Changed",
+        "! pole is gone (3 more, false)",
+        "gates/leaf | Placed by gate 3.00 m | Changed",
+        // Nothing is lost with it.
+        "hinge is new",
+        "The same 5",
+    ];
+    assert_eq!(said(&lines(&plan, false, &HashSet::new()))[..7], folded);
+    let lost = format!("! {LOST}.");
+    let open = [
+        "! pole is gone (3 more, true)",
+        "! its root has other pieces",
+        lost.as_str(),
+        "foot and arm are new",
+        "gates/leaf | Placed by gate 3.00 m | Changed",
+    ];
+    let unfolded = HashSet::from(["parts/lamp".into()]);
+    assert_eq!(said(&lines(&plan, false, &unfolded))[3..8], open);
+    // It is said there, and not over the lines too.
+    assert!(notes(&plan).is_empty());
+
+    // The build that is written says the same of them.
+    let built = said(&lines(&written(plan), false, &HashSet::new()));
+    assert_eq!(built[2], folded[3]);
+    // Without any, there is nothing under an output.
+    let all = lines(&yards(), true, &unfolded);
+    assert!(!all.iter().any(|line| matches!(line, Line::Parts { .. })));
+}
+
+#[test]
+fn a_loss_with_its_reason_is_not_folded() {
+    let mut plan = of_other_parts();
+    plan.parts[0].other_pieces.clear();
+    plan.parts[0].came.clear();
+    let said = said(&lines(&plan, false, &HashSet::new()));
+    let lost = format!("! {LOST}.");
+    assert_eq!(said[3..5], ["! pole is gone", lost.as_str()]);
 }
 
 #[test]
@@ -200,7 +278,7 @@ fn what_is_written_waits_no_more() {
     assert!(plan.is_same() && count(&plan).is_empty());
     assert_eq!(summary(&plan), "8 outputs, all as they were written");
     // There is nothing else to see: they are not folded.
-    let lines = lines(&plan, false);
+    let lines = lines(&plan, false, &HashSet::new());
     assert_eq!(
         said(&lines)[..2],
         [
@@ -261,7 +339,7 @@ fn what_only_a_stopped_model_places_says_so() {
     plan.left.push(hinge);
     let line =
         "gates/hinge | On demand, and only what is stopped places it: leaf and crate 2.00 m | ";
-    let said = said(&lines(&plan, false));
+    let said = said(&lines(&plan, false, &HashSet::new()));
     assert!(said.contains(&line.to_owned()), "{said:?}");
     let to = |name: &'static str, id: &'static str| Link::To {
         name: name.into(),
@@ -359,7 +437,7 @@ fn what_nobody_asks_for_any_more_is_said() {
     plan.is_index_same = false;
     assert_eq!(summary(&plan), "8 the same, 2 no longer asked for");
     assert!(!plan.is_same());
-    let said = said(&lines(&plan, false));
+    let said = said(&lines(&plan, false, &HashSet::new()));
     let first = "parts/slab#long=12,wide=4 | Leaves the build. Its files in the engine stay | Not \
                  asked for";
     assert_eq!(said[..2], ["No longer asked for 2", first]);
@@ -411,7 +489,7 @@ fn what_places_an_output_and_what_it_places_lead_to_each_other() {
 
     // One that is asked for by itself says what places it too.
     plan.outputs[0].why = Why::Always;
-    let lamp = &lines(&plan, false)[2];
+    let lamp = &lines(&plan, false, &HashSet::new())[2];
     let Line::Output { why, .. } = lamp else {
         panic!("{lamp:?}")
     };

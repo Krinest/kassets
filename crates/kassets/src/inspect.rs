@@ -646,7 +646,7 @@ pub(crate) fn breaks_of(
 ) -> Result<Breaks, Failure> {
     let (with_zones, _) = zones::on(model, changes);
     let looks = Places::of(&with_zones).looks(changes);
-    Breaks::of(model, made_of, &looks, folder).map_err(|error| {
+    Breaks::of(model, made_of, &looks, folder, &|| true).map_err(|error| {
         let what = error.to_string();
         Failure::of_kind(Code::ModelErrors, "too_large", Some(given), what)
     })

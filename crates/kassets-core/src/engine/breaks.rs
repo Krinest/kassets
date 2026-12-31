@@ -81,7 +81,13 @@ impl Break {
             found.and_then(|it| it.pattern)
         };
         let drawn = broken.pieces.iter();
-        let drawn = drawn.map(|piece| piece.shape.surfaces(pattern, budget));
+        let drawn = drawn.map(|piece| match go_on() {
+            true => piece.shape.surfaces(pattern, budget),
+            false => Err(Refusal {
+                what: "it was stopped".to_owned(),
+                over_budget: false,
+            }),
+        });
         let drawn = drawn.collect::<Result<_, _>>()?;
         Ok((broken, drawn))
     }
@@ -345,12 +351,14 @@ pub struct OfPart {
 
 impl Breaks {
     /// Finds them, and breaks nothing. `made_of` holds the shapes, which a run gives when it is asked:
-    /// see [`MadeOf::breakable`]. `looks` is what the parts of this very model look like.
+    /// see [`MadeOf::breakable`]. `looks` is what the parts of this very model look like. `go_on` is asked for
+    /// each part, whose shape is hashed whole: false gives [`EngineError::Stopped`].
     pub fn of(
         model: &Model,
         made_of: &MadeOf,
         looks: &Looks,
         folder: &Folder,
+        go_on: &dyn Fn() -> bool,
     ) -> Result<Self, EngineError> {
         let identities = identities_of(model, made_of)?;
         let mut mirrors = Mirrors::new(model, made_of, folder);
@@ -362,6 +370,9 @@ impl Breaks {
         // The part that is the root of the output of each one.
         let mut roots: Vec<usize> = Vec::with_capacity(model.parts.len());
         for (at, part) in model.parts.iter().enumerate() {
+            if !go_on() {
+                return Err(EngineError::Stopped);
+            }
             let holder = part.parent.filter(|_| !is_occurrence(model, made_of, at));
             let root = holder.map_or(at, |holder| roots[holder]);
             roots.push(root);
@@ -628,6 +639,51 @@ mod tests {
     fn what_is_broken_together_can_be_stopped() {
         let stopped = Together::default().pieces(&cube(0.5), &|| false);
         assert!(matches!(stopped, Err(Unbroken::Stopped)));
+    }
+
+    #[test]
+    fn what_the_pieces_draw_can_be_stopped() {
+        let own = cube(0.5);
+        let asked = std::cell::Cell::new(0_usize);
+        let count = || {
+            asked.set(asked.get() + 1);
+            true
+        };
+        let shape = &own.shape;
+        shape
+            .broken_while(own.size, own.seed, INSIDE, &mut Budget::default(), &count)
+            .unwrap();
+        // The pieces are made, and nothing of them is drawn.
+        let left = std::cell::Cell::new(asked.get());
+        let stopped = Together::default().pieces(&own, &|| {
+            let goes_on = left.get() > 0;
+            left.set(left.get().saturating_sub(1));
+            goes_on
+        });
+        assert!(matches!(stopped, Err(Unbroken::Stopped)));
+    }
+
+    #[test]
+    fn looking_for_what_breaks_can_be_stopped() {
+        let home = tempfile::tempdir().unwrap();
+        let folder = Folder::open(home.path()).unwrap();
+        let model = Model {
+            parts: vec![Part {
+                name: "crate".to_owned(),
+                rank: 1,
+                parent: None,
+                local: Mat4::IDENTITY,
+                world: Mat4::IDENTITY,
+                mesh: None,
+                volume: None,
+            }],
+            ..Model::default()
+        };
+        let looks = Places::of(&model).looks(&Changes::default());
+        let found =
+            |go_on: bool| Breaks::of(&model, &MadeOf::default(), &looks, &folder, &|| go_on);
+        assert_eq!(found(true).unwrap().parts.len(), 1);
+        assert!(matches!(found(false), Err(EngineError::Stopped)));
     }
 
     #[test]

@@ -9,6 +9,7 @@ use std::sync::{Arc, Mutex};
 
 use kassets_core::Sources;
 use kassets_core::changes::{Changes, Places};
+use kassets_core::engine::EngineError;
 use kassets_core::engine::breaks::{Break, Breaks, OfPart, Taken, Together, Unbroken, too_much};
 use kassets_core::matters::Breakable;
 use kassets_core::zones::{self, Worked};
@@ -202,8 +203,9 @@ impl Shared {
             prepared = prepared.with_zones(&zoned);
         }
         let looks = Places::of(&zoned).looks(changes);
-        let all = match Breaks::of(&ready.model, &ready.script.made_of, &looks, folder) {
+        let all = match Breaks::of(&ready.model, &ready.script.made_of, &looks, folder, go_on) {
             Ok(all) => all,
+            Err(EngineError::Stopped) => return None,
             Err(error) => return Some(Err(error.to_string())),
         };
         let gone = {
