@@ -12,9 +12,9 @@ use kassets_core::layout::{Island, Texels};
 use kassets_core::model::{Surface, Transparency};
 use kassets_core::pictures;
 use kassets_core::solids::Detail;
-use kassets_script::{Asked, InPicture, Made, Shared, Shown};
+use kassets_script::{Asked, InPicture, Made, ScriptErrorKind, Shared, Shown};
 
-use common::{Project, png, rgba_png};
+use common::{Project, assert_error, png, rgba_png};
 
 /// A crate of pine that the lines given are laid on, as `box`.
 fn crate_with(lines: &str) -> Project {
@@ -104,7 +104,10 @@ fn a_sign_is_refused_with_a_sentence() {
         &lay("'./missing.png'", "0.2"),
         "the image \"./missing.png\"",
     );
-    refused(&lay("pine", "0.2"), "image");
+    refused(
+        &lay("12", "0.2"),
+        "the image of :sign is a number: the path of an image, or a material is asked for",
+    );
     refused(&lay("'./number.png'", "0"), "width");
     refused(
         "box = box:sign('./number.png', { 0.25, 0, 0.2 }, { 0, 0, 1 }, 0.2)",
@@ -598,4 +601,115 @@ end })";
         let over = painting::signs_over(model, &made.signs, made.picture.unwrap(), &limits);
         assert_eq!(over.len(), painted);
     }
+}
+
+/// The least and the most of some places.
+fn extent(spots: &[Vec2]) -> [Vec2; 2] {
+    let least = spots.iter().copied().reduce(Vec2::min).unwrap();
+    let most = spots.iter().copied().reduce(Vec2::max).unwrap();
+    [least, most]
+}
+
+/// The surfaces of a model that wear the material `name`.
+fn wearing<'a>(made: &'a Made, name: &str) -> Vec<&'a Surface> {
+    let model = &made.reading.model;
+    let surfaces = model.meshes.iter().flat_map(|mesh| &mesh.surfaces);
+    let is_it = |it: &&Surface| {
+        it.material
+            .is_some_and(|at| model.materials[at].name == name)
+    };
+    surfaces.filter(is_it).collect()
+}
+
+/// What changes from one door to the next is in no model: they show one mesh, with the material that the
+/// script names, whose picture the faces of the sign have the whole of.
+#[test]
+fn a_sign_with_its_own_material_keeps_the_model_shared() {
+    let door = "local number = ka.material('number', { roughness = 0.4 })
+return ka.model({ version = 1, make = function()
+	local door = ka.box(1, 2, 0.04)
+	door = door:sign(number, { 0, 0.5, 0.02 }, { 0, 0, 1 }, 0.2, { height = 0.1 })
+	return ka.part('door', { door })
+end })";
+    let yard = "local door = require('./door.kasset')
+return ka.model({ version = 1, make = function()
+	return ka.part('yard', {
+		door:make({}):named('west'),
+		door:make({}):move(2, 0, 0):named('east'),
+	})
+end })";
+    let project = Project::new(&[("yard.kasset", yard), ("door.kasset", door)]);
+    let made = project.model("yard.kasset");
+    let made = made.unwrap_or_else(|error| panic!("{error}"));
+    let model = &made.reading.model;
+    let shown: Vec<_> = model.parts.iter().filter_map(|part| part.mesh).collect();
+    assert_eq!(shown, [0, 0]);
+    // It lays no image, and is the material of the script, as it is said.
+    assert!(made.signs.is_empty());
+    assert_eq!(model.materials.len(), 1, "{:?}", model.materials);
+    assert_eq!(model.materials[0].key(), "number");
+    assert_eq!(model.materials[0].roughness, 0.4);
+    let signs = wearing(&made, "number");
+    assert_eq!(signs.len(), 1);
+    let [image, metres] = &signs[0].uv_sets[..] else {
+        panic!("{} sets", signs[0].uv_sets.len());
+    };
+    let [least, most] = extent(image);
+    assert!(least.abs_diff_eq(Vec2::ZERO, 1e-4), "{least}");
+    assert!(most.abs_diff_eq(Vec2::ONE, 1e-4), "{most}");
+    let [least, most] = extent(metres);
+    let size = most - least;
+    assert!(size.abs_diff_eq(Vec2::new(0.2, 0.1), 1e-4), "{size}");
+}
+
+/// The rest of the shape may wear the material of its sign: it is there in metres, by the pattern.
+#[test]
+fn a_material_on_a_sign_and_beside_it_is_laid_both_ways() {
+    let project = crate_with(
+        "local plate = ka.material('plate', { texture = { color = './number.png' }, pattern = 0.5 })
+	box = box:paint(plate):sign(plate, { 0, 0, 0.2 }, { 0, 0, 1 }, 0.2, { height = 0.1 })",
+    );
+    let made = project.model("main.kasset");
+    let made = made.unwrap_or_else(|error| panic!("{error}"));
+    let model = &made.reading.model;
+    assert_eq!(model.materials.len(), 1, "{:?}", model.materials);
+    let map = model.materials[0].base_color_map.as_ref().unwrap();
+    let mut seen = [false; 2];
+    for surface in wearing(&made, "plate") {
+        for set in &surface.uv_sets {
+            assert_eq!(set.len(), surface.positions.len());
+        }
+        let on_picture = surface.uv_sets[map.uv_set].iter();
+        let on_picture = on_picture.map(|spot| map.uv_transform.transform_point2(*spot));
+        let [least, most] = extent(&on_picture.collect::<Vec<_>>());
+        let is_sign = surface.uv_sets.len() > 1;
+        seen[usize::from(is_sign)] = true;
+        if is_sign {
+            assert!(least.abs_diff_eq(Vec2::ZERO, 1e-4), "{least}");
+            assert!(most.abs_diff_eq(Vec2::ONE, 1e-4), "{most}");
+        } else {
+            // The front alone is 0.6 m wide, and the pattern 0.5 m.
+            assert!(most.x - least.x > 1.1, "{least} {most}");
+        }
+    }
+    assert_eq!(seen, [true, true]);
+}
+
+#[test]
+fn a_sign_with_a_material_and_no_height_is_refused() {
+    let lay = |shown: &str, options: &str| {
+        let line = format!("box = box:sign({shown}, {{ 0, 0, 0.2 }}, {{ 0, 0, 1 }}, 0.2{options})");
+        match crate_with(&line).model("main.kasset") {
+            Ok(_) => panic!("laid: {line}"),
+            Err(error) => error,
+        }
+    };
+    let failed = ScriptErrorKind::Failed;
+    let what = ":sign: a material has no image to read the height from";
+    assert_error(&lay("pine", ""), failed, Some(4), what);
+    assert_error(&lay("pine", ", { turn = 15 }"), failed, Some(4), what);
+    // An image has its own: another one would stretch it.
+    let what = ":sign: the height is that of the image";
+    let error = lay("'./number.png'", ", { height = 0.1 }");
+    assert_error(&error, failed, Some(4), what);
 }

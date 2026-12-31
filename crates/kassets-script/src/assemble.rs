@@ -20,7 +20,7 @@ use crate::check::Bench;
 use crate::error::{Said, ScriptErrorKind};
 use crate::lines::{Lead, Shaped};
 use crate::things::{
-    Carried, Content, FileModel, Grafted, Held, Image, Look, Noted, Part, Placed, Shape,
+    Carried, Content, FileModel, Grafted, Held, Image, Look, Noted, Part, Placed, Shape, Sign,
 };
 use crate::words::quoted;
 
@@ -446,7 +446,8 @@ impl Assembly<'_> {
     /// Those of the shapes of a part, one for each material.
     fn surfaces(&mut self, content: &Content, mirrored: bool) -> Result<Vec<Surface>, Said> {
         let mut surfaces: Vec<Surface> = Vec::new();
-        let mut by_material: HashMap<Option<usize>, usize> = HashMap::new();
+        // The faces of a sign have a set of coordinates more than others that its material is on.
+        let mut by_material: HashMap<(Option<usize>, usize), usize> = HashMap::new();
         for thing in &content.things {
             let Held::Shape(shape) = thing else {
                 continue;
@@ -472,12 +473,16 @@ impl Assembly<'_> {
                     ..said
                 }
             })?;
-            for (mark, surface) in made {
+            for (mark, mut surface) in made {
                 let material = self.material_of(shape, mark);
-                match by_material.get(&material) {
+                if let Some(Sign::Material(look)) = sign_on(shape, mark) {
+                    cover(&mut surface, look);
+                }
+                let key = (material, surface.uv_sets.len());
+                match by_material.get(&key) {
                     Some(&at) => join(&mut surfaces[at], surface),
                     None => {
-                        by_material.insert(material, surfaces.len());
+                        by_material.insert(key, surfaces.len());
                         surfaces.push(Surface {
                             material,
                             ..surface
@@ -643,8 +648,13 @@ impl Assembly<'_> {
     /// That of the faces of a mark of a shape: of a sign, of a cut, or of the shape.
     fn material_of(&mut self, shape: &Shape, mark: u32) -> Option<usize> {
         let under = look_of(shape, shape.solid.under(mark));
-        match sign_of(mark).and_then(|sign| shape.signs.get(sign)) {
-            Some(image) => Some(self.sign(image, under)),
+        match sign_on(shape, mark) {
+            Some(Sign::Image(image)) => Some(self.sign(image, under)),
+            Some(Sign::Material(look)) => {
+                let index = self.material(look);
+                self.model.materials[index].is_apart = true;
+                Some(index)
+            }
             None => under.map(|look| self.material(look)),
         }
     }
@@ -682,6 +692,7 @@ impl Assembly<'_> {
             transmission: 0.0,
             emissive: Vec3::ZERO,
             emissive_map: None,
+            is_apart: false,
             ..under
         };
         let index = self.model.materials.len();
@@ -814,6 +825,23 @@ fn look_of(shape: &Shape, mark: u32) -> Option<&Look> {
         .checked_sub(1)
         .and_then(|at| shape.insides.get(at as usize));
     inside.map(|look| &**look).or(shape.paint.as_deref())
+}
+
+/// What the sign of a mark shows. None for the faces that are of no sign.
+fn sign_on(shape: &Shape, mark: u32) -> Option<&Sign> {
+    sign_of(mark).and_then(|sign| shape.signs.get(sign))
+}
+
+/// Lays the whole of the picture of a material on the faces of its sign: from 0 to 1 in the first set of
+/// coordinates, the one that an engine reads, before their metres. The material is that of the script
+/// wherever it is worn: the pattern that its pictures have in metres is taken off here.
+fn cover(surface: &mut Surface, look: &Look) {
+    surface.uv_sets.swap(0, 1);
+    if !look.said.textures.is_empty() {
+        for spot in &mut surface.uv_sets[0] {
+            *spot *= pattern_of(look) as f32;
+        }
+    }
 }
 
 /// How long the pictures of a material are, in metres.
