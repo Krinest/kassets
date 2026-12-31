@@ -310,7 +310,7 @@ fn line_of(at: usize, source: &Source, cx: &App) -> impl IntoElement + use<> {
     let colors = palette(cx);
     let times = match source.times {
         1 => "once".to_owned(),
-        times => format!("{} times", grouped(times.into())),
+        times => format!("{} times", grouped(times as u64)),
     };
     let (once, in_all) = (grouped(source.once as u64), grouped(source.in_all as u64));
     let triangles = match (&source.given_by, source.times) {
