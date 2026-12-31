@@ -764,7 +764,7 @@ fn a_variant_that_is_kept_over_has_its_own_pieces_still(cx: &mut TestAppContext)
     bench.wears(None);
     bench.rests();
     bench.click_row(0);
-    bench.drags("high", &[0.3]);
+    bench.drags("high", &[0.45]);
     bench.choose_named("lamp_3");
     bench.drags_the_piece(&[0.7]);
     let on_model = bench.tried();

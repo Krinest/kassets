@@ -340,6 +340,11 @@ impl Library {
             return;
         }
         let view = self.view.read(cx);
+        // The one that is still in the picture may be of the text of before: its parts are not known to
+        // be in the new one.
+        if view.is_another_coming() {
+            return;
+        }
         let Some(shown) = view.shown() else { return };
         let is_made = is_script(Path::new(&*shown.file));
         let waiting = view.trials.waiting();
