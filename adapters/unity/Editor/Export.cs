@@ -65,7 +65,7 @@ namespace Kassets
         }
 
         // Unity -batchmode -nographics -projectPath <project> -executeMethod Kassets.Export.CheckFromCommandLine
-        // The code is that of Findings, 2 for an error.
+        // The code is that of Findings, 1 too when the export would ask, 2 for an error.
         public static void CheckFromCommandLine()
         {
             var code = 2;
@@ -73,7 +73,8 @@ namespace Kassets
             {
                 var found = Check(Settings.instance.Folders);
                 Tell(found);
-                code = found.Code;
+                // The export of the command line asks nobody.
+                code = found.Asked.Count > 0 && !Yes ? 1 : found.Code;
             }
             catch (Exception e)
             {
@@ -87,7 +88,7 @@ namespace Kassets
             if (found.Stops.Count > 0) Debug.LogError(Trial + ": " + Stopped(found));
             else if (found.Code == 0) Debug.Log(Trial + ": the check has nothing to say.");
             if (found.Said.Count > 0) Debug.LogWarning(Trial + ": " + Lines("said, and the export goes on:", found.Said));
-            if (found.Asked.Count > 0) Debug.LogWarning(Trial + ": " + Lines("the export asks first:", found.Asked));
+            if (found.Asked.Count > 0) Debug.LogWarning(Trial + ": " + Lines("the export asks first, and without a window it stops, unless " + YesOption + " is given:", found.Asked));
         }
 
         static string Lines(string head, List<string> lines) => head + "\n" + string.Join("\n", lines.Select(line => "- " + line));
@@ -151,8 +152,13 @@ namespace Kassets
         // compared with what it read.
         static void Refresh() => AssetDatabase.Refresh(ImportAssetOptions.ForceSynchronousImport);
 
+        // Given to Unity on its command line, it says yes to what the export asks.
+        const string YesOption = "-kassetsYes";
+
+        static bool Yes => Environment.GetCommandLineArgs().Contains(YesOption);
+
         // With a window, a dialog; without one, nobody answers.
-        static bool Ask(string question) => !Application.isBatchMode && EditorUtility.DisplayDialog(Trial, question, "Export", "Cancel");
+        static bool Ask(string question) => Yes || !Application.isBatchMode && EditorUtility.DisplayDialog(Trial, question, "Export", "Cancel");
 
         // Unity -batchmode -nographics -projectPath <project> -executeMethod Kassets.Export.FromCommandLine
         // The code is 0 when all went well.
@@ -195,7 +201,7 @@ namespace Kassets
                 var question = Lines("what the project added does not follow these pieces:", found.Asked);
                 if (!(ask ?? Ask)(question))
                     throw new Build.Error("nothing was written, since " + question + "\n" + (Application.isBatchMode
-                        ? "Without a window, nobody is asked: export once from the editor, which asks." : "Export again to say yes."));
+                        ? "Without a window, nobody is asked: look at it, then export again with " + YesOption + ", or from the editor, which asks." : "Export again to say yes."));
             }
             Protection.Open++;
             try

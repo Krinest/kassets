@@ -88,7 +88,8 @@ namespace Kassets
         // A piece of a base, by its object in the asset.
         sealed class Piece
         {
-            public string Base, Path;
+            // The last step of its identity, as a script writes it.
+            public string Base, Path, Id;
             public GameObject Object;
             // What goes of it, or changes, when it is not the object with all it holds: the components that draw a
             // part, a collider, or a mesh of a model, which has no object. Named so.
@@ -98,8 +99,10 @@ namespace Kassets
             // Again when the build still has it, and makes it another: what the project says of it is lost then,
             // that something of it was taken away too.
             public bool Goes, Again;
-            // Its place in what holds it changes; its shape goes elsewhere in the piece, or has another size.
-            public bool Moves, Shifts;
+            // What changes of its place in what holds it, as a variant names it.
+            public HashSet<string> Moves = new HashSet<string>();
+            // Its shape goes elsewhere in the piece, or has another size.
+            public bool Shifts;
             // Of a part that has other materials now: the properties of its renderer that change, as a variant names them.
             public HashSet<string> Materials;
         }
@@ -126,7 +129,7 @@ namespace Kassets
                     // What an output that stops the export places cannot be read: the other pieces are looked at.
                     if (node?.Output != null && broken.Contains(node.Output)) continue;
                     var isRoot = pair.Key.Length == 0;
-                    var piece = new Piece { Base = path, Path = isRoot ? asset.name : NamePath(pair.Value.transform, asset.transform), Object = pair.Value, Goes = true, Again = node != null };
+                    var piece = new Piece { Base = path, Path = isRoot ? asset.name : NamePath(pair.Value.transform, asset.transform), Id = pair.Key.Split('/').Last(), Object = pair.Value, Goes = true, Again = node != null };
                     var placed = Outer(pair.Value, asset) == pair.Value ? AssetDatabase.AssetPathToGUID(AssetDatabase.GetAssetPath(PrefabUtility.GetCorrespondingObjectFromSource(pair.Value))) : null;
                     if (!isRoot && (node == null || (node.Kind == "occurrence") != (placed != null))) pieces.Add(piece);
                     // A variant that cannot be read, since its base was lost, is read again once the base is made.
@@ -138,9 +141,9 @@ namespace Kassets
                     }
                     else
                     {
-                        var moves = !isRoot && Moves(pair.Value.transform, node);
+                        var moves = isRoot ? new HashSet<string>() : Moves(pair.Value.transform, node);
                         var shifts = Shifts(pair.Value, node);
-                        if (moves || shifts) pieces.Add(new Piece { Base = path, Path = piece.Path, Object = pair.Value, Moves = moves, Shifts = shifts });
+                        if (moves.Count > 0 || shifts) pieces.Add(new Piece { Base = path, Path = piece.Path, Object = pair.Value, Moves = moves, Shifts = shifts });
                         // A part that has no mesh any more loses the components that drew it, and only those.
                         var drawing = new Component[] { pair.Value.GetComponent<MeshFilter>(), pair.Value.GetComponent<MeshRenderer>() }.Where(c => c != null).ToArray();
                         if (node.Kind != "occurrence" && node.MeshNode == null && drawing.Length > 0)
@@ -169,7 +172,7 @@ namespace Kassets
                         if (Shaped(node) && !pair.Value.GetComponents<Collider>().Any(c => Collides(node, c))) Doubled(found, path, pair.Value, node);
                     }
                 }
-                if (model != null && output.Model != null) Colliders(found, path, objects, model);
+                if (model != null && output.Model != null) Colliders(found, path, objects.Where(p => nodes.TryGetValue(p.Key, out var n) && (n.Bounds == null || Shifts(p.Value, n))).Select(p => p.Value), model);
             }
             Lost(found);
             if (pieces.Count == 0) return;
@@ -177,15 +180,16 @@ namespace Kassets
             var hits = Search(pieces).OrderBy(h => h.File, StringComparer.Ordinal).ThenBy(h => h.Piece.Told, StringComparer.Ordinal).ToList();
             foreach (var hit in hits.Where(h => h.Piece.Goes))
                 found.Stops.Add(hit.File + ": " + hit.What + " " + hit.Piece.Told + ", which the build takes away from " + hit.Piece.Base
-                    + ". Take that away there, or keep the piece in the script, then export again");
+                    + ". Take that away there, or " + Kept(hit.Piece) + ", then export again");
             // What is under a piece follows its place, and nothing makes it follow a shape that goes elsewhere in it.
             foreach (var group in hits.Where(h => h.Piece.Shifts && h.What == AddedOn).GroupBy(h => (h.File, h.Piece)))
                 found.Said.Add(group.Key.File + ": " + Under(group.Key.File, group.Key.Piece.Object) + " added by hand under " + group.Key.Piece.Path
                     + ", and the script moves or resizes the shape of " + group.Key.Piece.Path + " in " + group.Key.Piece.Base + ": what was added stays where it is. Look at it");
-            var places = hits.Where(h => h.Piece.Moves && h.Property != null && h.Property.StartsWith("m_Local", StringComparison.Ordinal) && !h.Property.StartsWith("m_LocalEulerAnglesHint", StringComparison.Ordinal));
+            // Unity keeps each number of a place by itself: one that the script does not change hides nothing.
+            var places = hits.Where(h => h.Property != null && h.Piece.Moves.Contains(h.Property));
             foreach (var group in places.GroupBy(h => (h.File, h.Piece)))
                 found.Said.Add(group.Key.File + ": " + group.Key.Piece.Path + " has a place of its own there (" + string.Join(", ", group.Select(h => h.Property).Distinct())
-                    + "), and the script moves it in " + group.Key.Piece.Base + ": that move is not seen there. Look at it");
+                    + "), which the script changes in " + group.Key.Piece.Base + ": that change is not seen there. Look at it");
             var sizes = hits.Where(h => !h.Piece.Goes && h.Piece.Only != null && h.Property != null
                 && (h.Property.StartsWith("m_Size", StringComparison.Ordinal) || h.Property.StartsWith("m_Center", StringComparison.Ordinal)));
             foreach (var group in sizes.GroupBy(h => (h.File, h.Piece)))
@@ -196,6 +200,12 @@ namespace Kassets
                 found.Said.Add(group.Key.File + ": " + group.Key.Piece.Told + " has materials of its own there (" + string.Join(", ", group.Select(h => h.Property).Distinct())
                     + "), and the script changes the list of its materials in " + group.Key.Piece.Base + ": Unity keeps them by their rank, which may be another surface now, or none. Look at it, and put each on its surface again");
         }
+
+        // What keeps in the script a piece that goes, which a new name is enough to lose.
+        static string Kept(Piece piece) =>
+            piece.Object == null ? "give it back its name in the script"
+            : piece.Only == null && !piece.Again ? "keep the piece in the script: when it only has another name, give it the identity it had, id = \"" + piece.Id + "\""
+            : "keep it in the script";
 
         // What changes in the list of the materials of a renderer, as Unity names it in what a variant changes.
         static HashSet<string> Changed(Material[] before, List<string> after)
@@ -241,9 +251,20 @@ namespace Kassets
         }
 
         // Unity rounds what it is given: a place is the same within that.
-        static bool Moves(Transform t, Node node) =>
-            (t.localPosition - PositionOf(node)).sqrMagnitude > 1e-10f || Quaternion.Angle(t.localRotation, RotationOf(node).normalized) > 1e-3f
-            || (t.localScale - ScaleOf(node)).sqrMagnitude > 1e-10f;
+        static HashSet<string> Moves(Transform t, Node node)
+        {
+            var moves = new HashSet<string>();
+            var (moved, scaled) = (t.localPosition - PositionOf(node), t.localScale - ScaleOf(node));
+            for (var i = 0; i < 3; i++)
+            {
+                if (Mathf.Abs(moved[i]) > 1e-5f) moves.Add("m_LocalPosition." + "xyz"[i]);
+                if (Mathf.Abs(scaled[i]) > 1e-5f) moves.Add("m_LocalScale." + "xyz"[i]);
+            }
+            // The four numbers of a turn are one.
+            if (Quaternion.Angle(t.localRotation, RotationOf(node).normalized) > 1e-3f)
+                foreach (var axis in "xyzw") moves.Add("m_LocalRotation." + axis);
+            return moves;
+        }
 
         // A shape that is elsewhere in its part, or of another size, by a millimetre: X goes the other way in Unity.
         static bool Shifts(GameObject part, Node node)
@@ -312,13 +333,14 @@ namespace Kassets
                         + (node.Box != null ? nameof(BoxCollider) : nameof(MeshCollider)) + " of its shape: it has both. Take away the one that is too much");
         }
 
-        // A collider added on the variant keeps its size when the model changes. Only the variant is looked at.
+        // A collider added on the variant keeps its size when the shape of its piece changes. Only the variant is
+        // looked at, and every piece of a model that changes when the build does not say the box of its shape.
         // A MeshCollider of a mesh of the model follows it, and what refers to a mesh that goes stops.
-        void Colliders(Export.Findings found, string path, Dictionary<string, GameObject> objects, string model)
+        void Colliders(Export.Findings found, string path, IEnumerable<GameObject> objects, string model)
         {
             var variantPath = AssetDatabase.GUIDToAssetPath(records[path].Variant);
             var variant = AssetDatabase.LoadAssetAtPath<GameObject>(variantPath);
-            var drawn = new HashSet<GameObject>(objects.Values.Where(o => o.GetComponent<MeshFilter>() != null));
+            var drawn = new HashSet<GameObject>(objects.Where(o => o.GetComponent<MeshFilter>() != null));
             foreach (var collider in variant.GetComponentsInChildren<Collider>(true).Where(PrefabUtility.IsAddedComponentOverride))
                 if (!(collider is MeshCollider m && m.sharedMesh != null && AssetDatabase.GetAssetPath(m.sharedMesh) == model)
                     && drawn.Contains(PrefabUtility.GetCorrespondingObjectFromSource(collider.gameObject)))

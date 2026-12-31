@@ -1408,6 +1408,36 @@ namespace Kassets.Tests
         }
 
         [Test]
+        public void a_place_changed_on_another_axis_hides_nothing()
+        {
+            Export.Run(folders);
+            // Unity keeps the height alone: the script moves the head aside, and it is seen there.
+            OnVariant("lamp", v => v.transform.Find("head").localPosition = new Vector3(0, 4, 0));
+            Edit("outputs/lamp.json", t => t.Replace("\"position\": [0, 3.1, 0]", "\"position\": [0.5, 3.1, 0]"));
+
+            Assert.That(Export.Check(folders).Said, Is.Empty);
+
+            Export.Run(folders);
+            Assert.That(Load(Variant("lamp")).transform.Find("head").localPosition, Is.EqualTo(new Vector3(-0.5f, 4, 0)));
+        }
+
+        [Test]
+        public void a_collider_of_a_shape_that_stays_is_not_said()
+        {
+            Made();
+            Export.Run(folders);
+            OnVariant("lamp", v => { v.transform.Find("post").gameObject.AddComponent<BoxCollider>(); v.transform.Find("head").gameObject.AddComponent<BoxCollider>(); });
+            // Another model, where the shape of the post alone is elsewhere.
+            File.Copy(Path.Combine(build, "models/yard.fbx"), Path.Combine(build, "models/parts.lamp.fbx"), true);
+            Edit("outputs/parts.lamp.json", t => Regex.Replace(t, "(\"node\":\"lamp/post\".*\"bounds\":\\[)[^,]+,", "$1-0.5,"));
+
+            var said = Export.Check(folders).Said;
+
+            Assert.That(said.Count(s => s.Contains("BoxCollider")), Is.EqualTo(1), string.Join("\n", said));
+            Assert.That(said, Has.Some.Contain("post has a BoxCollider"));
+        }
+
+        [Test]
         public void what_is_added_under_a_shape_that_moves_is_said()
         {
             Made();
