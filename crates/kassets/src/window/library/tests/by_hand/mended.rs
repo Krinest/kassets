@@ -208,12 +208,16 @@ fn a_piece_repeated_twice_goes_on_from_the_last(cx: &mut TestAppContext) {
     bench.rests();
     bench.press("r");
     let text = unsaved(&bench, &folder).unwrap();
-    let turned: Vec<String> = places(&text)
-        .into_iter()
-        .filter(|(.., turn)| *turn != 0.0)
-        .map(|(name, ..)| name)
-        .collect();
-    assert_eq!(turned, ["crate_4"], "{text}");
+    // A piece that is only turned is where its script puts it: its text has no place.
+    let turn = |does: &Does| match does {
+        Does::Moves(moved) => moved.turn,
+        Does::Adds(added) => added.turn,
+        Does::TakesAway => 0.0,
+    };
+    let read = read(&text).unwrap();
+    let turned = read.pieces.iter().filter(|piece| turn(&piece.does) != 0.0);
+    let turned: Vec<&str> = turned.map(|piece| piece.key.as_str()).collect();
+    assert_eq!(turned, ["yard/crate_4"], "{text}");
 }
 
 #[gpui_kit::test]
