@@ -501,7 +501,7 @@ impl ModelView {
         self.breaking.has_piece = false;
         self.breaking.clicked = there;
         if self.part_chosen() == Some(piece.part) {
-            self.choose_piece(piece.part, number, cx);
+            self.choose_shard(piece.part, number, cx);
         }
     }
 
@@ -511,7 +511,7 @@ impl ModelView {
             .is_some_and(|(prepared, _)| prepared.id == id)
     }
 
-    fn choose_piece(&mut self, part: usize, number: u32, cx: &mut Context<Self>) {
+    fn choose_shard(&mut self, part: usize, number: u32, cx: &mut Context<Self>) {
         let made = self.pieces_framed().and_then(|(prepared, _)| {
             let told = self.breaking.work.as_ref()?.0.told();
             let at = *told.parts.get(part)?.as_ref()?.as_ref().ok()?;
@@ -550,7 +550,7 @@ impl ModelView {
             (None, true) => 0,
             (None, false) => last,
         };
-        self.choose_piece(part, to, cx);
+        self.choose_shard(part, to, cx);
     }
 
     /// Lets go of the piece once it is not one of those that are looked at, or its part is not chosen any
@@ -1334,12 +1334,12 @@ impl ModelView {
         });
         let there = lines.iter().take(MOST_LINES).enumerate();
         let there: Vec<AnyElement> = there
-            .map(|(at, line)| self.line_of(key, at, line, cx))
+            .map(|(at, line)| self.answer_line(key, at, line, cx))
             .collect();
         div().flex().flex_col().children(there).children(rest)
     }
 
-    fn line_of(
+    fn answer_line(
         &self,
         key: &'static str,
         at: usize,
