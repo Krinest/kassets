@@ -93,9 +93,14 @@ impl Yard {
     #[track_caller]
     fn take(&self, foot: Vec3) -> Slide {
         let trees = Arc::new(Trees::new(Arc::new(self.model.clone())));
-        let said: (&[Piece], &Puts) = (&[], &Puts::default());
+        let said: (&[Piece], &Worlds) = (&[], &as_made(&trees));
         Slide::new(trees, &self.placer(), said, CRATE, to(foot), None).expect("a piece")
     }
+}
+
+/// Where all is as the model was made.
+pub(crate) fn as_made(trees: &Trees) -> Worlds {
+    trees.worlds(&Puts::default()).unwrap()
 }
 
 pub(crate) fn at(at: [f64; 3]) -> Place {
@@ -218,7 +223,7 @@ fn a_pile_is_dragged_over_where_it_was() {
     yard.put("high", Some(0), at([0.0, 1.0, 0.0]), Some([1.0; 3]));
     let trees = Arc::new(Trees::new(Arc::new(yard.model.clone())));
     let placer = yard.placer();
-    let said: (&[Piece], &Puts) = (&[], &Puts::default());
+    let said: (&[Piece], &Worlds) = (&[], &as_made(&trees));
     let load = Load::new(&trees, &placer, said, CRATE).expect("a piece");
     assert_eq!(load.keys().collect::<Vec<_>>(), ["yard/high"]);
     let line = to(Vec3::ZERO);
@@ -301,7 +306,7 @@ fn a_piece_in_a_group_goes_where_the_pointer_is() {
         let placer = yard.placer();
         // Taken anywhere: the line passes beside it.
         let line = (EYE, was + Vec3::X - EYE);
-        let said: (&[Piece], &Puts) = (&[], &Puts::default());
+        let said: (&[Piece], &Worlds) = (&[], &as_made(&trees));
         let mut slide = Slide::new(trees, &placer, said, key, line, None).unwrap();
         let by = Vec3::new(-1.5, 0.0, 0.75);
         // On the ground, a way of the pointer there is one of the piece.
@@ -375,6 +380,57 @@ fn of_two_that_are_as_near_the_first_is_under_a_line() {
     assert_eq!(under.first(line, |part| part > crate_), Some(crate_ + 1));
 }
 
+#[test]
+fn the_piece_under_the_pointer_is_found_by_the_tree() {
+    let mut yard = Yard::new();
+    let count = 400;
+    let place = |rank: usize| [(rank % 20) as f64 * 2.0, 0.0, (rank / 20) as f64 * -2.0];
+    let pieces: Vec<usize> = (0..count)
+        .map(|rank| {
+            let name = format!("crate_{rank}");
+            yard.put(&name, Some(0), at(place(rank)), Some([1.0; 3]))
+        })
+        .collect();
+    let trees = Arc::new(Trees::new(Arc::new(yard.model.clone())));
+    let over = |x: f32, z: f32| (Vec3::new(x, 5.0, z), Vec3::NEG_Y);
+    let as_made = Under::new(trees.clone(), Arc::default());
+    assert!(as_made.moved.parts.is_empty());
+    let mut most = 0;
+    for (rank, piece) in pieces.iter().enumerate() {
+        let [x, _, z] = place(rank).map(|it| it as f32);
+        let found = as_made.nearest(over(x + 0.1, z + 0.2), |_| true);
+        assert_eq!(found.met, Some(*piece));
+        most = most.max(found.looks);
+    }
+    assert!((1..count / 2).contains(&most), "{most} looks");
+
+    // Only what a hand moved is looked at apart: it is where it is now, and not where it was.
+    let there = Mat4::from_translation(Vec3::new(-5.0, 0.0, 3.0));
+    let put = |part: usize| super::super::standing::Put {
+        part,
+        local: there,
+        world: there,
+    };
+    let puts = Puts {
+        moved: vec![put(pieces[0]), put(pieces[1])],
+        gone: vec![pieces[1], pieces[2]],
+    };
+    let under = Under::new(trees, Arc::new(puts));
+    let moved = under.moved.parts.iter().map(|(part, _)| *part);
+    assert_eq!(moved.collect::<Vec<_>>(), [pieces[0]]);
+    assert_eq!(under.first(over(-4.9, 3.1), |_| true), Some(pieces[0]));
+    for rank in [0, 1, 2] {
+        let [x, _, z] = place(rank).map(|it| it as f32);
+        let found = under.first(over(x + 0.1, z + 0.2), |_| true);
+        assert!(found.is_none_or(|part| !pieces.contains(&part)));
+    }
+    let [x, _, z] = place(3).map(|it| it as f32);
+    assert_eq!(
+        under.first(over(x + 0.1, z + 0.2), |_| true),
+        Some(pieces[3])
+    );
+}
+
 /// The work is counted, not timed: the machine of the tests is slow and shared.
 #[test]
 fn a_large_model_is_not_looked_at_whole() {
@@ -427,7 +483,7 @@ fn a_piece_that_leads_the_pile_that_it_is_on_keeps_its_height() {
     yard.put("crate", Some(0), at([0.0, 1.0, 0.0]), Some([1.0; 3]));
     let trees = Arc::new(Trees::new(Arc::new(yard.model.clone())));
     let placer = yard.placer();
-    let said: (&[Piece], &Puts) = (&[], &Puts::default());
+    let said: (&[Piece], &Worlds) = (&[], &as_made(&trees));
     let taken = Taken {
         key: CRATE,
         others: &["yard/low".to_owned()],

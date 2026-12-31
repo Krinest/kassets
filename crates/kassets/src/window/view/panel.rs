@@ -5,9 +5,7 @@
 //! It is there from the start, and closing it is a choice that the window keeps. A part that is chosen
 //! brings it all the same, for as long as one is.
 
-use std::collections::HashSet;
 use std::mem;
-use std::rc::Rc;
 use std::sync::Arc;
 
 use gpui_design_system::motion::{HOVER, PANEL};
@@ -33,7 +31,7 @@ use super::sections::{Drawn, Section};
 use super::{ModelView, moment};
 use crate::window::card::Ready;
 use crate::window::choice::How;
-use crate::window::parts::{Part, Said, Twins, WHOLE};
+use crate::window::parts::{Part, Row, Said, Twins, WHOLE};
 use crate::window::variants::NOT_KEPT;
 
 /// With the parts. The script takes more.
@@ -626,9 +624,7 @@ impl ModelView {
             self.panel.said = self.parts.said().unwrap_or_else(|| self.parts.whole());
         }
         self.hold_values();
-        let on = self.parts.on();
-        let row = on.and_then(|on| self.parts.rows().iter().position(|part| *part == on));
-        self.panel.keep_in_sight(row);
+        self.panel.keep_in_sight(self.parts.rows().on);
         // It takes the place of all that is between the head and the foot, which goes on behind it
         // until it is whole.
         let (covered, page) = self.texture_page(window, cx);
@@ -683,7 +679,7 @@ impl ModelView {
         let room = height - HEAD - FOOT;
         match self.panel.said.of.is_some() {
             true => {
-                let rows = self.parts.rows().len() as f32 * ROW + 12.0;
+                let rows = self.parts.rows().all.len() as f32 * ROW + 12.0;
                 rows.min((room * LIST_SHARE).max(LIST_LEAST))
             }
             false => {
@@ -808,38 +804,15 @@ impl ModelView {
 
     /// The tree of the parts, or those that are found, without what holds them.
     fn parts_list(&self, cx: &mut Context<Self>) -> KeyList {
-        let is_found = self.parts.found().is_some();
         let tree = self.parts.tree().clone();
-        let node = |part: usize| {
-            let level = tree.get(part).map_or(1, |it| it.level);
-            match self.parts.unfolded(part) {
-                Some(is_unfolded) => TreeNode::branch(level, is_unfolded),
-                None => TreeNode::leaf(level),
-            }
-        };
-        let rows = self.parts.rows().into_iter();
         // The rows that leave are drawn by what was given before: all of it is in these.
-        let rows: Rc<[(usize, TreeNode)]> = rows.map(|part| (part, node(part))).collect();
-        let chosen: Rc<HashSet<usize>> = Rc::new(self.parts.chosen().iter().copied().collect());
+        let rows = self.parts.rows().clone();
+        let (is_found, on) = (rows.is_found, rows.on);
         let hidden = self.trials.hidden();
-        let away = self.rows_away();
+        let is_away = self.rows_away();
         let unkept = self.trials.unkept();
-        // What holds a changed part says so once the part is not seen under it.
-        let holding = rows.iter().map(|(part, _)| *part).filter(|part| {
-            let is_under = is_found || self.parts.unfolded(*part) == Some(false);
-            is_under && unkept.holding.contains(part)
-        });
-        let holding: HashSet<usize> = holding.collect();
-        // What holds one that is wrong says so in the same way.
         let (signs, holds) = self.knowing.signs();
-        let seeks = rows.iter().map(|(part, _)| *part).filter(|part| {
-            let is_under = is_found || self.parts.unfolded(*part) == Some(false);
-            is_under && holds.contains(part)
-        });
-        let seeks: HashSet<usize> = seeks.collect();
         let faint = palette(cx).faint;
-        let on = self.parts.on();
-        let on = on.and_then(|on| rows.iter().position(|(part, _)| *part == on));
 
         let (view, there) = (cx.weak_entity(), rows.clone());
         let on_choose = move |at: usize, held: Modifiers, _: &mut Window, cx: &mut App| {
@@ -847,13 +820,17 @@ impl ModelView {
             if !held.control {
                 // It is what is drawn: it is there.
                 let _ = view.update(cx, |view, cx| {
-                    view.choose_part(there[at].0, How::held(held), cx);
+                    view.choose_part(there.all[at].part, How::held(held), cx);
                 });
             }
         };
         let (view, there) = (cx.weak_entity(), rows.clone());
         let row = move |at: usize, window: &mut Window, cx: &mut App| {
-            let (part, _) = there[at];
+            let listed = there.all[at];
+            let part = listed.part;
+            // What holds a changed part says so once the part is not seen under it, and so does what holds
+            // one that is wrong.
+            let is_shut = there.is_shut(listed);
             let shown = tree.get(part);
             let name = shown.map(Part::read);
             let has_label = shown.is_some_and(|it| it.label.is_some());
@@ -871,8 +848,8 @@ impl ModelView {
             };
             let mut row = TreeRow::new(("part", part), name)
                 .cut_middle()
-                .selected(chosen.contains(&part))
-                .faint(is_hidden || away.contains(&part))
+                .selected(there.chosen.contains(&part))
+                .faint(is_hidden || is_away(part))
                 .on_click({
                     let view = view.clone();
                     move |event, _, cx| {
@@ -888,7 +865,8 @@ impl ModelView {
                 row = row.rename(field);
             }
             let is_changed = unkept.rows.contains(&part);
-            let dot = dot(part, is_changed, holding.contains(&part), window, cx);
+            let is_holding = is_shut && unkept.holding.contains(&part);
+            let dot = dot(part, is_changed, is_holding, window, cx);
             let of = of.map(|of| {
                 div()
                     .max_w(px(most))
@@ -900,7 +878,8 @@ impl ModelView {
                     .child(of)
             });
             let is_wrong = signs.get(&part).copied();
-            let sign = sign(part, is_wrong, seeks.contains(&part), window, cx);
+            let is_seeking = is_shut && holds.contains(&part);
+            let sign = sign(part, is_wrong, is_seeking, window, cx);
             if of.is_some() || dot.is_some() || sign.is_some() {
                 let trailing = div().flex().items_center().gap(px(6.0));
                 row = row.trailing(trailing.children(of).children(sign).children(dot));
@@ -939,16 +918,21 @@ impl ModelView {
             .moved_by(&self.panel.keys)
             .chosen(on)
             .on_choose_with(on_choose)
-            .uniform_rows(rows.len(), px(ROW), move |at| there[at].0.into(), row);
+            .uniform_rows(
+                rows.all.len(),
+                px(ROW),
+                move |at| there.all[at].part.into(),
+                row,
+            );
         if is_found {
             return list;
         }
         let (view, there) = (cx.weak_entity(), rows.clone());
         list.tree(
-            move |at| rows[at].1,
+            move |at| node(rows.all[at]),
             move |at, unfolds, _, cx| {
                 let _ = view.update(cx, |view, cx| {
-                    view.parts.fold(there[at].0, unfolds);
+                    view.parts.fold(there.all[at].part, unfolds);
                     cx.notify();
                 });
             },
@@ -1142,6 +1126,13 @@ impl ModelView {
             });
         }
         drawn
+    }
+}
+
+fn node(row: Row) -> TreeNode {
+    match row.unfolded {
+        Some(is_unfolded) => TreeNode::branch(row.level, is_unfolded),
+        None => TreeNode::leaf(row.level),
     }
 }
 

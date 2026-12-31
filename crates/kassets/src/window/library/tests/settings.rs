@@ -10,8 +10,10 @@ use kassets_core::changes::{
 };
 use kassets_core::solids::Detail;
 
+use super::by_hand::of_view;
 use super::scripts::{trusted, workshop};
 use super::*;
+use crate::window::pose::Act;
 use crate::window::trials::{Change, Way};
 
 /// A top as wide as it is said, and a foot that a setting takes away.
@@ -1082,4 +1084,71 @@ fn what_is_judged_comes_once_nothing_moves(cx: &mut TestAppContext) {
     assert_eq!(bench.findings(), said);
     assert!(last.judged().is_some());
     assert!(left.judged().is_none(), "judged for nobody");
+}
+
+/// The thread of a test is that of its window.
+#[gpui_kit::test]
+fn a_model_that_comes_is_laid_out_away_from_the_window(cx: &mut TestAppContext) {
+    let (mut bench, _) = stool(STOOL, cx);
+    let found_in = |bench: &Bench| {
+        let found_in = of_view(bench, |view| view.shown()?.parts.found_in());
+        found_in.expect("all is found with the model")
+    };
+    assert_ne!(found_in(&bench), thread::current().id());
+    let before = bench.reading();
+    bench.drags("width", &[0.4, 0.9]);
+    assert_ne!(bench.reading(), before);
+    assert_ne!(found_in(&bench), thread::current().id());
+}
+
+#[gpui_kit::test]
+fn a_slider_does_not_find_the_looks_again(cx: &mut TestAppContext) {
+    let (mut bench, _) = stool(STOOL, cx);
+    let wear = |library: &mut Library, cx: &mut Context<Library>| {
+        library.view.update(cx, |view, cx| {
+            let tint = Setting::Tint(changes::Said::To(Tint([200, 30, 30])));
+            let change = Change::Done(LayerChange::Setting(tint));
+            let targets = || vec![Target::Object("stool/top".to_owned())];
+            view.trials.change(change, None, targets);
+            cx.notify();
+        });
+    };
+    bench.library.update(&mut bench.cx, wear);
+    bench.settle();
+    let found = |bench: &Bench| of_view(bench, |view| view.trials.found());
+    let (before, reading) = (found(&bench), bench.reading());
+    assert!(before > 0);
+    bench.drags("width", &[0.4, 0.7, 0.9]);
+    assert_ne!(bench.reading(), reading);
+    assert_eq!(found(&bench), before);
+    let unkept = of_view(&bench, |view| view.trials.unkept());
+    let settings: Vec<&str> = unkept.settings.iter().map(|it| it.as_ref()).collect();
+    assert_eq!((unkept.count, settings), (1, vec!["width"]));
+
+    // A setting that takes a part away gives a model with looks of its own.
+    bench.click("setting-foot");
+    bench.rests();
+    assert!(found(&bench) > before);
+}
+
+#[gpui_kit::test]
+fn the_rows_are_found_once_while_the_camera_turns(cx: &mut TestAppContext) {
+    let (mut bench, _) = stool(STOOL, cx);
+    bench.resize(WIDE, HIGH);
+    bench.choose_a_part();
+    // Until those that are the same are counted.
+    bench.settle();
+    let made = |bench: &Bench| of_view(bench, |view| view.parts.made());
+    let (before, draws) = (made(&bench), bench.draws());
+    assert!(before.iter().all(|made| *made > 0));
+    for _ in 0..4 {
+        let turn = |library: &mut Library, cx: &mut Context<Library>| {
+            let act = Act::Turn(12.0, 0.0);
+            library.view.update(cx, |view, cx| view.act(act, cx));
+        };
+        bench.library.update(&mut bench.cx, turn);
+        bench.settle();
+    }
+    assert!(bench.draws() >= draws + 4);
+    assert_eq!(made(&bench), before);
 }

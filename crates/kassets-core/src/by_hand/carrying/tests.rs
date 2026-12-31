@@ -4,7 +4,7 @@ use glam::Vec3;
 
 use super::*;
 use crate::by_hand::read;
-use crate::by_hand::sliding::tests::{Yard, assert_near, at, cuboid};
+use crate::by_hand::sliding::tests::{Yard, as_made, assert_near, at, cuboid};
 use crate::by_hand::writing::written_all;
 use crate::solids::{Axis, Place};
 
@@ -22,7 +22,7 @@ fn put(yard: &mut Yard, name: &str, place: [f64; 3]) -> usize {
 
 fn load(yard: &Yard, key: &str) -> Load {
     let trees = Trees::new(Arc::new(yard.model.clone()));
-    Load::new(&trees, &yard.placer(), (&[], &Puts::default()), key).expect("a piece")
+    Load::new(&trees, &yard.placer(), (&[], &as_made(&trees)), key).expect("a piece")
 }
 
 #[track_caller]
@@ -229,7 +229,8 @@ fn a_turn_stays_the_shorter_way_around() {
     let placer = yard.placer();
     let puts = placer.put(&pieces).unwrap();
     let trees = Trees::new(Arc::new(yard.model.clone()));
-    let load = Load::new(&trees, &placer, (&pieces, &puts), "yard/low").expect("a piece");
+    let worlds = trees.worlds(&puts).unwrap();
+    let load = Load::new(&trees, &placer, (&pieces, &worlds), "yard/low").expect("a piece");
     // Four quarters: it is as it was.
     let (at, was) = ([0.0, 1.0, 0.0], [0.0, 1.0, 0.0]);
     let expected = |turn: f64| vec![("yard/high".to_owned(), moves(at, Some(turn), was))];
@@ -257,7 +258,8 @@ fn the_pieces_of_a_move_are_those_that_its_text_would_say() {
     let placer = yard.placer();
     let puts = placer.put(&pieces).unwrap();
     let trees = Trees::new(Arc::new(yard.model.clone()));
-    let load = Load::new(&trees, &placer, (&pieces, &puts), "yard/low").expect("a piece");
+    let worlds = trees.worlds(&puts).unwrap();
+    let load = Load::new(&trees, &placer, (&pieces, &worlds), "yard/low").expect("a piece");
     for (at, turn) in [([2.0, 0.0, -1.0], 0.0), ([2.0, 0.0, -1.0], 30.0)] {
         let text = written_all(&text, &load.follow(at, turn)).unwrap();
         let by_key = |mut pieces: Vec<Piece>| {
@@ -298,8 +300,8 @@ fn a_load_that_takes_too_long_to_find_says_so() {
     let trees = Trees::new(Arc::new(yard.model.clone()));
     let placer = yard.placer();
     for (looks, is_cut) in [(1, true), (LOOKS, false)] {
-        let puts = Puts::default();
-        let load = Load::within(looks, &trees, &placer, (&[], &puts), "yard/low");
+        let worlds = as_made(&trees);
+        let load = Load::within(looks, &trees, &placer, (&[], &worlds), "yard/low");
         let load = load.expect("a piece");
         assert_eq!(load.is_cut(), is_cut);
         assert_eq!(load.keys().count(), usize::from(!is_cut));
@@ -375,7 +377,7 @@ fn a_piece_that_was_put_down_has_no_place_of_the_script() {
 fn load_of(yard: &Yard, key: &str, others: &[&str]) -> Load {
     let others: Vec<String> = others.iter().map(|key| (*key).to_owned()).collect();
     let trees = Trees::new(Arc::new(yard.model.clone()));
-    let said: (&[Piece], &Puts) = (&[], &Puts::default());
+    let said: (&[Piece], &Worlds) = (&[], &as_made(&trees));
     let taken = Taken {
         key,
         others: &others,

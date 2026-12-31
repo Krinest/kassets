@@ -212,6 +212,22 @@ pub(super) fn runs_again(bench: &mut Bench, file: &Path) {
     bench.rests();
 }
 
+/// What goes with the piece, what it lines up with and what it rests on start from one walk of the model.
+#[gpui_kit::test]
+fn a_hand_looks_once_at_what_stands(cx: &mut TestAppContext) {
+    let (mut bench, folder) = placing(cx);
+    let walks = |bench: &Bench| of_view(bench, |view| view.walks());
+    let before = walks(&bench);
+    let from = in_window(&bench, LID);
+    let to = in_window(&bench, LID + Vec3::new(0.0, 0.0, 1.2));
+    presses_at(&mut bench, from);
+    assert_eq!(walks(&bench), before + 1);
+    goes_to(&mut bench, to);
+    lets_go(&mut bench, to);
+    assert!(unsaved(&bench, &folder).is_some());
+    assert_eq!(walks(&bench), before + 1);
+}
+
 #[gpui_kit::test]
 fn a_piece_moved_without_a_run_is_where_the_script_puts_it(cx: &mut TestAppContext) {
     let (mut bench, folder) = placing(cx);

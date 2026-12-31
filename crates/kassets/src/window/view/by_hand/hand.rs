@@ -11,7 +11,7 @@ use gpui_design_system::{Toast, toast};
 use gpui_kit::{Context, KeyDownEvent, MouseButton, MouseMoveEvent, Pixels, Point, SharedString};
 use kassets_core::by_hand::carrying::{Load, Taken, around};
 use kassets_core::by_hand::lining::{Line, Near};
-use kassets_core::by_hand::sliding::{Slide, Trees, Under};
+use kassets_core::by_hand::sliding::{Slide, Trees, Under, Worlds};
 use kassets_core::by_hand::standing::{Placer, Puts};
 use kassets_core::by_hand::writing::{Gesture, to_millimetre, written_all};
 use kassets_core::by_hand::{MOST_BYTES, Piece, read};
@@ -309,8 +309,8 @@ impl ModelView {
     ) -> Option<Held> {
         let before = self.by_hand.there.clone()?;
         let start = stood(placer, &before, &key)?;
-        let puts = placer.put(&before).ok()?;
-        let said = (&before[..], &puts);
+        let worlds = self.worlds_with(trees, placer, &before)?;
+        let said = (&before[..], &worlds);
         let taken = Taken { key: &key, others };
         let goes = |load: Load| if is_alone { load.alone() } else { Some(load) };
         let (by, load) = if is_ring {
@@ -362,8 +362,8 @@ impl ModelView {
         let way = placer.way_back(part)? * away.as_dvec3();
         let far = [at[0] + way.x, at[1] + way.y, at[2] + way.z];
         let aside = with_piece(before.to_vec(), key, (far, 0.0));
-        let puts = placer.put(&aside).ok()?;
-        let said = (&aside[..], &puts);
+        let worlds = self.worlds_with(trees, placer, &aside)?;
+        let said = (&aside[..], &worlds);
         let foot = ((own.min + own.max) / 2.0).with_y(own.min.y) + away;
         let mut slide = Slide::new(trees.clone(), placer, said, key, (foot, Vec3::NEG_Y), None)?;
         let (_, near) = Near::with_load(trees, placer, said, key)?;
@@ -832,8 +832,16 @@ impl ModelView {
         }
         let (trees, placer) = (self.trees()?, self.placer()?);
         let there = self.by_hand.there.clone()?;
-        let puts: Puts = placer.put(&there).ok()?;
-        Load::new(&trees, &placer, (&there[..], &puts), taken)
+        let worlds = self.worlds_with(&trees, &placer, &there)?;
+        Load::new(&trees, &placer, (&there[..], &worlds), taken)
+    }
+
+    /// Where all is with these pieces. It goes through every part: a gesture starts with it once, for what
+    /// goes with the piece, what it lines up with and what it rests on. None while the script runs for them.
+    fn worlds_with(&self, trees: &Trees, placer: &Placer, pieces: &[Piece]) -> Option<Worlds> {
+        #[cfg(test)]
+        self.by_hand.walks.set(self.by_hand.walks.get() + 1);
+        trees.worlds(&placer.put(pieces).ok()?)
     }
 
     /// Writes where the piece that leads is, or how it is turned, with the others that are chosen, and what stands

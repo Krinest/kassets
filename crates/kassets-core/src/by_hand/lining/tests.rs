@@ -1,5 +1,5 @@
 use super::*;
-use crate::by_hand::sliding::tests::{Yard, assert_near, at};
+use crate::by_hand::sliding::tests::{Yard, as_made, assert_near, at};
 use crate::solids::{Axis, Place};
 
 /// Eight pixels, for a camera that is near.
@@ -19,8 +19,8 @@ fn line_up(yard: &Yard, at: [f64; 3]) -> LinedUp {
 
 fn near(yard: &Yard, key: &str) -> Near {
     let trees = Trees::new(Arc::new(yard.model.clone()));
-    let (placer, puts) = (yard.placer(), Puts::default());
-    let said: (&[Piece], &Puts) = (&[], &puts);
+    let (placer, worlds) = (yard.placer(), as_made(&trees));
+    let said: (&[Piece], &Worlds) = (&[], &worlds);
     let (_, near) = Near::with_load(&trees, &placer, said, key).expect("a piece");
     near.expect("it shows something")
 }
@@ -164,8 +164,8 @@ fn several_line_up_by_the_box_around_them_all() {
     // Its far side is 3 cm past that of the other one, and nothing of the crate is near a side of it.
     yard.put("next", Some(0), at([1.53, 0.0, 2.5]), Some([1.0; 3]));
     let trees = Trees::new(Arc::new(yard.model.clone()));
-    let (placer, puts) = (yard.placer(), Puts::default());
-    let said: (&[Piece], &Puts) = (&[], &puts);
+    let (placer, worlds) = (yard.placer(), as_made(&trees));
+    let said: (&[Piece], &Worlds) = (&[], &worlds);
     let taken = Taken {
         key: "yard/crate",
         others: &["yard/other".to_owned()],

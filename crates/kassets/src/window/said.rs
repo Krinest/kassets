@@ -21,11 +21,12 @@ use kassets_core::facts::Facts;
 use kassets_core::limits::Measures;
 use kassets_core::sizes::Correction;
 use kassets_core::{Model as Geometry, ReadError, ReadErrorKind};
-use kassets_render::{Error, Loaded, Unread, Untrusted};
+use kassets_render::{self as render, Error, Loaded, Unread, Untrusted};
 use kassets_script::{Lines, ScriptError, ScriptErrorKind};
 
 use super::card::Ready;
 use super::parts::{Tree, last_step};
+use super::rows::name_of;
 use super::settings::Settings;
 use super::trials::Opened;
 use super::view::{ModelView, Retry, RunScripts};
@@ -97,10 +98,41 @@ pub enum Act {
     Trust(Untrusted, SharedString),
 }
 
+/// What the panel needs of a model, whatever is chosen or looked for in it. The loader makes it in the
+/// thread that reads the model: a hand on a setting has the window take one for each value.
+#[derive(Clone)]
+struct ForPanel {
+    parts: Arc<Tree>,
+    opened: Arc<Opened>,
+    settings: Arc<Settings>,
+}
+
+impl ForPanel {
+    fn of(name: &SharedString, ready: &render::Ready) -> Self {
+        let parts = Tree::of(name, &ready.facts).with_all_found();
+        let opened = Opened::of(ready.places.clone(), &ready.facts, &parts);
+        Self {
+            parts: Arc::new(parts),
+            opened: Arc::new(opened),
+            settings: Arc::new(Settings::of(&ready.script)),
+        }
+    }
+}
+
+/// The same for the loader, under the name that the list gives to the file.
+pub fn lay_out(ready: &render::Ready, path: &Path) -> render::LaidOut {
+    Arc::new(ForPanel::of(&name_of(path).into(), ready))
+}
+
 impl Model {
     pub fn of(name: SharedString, file: SharedString, loaded: Loaded) -> Self {
-        let parts = Tree::of(&name, &loaded.facts);
-        let opened = Opened::of(loaded.places.clone(), &loaded.facts);
+        let laid = loaded.laid_out.clone();
+        let laid = laid.and_then(|laid| laid.downcast::<ForPanel>().ok());
+        // Under another name, or from a loader that was not told how, it is made here.
+        let laid = match laid.filter(|laid| laid.parts.is_called(&name)) {
+            Some(laid) => ForPanel::clone(&laid),
+            None => ForPanel::of(&name, &loaded),
+        };
         // One that comes back was judged already.
         let judged = loaded.judged();
         let (facts, measures) =
@@ -111,13 +143,13 @@ impl Model {
             facts,
             measures,
             correction: loaded.correction.clone(),
-            settings: Arc::new(Settings::of(&loaded.script)),
+            settings: laid.settings,
             lines: loaded.script.lines.clone(),
             read: Some(loaded.clone()),
             zones: None,
             ready: Arc::new(loaded),
-            parts: Arc::new(parts),
-            opened: Arc::new(opened),
+            parts: laid.parts,
+            opened: laid.opened,
         }
     }
 
@@ -172,10 +204,11 @@ impl Model {
         (zones, looked): (Zones, Vec<Target>),
     ) -> Self {
         let places = Arc::new(Places::of(zoned));
-        let opened = Opened::of(places, &self.facts).with_zones(looked);
+        let parts = Tree::with_zones(&self.name, &self.facts, zoned).with_all_found();
+        let opened = Opened::of(places, &self.facts, &parts).with_zones(looked);
         Self {
             ready: Arc::new(prepared),
-            parts: Arc::new(Tree::with_zones(&self.name, &self.facts, zoned)),
+            parts: Arc::new(parts),
             opened: Arc::new(opened),
             zones: Some(Arc::new(zones)),
             ..self.clone()

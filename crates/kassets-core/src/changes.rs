@@ -387,17 +387,7 @@ pub const MOST_PLACED: usize = 1_000;
 
 impl PartialEq for Changes {
     fn eq(&self, other: &Self) -> bool {
-        let says = |((at, whole), (other_at, other)): ((&Target, &Whole), (&Target, &Whole))| {
-            at == other_at && whole.says(other)
-        };
-        self.choices == other.choices
-            && self.placed == other.placed
-            && self.by_target.len() == other.by_target.len()
-            && self.by_target.iter().zip(&other.by_target).all(says)
-            && self
-                .zones()
-                .map(|zone| zone.0)
-                .eq(other.zones().map(|zone| zone.0))
+        self.choices == other.choices && self.placed == other.placed && self.looks_as(other)
     }
 }
 
@@ -406,6 +396,21 @@ impl Eq for Changes {}
 impl Changes {
     pub fn is_empty(&self) -> bool {
         self.by_target.is_empty() && self.choices.is_empty() && self.placed.is_empty()
+    }
+
+    /// Whether both say the same of what is seen on the parts of a model: they give it the same
+    /// [looks](Places::looks). The settings of its script, and what is tried on single pieces, make another
+    /// model and dress none: no look goes by them.
+    pub fn looks_as(&self, other: &Self) -> bool {
+        let says = |((at, whole), (other_at, other)): ((&Target, &Whole), (&Target, &Whole))| {
+            at == other_at && whole.says(other)
+        };
+        self.by_target.len() == other.by_target.len()
+            && self.by_target.iter().zip(&other.by_target).all(says)
+            && self
+                .zones()
+                .map(|zone| zone.0)
+                .eq(other.zones().map(|zone| zone.0))
     }
 
     /// The settings of the script that are not as it says.

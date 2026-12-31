@@ -96,7 +96,15 @@ pub struct Ready {
     /// What is judged of a model that is looked at, which comes after its picture, once nothing moves.
     /// None when its facts and measures are whole.
     pub judging: Option<Judging>,
+    /// What whoever shows it needs of it, when they [said how it is made](Loader::lay_out_with).
+    pub laid_out: Option<LaidOut>,
 }
+
+/// What a window makes of a model that was read. It knows what it is.
+pub type LaidOut = Arc<dyn Any + Send + Sync>;
+
+/// Makes it, of a model and its path.
+pub type LayOut = dyn Fn(&Ready, &Path) -> LaidOut + Send + Sync;
 
 /// The facts of a model once [checked](Facts::check), and its measures, with its gaps when the project
 /// asks. They are found by whoever shows it, once: a model that comes back has them.
@@ -278,6 +286,8 @@ struct Shared {
     /// Something was asked for, is to be read, or the loader is dropped.
     changed: Condvar,
     read: Arc<Read>,
+    /// See [`Loader::lay_out_with`].
+    lay_out: OnceLock<Arc<LayOut>>,
     wake: Arc<Wake>,
     /// Whose scripts go first.
     who: Who,
@@ -447,7 +457,19 @@ impl Loader {
     /// and what it read is only held by who takes it.
     pub fn beside(&self) -> io::Result<Self> {
         let (wake, read) = (self.shared.wake.clone(), self.shared.read.clone());
-        Self::with(0, Who::Small, self.scripts.clone(), wake, read)
+        let beside = Self::with(0, Who::Small, self.scripts.clone(), wake, read)?;
+        if let Some(lay_out) = self.shared.lay_out.get() {
+            beside.lay_out_with(lay_out.clone());
+        }
+        Ok(beside)
+    }
+
+    /// What is made of each model in the thread that reads it, before its answer is given: it then comes
+    /// with [the model](Ready::laid_out), and whoever takes it does not wait for that. It is said once, before
+    /// anything is asked for.
+    pub fn lay_out_with(&self, lay_out: Arc<LayOut>) {
+        // A second one would find models that the first one laid out.
+        let _ = self.shared.lay_out.set(lay_out);
     }
 
     /// With another way to read, so that a test holds it as long as it wants. It returns nothing
@@ -494,6 +516,7 @@ impl Loader {
                 state: Mutex::default(),
                 changed: Condvar::new(),
                 read,
+                lay_out: OnceLock::new(),
                 wake,
                 who,
                 memory,
@@ -804,6 +827,7 @@ fn read(
             spent,
             gaps_wait: false,
             judging,
+            laid_out: None,
         }
     }))
 }
@@ -887,14 +911,21 @@ impl Shared {
                 let mut sources = Sources::default();
                 let (model, began) = (Stamp::of(&key.file), SystemTime::now());
                 let read = || {
-                    (self.read)(
+                    let read = (self.read)(
                         self.who,
                         &ask.folder,
                         &ask.path,
                         (&key.size, &key.with, &is_stopped, asked),
                         &mut sources,
                         &still_wanted,
-                    )
+                    );
+                    read.map(|read| {
+                        read.map(|mut ready| {
+                            let lay_out = self.lay_out.get();
+                            ready.laid_out = lay_out.map(|lay_out| lay_out(&ready, &ask.path));
+                            ready
+                        })
+                    })
                 };
                 let result = match catch_unwind(AssertUnwindSafe(read)) {
                     Ok(result) => result,

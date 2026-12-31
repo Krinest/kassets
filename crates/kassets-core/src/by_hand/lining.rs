@@ -11,8 +11,8 @@ use glam::{DMat3, DVec3, Mat4};
 
 use super::Piece;
 use super::carrying::{LET, LOOKS, Load, Taken, Thing, things};
-use super::sliding::Trees;
-use super::standing::{Placer, Puts};
+use super::sliding::{Trees, Worlds};
+use super::standing::Placer;
 use super::writing::to_millimetre;
 use crate::Model;
 use crate::apart::gap;
@@ -91,17 +91,17 @@ struct Found {
 
 impl Near {
     /// What goes with what is taken, as [`Load::new`] finds it, and what else is around it: all that
-    /// the model shows is gathered once for both. `placer` is of the model of the trees, and `puts` are what
-    /// it gives for `pieces`. It is made again once the piece is turned. None for what is no piece that a
-    /// hand can move. Nothing is around one that shows nothing.
+    /// the model shows is gathered once for both. `placer` is of the model of the trees, and `worlds` are
+    /// where all is with `pieces`. It is made again once the piece is turned. None for what is no piece that
+    /// a hand can move. Nothing is around one that shows nothing.
     pub fn with_load<'a>(
         trees: &Trees,
         placer: &Placer,
-        (pieces, puts): (&[Piece], &Puts),
+        (pieces, worlds): (&[Piece], &Worlds),
         taken: impl Into<Taken<'a>>,
     ) -> Option<(Load, Option<Self>)> {
         let taken = taken.into();
-        let all = things(trees, placer, puts)?;
+        let all = things(trees, placer, worlds);
         let load = Load::among(&all, LOOKS, trees, placer, pieces, taken)?;
         let near = Self::among(&all.0, trees, placer, (pieces, taken.key), &load);
         Some((load, near))

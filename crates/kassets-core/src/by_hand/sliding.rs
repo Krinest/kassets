@@ -9,7 +9,6 @@
 //! around its piece. A line then looks at some hundreds of boxes, however large the model is.
 
 use std::cmp::Ordering;
-use std::collections::HashMap;
 use std::sync::Arc;
 
 use glam::{DMat3, DMat4, DVec3, Mat4, Vec3};
@@ -44,10 +43,18 @@ const ROUNDED: f32 = 1e-5;
 const SLACK: f64 = 1e-9;
 
 /// A tree of boxes around the triangles of each mesh of a model, in the space of the mesh: the parts
-/// that share one share its tree.
+/// that share one share its tree. And one of the parts, where the model has them.
 pub struct Trees {
     model: Arc<Model>,
     meshes: Vec<Tree>,
+    parts: Around,
+}
+
+/// Parts that show something, in a tree.
+struct Around {
+    parts: Vec<(usize, Placed)>,
+    /// Around them, by their places in that list.
+    boxes: Boxes,
 }
 
 struct Tree {
@@ -190,7 +197,14 @@ impl Trees {
             let boxes = Boxes::around(count, &bounds);
             meshes.push(Tree { firsts, boxes });
         }
-        Self { model, meshes }
+        let parts = model.parts.iter().enumerate();
+        let parts = parts.map(|(part, it)| (part, it.world));
+        let parts = Around::new(&model, &meshes, parts);
+        Self {
+            model,
+            meshes,
+            parts,
+        }
     }
 
     pub(super) fn model(&self) -> &Arc<Model> {
@@ -207,9 +221,9 @@ impl Trees {
         &self.meshes[mesh].boxes.order[node.items[0] as usize..node.items[1] as usize]
     }
 
-    /// Where each part is once `puts` are on the model, and the height of the ground: it is drawn at the
-    /// lowest point of the model as it was made and as it is now.
-    pub(super) fn standing(&self, puts: &Puts) -> Option<(Vec<Mat4>, f64)> {
+    /// Where all is once `puts` are on the model. It goes through every part: once for a gesture, for all
+    /// that starts with it.
+    pub fn worlds(&self, puts: &Puts) -> Option<Worlds> {
         let model = &self.model;
         let mut worlds: Vec<Mat4> = model.parts.iter().map(|part| part.world).collect();
         let made = worlds.iter().enumerate();
@@ -221,7 +235,11 @@ impl Trees {
             let now = Placed::of(model, put.part, put.world);
             lowest = now.into_iter().fold(lowest, down);
         }
-        Some((worlds, -lowest))
+        Some(Worlds {
+            all: worlds,
+            ground: -lowest,
+            gone: puts.gone.clone(),
+        })
     }
 
     /// The corners of a triangle of a mesh, by its rank.
@@ -316,35 +334,65 @@ impl Trees {
     }
 }
 
-/// What a pointer may be on: the parts of a model where some places have them, in a tree as those of a
-/// [gesture](Slide). It is made again when they go elsewhere.
+/// Where all the parts of a model are once some places are on it: see [`Trees::worlds`].
+pub struct Worlds {
+    pub(super) all: Vec<Mat4>,
+    /// The height of the ground: it is drawn at the lowest point of the model as it was made and as it is
+    /// now.
+    pub(super) ground: f64,
+    /// The parts that are not there any more, in their order.
+    pub(super) gone: Vec<usize>,
+}
+
+impl Around {
+    fn new(model: &Model, meshes: &[Tree], parts: impl Iterator<Item = (usize, Mat4)>) -> Self {
+        let parts = parts.filter_map(|(part, world)| Some((part, Placed::of(model, part, world)?)));
+        let parts: Vec<(usize, Placed)> = parts.collect();
+        let boxes = Boxes::around(parts.len(), &|at: u32| parts[at as usize].1.bounds(meshes));
+        Self { parts, boxes }
+    }
+
+    /// Finds the first of them that a line meets, among those that `is_there`, when it is before what was
+    /// met already.
+    fn look(
+        &self,
+        trees: &Trees,
+        line: Line,
+        nearest: &mut Nearest<usize>,
+        is_there: &dyn Fn(usize) -> bool,
+    ) {
+        self.boxes.walk(line, nearest, &mut |at, nearest| {
+            let (part, placed) = &self.parts[at as usize];
+            if !is_there(*part) {
+                return;
+            }
+            // As near as what was met too: a zone is over the part that it is of, which comes first.
+            let mut own = Nearest::within(nearest.far.next_up());
+            trees.look(placed, line, &mut own);
+            nearest.looks += own.looks;
+            let is_first = own.far < nearest.far || nearest.met.is_none_or(|met| *part < met);
+            if own.met.is_some() && is_first {
+                (nearest.far, nearest.met) = (own.far, Some(*part));
+            }
+        });
+    }
+}
+
+/// What a pointer may be on: the parts of a model where some places have them. Those that no place moves
+/// are found by the tree of the model, which is there already. It is made again when the others go
+/// elsewhere, and only goes through these.
 pub struct Under {
     trees: Arc<Trees>,
     puts: Arc<Puts>,
-    parts: Vec<(usize, Placed)>,
-    /// Around them, by their places in that list.
-    boxes: Boxes,
+    moved: Around,
 }
 
 impl Under {
     pub fn new(trees: Arc<Trees>, puts: Arc<Puts>) -> Self {
-        let model = &trees.model;
         let moved = puts.moved.iter().map(|put| (put.part, put.world));
-        let moved: HashMap<usize, Mat4> = moved.collect();
-        let there = model.parts.iter().enumerate();
-        let there = there.filter(|(part, _)| puts.gone.binary_search(part).is_err());
-        let parts = there.filter_map(|(part, it)| {
-            let world = moved.get(&part).copied().unwrap_or(it.world);
-            Some((part, Placed::of(model, part, world)?))
-        });
-        let parts: Vec<(usize, Placed)> = parts.collect();
-        let boxes = Boxes::around(parts.len(), &|at: u32| parts[at as usize].1.bounds(&trees));
-        Self {
-            trees,
-            puts,
-            parts,
-            boxes,
-        }
+        let moved = moved.filter(|(part, _)| puts.gone.binary_search(part).is_err());
+        let moved = Around::new(&trees.model, &trees.meshes, moved);
+        Self { trees, puts, moved }
     }
 
     /// Whether it is of these trees, with these places.
@@ -354,23 +402,19 @@ impl Under {
 
     /// The first part that a line meets, among those that `is_seen` says are seen.
     pub fn first(&self, line: (Vec3, Vec3), is_seen: impl Fn(usize) -> bool) -> Option<usize> {
+        self.nearest(line, is_seen).met
+    }
+
+    fn nearest(&self, line: (Vec3, Vec3), is_seen: impl Fn(usize) -> bool) -> Nearest<usize> {
         let line = (line.0.as_dvec3(), line.1.as_dvec3());
-        let mut nearest: Nearest<usize> = Nearest::within(f64::INFINITY);
-        self.boxes.walk(line, &mut nearest, &mut |at, nearest| {
-            let (part, placed) = &self.parts[at as usize];
-            if !is_seen(*part) {
-                return;
-            }
-            // As near as what was met too: a zone is over the part that it is of, which comes first.
-            let mut own = Nearest::within(nearest.far.next_up());
-            self.trees.look(placed, line, &mut own);
-            nearest.looks += own.looks;
-            let is_first = own.far < nearest.far || nearest.met.is_none_or(|met| *part < met);
-            if own.met.is_some() && is_first {
-                (nearest.far, nearest.met) = (own.far, Some(*part));
-            }
-        });
-        nearest.met
+        let Puts { moved, gone } = &*self.puts;
+        let is_moved = |part: usize| moved.binary_search_by_key(&part, |put| put.part).is_ok();
+        let stays = |part: usize| !is_moved(part) && gone.binary_search(&part).is_err();
+        let mut nearest = Nearest::within(f64::INFINITY);
+        let is_there = |part: usize| stays(part) && is_seen(part);
+        (self.trees.parts).look(&self.trees, line, &mut nearest, &is_there);
+        (self.moved).look(&self.trees, line, &mut nearest, &is_seen);
+        nearest
     }
 }
 
@@ -392,15 +436,15 @@ pub(super) struct Placed {
 impl Placed {
     /// None for one that shows nothing, or that is flat.
     pub fn of(model: &Model, part: usize, world: Mat4) -> Option<Self> {
-        let mesh = model.parts[part].mesh?;
+        let mesh = model.parts.get(part)?.mesh?;
         let world = world.as_dmat4();
         let back = world.inverse();
         back.is_finite().then_some(Self { mesh, world, back })
     }
 
     /// The box around it, which holds that of its mesh.
-    fn bounds(&self, trees: &Trees) -> [Vec3; 2] {
-        let Some(root) = trees.meshes[self.mesh].boxes.nodes.first() else {
+    fn bounds(&self, meshes: &[Tree]) -> [Vec3; 2] {
+        let Some(root) = meshes[self.mesh].boxes.nodes.first() else {
             let at = self.world.w_axis.truncate().as_vec3();
             return [at, at];
         };
@@ -459,13 +503,13 @@ struct Met {
 
 impl Slide {
     /// Takes the piece of this key by the point where a line meets it: see `Request::ray` of the renderer.
-    /// `placer` is of the model of the trees, and `puts` are what it gives for `pieces`: the piece is taken
+    /// `placer` is of the model of the trees, and `worlds` are where all is with `pieces`: the piece is taken
     /// where they put it. `load` is what goes with it, when something does: it holds nothing up either. None
     /// for what is no piece that a hand can move, or shows nothing.
     pub fn new(
         trees: Arc<Trees>,
         placer: &Placer,
-        (pieces, puts): (&[Piece], &Puts),
+        (pieces, worlds): (&[Piece], &Worlds),
         key: &str,
         line: (Vec3, Vec3),
         load: Option<&Load>,
@@ -473,15 +517,15 @@ impl Slide {
         let (piece, at) = placer.at(key, pieces)?;
         let back = placer.way_back(piece)?;
         let model = trees.model.clone();
-        let (worlds, ground) = trees.standing(puts)?;
+        let Worlds { all, ground, gone } = worlds;
 
         // Neither the piece nor what it holds or carries, nor what is gone, holds anything up.
-        let mut is_other = vec![true; worlds.len()];
-        puts.gone.iter().for_each(|&part| is_other[part] = false);
+        let mut is_other = vec![true; all.len()];
+        gone.iter().for_each(|&part| is_other[part] = false);
         let mut own = Vec::new();
         placer.each(piece, |part| {
             is_other[part] = false;
-            own.extend(Placed::of(&model, part, worlds[part]));
+            own.extend(Placed::of(&model, part, all[part]));
         });
         for rider in load.into_iter().flat_map(Load::parts) {
             placer.each(rider, |part| is_other[part] = false);
@@ -490,10 +534,10 @@ impl Slide {
         // What it stands on may go with it: the foot that rests is then that of the pile.
         let foot = load.and_then(Load::foot);
         let min = min.with_y(foot.map_or(min.y, |foot| foot.min(min.y)));
-        let others = (0..worlds.len()).filter(|part| is_other[*part]);
-        let others = others.filter_map(|part| Placed::of(&model, part, worlds[part]));
+        let others = (0..all.len()).filter(|part| is_other[*part]);
+        let others = others.filter_map(|part| Placed::of(&model, part, all[part]));
         let others: Vec<Placed> = others.collect();
-        let bounds = |other: u32| others[other as usize].bounds(&trees);
+        let bounds = |other: u32| others[other as usize].bounds(&trees.meshes);
         let boxes = Boxes::around(others.len(), &bounds);
 
         let middle = (min + max) / 2.0;
@@ -503,7 +547,7 @@ impl Slide {
             others,
             boxes,
             before: Vec::new(),
-            ground,
+            ground: *ground,
             shift: DVec3::ZERO,
             foot: middle.with_y(min.y),
             half: middle.y - min.y,

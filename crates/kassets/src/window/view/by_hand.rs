@@ -111,6 +111,9 @@ pub struct ByHand {
     /// How many times what stands on a piece was looked for, for a key or a number.
     #[cfg(test)]
     loads: usize,
+    /// How many times where all the parts are was found, for a gesture.
+    #[cfg(test)]
+    walks: std::cell::Cell<usize>,
 }
 
 struct Arrived {
@@ -205,6 +208,8 @@ impl ByHand {
             focuses,
             #[cfg(test)]
             loads: 0,
+            #[cfg(test)]
+            walks: std::cell::Cell::default(),
         }
     }
 }
@@ -545,20 +550,16 @@ impl ModelView {
         (**puts != Puts::default()).then(|| puts.clone())
     }
 
-    /// The rows of the pieces that a hand took away, and that the model still has.
-    pub(super) fn rows_away(&self) -> BTreeSet<usize> {
-        let puts = self.by_hand.put.as_ref().map(|put| &put.puts);
-        let gone = puts.map_or(&[][..], |puts| puts.gone.as_slice());
-        if gone.is_empty() {
-            return BTreeSet::new();
+    /// Says which rows are of the pieces that a hand took away, and that the model still has.
+    pub(super) fn rows_away(&self) -> impl Fn(usize) -> bool + use<> {
+        let puts = self.by_hand.put.as_ref().map(|put| put.puts.clone());
+        let puts = puts.filter(|puts| !puts.gone.is_empty());
+        let tree = self.parts.tree().clone();
+        move |row| {
+            let Some(puts) = &puts else { return false };
+            let object = tree.object_of(row).filter(|_| row > 0);
+            object.is_some_and(|object| puts.gone.binary_search(&object).is_ok())
         }
-        let tree = self.parts.tree();
-        let rows = self.parts.rows().into_iter();
-        let is_gone = |row: &usize| {
-            let object = tree.object_of(*row).filter(|_| *row > 0);
-            object.is_some_and(|object| gone.binary_search(&object).is_ok())
-        };
-        rows.filter(is_gone).collect()
     }
 
     /// Before each image: the text of the places is read when it may be another one, and the pieces go where
@@ -875,6 +876,11 @@ impl ModelView {
     #[cfg(test)]
     pub fn loads(&self) -> usize {
         self.by_hand.loads
+    }
+
+    #[cfg(test)]
+    pub fn walks(&self) -> usize {
+        self.by_hand.walks.get()
     }
 
     /// Whether one more piece follows the pointer.

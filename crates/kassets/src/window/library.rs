@@ -542,6 +542,7 @@ impl Library {
             this.give_texts(cx);
             this.set_down(cx);
         });
+        loader.lay_out_with(Arc::new(said::lay_out));
         Self {
             view,
             loader,

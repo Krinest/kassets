@@ -59,7 +59,7 @@ pub(super) enum Place {
 }
 
 /// What a material of the model says of what can be changed.
-#[derive(Clone, Copy, Default)]
+#[derive(Clone, Copy, Default, PartialEq)]
 struct Own {
     /// None when it has a picture, which no single colour is the same as.
     tint: Option<Tint>,
@@ -85,7 +85,7 @@ impl Own {
 }
 
 /// What the script of the model put on it: see [`Model::dressed`]. It is as the model was opened.
-#[derive(Debug, Default)]
+#[derive(Debug, Default, PartialEq)]
 struct Given {
     /// None has nothing.
     pieces: HashMap<Piece, GivenLook>,
@@ -93,7 +93,7 @@ struct Given {
     hidden: HashSet<usize>,
 }
 
-#[derive(Debug, Default)]
+#[derive(Debug, Default, PartialEq)]
 struct GivenLook {
     /// None says "as opened".
     settings: Settings,
@@ -103,7 +103,9 @@ struct GivenLook {
 }
 
 /// The places of a model that can be changed, found by their names. It is made once for each model
-/// that is read, and needs nothing of it after.
+/// that is read, and needs nothing of it after. The same changes give the same looks, by the same indexes,
+/// in two models whose places are equal: the same parts and materials by their keys, wherever they are.
+#[derive(PartialEq)]
 pub struct Places {
     /// The parts by the step of their path: those at the root, then those under each part.
     steps: Vec<HashMap<String, usize>>,

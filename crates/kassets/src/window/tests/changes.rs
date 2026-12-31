@@ -4,7 +4,9 @@ use std::fs;
 
 use gpui_kit::{KeyDownEvent, KeyUpEvent, Keystroke};
 
-use kassets_core::changes::{Changes, LayerChange, Said, Setting, Settings, Share, Target, Tint};
+use kassets_core::changes::{
+    Changes, Given, LayerChange, Said, Setting, Settings, Share, Target, Tint,
+};
 use kassets_core::model::{Dressed, Material};
 use tempfile::TempDir;
 
@@ -454,7 +456,19 @@ fn tried(with_textures: bool) -> (Trials, Arc<Tree>) {
 
 /// The same when a script gave them under a variant that says this.
 fn tried_under(given: Option<Changes>, with_textures: bool) -> (Trials, Arc<Tree>) {
-    let mut reading = boxes_of(["Wood", "Metal"].map(|name| Material {
+    let (opened, tree) = read(["Wood", "Metal"], given, with_textures);
+    let mut trials = Trials::default();
+    trials.show(&"boxes.glb".into(), &opened, &tree);
+    (trials, tree)
+}
+
+/// The boxes as they are read once more, with these materials.
+fn read(
+    materials: [&str; 2],
+    given: Option<Changes>,
+    with_textures: bool,
+) -> (Arc<Opened>, Arc<Tree>) {
+    let mut reading = boxes_of(materials.map(|name| Material {
         name: name.into(),
         ..Material::default()
     }));
@@ -477,10 +491,66 @@ fn tried_under(given: Option<Changes>, with_textures: bool) -> (Trials, Arc<Tree
         textures.metallic = Some(0);
     }
     let tree = Arc::new(Tree::of(&"boxes".into(), &facts));
-    let opened = Opened::of(Arc::new(Places::of(&reading.model)), &facts);
-    let mut trials = Trials::default();
-    trials.show(&"boxes.glb".into(), &Arc::new(opened), &tree);
-    (trials, tree)
+    let opened = Opened::of(Arc::new(Places::of(&reading.model)), &facts, &tree);
+    (Arc::new(opened), tree)
+}
+
+/// What the looks are found from is changed alone, each time: the settings of a script are not of it.
+#[test]
+fn the_looks_are_kept_until_what_they_are_made_from_changes() {
+    let file = "boxes.glb".into();
+    let (mut trials, tree) = tried(false);
+    let wood = tree.pieces(LEFT_WOOD).next().unwrap();
+    let targets = || vec![Target::Material("Wood".into())];
+    let sets = |trials: &mut Trials, setting: Setting| {
+        trials.change(Change::Done(LayerChange::Setting(setting)), None, targets);
+    };
+    sets(&mut trials, Setting::Roughness(half()));
+    let mut found = trials.found();
+    assert!(found > 0);
+    let looks = trials.looks().unwrap().clone();
+    let count = trials.unkept().count;
+    assert!(count > 0);
+
+    // A setting of the script is not kept, and no part looks otherwise.
+    let width = ("width".to_owned(), Some(Given::Number(2.0)));
+    trials.choose_all(&[], [width].into_iter());
+    assert_eq!(trials.found(), found);
+    assert!(Arc::ptr_eq(trials.looks().unwrap(), &looks));
+    let unkept = trials.unkept();
+    let settings: Vec<&str> = unkept.settings.iter().map(|it| it.as_ref()).collect();
+    assert_eq!((unkept.count, settings), (count, vec!["width"]));
+
+    // The model that the setting gives has the same parts and materials.
+    let (opened, tree) = read(["Wood", "Metal"], None, false);
+    trials.show(&file, &opened, &tree);
+    assert_eq!(trials.found(), found);
+    assert!(Arc::ptr_eq(trials.looks().unwrap(), &looks));
+    assert_eq!(trials.unkept(), unkept);
+
+    // Something else is tried.
+    sets(&mut trials, Setting::Metallic(half()));
+    assert!(trials.found() > found);
+    assert_eq!(trials.looks().unwrap().of(wood).metallic, half().value());
+    found = trials.found();
+
+    // The setting names a material: what is tried on the one of before waits.
+    let (opened, tree) = read(["Oak", "Metal"], None, false);
+    trials.show(&file, &opened, &tree);
+    assert!(trials.found() > found);
+    assert_eq!(trials.looks().unwrap().of(wood).metallic, None);
+    assert_eq!(trials.waiting(), targets());
+    found = trials.found();
+
+    // The script gives a part under a variant, which comes with its own look.
+    let (opened, tree) = read(
+        ["Oak", "Metal"],
+        Some(of([(Target::Model, is_metal())])),
+        false,
+    );
+    trials.show(&file, &opened, &tree);
+    assert!(trials.found() > found);
+    assert_eq!(trials.looks().unwrap().of(wood).metallic, half().value());
 }
 
 #[test]

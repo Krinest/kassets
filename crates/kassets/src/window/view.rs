@@ -59,7 +59,7 @@ use super::beat::{Beat, PERIOD};
 use super::card::{As, Card, Sent, Wake, is_measured};
 use super::choice::How;
 use super::controls::{self, Click, Hand};
-use super::parts::{Around, Occurrence, Parts};
+use super::parts::{Around, KeptParts, Occurrence};
 use super::pictures::Pictures;
 use super::pose::{Act, Moment, Pose};
 use super::said::{self, Model, Page};
@@ -210,7 +210,7 @@ pub struct ModelView {
     is_new: bool,
     hand: Hand,
     /// Those of the model that is shown.
-    pub parts: Parts,
+    pub parts: KeptParts,
     /// What is tried on the models of the folder.
     pub trials: Trials,
     panel: Panel,
@@ -344,7 +344,7 @@ impl ModelView {
             next: None,
             is_new: true,
             hand: Hand::default(),
-            parts: Parts::default(),
+            parts: KeptParts::default(),
             trials: Trials::default(),
             panel: Panel::new(window, cx),
             sections: Sections::new(),
@@ -665,7 +665,7 @@ impl ModelView {
         self.pose.forget_alone();
         // After it: what is alone keeps the camera that stepped back for the pieces.
         self.pieces_leave(false, cx);
-        self.parts = Parts::default();
+        self.parts = KeptParts::default();
         self.stacking.leave();
         self.by_hand.leave();
         self.giving.leave();

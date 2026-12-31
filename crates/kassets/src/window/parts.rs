@@ -1,6 +1,7 @@
 //! The parts of the model that is shown, as its file nests them, and those that are chosen. Plain
 //! values, which know nothing of a window.
 
+mod kept;
 mod made_of;
 
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -22,6 +23,7 @@ use kassets_script::{Calls, Line, Lines};
 use super::choice::How;
 use super::settings::title;
 use crate::output::shown;
+pub use kept::{KeptParts, Row};
 use made_of::Asked;
 pub use made_of::Source;
 
@@ -64,8 +66,18 @@ pub struct Tree {
     points: Vec<usize>,
     /// How many objects the model has.
     objects: usize,
-    /// The row of each occurrence, by its key. Made by the first that is looked for.
+    // What follows is found by the first that asks, or away from the window: see `with_all_found`.
+    /// The row of each occurrence, by its key.
     by_key: OnceLock<HashMap<String, usize>>,
+    /// See [`Self::places`].
+    places: OnceLock<HashMap<Target, usize>>,
+    /// See [`Self::folded_at_first`].
+    folded: OnceLock<HashSet<usize>>,
+    /// See [`Self::index`].
+    index: OnceLock<Index>,
+    /// The thread that found it all.
+    #[cfg(test)]
+    found_in: OnceLock<std::thread::ThreadId>,
 }
 
 /// How many of each: `2 parts, 1 setting`. What is not there is not said.
@@ -79,7 +91,7 @@ pub fn of_each(counts: &[(usize, &str)]) -> String {
 }
 
 /// What of the list is not as it was kept.
-#[derive(Debug, Default, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct Unkept {
     /// The rows that are not as they were kept.
     pub rows: HashSet<usize>,
@@ -96,7 +108,7 @@ pub struct Unkept {
 }
 
 /// What is tried on a piece of an assembly.
-#[derive(Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct UnkeptPiece {
     /// What it is called.
     pub name: SharedString,
@@ -197,6 +209,7 @@ impl Unkept {
 
 /// The whole model, an object, or the material of one object. An object that holds nothing and has
 /// one material is one part with it.
+#[derive(PartialEq)]
 pub struct Part {
     /// Its key, for an object of a script.
     pub name: SharedString,
@@ -442,7 +455,38 @@ impl Tree {
             points,
             objects: objects.len(),
             by_key: OnceLock::new(),
+            places: OnceLock::new(),
+            folded: OnceLock::new(),
+            index: OnceLock::new(),
+            #[cfg(test)]
+            found_in: OnceLock::new(),
         }
+    }
+
+    /// The same, with all that goes through its rows once: whoever shows it does not wait for it.
+    pub fn with_all_found(self) -> Self {
+        self.by_key();
+        self.places();
+        self.folded_at_first();
+        self.index();
+        #[cfg(test)]
+        let _ = self.found_in.set(std::thread::current().id());
+        self
+    }
+
+    #[cfg(test)]
+    pub fn found_in(&self) -> Option<std::thread::ThreadId> {
+        self.found_in.get().copied()
+    }
+
+    /// Whether the model has this name.
+    pub fn is_called(&self, name: &SharedString) -> bool {
+        self.parts.first().is_some_and(|whole| whole.name == *name)
+    }
+
+    /// Whether all that is said of its rows, by their numbers, is as true of those of another one.
+    pub fn has_rows_of(&self, other: &Self) -> bool {
+        self.root == other.root && self.parts == other.parts
     }
 
     /// Whether a part has a label, listed or not.
@@ -493,7 +537,11 @@ impl Tree {
 
     /// The row of an occurrence, by its key.
     pub fn piece(&self, key: &str) -> Option<usize> {
-        let by_key = self.by_key.get_or_init(|| {
+        self.by_key().get(key).copied()
+    }
+
+    fn by_key(&self) -> &HashMap<String, usize> {
+        self.by_key.get_or_init(|| {
             let mut rows = HashMap::new();
             for row in 0..self.parts.len() {
                 if let Some(key) = self.piece_key(row) {
@@ -501,8 +549,7 @@ impl Tree {
                 }
             }
             rows
-        });
-        by_key.get(key).copied()
+        })
     }
 
     /// The occurrence that a place which is not there any more was of. One that is one part with its
@@ -533,17 +580,24 @@ impl Tree {
     }
 
     /// The rows that are folded until a hand unfolds them: all but those that hold an occurrence.
-    fn folded_at_first(&self) -> HashSet<usize> {
-        let mut holds = vec![false; self.parts.len()];
-        // Those it holds come after it.
-        for (at, part) in self.parts.iter().enumerate().rev() {
-            if let Some(up) = part.up {
-                holds[up] |= holds[at] || part.source.is_some();
+    fn folded_at_first(&self) -> &HashSet<usize> {
+        self.folded.get_or_init(|| {
+            let mut holds = vec![false; self.parts.len()];
+            // Those it holds come after it.
+            for (at, part) in self.parts.iter().enumerate().rev() {
+                if let Some(up) = part.up {
+                    holds[up] |= holds[at] || part.source.is_some();
+                }
             }
-        }
-        let rows = 0..self.parts.len();
-        rows.filter(|row| self.is_branch(*row) && !holds[*row])
-            .collect()
+            let rows = 0..self.parts.len();
+            rows.filter(|row| self.is_branch(*row) && !holds[*row])
+                .collect()
+        })
+    }
+
+    /// What a search looks in: [the paths](Self::paths), then [the labels](Self::labels).
+    fn index(&self) -> &Index {
+        (self.index).get_or_init(|| Index::new(self.paths().chain(self.labels())))
     }
 
     pub fn get(&self, part: usize) -> Option<&Part> {
@@ -873,19 +927,21 @@ impl Tree {
     }
 
     /// Each part by its names. An object that is one part with its material has both.
-    pub fn places(&self) -> HashMap<Target, usize> {
-        let mut places = HashMap::new();
-        for (at, part) in self.parts.iter().enumerate() {
-            if let Target::MaterialOf { object, .. } = &part.target {
-                places.entry(Target::Object(object.clone())).or_insert(at);
+    pub fn places(&self) -> &HashMap<Target, usize> {
+        self.places.get_or_init(|| {
+            let mut places = HashMap::new();
+            for (at, part) in self.parts.iter().enumerate() {
+                if let Target::MaterialOf { object, .. } = &part.target {
+                    places.entry(Target::Object(object.clone())).or_insert(at);
+                }
+                places.insert(part.target.clone(), at);
             }
-            places.insert(part.target.clone(), at);
-        }
-        // What a trial or a variant says of the single root is said of all there is.
-        if let Some(root) = &self.root {
-            places.insert(Target::Object(root.clone()), 0);
-        }
-        places
+            // What a trial or a variant says of the single root is said of all there is.
+            if let Some(root) = &self.root {
+                places.insert(Target::Object(root.clone()), 0);
+            }
+            places
+        })
     }
 
     /// Where the search looks for each part but the whole model: its name comes last.
@@ -1064,8 +1120,6 @@ pub struct Parts {
     /// What is looked for, and what is found, the best first. None when nothing is looked for.
     words: String,
     found: Option<Vec<usize>>,
-    /// Made by the first search.
-    index: Option<Index>,
     /// The objects of the model that are the same. None until they were compared.
     same: Option<Arc<Same>>,
     /// What was said of the part that was chosen when its file was read again.
@@ -1105,7 +1159,7 @@ impl Parts {
                 // One that was not there comes folded, as the others did.
                 let known = before.tree.places();
                 let tree = self.tree.clone();
-                let new = tree.folded_at_first().into_iter();
+                let new = tree.folded_at_first().iter().copied();
                 let new = new.filter(|row| !known.contains_key(&tree.parts[*row].target));
                 self.folded.extend(new);
             }
@@ -1116,7 +1170,7 @@ impl Parts {
             self.reach = before.reach;
             self.search(&before.words);
         } else if self.is_many() || !self.tree.sources.is_empty() {
-            self.folded = self.tree.folded_at_first();
+            self.folded = self.tree.folded_at_first().clone();
         }
     }
 
@@ -1188,12 +1242,10 @@ impl Parts {
         self.words = words.to_owned();
         self.found = Query::new(words).map(|query| {
             let tree = &self.tree;
-            let paths = || tree.paths().chain(tree.labels());
-            let index = self.index.get_or_insert_with(|| Index::new(paths()));
             // The whole model has no number there, and a part that has a label has two.
             let rows: Vec<usize> = (1..tree.parts.len()).chain(tree.labelled()).collect();
             let mut seen = HashSet::new();
-            let found = index.numbers(&query).into_iter();
+            let found = tree.index().numbers(&query).into_iter();
             found
                 .map(|number| rows[number])
                 .filter(|row| seen.insert(*row))

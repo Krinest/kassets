@@ -20,8 +20,8 @@ use std::sync::Arc;
 
 use glam::{DMat3, DMat4, DVec3, Mat4};
 
-use super::sliding::{LOOKS_UP, Placed, Trees, box_in};
-use super::standing::{Placer, Puts};
+use super::sliding::{LOOKS_UP, Placed, Trees, Worlds, box_in};
+use super::standing::Placer;
 use super::writing::{Gesture, to_millimetre, to_tenth};
 use super::{Does, Moved, Piece};
 use crate::apart::{Cut, Work};
@@ -63,37 +63,37 @@ impl Thing {
     }
 }
 
-/// All that a model shows once `puts` are on it, in its order, and the height of the ground.
-pub(super) fn things(trees: &Trees, placer: &Placer, puts: &Puts) -> Option<Things> {
-    let (worlds, ground) = trees.standing(puts)?;
+/// All that a model shows where these `worlds` have it, in its order, and the height of the ground.
+pub(super) fn things(trees: &Trees, placer: &Placer, worlds: &Worlds) -> Things {
+    let Worlds { all, ground, gone } = worlds;
     let model = trees.model();
-    let mut names: Vec<usize> = (0..worlds.len()).collect();
-    for part in 0..worlds.len() {
+    let mut names: Vec<usize> = (0..all.len()).collect();
+    for part in 0..all.len() {
         if placer.given(part).is_some() {
             placer.each(part, |inside| names[inside] = part);
         }
     }
     // A zone is a part over the triangles of another one.
     let zones = model.zones.iter().flatten().map(|zone| zone.part);
-    let left_out: HashSet<usize> = zones.chain(puts.gone.iter().copied()).collect();
-    let mut all: BTreeMap<usize, Vec<Placed>> = BTreeMap::new();
-    for (part, world) in worlds.iter().enumerate() {
+    let left_out: HashSet<usize> = zones.chain(gone.iter().copied()).collect();
+    let mut shown: BTreeMap<usize, Vec<Placed>> = BTreeMap::new();
+    for (part, world) in all.iter().enumerate() {
         if !left_out.contains(&part)
-            && let Some(shown) = Placed::of(model, part, *world)
+            && let Some(placed) = Placed::of(model, part, *world)
         {
-            all.entry(names[part]).or_default().push(shown);
+            shown.entry(names[part]).or_default().push(placed);
         }
     }
-    let things = all.into_iter().filter_map(|(part, shown)| {
+    let things = shown.into_iter().filter_map(|(part, shown)| {
         Some(Thing {
             part,
             is_piece: placer.given(part).is_some(),
-            world: worlds[part],
+            world: all[part],
             bounds: trees.around(&shown)?,
             shown,
         })
     });
-    Some((things.collect(), ground))
+    (things.collect(), *ground)
 }
 
 /// What [`things`] gives.
@@ -184,13 +184,12 @@ impl Rider {
 
 impl Load {
     /// Finds what stands on what is taken, on what stands on it, and so on. `placer` is of the model of the
-    /// trees, and `puts` are what it gives for `pieces`: all is where they put it. None for what is no piece
-    /// that a hand can move. Nothing else goes with it when the model takes too long, and
-    /// [it is said](Self::is_cut).
+    /// trees, and `worlds` are where all is with `pieces`. None for what is no piece that a hand can move.
+    /// Nothing else goes with it when the model takes too long, and [it is said](Self::is_cut).
     pub fn new<'a>(
         trees: &Trees,
         placer: &Placer,
-        said: (&[Piece], &Puts),
+        said: (&[Piece], &Worlds),
         taken: impl Into<Taken<'a>>,
     ) -> Option<Self> {
         Self::within(LOOKS, trees, placer, said, taken)
@@ -200,10 +199,10 @@ impl Load {
         looks: usize,
         trees: &Trees,
         placer: &Placer,
-        (pieces, puts): (&[Piece], &Puts),
+        (pieces, worlds): (&[Piece], &Worlds),
         taken: impl Into<Taken<'a>>,
     ) -> Option<Self> {
-        let things = things(trees, placer, puts)?;
+        let things = things(trees, placer, worlds);
         Self::among(&things, looks, trees, placer, pieces, taken.into())
     }
 

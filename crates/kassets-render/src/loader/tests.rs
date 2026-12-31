@@ -233,6 +233,7 @@ fn ready(folder: &Folder, name: &str, bytes: usize) -> Ready {
         spent: Default::default(),
         gaps_wait: false,
         judging: None,
+        laid_out: None,
     }
 }
 

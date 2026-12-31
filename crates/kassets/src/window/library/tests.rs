@@ -688,6 +688,7 @@ fn a_box(folder: &Folder) -> Ready {
         spent: Default::default(),
         gaps_wait: false,
         judging: None,
+        laid_out: None,
     }
 }
 
