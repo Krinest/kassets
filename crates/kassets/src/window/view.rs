@@ -749,6 +749,7 @@ impl ModelView {
             card.show(model.id(), cx);
         }
         self.comes_alone = self.shown.is_none();
+        let places = self.places_file();
         let before = self.shown.take().filter(|shown| shown.file == model.file);
         if before.is_none() {
             // It was a way of looking at the model before.
@@ -809,6 +810,9 @@ impl ModelView {
             true => {
                 self.try_again(cx);
                 self.follow_alone(cx);
+                // Its script may ask for other places now.
+                self.by_hand.is_due = true;
+                self.scripting.is_due |= self.places_file() != places;
             }
             false => {
                 self.shut_textures(cx);
@@ -818,6 +822,8 @@ impl ModelView {
                 self.stop_playing(cx);
                 self.leave_motions(cx);
                 self.by_hand.leave();
+                // What was read before it was there is without its places.
+                self.scripting.is_due = true;
                 self.giving.leave();
                 self.keeping = Keeping::default();
             }

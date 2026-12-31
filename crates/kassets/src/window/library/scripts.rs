@@ -151,6 +151,7 @@ impl Library {
         let said = is_script(path).then(|| Answer {
             path: path.to_owned(),
             used: answer.as_ref().ok().map(Loaded::scripts),
+            places: answer.as_ref().ok().map(Loaded::places),
             wrong: match answer {
                 Err(Unread::Script(error)) => Some(Wrong::of(path, error)),
                 _ => None,

@@ -7,6 +7,7 @@ mod back;
 mod behind;
 mod both_sides;
 mod by_hand;
+mod by_hand_kept;
 mod checks;
 mod closing;
 mod column;

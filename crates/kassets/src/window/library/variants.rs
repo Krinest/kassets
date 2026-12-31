@@ -42,7 +42,7 @@ use super::setting::Artist;
 use super::shots::Shots;
 use super::sizing::SizeKept;
 use super::starting::Started;
-use super::unsaved::SavedScript;
+use super::unsaved::SavedTexts;
 use super::views::Viewed;
 use super::waiting::GivenUp;
 use super::written::{Disk, Orphan, Place, Read};
@@ -130,7 +130,7 @@ pub(super) enum Done {
     Filed,
     Kept(Box<(PathBuf, Step)>),
     /// Scripts that were saved together.
-    Saved(Vec<SavedScript>),
+    Saved(SavedTexts),
     /// One export, or several that were asked for together.
     Exported(Box<Gone>),
     /// A variant was renamed, copied or deleted.
@@ -939,7 +939,7 @@ impl Library {
     }
 
     /// Scripts are saved.
-    pub(super) fn saved_some(&mut self, saved: Vec<SavedScript>, cx: &mut Context<Self>) {
+    pub(super) fn saved_some(&mut self, saved: SavedTexts, cx: &mut Context<Self>) {
         self.varying.steps.push(Done::Saved(saved));
         self.say_last(cx);
     }

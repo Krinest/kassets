@@ -49,6 +49,8 @@ pub struct ByHand {
     /// What was read, until the window takes it.
     arrived: Option<Arrived>,
     own: Option<Own>,
+    /// Why there is none.
+    refused: Option<SharedString>,
     /// The pieces that the last texts say: that of the places, and that of the disk.
     said: [Option<Said>; 2],
     /// What puts places on the reading that is shown, by its number, and the trees of its shapes, which
@@ -93,9 +95,12 @@ struct Arrived {
 }
 
 /// Where the places of a model are, or would be when its script asks for none.
+#[derive(PartialEq, Eq)]
 struct Own {
     model: SharedString,
     file: PathBuf,
+    /// It is where they would be if the script asked for none.
+    is_own: bool,
     /// The real path of the script.
     script: PathBuf,
     /// Its text with the line that asks for the places. None when the disk has it, or when it is not sure where
@@ -131,6 +136,13 @@ impl ByHand {
         *self = Self::around(self.focuses.clone());
     }
 
+    /// What the disk has is to be read once more, whatever is being read: that may be from before.
+    pub fn read_again(&mut self) {
+        self.is_due = true;
+        self.reading = None;
+        self.arrived = None;
+    }
+
     fn around(focuses: [FocusHandle; 2]) -> Self {
         Self {
             is_on: false,
@@ -138,6 +150,7 @@ impl ByHand {
             reading: None,
             arrived: None,
             own: None,
+            refused: None,
             said: [None, None],
             placer: None,
             trees: None,
@@ -181,7 +194,14 @@ fn own_file(project: &Folder, script: &Path) -> Result<PathBuf, String> {
     let script = project.locate(script).map_err(|why| why.to_string())?;
     let own = script.with_extension(&ENDING[1..]);
     match project.locate(&own) {
-        Ok(real) => Ok(real),
+        Ok(real) if is_by_hand(&real) => Ok(real),
+        // The script would refuse it too.
+        Ok(_) => {
+            let own = name_of(&own);
+            Err(format!(
+                "{own} is a link to a file whose name does not end with {ENDING}"
+            ))
+        }
         Err(FolderError::NotFound) if !own.is_symlink() => Ok(own),
         Err(why) => Err(why.to_string()),
     }
@@ -301,7 +321,9 @@ impl ModelView {
 
     /// Whether what is done on the picture is for the pieces.
     pub(super) fn is_placing(&self) -> bool {
-        self.by_hand.is_on && self.can_place() && !self.choosing.is_open()
+        // What is given to another part, and a picture of reference that is held, have the pointer first.
+        let is_for_pieces = !self.giving.is_taking() && !self.holds_reference();
+        self.by_hand.is_on && self.can_place() && !self.choosing.is_open() && is_for_pieces
     }
 
     /// In the mode, or no longer. What was moved stays, not saved.
@@ -323,7 +345,8 @@ impl ModelView {
         if let Some(asked) = &script.by_hand {
             return Some(asked.path.clone());
         }
-        self.own_places().map(|own| own.file.clone())
+        let own = self.own_places().filter(|own| own.is_own);
+        own.map(|own| own.file.clone())
     }
 
     /// The same, as the disk was read for the model that is shown.
@@ -480,8 +503,11 @@ impl ModelView {
             // The script runs with what the disk has.
             self.by_hand.asks = None;
         }
+        // The text that a gesture would start from, followed or not: that of another file is no step of it.
+        let now = self.places_file();
+        let now = now.and_then(|file| self.text_of(&file).cloned());
+        self.follow_history(now.as_ref());
         let text = self.places_text();
-        self.follow_history(text.as_ref());
         let Some(shown) = &self.shown else { return };
         let Some(read) = &shown.read else { return };
         let (id, ran) = (shown.read_id(), read.script.stands.pieces.clone());
@@ -611,9 +637,10 @@ impl ModelView {
             // The project may be above the folder that is opened, as for a run.
             let project = Folder::open(project::root_of(&folder)).map_err(|why| why.to_string())?;
             let script = project.locate(&path).map_err(|why| why.to_string())?;
-            let file = match asked {
-                Some(file) => file,
-                None => own_file(&project, &path)?,
+            let own = own_file(&project, &path);
+            let (is_own, file) = match asked {
+                Some(file) => (own.is_ok_and(|own| own == file), file),
+                None => (true, own?),
             };
             // The first gesture makes the file: until then, it is an empty one.
             let text = on_disk(&project, &file).map(Option::unwrap_or_default);
@@ -621,6 +648,7 @@ impl ModelView {
             let own = Own {
                 model,
                 line: with_line(&project, &script),
+                is_own,
                 file,
                 script,
             };
@@ -631,6 +659,10 @@ impl ModelView {
             // The view may be closed.
             let _ = view.update(cx, |view, cx| {
                 view.by_hand.reading = None;
+                view.by_hand.refused = read.as_ref().err().map(|why| why.clone().into());
+                if read.is_err() {
+                    view.by_hand.own = None;
+                }
                 match read {
                     Ok(arrived) => view.by_hand.arrived = Some(arrived),
                     Err(why) if view.by_hand.is_on => view.say_by_hand(why, None, cx),
@@ -649,7 +681,12 @@ impl ModelView {
         let shown = self.shown.as_ref();
         if shown.is_some_and(|shown| shown.file == own.model) {
             let file = own.file.clone();
-            self.by_hand.own = Some(own);
+            let own = Some(own);
+            if self.by_hand.own != own {
+                // Its tab is among those of the script.
+                self.scripting.is_due = true;
+            }
+            self.by_hand.own = own;
             self.take_text(file, text, window, cx);
         }
     }

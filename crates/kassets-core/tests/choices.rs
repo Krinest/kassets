@@ -900,3 +900,27 @@ fn a_text_of_places_is_a_step_among_the_others() {
     assert_eq!(trial.text_after(true), None);
     assert!(trial.undo() && !trial.can_undo());
 }
+
+#[test]
+fn a_gesture_that_ends_where_it_began_is_no_step() {
+    let texts = ["a", "b", "c"].map(Arc::<str>::from);
+    let [a, b, c] = &texts;
+    let mut trial = Trial::default();
+    trial.place(a, b, false);
+    // A key that is held goes all the way round.
+    trial.place(b, c, false);
+    trial.place(c, b, true);
+    assert_eq!(trial.text_after(true), Some(a));
+    // It is held still: that is one more gesture, and none of the one before.
+    trial.place(b, c, true);
+    trial.place(c, a, true);
+    assert_eq!(trial.text_after(true), Some(b));
+    assert!(trial.undo() && trial.undo() && !trial.can_undo());
+
+    // Pressed again, it is one step from its first time on.
+    trial.place(a, b, false);
+    trial.place(b, a, true);
+    trial.place(a, b, false);
+    trial.place(b, c, true);
+    assert_eq!(trial.text_after(true), Some(a));
+}

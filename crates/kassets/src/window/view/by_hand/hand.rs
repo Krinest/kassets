@@ -13,8 +13,9 @@ use kassets_core::by_hand::lining::{Line, Near};
 use kassets_core::by_hand::sliding::{Slide, Trees};
 use kassets_core::by_hand::standing::{Placer, Puts};
 use kassets_core::by_hand::writing::{Gesture, to_millimetre, written_all};
-use kassets_core::by_hand::{Piece, read};
+use kassets_core::by_hand::{MOST_BYTES, Piece, read};
 use kassets_core::glam::Vec3;
+use kassets_core::typed::shown as as_shown;
 use kassets_script::Fixed;
 
 use super::super::{ModelView, moment};
@@ -23,6 +24,7 @@ use super::{Stood, does, name_of, stood, turn_said, turned, with_piece};
 use crate::window::choice::How;
 use crate::window::controls::{Click, STILL};
 use crate::window::parts::last_step;
+use crate::window::said::sentence;
 
 /// How far an arrow pushes a piece, in metres, and with Alt.
 const PUSH: f32 = 0.1;
@@ -46,7 +48,6 @@ const TOO_MUCH_LEFT: &str =
 /// A piece under the hand.
 pub struct Held {
     key: String,
-    part: usize,
     /// Where it was taken, in the window. It is only chosen until the pointer is far enough.
     from: Point<Pixels>,
     pub(super) is_far: bool,
@@ -294,7 +295,6 @@ impl ModelView {
         });
         Some(Held {
             key,
-            part,
             from,
             is_far: false,
             is_new: false,
@@ -337,7 +337,6 @@ impl ModelView {
         let start = (slide.follow((over, Vec3::NEG_Y)), 0.0);
         Some(Held {
             key: key.to_owned(),
-            part,
             from: Point::default(),
             is_far: true,
             is_new: true,
@@ -375,8 +374,10 @@ impl ModelView {
     /// there is one.
     pub(super) fn lead_piece(&mut self, at: Point<Pixels>, is_free: bool) -> bool {
         let line = self.line_under(at);
-        let part = self.by_hand.held.as_ref().map(|held| held.part);
-        let within = part.filter(|_| !is_free);
+        // Its script may have run since it was taken: it has another number then.
+        let held = self.by_hand.held.as_ref().filter(|_| !is_free);
+        let held = held.map(|held| (held.key.clone(), held.before.clone()));
+        let within = held.and_then(|(key, before)| Some(self.placer()?.at(&key, &before)?.0));
         let within = within.and_then(|part| self.near_enough(part));
         let Some(held) = &mut self.by_hand.held else {
             return false;
@@ -407,7 +408,7 @@ impl ModelView {
     }
 
     /// The hand lets a piece go: what it did is written, and is one step. Whether there was one.
-    pub(in crate::window::view) fn let_piece_go(&mut self, cx: &mut Context<Self>) -> bool {
+    pub fn let_piece_go(&mut self, cx: &mut Context<Self>) -> bool {
         // One that no button holds stays under the pointer.
         let Some(held) = self.by_hand.held.take_if(|held| !held.is_new) else {
             return false;
@@ -418,13 +419,26 @@ impl ModelView {
             return true;
         }
         self.by_hand.there = Some(held.pieces);
-        if let Some(placer) = self.placer() {
-            let piece = (held.part, &*held.key);
-            let ways = (held.start, held.now);
-            let done = gestures(&placer, piece, ways, &held.before, held.load.as_ref());
-            if !done.is_empty() {
-                self.write_gestures(&done, None, false, cx);
+        // Its script may have run meanwhile: what the piece is in is another model, of other numbers.
+        let placer = self.placer();
+        let part = placer
+            .as_ref()
+            .and_then(|placer| placer.at(&held.key, &held.before));
+        match placer.zip(part) {
+            Some((placer, (part, _))) => {
+                let ways = (held.start, held.now);
+                let piece = (part, &*held.key);
+                let done = gestures(&placer, piece, ways, &held.before, held.load.as_ref());
+                if !done.is_empty() {
+                    self.write_gestures(&done, None, false, cx);
+                }
             }
+            None if held.now != held.start => {
+                let (name, script) = (last_step(&held.key), self.script_name());
+                let why = format!("{name} is not placed by {script} any more: it was not moved");
+                self.say_by_hand(why, None, cx);
+            }
+            None => {}
         }
         self.choose_piece(&held.key, cx);
         true
@@ -476,8 +490,11 @@ impl ModelView {
     }
 
     /// The part that is seen under a line.
-    fn part_under(&self, trees: &Trees, line: (Vec3, Vec3)) -> Option<usize> {
-        let puts = self.by_hand.put.as_ref().map(|put| put.puts.clone());
+    fn part_under(&mut self, trees: &Trees, line: (Vec3, Vec3)) -> Option<usize> {
+        // While a movement plays, the pieces are seen where the last run had them.
+        let is_moving = self.moment_now().is_some();
+        let puts = self.by_hand.put.as_ref().filter(|_| !is_moving);
+        let puts = puts.map(|put| put.puts.clone());
         let looks = self.trials.looks();
         let alone = self.lonely.is_on().then(|| {
             let pieces = self.alone_pieces().into_iter();
@@ -503,7 +520,7 @@ impl ModelView {
     }
 
     /// The part that is chosen, alone.
-    fn chosen_part_alone(&self) -> Option<usize> {
+    pub(super) fn chosen_part_alone(&self) -> Option<usize> {
         let [row] = self.parts.chosen() else {
             return None;
         };
@@ -809,14 +826,12 @@ impl ModelView {
     /// The file of the places, and the text that stands for it. None while it is not read, which is said.
     fn text_to_write(&mut self, cx: &mut Context<Self>) -> Option<(PathBuf, Arc<str>)> {
         let file = self.places_file();
-        let known = file.and_then(|file| {
-            let text = self.text_of(&file)?.clone();
-            Some((file, text))
-        });
-        if known.is_none() {
-            self.say_by_hand(COMING, None, cx);
+        let text = file.as_ref().and_then(|file| self.text_of(file).cloned());
+        if text.is_none() {
+            let why = self.why_unread(file.as_deref());
+            self.say_by_hand(why, None, cx);
         }
-        known
+        file.zip(text)
     }
 
     /// Writes what a hand did in the text of the places, as `ka place` does: in the one that is there, or in
@@ -838,10 +853,24 @@ impl ModelView {
                 return None;
             }
         };
+        // One that its script would refuse is not to be saved.
+        let said = match text.len() as u64 > MOST_BYTES {
+            true => Err(format!(
+                "the text would be larger than the {MOST_BYTES} bytes allowed"
+            )),
+            false => read(&as_shown(&text)),
+        };
+        let said = match said {
+            Ok(said) => said,
+            Err(why) => {
+                let name = name_of(&file);
+                self.say_by_hand(format!("{name}: {why}"), None, cx);
+                return None;
+            }
+        };
         // A file that would say nothing is not to be made.
         let is_none_there = self.text_on_disk(&file).is_some_and(|disk| disk.is_empty());
-        let says_nothing = || read(&text).is_ok_and(|read| read.pieces.is_empty());
-        let text: Arc<str> = match is_none_there && says_nothing() {
+        let text: Arc<str> = match is_none_there && said.pieces.is_empty() {
             true => Arc::default(),
             false => text.into(),
         };
@@ -859,6 +888,20 @@ impl ModelView {
     pub(super) fn say_others_there(&mut self, cx: &mut Context<Self>) {
         if let Some((file, text)) = self.text_to_write(cx) {
             self.say_others(&text, &name_of(&file), cx);
+        }
+    }
+
+    /// Why the text of the places is not there: it is still to be read, or it cannot be.
+    fn why_unread(&self, file: Option<&Path>) -> SharedString {
+        let Some(file) = file else {
+            return self.by_hand.refused.clone().unwrap_or(COMING.into());
+        };
+        match self.why_not_on_disk(file) {
+            Some(why) => {
+                let name = name_of(file);
+                format!("{name} cannot be read. {}", sentence(why)).into()
+            }
+            None => COMING.into(),
         }
     }
 
@@ -888,17 +931,30 @@ impl ModelView {
         }
     }
 
-    /// `Give up`, and `Take it`: the places are those of the disk, in one step.
-    pub(in crate::window::view) fn give_up_places(&mut self, cx: &mut Context<Self>) {
+    /// `Give up`, and `Take it`: the places of a file are those of the disk, in one step. Whether they are: when
+    /// the disk cannot be read, nothing is given up, and it is said.
+    pub(in crate::window::view) fn give_up_places(
+        &mut self,
+        file: &Path,
+        cx: &mut Context<Self>,
+    ) -> bool {
         self.give_piece_back(cx);
-        let Some(file) = self.places_file() else {
-            return;
+        let texts = (self.text_of(file), self.text_on_disk(file));
+        let (Some(was), Some(disk)) = texts else {
+            let failure = Toast::failure("The places are not given up");
+            toast(failure.detail(self.why_unread(Some(file))), cx);
+            return false;
         };
-        let texts = (self.text_of(&file), self.text_on_disk(&file));
-        if let (Some(was), Some(disk)) = texts {
-            let (was, disk) = (was.clone(), disk.clone());
+        let (was, disk) = (was.clone(), disk.clone());
+        if self.places_file().is_some_and(|own| own == file) {
             self.trials.place(&was, &disk, false);
             self.write_places(&disk, cx);
+        } else {
+            // The script does not ask for that one any more: no step of its history is of it.
+            self.hand_writes(file, &disk, cx);
+            let title = format!("The places of {} are those that were saved", name_of(file));
+            toast(Toast::notice(title), cx);
         }
+        true
     }
 }

@@ -333,11 +333,12 @@ impl ModelView {
         let there = fade("places-moved-there", is_asked, HOVER, window, cx);
         let file = file.filter(|_| there > 0.0)?;
         let title = SharedString::from(format!("{} changed on the disk", name_of(&file)));
+        let taken = file.clone();
         let take = Button::secondary("places-take", "Take it")
             .tooltip("What was placed here comes back with Ctrl Z")
             .disabled(!is_asked)
-            .on_click(cx.listener(|view, _, window, cx| {
-                view.give_up_places(cx);
+            .on_click(cx.listener(move |view, _, window, cx| {
+                view.give_up_places(&taken, cx);
                 // The button goes away: the keys are for the picture again.
                 window.focus(&view.focus, cx);
             }));
