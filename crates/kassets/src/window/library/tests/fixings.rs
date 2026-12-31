@@ -709,6 +709,9 @@ fn escape_gives_up_a_place_before_a_fixing_is_let_go_of(cx: &mut TestAppContext)
     let (mut bench, folder) = gate_in(GATE, ON, cx);
     bench.tries("gate/lamp", 0.5);
     bench.reads_again(&folder, &GATE.replace("'lamp'", "'light'"));
+    // A script is asked which of its settings give the part, away from the window.
+    bench.wait("the part that is gone", |bench| bench.sees("waits"));
+    bench.settle();
     bench.click(TOP_LINE);
     bench.click("waits");
     // The target waits for a part.
