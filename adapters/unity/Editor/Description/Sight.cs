@@ -31,7 +31,11 @@ namespace Kassets
                 throw new Build.Error(where + ": " + e.Message);
             }
             var said = Object(parsed, where);
-            if (said.TryGetValue("error", out var error) && error != null) throw new Build.Error(where + " says an error of Kassets: no picture was made");
+            if (said.TryGetValue("error", out var error) && error != null)
+            {
+                Object(error, where + ", its error").TryGetValue("message", out var message);
+                throw new Build.Error(where + " says an error of Kassets, and no picture was made: " + message);
+            }
             if (Number(said, "version", where) != 1) throw new Build.Error(where + " is of a version that the package does not know: update the package");
             foreach (var (field, what) in new[] { ("other", "another model"), ("broken", "the pieces of the model"), ("motion", "a moment of a movement") })
                 if (said.TryGetValue(field, out var value) && value != null)

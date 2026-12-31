@@ -98,12 +98,19 @@ namespace Kassets.Tests
             var moved = Difference.Between(yard, Seen(new[] { 15, 37, 80, 10 }, new[] { 25, 17, 4, 20 }, new[] { 65, 25, 12, 12 }));
             Check.That(moved.IsMoved, "it is moved");
             Check.Equal((1.0, 5.0, -3.0, 0.0), (moved.Scale, moved.Right, moved.Down, moved.Left), "its size, its place, and what is left");
-            Check.Equal("That is the whole more than a part: in Unity it is as large, and its middle is 5 pixels to the right and 3 up. Once that is put back, 0 % differs.",
+            Check.Equal("With the whole as large in Unity, and its middle 5 pixels to the right and 3 up, 0 % would be left to explain: "
+                + "look for a size or a place first, then for parts that are missing at the ends.",
                 moved.Sentences()[2], "what is said");
 
             var small = Difference.Between(yard, Seen(new[] { 30, 30, 40, 5 }, new[] { 35, 20, 2, 10 }, new[] { 55, 24, 6, 6 }));
             Check.That(small.IsMoved, "it is resized");
             Check.Equal((0.5, 0.0, -7.5), (small.Scale, small.Right, small.Down), "its size and its place");
+
+            // One crate of a square of four is a smaller square: nothing tells the two apart, and the sentence says both.
+            int[] first = { 10, 10, 20, 20 };
+            var alone = Difference.Between(Seen(first, new[] { 32, 10, 20, 20 }, new[] { 10, 32, 20, 20 }, new[] { 32, 32, 20, 20 }), Seen(first));
+            Check.Equal((75.0, true, 0.0), (alone.Share, alone.IsMoved, alone.Left), "three crates of four that are missing");
+            Check.That(alone.Sentences()[2].EndsWith("then for parts that are missing at the ends."), alone.Sentences()[2]);
         }
 
         public static void the_edge_of_an_outline_is_put_aside()
@@ -111,7 +118,7 @@ namespace Kassets.Tests
             var beside = Difference.Between(Seen(Floor, Lamp, Crate), Seen(new[] { 11, 40, 80, 10 }, new[] { 21, 20, 4, 20 }, new[] { 61, 28, 12, 12 }));
 
             Check.Equal(0.0, beside.Share, "one pixel aside");
-            Check.Equal("The outline is the same, its edge put aside.", string.Join("\n", beside.Sentences()), "what is said");
+            Check.Equal("The outline is the same, its edge put aside. A part in front of another is not told: look from another side.", string.Join("\n", beside.Sentences()), "what is said");
         }
 
         public static void a_picture_that_says_no_outline_is_refused()
@@ -135,7 +142,7 @@ namespace Kassets.Tests
             Refused(@"""other"": null", @"""other"": { ""way"": ""beside"" }", "another model");
             Refused(@"""broken"": null", @"""broken"": { ""apart"": 0.5 }", "pieces");
             Refused(@"""motion"": null", @"""motion"": { ""name"": ""open"" }", "movement");
-            Refused(@"""error"": null", @"""error"": { ""kind"": ""usage"" }", "error of Kassets");
+            Refused(@"""error"": null", @"""error"": { ""kind"": ""usage"", ""message"": ""the file exists"" }", "error of Kassets, and no picture was made: the file exists");
             Refused(@"""version"": 1", @"""version"": 2", "version");
             Refused(@"""width"": 640", @"""width"": 640.5", "width");
             Refused(@"""distance"": 3.4910824", @"""distance"": 0", "distance");

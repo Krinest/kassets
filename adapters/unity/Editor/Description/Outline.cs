@@ -86,7 +86,8 @@ namespace Kassets
         public Box Largest;
         public Kind LargestIs;
         // Whether the outline of Unity, moved and resized as a whole, is that of Kassets, but for Left %. Its size there is
-        // Scale times that of Kassets, and its middle is Right and Down pixels from the one of Kassets.
+        // Scale times that of Kassets, and its middle is Right and Down pixels from the one of Kassets. Parts that are missing
+        // at the ends can leave such an outline too: one crate of a square of four is a smaller square.
         public bool IsMoved;
         public double Scale = 1, Right, Down, Left;
 
@@ -182,16 +183,16 @@ namespace Kassets
             var said = new List<string>();
             if (Share == 0)
             {
-                said.Add("The outline is the same, its edge put aside.");
+                said.Add("The outline is the same, its edge put aside. A part in front of another is not told: look from another side.");
                 return said;
             }
             said.Add(Percent(Share) + " of the outline differs, its edge put aside.");
             said.Add("The largest place that differs is " + Largest.Width + " x " + Largest.Height + " pixels, at " + Largest.X + ", " + Largest.Y
                 + " from the top left corner: " + (LargestIs == Kind.Missing ? "it is in Kassets, and missing in Unity." : "it is in Unity, and not in Kassets."));
             if (IsMoved)
-                said.Add("That is the whole more than a part: in Unity it is " + (Scale == 1 ? "as large" : Number(Scale, "0.###") + " times as large") + ", and its middle is "
+                said.Add("With the whole " + (Scale == 1 ? "as large" : Number(Scale, "0.###") + " times as large") + " in Unity, and its middle "
                     + Number(Math.Abs(Right), "0.#") + " pixels to the " + (Right < 0 ? "left" : "right") + " and " + Number(Math.Abs(Down), "0.#") + " " + (Down < 0 ? "up" : "down")
-                    + ". Once that is put back, " + Percent(Left) + " differs.");
+                    + ", " + Percent(Left) + " would be left to explain: look for a size or a place first, then for parts that are missing at the ends.");
             return said;
         }
 

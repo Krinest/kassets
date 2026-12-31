@@ -9,7 +9,7 @@
 # Or makes again the two builds that have pieces, broken/build from broken/project, and broken/second/build from the same
 # with what broken/second/project changes:
 #   KA=<kassets> make.sh broken
-# Or makes again the picture of the yard of made/project, whose outline Unity is compared with:
+# Or makes again the two pictures of the yard of made/project, whose outlines Unity is compared with:
 #   KA=<kassets> make.sh outline
 set -euo pipefail
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
@@ -34,9 +34,14 @@ fi
 if [ "${1:-}" = outline ]; then
   cp -r "$here/made/project/." "$tmp/project/"
   # By the processor: the .json says what drew, and not the card of whoever makes it.
-  (cd "$tmp/project" && "$ka" render yard.kasset --size 640x480 --background transparent --light inside --driver software --json > "$tmp/yard.json")
+  picture() { # <name> <view>
+    (cd "$tmp/project" && "$ka" render yard.kasset --view "$2" --output "$1.png" --size 640x480 --background transparent --light inside --driver software --json > "$tmp/$1.json")
+    cp "$tmp/$1.json" "$tmp/project/$1.png" "$here/outline/"
+  }
   mkdir -p "$here/outline"
-  cp "$tmp/yard.json" "$tmp/project/yard.png" "$here/outline/"
+  picture yard three-quarters
+  # The crate is in front of the floor in the first one, which is the same without it. Here it is against the sky.
+  picture yard_front front
   exit
 fi
 if [ "${1:-}" = broken ]; then

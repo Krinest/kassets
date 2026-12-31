@@ -5,7 +5,6 @@ using System.Globalization;
 using System.IO;
 using System.Linq;
 using UnityEditor;
-using UnityEditor.SceneManagement;
 using UnityEngine;
 using UnityEngine.Rendering;
 using Object = UnityEngine.Object;
@@ -13,7 +12,8 @@ using Object = UnityEngine.Object;
 namespace Kassets
 {
     // The outline of a prefab from the camera of a picture that Kassets made, compared with the one of that picture
-    // (docs/unity.md). Nothing is changed in the project: the prefab is put in a scene of preview, never saved.
+    // (docs/unity.md). Nothing is changed in the project: the prefab is read as an asset. An instance of it
+    // would run its scripts.
     public static class Compare
     {
         [MenuItem("Tools/Kassets/Compare the selected prefab with a render")]
@@ -34,6 +34,10 @@ namespace Kassets
             catch (Build.Error e)
             {
                 Debug.LogError(Export.Trial + ": nothing was compared. " + e.Message);
+            }
+            catch (IOException e)
+            {
+                Debug.LogError(Export.Trial + ": " + e.Message);
             }
         }
 
@@ -58,6 +62,10 @@ namespace Kassets
             {
                 Debug.LogError(Export.Trial + ": nothing was compared. " + e.Message);
             }
+            catch (IOException e)
+            {
+                Debug.LogError(Export.Trial + ": " + e.Message);
+            }
             catch (Exception e)
             {
                 Debug.LogException(e);
@@ -76,13 +84,15 @@ namespace Kassets
         }
 
         // render: the file that holds what ka render --json said, with its picture beside it. What differs is said in the
-        // Console, and shown in a picture beside them.
+        // Console, and shown in a picture beside them: an IOException when that picture cannot be written.
         public static Difference Run(string render, string prefab)
         {
             render = Path.GetFullPath(render);
             var folder = Path.GetDirectoryName(render);
-            if ((folder.Replace('\\', '/') + "/").StartsWith(Application.dataPath + "/", StringComparison.OrdinalIgnoreCase))
-                throw new Build.Error(render + " is in Assets/, where the picture that is made beside it would be an asset of the project: move it out");
+            var project = Application.dataPath.Substring(0, Application.dataPath.Length - "Assets".Length);
+            foreach (var assets in new[] { "Assets/", "Packages/" })
+                if ((folder.Replace('\\', '/') + "/").StartsWith(project + assets, StringComparison.OrdinalIgnoreCase))
+                    throw new Build.Error(render + " is in " + assets + ", where the picture that is made beside it would be an asset of the project: move it out");
             var sight = Sight.Read(From(render, File.ReadAllText), render);
             var asset = AssetDatabase.LoadAssetAtPath<GameObject>(prefab);
             if (asset == null) throw new Build.Error(prefab + " is not a prefab of the project: its path begins with Assets/");
@@ -92,11 +102,19 @@ namespace Kassets
 
             var difference = Difference.Between(kassets, unity);
             var shown = Path.Combine(folder, Path.GetFileNameWithoutExtension(picture) + ".unity.png");
-            Show(difference, sight, shown);
             var said = difference.Sentences();
             if (others > 0) said.Add(others + (others == 1 ? " renderer that draws no mesh of its own is" : " renderers that draw no mesh of their own are") + " not looked at.");
-            Debug.Log(Export.Trial + ": " + prefab + " and " + picture + ", from the same camera:\n" + string.Join("\n", said.Select(line => "- " + line))
-                + "\nIn " + shown + ", what both have is grey, what Unity misses is red, what it has more is blue.");
+            var compared = Export.Trial + ": " + prefab + " and " + picture + ", from the same camera:\n" + string.Join("\n", said.Select(line => "- " + line));
+            try
+            {
+                Show(difference, sight, shown);
+            }
+            catch (IOException)
+            {
+                Debug.Log(compared);
+                throw;
+            }
+            Debug.Log(compared + "\nIn " + shown + ", what both have is grey, what Unity misses is red, what it has more is blue.");
             return difference;
         }
 
@@ -149,7 +167,6 @@ namespace Kassets
             if (SystemInfo.graphicsDeviceType == GraphicsDeviceType.Null) throw new Build.Error("Unity draws nothing without a graphics card: start it without -nographics");
             var flats = new List<Material>();
             var before = RenderTexture.active;
-            var scene = EditorSceneManager.NewPreviewScene();
             var commands = new CommandBuffer();
             // As many samples as Kassets: what is thinner than a pixel is then seen by both.
             var target = new RenderTexture(sight.Width, sight.Height, 0, RenderTextureFormat.ARGB32, RenderTextureReadWrite.Linear) { antiAliasing = 4 };
@@ -161,17 +178,15 @@ namespace Kassets
                 commands.ClearRenderTarget(false, true, Color.clear);
                 commands.SetViewProjectionMatrices(Matrix(sight.View()), Matrix(sight.Projection()));
                 others = 0;
-                var root = (GameObject)PrefabUtility.InstantiatePrefab(prefab, scene);
-                foreach (var renderer in root.GetComponentsInChildren<Renderer>())
+                foreach (var renderer in prefab.GetComponentsInChildren<Renderer>(true))
                 {
-                    if (!renderer.enabled || renderer.shadowCastingMode == ShadowCastingMode.ShadowsOnly) continue;
-                    if (!(renderer is MeshRenderer) || !renderer.TryGetComponent<MeshFilter>(out var filter))
+                    if (!IsActive(renderer.transform) || !renderer.enabled || renderer.shadowCastingMode == ShadowCastingMode.ShadowsOnly) continue;
+                    if (!(renderer is MeshRenderer) || !renderer.TryGetComponent<MeshFilter>(out var filter) || filter.sharedMesh == null)
                     {
                         others++;
                         continue;
                     }
                     var mesh = filter.sharedMesh;
-                    if (mesh == null) continue;
                     var worn = renderer.sharedMaterials;
                     for (var i = 0; i < worn.Length; i++)
                     {
@@ -190,11 +205,18 @@ namespace Kassets
             {
                 RenderTexture.active = before;
                 commands.Release();
-                EditorSceneManager.ClosePreviewScene(scene);
                 Object.DestroyImmediate(target);
                 Object.DestroyImmediate(texture);
                 flats.ForEach(Object.DestroyImmediate);
             }
+        }
+
+        // Nothing of an asset is active in a hierarchy: whether it would be in a scene is asked of each object above.
+        static bool IsActive(Transform at)
+        {
+            for (; at != null; at = at.parent)
+                if (!at.gameObject.activeSelf) return false;
+            return true;
         }
 
         static Matrix4x4 Matrix(double[] rows)
@@ -249,7 +271,7 @@ namespace Kassets
             }
             catch (Exception e) when (e is IOException || e is UnauthorizedAccessException)
             {
-                throw new Build.Error(path + " cannot be written: " + e.Message);
+                throw new IOException(path + " cannot be written: " + e.Message);
             }
             finally
             {
