@@ -252,7 +252,8 @@ fn without_its_script(cx: &mut TestAppContext) -> (Bench, PathBuf, String) {
     let script = folder.join("yard.kasset");
     fs::rename(&script, folder.join("old_yard.kasset")).unwrap();
     let mut again = Bench::starts_scripts(home, &folder, cx);
-    again.wait("a model", |bench| bench.shown().is_some());
+    // Its tab comes back and waits for its script: no model is shown.
+    again.wait("what is said", |bench| !bench.toasts().is_empty());
     again.rests();
     let said = "The model of yard.placed.toml is not there any more | What was placed by hand and not \
                 saved is kept.";

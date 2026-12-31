@@ -208,12 +208,16 @@ fn a_piece_repeated_twice_goes_on_from_the_last(cx: &mut TestAppContext) {
     bench.rests();
     bench.press("r");
     let text = unsaved(&bench, &folder).unwrap();
-    let turned: Vec<String> = places(&text)
-        .into_iter()
-        .filter(|(.., turn)| *turn != 0.0)
-        .map(|(name, ..)| name)
-        .collect();
-    assert_eq!(turned, ["crate_4"], "{text}");
+    // A piece that is only turned is where its script puts it: its text has no place.
+    let turn = |does: &Does| match does {
+        Does::Moves(moved) => moved.turn,
+        Does::Adds(added) => added.turn,
+        Does::TakesAway => 0.0,
+    };
+    let read = read(&text).unwrap();
+    let turned = read.pieces.iter().filter(|piece| turn(&piece.does) != 0.0);
+    let turned: Vec<&str> = turned.map(|piece| piece.key.as_str()).collect();
+    assert_eq!(turned, ["yard/crate_4"], "{text}");
 }
 
 #[gpui_kit::test]
@@ -285,23 +289,42 @@ fn a_click_after_the_wheel_puts_it_under_the_pointer(cx: &mut TestAppContext) {
     let at = in_window(&bench, Vec3::new(-3.0, 0.0, 2.4));
     bench.cx.simulate_mouse_move(at, None, Modifiers::alt());
     bench.cx.run_until_parked();
+    let distance = |bench: &Bench| {
+        (bench.library).read_with(&bench.cx, |library, cx| {
+            let view = library.view.read(cx);
+            view.pose.seen(cx.background_executor().now()).0.distance
+        })
+    };
     let before = pivot(&bench, &names[0]);
+    let far = distance(&bench);
     bench.cx.simulate_event(ScrollEvent {
         position: at,
         delta: ScrollDelta::Lines(point(0.0, 3.0)),
         ..ScrollEvent::default()
     });
     bench.settle();
+    // The camera comes closer toward the pointer: what is under it stays there, the piece too.
+    let near = distance(&bench);
+    assert!(near < far, "{near} metres, as {far}");
     // The click comes where the pointer was already, with Alt still held.
     (bench.cx).simulate_mouse_down(at, MouseButton::Left, Modifiers::alt());
     bench.cx.run_until_parked();
-    lets_go(&mut bench, at);
-    assert!(unsaved(&bench, &folder).is_some());
+    (bench.cx).simulate_mouse_up(at, MouseButton::Left, Modifiers::alt());
+    bench.cx.run_until_parked();
+    // Where it is put down, before the panel that comes for it slides the picture.
     let there = pivot(&bench, &names[0]);
-    assert!(there.distance(before) > 0.05, "{there}, as {before}");
+    let (eye, way) = of_view(&bench, |view| view.line_at(at)).expect("a line");
+    let under = eye + way * (-eye.y / way.y);
     let away = in_window(&bench, there) - at;
     let away = f32::from(away.x).hypot(f32::from(away.y));
-    assert!(away < 2.0, "{away} pixels aside");
+    let text = unsaved(&bench, &folder).unwrap_or_default();
+    let said = format!("{there}, as {before}; the picture has {under} under the pointer: {text}");
+    assert!(
+        there.distance(under) < 0.01 && away < 2.0,
+        "{away} pixels aside: {said}"
+    );
+    bench.settle();
+    assert!(unsaved(&bench, &folder).is_some());
 }
 
 #[gpui_kit::test]
