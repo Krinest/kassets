@@ -498,7 +498,7 @@ fn said(
 /// What is said of a piece, by its name, that a movement of its script does not move any more.
 pub fn stays_said(name: &str, movement: &str) -> String {
     format!(
-        "{name} is placed by hand and does not follow the movement {} any more: the script moves it",
+        "{name} is placed by hand and does not go along the movement {} any more: the script moves it",
         quoted(movement)
     )
 }

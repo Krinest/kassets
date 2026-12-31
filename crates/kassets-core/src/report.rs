@@ -320,7 +320,7 @@ impl FindingKind {
                 "times, a piece put by hand is in the way of what moves: move it, or say that it is meant"
             }
             Self::OutOfMotion => {
-                "times, a piece put by hand does not follow a movement any more: give it back to its script, or say that it is meant"
+                "times, a piece put by hand does not go along a movement any more: give it back to its script, or say that it is meant"
             }
             Self::CannotBreak => {
                 "parts cannot be broken into pieces: each is to be of closed shapes that a script makes, larger than its pieces"

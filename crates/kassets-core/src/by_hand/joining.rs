@@ -6,8 +6,7 @@ use std::collections::{HashMap, VecDeque};
 
 use toml_edit::Item;
 
-use super::{KEY, MOST_BYTES, PLACED, read};
-use crate::changes::text::parsed;
+use super::{KEY, MOST_BYTES, PLACED, document_of, read_in};
 use crate::typed::{shown, written};
 
 /// One text of two.
@@ -50,11 +49,18 @@ pub fn joined(base: &str, mine: &str, theirs: &str) -> Option<Joined> {
             Side::Mine => {}
         }
     }
-    // The ends of the lines are those of the file.
-    let text = |is_mine| Some(written(theirs, &sides.text(&order, is_mine)?));
+    // The ends of the lines are those of the file. Where the window changed nothing, all of it is.
+    let text = |is_mine| match own == before {
+        true => Some(theirs.to_owned()),
+        false => Some(written(theirs, &sides.text(&order, is_mine)?)),
+    };
+    let mine = text(true)?;
     Some(Joined {
-        mine: text(true)?,
-        theirs: text(false)?,
+        theirs: match both.is_empty() {
+            true => mine.clone(),
+            false => text(false)?,
+        },
+        mine,
         taken,
         both,
     })
@@ -99,8 +105,8 @@ enum Side {
 
 impl<'a> Blocks<'a> {
     fn of(text: &'a str) -> Option<Self> {
-        read(text).ok()?;
-        let document = parsed(text).ok()?;
+        let document = document_of(text).ok()?;
+        read_in(&document, text).ok()?;
         // Another table would be taken for lines of the piece before it.
         if !document
             .iter()
@@ -280,6 +286,10 @@ impl<'b, 'a> Sides<'b, 'a> {
         let mut text = chosen(base.head, mine.head, theirs.head).to_owned();
         let mut pieces = Vec::new();
         let mut is_after_a_note = false;
+        // The tables that are not chosen: a comment that their side put right on one of them stays as it was.
+        let asked = order.iter().filter(|id| self.changed(id) == Side::Both);
+        let left = asked.filter_map(|id| self.lines(id)[if is_mine { 2 } else { 1 }]);
+        let left: Vec<&str> = left.collect();
         for &id in order {
             let [_, own, other] = self.lines(id);
             let lines = match self.changed(id) {
@@ -288,6 +298,10 @@ impl<'b, 'a> Sides<'b, 'a> {
                 Side::Both if is_mine => own,
                 Side::Both => other,
             };
+            let lines = lines.or_else(|| match id {
+                Id::Note(note, _) if left.iter().any(|it| it.starts_with(*note)) => Some(*note),
+                _ => None,
+            });
             let Some(lines) = lines else { continue };
             let gaps = self
                 .found
@@ -327,6 +341,11 @@ fn is_before(one: &Id, other: &Id) -> bool {
 
 #[cfg(test)]
 mod tests {
+    use std::collections::BTreeMap;
+    use std::fmt::Write as _;
+    use std::time::Instant;
+
+    use super::super::{MOST_PIECES, PARSED};
     use super::*;
 
     const BASE: &str = "\
@@ -477,6 +496,187 @@ meant = [
         let windows = |text: &str| format!("\u{feff}{}", text.replace('\n', "\r\n"));
         let one = both(BASE, &mine, &windows(&theirs));
         assert_eq!(one.mine, windows(&theirs.replace("1.50e1", "20")));
+    }
+
+    #[test]
+    fn a_window_that_changed_nothing_has_the_text_of_the_disk_to_the_byte() {
+        let theirs = BASE.replace("gone = true", "turn = 5");
+        let theirs = theirs.trim_end();
+        let one = both(BASE, BASE, theirs);
+        assert_eq!((&*one.mine, &*one.theirs), (theirs, theirs));
+        assert_eq!(one.taken, ["yard/crate_5"]);
+    }
+
+    #[test]
+    fn a_comment_put_right_on_a_table_that_both_changed_stays_with_the_other_one() {
+        let mine = BASE.replace("1.50e1", "20");
+        let theirs = BASE
+            .replace("# The far side.\n\n", "# The far side.\n")
+            .replace("1.50e1", "30");
+        let one = both(BASE, &mine, &theirs);
+        assert_eq!(one.both, ["yard/crate_7"]);
+        assert_eq!((one.mine, one.theirs), (mine, theirs));
+    }
+
+    #[test]
+    fn ten_thousand_tables_are_read_once_for_each_text() {
+        let text = |turned: &[usize]| {
+            let mut text = "version = 1\n".to_owned();
+            for at in 0..MOST_PIECES {
+                let turn = if turned.contains(&at) { 5 } else { 0 };
+                let key = format!("crate_{at:04}");
+                write!(text, "\n{}", table(&key, &format!("turn = {turn}"))).unwrap();
+            }
+            text
+        };
+        let (base, last) = (text(&[]), MOST_PIECES - 1);
+        let count = |mine: &str, theirs: &str| {
+            PARSED.set(0);
+            let start = Instant::now();
+            let one = both(&base, mine, theirs);
+            eprintln!("{MOST_PIECES} tables were joined in {:?}", start.elapsed());
+            (one, PARSED.get())
+        };
+        // The three, and the one that is made.
+        let (one, parsed) = count(&text(&[0]), &text(&[last]));
+        assert_eq!(parsed, 4);
+        assert_eq!(one.mine, text(&[0, last]));
+        // One more when it is asked.
+        let other = base.replacen("turn = 0", "turn = 6", 1);
+        let (one, parsed) = count(&text(&[0]), &other);
+        assert_eq!((one.both.len(), parsed), (1, 5));
+    }
+
+    /// Numbers under a limit, the same on every machine.
+    struct Seeded(u64);
+
+    impl Seeded {
+        fn below(&mut self, limit: usize) -> usize {
+            self.0 ^= self.0 << 13;
+            self.0 ^= self.0 >> 7;
+            self.0 ^= self.0 << 17;
+            (self.0 >> 33) as usize % limit
+        }
+    }
+
+    /// A table of a text, with the comment before it when it has one.
+    #[derive(Clone)]
+    struct Drawn {
+        note: Option<usize>,
+        /// An empty line parts the comment from the table.
+        is_free: bool,
+        key: usize,
+        turn: usize,
+    }
+
+    fn drawn_text(all: &[Drawn]) -> String {
+        let mut text = "version = 1\n".to_owned();
+        for it in all {
+            text.push('\n');
+            if let Some(note) = it.note {
+                let gap = if it.is_free { "\n" } else { "" };
+                write!(text, "{}{gap}", note_line(note)).unwrap();
+            }
+            let says = format!("turn = {}", it.turn);
+            text.push_str(&table(&format!("crate_{:02}", it.key), &says));
+        }
+        text
+    }
+
+    fn note_line(note: usize) -> String {
+        format!("# note {note} here\n")
+    }
+
+    /// What one side does: from one to three changes.
+    fn redrawn(numbers: &mut Seeded, all: &[Drawn], side: usize) -> Vec<Drawn> {
+        let mut all = all.to_vec();
+        for _ in 0..1 + numbers.below(3) {
+            let at = numbers.below(all.len());
+            match numbers.below(6) {
+                0 => {
+                    let key = numbers.below(12);
+                    if all.iter().all(|it| it.key != key) {
+                        let new = Drawn {
+                            note: None,
+                            is_free: false,
+                            key,
+                            turn: side,
+                        };
+                        all.insert(at, new);
+                    }
+                }
+                1 => {
+                    all.remove(at);
+                }
+                2 => all[at].is_free ^= true,
+                3 => {
+                    let moved = all.remove(at);
+                    let to = numbers.below(all.len() + 1);
+                    all.insert(to, moved);
+                }
+                _ => all[at].turn = side * 10 + numbers.below(3),
+            }
+        }
+        all
+    }
+
+    /// The tables of a text by their keys, to the byte.
+    fn tables(text: &str) -> BTreeMap<String, &str> {
+        let blocks = Blocks::of(text).expect("a text of places");
+        let mut tables = BTreeMap::new();
+        for block in blocks.list {
+            if let Id::Piece(key, _) = block.id {
+                let before = tables.insert(key, block.lines);
+                assert!(before.is_none(), "one table is there twice: {text}");
+            }
+        }
+        tables
+    }
+
+    #[test]
+    fn whatever_both_did_each_table_is_that_of_the_side_that_changed_it() {
+        let mut numbers = Seeded(0x9e37_79b9_7f4a_7c15);
+        let mut asked = 0;
+        for _ in 0..3_000 {
+            let base = (0..6).map(|key| Drawn {
+                note: (numbers.below(2) == 0).then_some(key),
+                is_free: numbers.below(2) == 0,
+                key,
+                turn: 0,
+            });
+            let base: Vec<Drawn> = base.collect();
+            let mine = drawn_text(&redrawn(&mut numbers, &base, 1));
+            let theirs = drawn_text(&redrawn(&mut numbers, &base, 2));
+            let base = drawn_text(&base);
+            let one = both(&base, &mine, &theirs);
+            asked += usize::from(!one.both.is_empty());
+            let all = [&base, &mine, &theirs].map(|text| tables(text));
+            for (made, is_mine) in [(&one.mine, true), (&one.theirs, false)] {
+                let what =
+                    format!("{base}\n--- mine\n{mine}\n--- theirs\n{theirs}\n--- made\n{made}");
+                let found = tables(made);
+                for key in all.iter().flat_map(BTreeMap::keys) {
+                    let [before, own, other] = all.each_ref().map(|side| side.get(key));
+                    let wanted = match (own == before, other == before) {
+                        (true, _) => other,
+                        (_, true) => own,
+                        _ if is_mine => own,
+                        _ => other,
+                    };
+                    assert_eq!(found.get(key), wanted, "{key}: {what}");
+                }
+                let known = |key: &String| all.iter().any(|side| side.contains_key(key));
+                assert!(found.keys().all(known), "{what}");
+                // A comment is there as often as on the side that has it least.
+                for note in (0..6).map(note_line) {
+                    let [own, other, now] =
+                        [&mine, &theirs, made].map(|text| text.matches(&*note).count());
+                    assert!(now >= own.min(other), "{note}: {what}");
+                }
+            }
+        }
+        // Enough of them are asked for both answers to be looked at.
+        assert!(asked > 300, "{asked}");
     }
 
     #[test]

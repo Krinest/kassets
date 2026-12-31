@@ -450,6 +450,8 @@ impl ModelView {
     /// `Save`, for the places of the model that is shown. Whether some are not saved.
     pub(in crate::window::view) fn save_places(&mut self, cx: &mut Context<Self>) -> bool {
         self.let_piece_go(cx);
+        // What another tool wrote may have waited for that.
+        self.join_places(cx);
         let Some(file) = self.places_file() else {
             return false;
         };

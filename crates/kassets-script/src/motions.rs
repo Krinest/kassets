@@ -10,7 +10,7 @@ use std::time::Duration;
 use kassets_core::Model;
 use kassets_core::glam::{Mat4, Vec3};
 use kassets_core::model::{Dressed, Mesh, Surface};
-use kassets_core::motions::{Motion, Noted, Place, Track};
+use kassets_core::motions::{Motion, Noted, ONE_PLACE, Place, Track};
 use kassets_core::solids::grouped;
 
 use crate::settings::Given;
@@ -41,9 +41,6 @@ const LOOKS: [f64; 3] = [1.0 / E, 0.5, FRAC_1_SQRT_2];
 
 /// Moments closer than this share of the movement are one: what moves between them jumps.
 const CLOSEST: f64 = 1e-5;
-
-/// What two places may differ by in their last bits, and are one.
-const NOISE: f32 = 1e-6;
 
 /// The cosine of a little less than a quarter turn, which is half of what a part may turn between two
 /// moments: less than half a turn, by two degrees.
@@ -144,10 +141,11 @@ fn placed(rest: &Made) -> Vec<Placed> {
     placed.collect()
 }
 
-/// Where the script puts a piece, whatever a hand did with it. None for a part that is none.
-fn given(made: &Made, part: usize) -> Option<Mat4> {
+/// Where the script puts a piece, whatever a hand did with it, and however it is turned there: a hand that gives
+/// a place gives no more. None for a part that is none.
+fn given(made: &Made, part: usize) -> Option<Vec3> {
     let given = made.stands.parts.get(part)?.given.as_deref()?;
-    Some(given.before.place.matrix())
+    Some(given.before.place.matrix().w_axis.truncate())
 }
 
 /// What shows where each part is, in its own space.
@@ -206,7 +204,7 @@ struct Noting<'a, F> {
 struct Placed {
     part: usize,
     /// Where the script puts it, in the model at rest.
-    given: Mat4,
+    given: Vec3,
     /// Whether the script puts it elsewhere at another value of the setting.
     is_moved: bool,
 }
@@ -283,7 +281,7 @@ impl<F: FnMut(&Asked) -> Result<Made, ScriptError>> Noting<'_, F> {
             // Once a latch has gone, the piece has another rank in the run.
             let at = were.binary_search_by_key(&piece.part, |(it, _)| *it);
             let now = at.ok().and_then(|at| given(&made, are[at].0));
-            piece.is_moved |= now.is_some_and(|now| !now.abs_diff_eq(piece.given, NOISE));
+            piece.is_moved |= now.is_some_and(|now| !now.abs_diff_eq(piece.given, ONE_PLACE));
         }
         self.kept += moved.len();
         if self.kept > MOST_PLACES {
@@ -393,18 +391,11 @@ impl<F: FnMut(&Asked) -> Result<Made, ScriptError>> Noting<'_, F> {
             }
             tracks.push(track);
         }
-        // One that still turns there with its script follows it.
-        let is_followed = |part: usize| {
-            let rest = Place::of(&parts[part].local);
-            let mut tracks = tracks.iter().filter(|track| track.part == part);
-            tracks.any(|track| rest.is_none_or(|rest| track.changes(&rest).contains(&true)))
-        };
         let stays = self.placed.iter().filter(|piece| piece.is_moved);
-        let stays = stays.map(|piece| piece.part);
         Ok(Noted {
             times,
             values: moments.iter().map(|it| it.value).collect(),
-            stays: stays.filter(|part| !is_followed(*part)).collect(),
+            stays: stays.map(|piece| piece.part).collect(),
             tracks,
         })
     }

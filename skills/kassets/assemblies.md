@@ -62,4 +62,4 @@ return ka.model({
 
 `ka inspect meeting_place.kasset` says what it is made of, how many times each is there, and two numbers of triangles:
 those that are drawn, and those that the file holds. [One piece](placing.md) is moved without touching its loop, and
-then stays there: it does not follow a movement of the script any more, which `ka validate` says.
+then stays there: it does not go along a movement of the script any more, which `ka validate` says.

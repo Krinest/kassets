@@ -1029,8 +1029,8 @@ end,
     says(&mut bench, 0);
     bench.press("right");
     let said = says(&mut bench, 1);
-    let what = "crate_2 is placed by hand and does not follow the movement \"push\" any more: the script \
-                moves it";
+    let what = "crate_2 is placed by hand and does not go along the movement \"push\" any more: the \
+                script moves it";
     assert_eq!(said, [what]);
     assert!(!bench.sees("met-see"));
     // The same once the script ran with that place.

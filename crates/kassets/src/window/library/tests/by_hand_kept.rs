@@ -631,7 +631,8 @@ fn mine_is_kept_over_what_is_there(cx: &mut TestAppContext) {
 const FOURTH: &str = "\n[[placed]]\nkey = \"yard/crate_4\"\nat = [2, 0, 2]\nwas = [2, 0, 1]\n";
 
 /// What is said once the fourth crate was joined.
-const JOINED: &str = "yard.placed.toml changed on the disk: crate_4 is taken, yours are kept";
+const JOINED: &str =
+    "yard.placed.toml changed on the disk: crate_4 is as on the disk, yours are kept";
 
 /// Turns the third crate, and gives the text that is then not saved.
 fn turns_third(bench: &mut Bench, folder: &Path) -> String {
@@ -642,45 +643,166 @@ fn turns_third(bench: &mut Bench, folder: &Path) -> String {
     mine
 }
 
-#[gpui_kit::test]
-fn two_hands_on_two_pieces_are_both_kept_and_nothing_is_asked(cx: &mut TestAppContext) {
+/// The second crate as another tool moved it, and what is then asked.
+const FARTHER: &str = "version = 1\n\n[[placed]]\nkey = \"yard/crate_2\"\nat = [-1, 0, 2.5]\n";
+const ASKED: &str = "yard.placed.toml changed on the disk: crate_2 was changed here and there";
+
+/// The yard with the second crate nearer, in the mode.
+fn nearer(cx: &mut TestAppContext) -> (Bench, PathBuf, PathBuf) {
     let (mut bench, folder) = yard_with(Some(NEARER), cx);
     let file = folder.join("yard.placed.toml");
     enters(&mut bench);
-    let mine = turns_third(&mut bench, &folder);
-    bench.save(&file, &format!("{NEARER}{FOURTH}"));
+    (bench, folder, file)
+}
+
+/// The second crate is turned, then the third one, and another tool places the fourth one. The text of after the
+/// first turn, and that of after both.
+fn joins(bench: &mut Bench, folder: &Path) -> [String; 2] {
+    picks(bench, SECOND + Vec3::Z * 0.5);
+    bench.press("r");
+    let first = unsaved(bench, folder).expect("it is turned");
+    let mine = turns_third(bench, folder);
+    bench.save(
+        &folder.join("yard.placed.toml"),
+        &format!("{NEARER}{FOURTH}"),
+    );
     bench.wait("what is said of both", |bench| {
         told(bench).as_deref() == Some(JOINED)
     });
     bench.rests();
-    assert!(!bench.sees("places-moved"));
     let both = format!("{mine}{FOURTH}");
-    assert_eq!(unsaved(&bench, &folder).as_ref(), Some(&both));
-    assert_eq!(pivot(&bench, "crate_4"), Vec3::new(2.0, 0.0, 2.0));
+    assert_eq!(unsaved(bench, folder).as_ref(), Some(&both));
+    [first, mine]
+}
 
-    // It is one step of the history.
-    bench.press("ctrl-z");
-    assert_eq!(unsaved(&bench, &folder).as_ref(), Some(&mine));
-    bench.press("ctrl-shift-z");
+/// The key goes on, as when it is held.
+fn holds(bench: &mut Bench, key: &'static str, times: usize) {
+    for _ in 0..times {
+        bench.cx.simulate_event(KeyDownEvent {
+            keystroke: Keystroke::parse(key).unwrap(),
+            is_held: true,
+            prefer_character_input: false,
+        });
+        bench.settle();
+    }
+}
+
+#[gpui_kit::test]
+fn two_hands_on_two_pieces_are_both_kept_and_nothing_is_asked(cx: &mut TestAppContext) {
+    let (mut bench, folder, file) = nearer(cx);
+    let [_, mine] = joins(&mut bench, &folder);
+    assert!(!bench.sees("places-moved"));
+    assert_eq!(pivot(&bench, "crate_4"), Vec3::new(2.0, 0.0, 2.0));
     bench.press("ctrl-s");
-    assert_eq!(fs::read_to_string(&file).unwrap(), both);
+    assert_eq!(
+        fs::read_to_string(&file).unwrap(),
+        format!("{mine}{FOURTH}")
+    );
     assert_eq!(unsaved(&bench, &folder), None);
 }
 
 #[gpui_kit::test]
+fn an_undo_after_a_join_takes_back_the_hand_and_not_the_other_tool(cx: &mut TestAppContext) {
+    let (mut bench, folder, file) = nearer(cx);
+    let [first, mine] = joins(&mut bench, &folder);
+    // A press hushes what was said: it is not said twice.
+    picks(&mut bench, SECOND + Vec3::X * 1.5);
+    assert_eq!(told(&bench), None);
+    bench.press("ctrl-z");
+    assert_eq!(told(&bench), None);
+    assert!(!bench.sees("places-moved"));
+    let one = format!("{first}{FOURTH}");
+    assert_eq!(unsaved(&bench, &folder).as_ref(), Some(&one));
+    assert_eq!(pivot(&bench, "crate_4"), Vec3::new(2.0, 0.0, 2.0));
+    bench.press("ctrl-s");
+    assert_eq!(fs::read_to_string(&file).unwrap(), one);
+
+    // So it is after a save.
+    bench.press("ctrl-z");
+    let theirs = format!("{NEARER}{FOURTH}");
+    assert_eq!(unsaved(&bench, &folder).as_ref(), Some(&theirs));
+    for _ in 0..2 {
+        bench.press("ctrl-shift-z");
+    }
+    bench.press("ctrl-s");
+    assert_eq!(
+        fs::read_to_string(&file).unwrap(),
+        format!("{mine}{FOURTH}")
+    );
+}
+
+#[gpui_kit::test]
+fn all_undone_after_a_join_the_disk_is_as_the_other_tool_wrote_it(cx: &mut TestAppContext) {
+    let (mut bench, folder, file) = nearer(cx);
+    joins(&mut bench, &folder);
+    for _ in 0..2 {
+        bench.press("ctrl-z");
+    }
+    // Nothing is left to save.
+    assert_eq!(unsaved(&bench, &folder), None);
+    bench.press("ctrl-s");
+    let theirs = format!("{NEARER}{FOURTH}");
+    assert_eq!(fs::read_to_string(&file).unwrap(), theirs);
+    assert_eq!(pivot(&bench, "crate_4"), Vec3::new(2.0, 0.0, 2.0));
+}
+
+#[gpui_kit::test]
+fn the_other_tool_writes_again_after_an_undo(cx: &mut TestAppContext) {
+    let (mut bench, folder, file) = nearer(cx);
+    let [first, _] = joins(&mut bench, &folder);
+    bench.press("ctrl-z");
+    let more = "\n[[placed]]\nkey = \"yard/crate_1\"\nat = [-2.5, 0, 2]\n";
+    bench.save(&file, &format!("{NEARER}{FOURTH}{more}"));
+    let all = format!("{first}{FOURTH}{more}");
+    bench.wait("all of it", |bench| {
+        unsaved(bench, &folder).as_ref() == Some(&all)
+    });
+    bench.rests();
+    bench.press("ctrl-s");
+    assert_eq!(fs::read_to_string(&file).unwrap(), all);
+}
+
+#[gpui_kit::test]
+fn an_undo_that_leads_to_a_piece_of_the_other_tool_asks(cx: &mut TestAppContext) {
+    let (mut bench, folder, file) = nearer(cx);
+    let mine = turns_third(&mut bench, &folder);
+    // The fourth one is turned, and back.
+    picks(&mut bench, SECOND + Vec3::X * 3.0);
+    bench.press("r");
+    bench.press("alt-r");
+    assert_eq!(unsaved(&bench, &folder).as_ref(), Some(&mine));
+    let theirs = format!("{NEARER}{FOURTH}");
+    bench.save(&file, &theirs);
+    bench.wait("what is said of both", |bench| {
+        told(bench).as_deref() == Some(JOINED)
+    });
+    bench.rests();
+    bench.press("ctrl-z");
+    let asked = ASKED.replace("crate_2", "crate_4");
+    assert_eq!(bench.label("places-moved"), asked);
+    bench.press("ctrl-s");
+    assert_eq!(fs::read_to_string(&file).unwrap(), theirs);
+    bench.click("places-take");
+    assert!(!bench.sees("places-moved"));
+    bench.press("ctrl-s");
+    assert_eq!(
+        fs::read_to_string(&file).unwrap(),
+        format!("{mine}{FOURTH}")
+    );
+}
+
+#[gpui_kit::test]
 fn an_answer_is_for_the_piece_that_both_placed_and_keeps_the_rest(cx: &mut TestAppContext) {
-    let theirs = format!("{}{FOURTH}", NEARER.replace("1.5]", "2.5]"));
+    let theirs = format!("{FARTHER}{FOURTH}");
     for (id, place) in [("places-mine", "1.5]\nturn = 15"), ("places-take", "2.5]")] {
-        let (mut bench, folder) = yard_with(Some(NEARER), cx);
-        let file = folder.join("yard.placed.toml");
-        enters(&mut bench);
+        let (mut bench, folder, file) = nearer(cx);
         picks(&mut bench, SECOND + Vec3::Z * 0.5);
         bench.press("r");
+        let first = unsaved(&bench, &folder).expect("it is turned");
         let mine = turns_third(&mut bench, &folder);
         bench.save(&file, &theirs);
         bench.rests();
-        let asked = "yard.placed.toml changed on the disk: crate_2 was placed here and there";
-        assert_eq!(bench.label("places-moved"), asked);
+        assert_eq!(bench.label("places-moved"), ASKED);
         assert_eq!(unsaved(&bench, &folder).as_ref(), Some(&mine));
         bench.click(id);
         assert!(!bench.sees("places-moved"));
@@ -689,12 +811,195 @@ fn an_answer_is_for_the_piece_that_both_placed_and_keeps_the_rest(cx: &mut TestA
         for key in ["crate_2", "crate_3", "crate_4"] {
             assert_eq!(both.matches(key).count(), 1, "{id}: {both}");
         }
+
+        // To take what is there is a gesture, which gives back what was here. To keep it is none.
+        let kept = if id == "places-mine" { &first } else { &mine };
+        let kept = format!("{kept}{FOURTH}");
         bench.press("ctrl-z");
-        assert_eq!(unsaved(&bench, &folder), Some(mine), "{id}");
+        assert!(!bench.sees("places-moved"));
+        assert_eq!(unsaved(&bench, &folder).as_ref(), Some(&kept), "{id}");
+        bench.press("ctrl-s");
+        assert_eq!(fs::read_to_string(&file).unwrap(), kept, "{id}");
         bench.press("ctrl-shift-z");
         bench.press("ctrl-s");
         assert_eq!(fs::read_to_string(&file).unwrap(), both, "{id}");
     }
+}
+
+#[gpui_kit::test]
+fn what_is_given_up_while_it_is_asked_comes_back_with_the_other_tool(cx: &mut TestAppContext) {
+    let (mut bench, folder, file) = nearer(cx);
+    picks(&mut bench, SECOND + Vec3::Z * 0.5);
+    bench.press("r");
+    let mine = unsaved(&bench, &folder).expect("it is turned");
+    bench.save(&file, &format!("{FARTHER}{FOURTH}"));
+    bench.rests();
+    assert_eq!(bench.label("places-moved"), ASKED);
+    if !bench.sees("places-give-up") {
+        bench.press("p");
+    }
+    bench.click("places-give-up");
+    assert_eq!(unsaved(&bench, &folder), None);
+    bench.press("ctrl-z");
+    let both = format!("{mine}{FOURTH}");
+    assert_eq!(unsaved(&bench, &folder), Some(both));
+}
+
+#[gpui_kit::test]
+fn what_another_tool_writes_under_a_hand_waits_for_the_release(cx: &mut TestAppContext) {
+    // With something that is not saved, and with nothing.
+    for is_unsaved in [true, false] {
+        for (theirs, is_asked) in [
+            (FARTHER.to_owned(), true),
+            (format!("{NEARER}{FOURTH}"), false),
+        ] {
+            let (mut bench, folder, file) = nearer(cx);
+            if is_unsaved {
+                turns_third(&mut bench, &folder);
+            }
+            let before = unsaved(&bench, &folder);
+            let from = in_window(&bench, LID + Vec3::Z * 0.5);
+            let to = in_window(&bench, LID + Vec3::Z);
+            presses_at(&mut bench, from);
+            goes_to(&mut bench, to);
+            bench.save(&file, &theirs);
+            bench.rests();
+            assert!(!bench.sees("places-moved"));
+            assert_ne!(told(&bench).as_deref(), Some(JOINED));
+            assert_eq!(unsaved(&bench, &folder), before);
+
+            lets_go(&mut bench, to);
+            assert_eq!(bench.sees("places-moved"), is_asked);
+            let text = unsaved(&bench, &folder).expect("it moved");
+            if is_asked {
+                assert_eq!(bench.label("places-moved"), ASKED);
+                bench.press("ctrl-s");
+                assert_eq!(fs::read_to_string(&file).unwrap(), theirs);
+                bench.click("places-take");
+                assert!(draft(&bench, &file).is_none_or(|text| text.contains("2.5]")));
+                continue;
+            }
+            assert!(text.contains(FOURTH) && !text.contains("1.5]"), "{text}");
+            assert_eq!(text.contains("crate_3"), is_unsaved);
+            // One undo is that drag.
+            bench.press("ctrl-z");
+            let back = unsaved(&bench, &folder);
+            let back = back.unwrap_or_else(|| fs::read_to_string(&file).unwrap());
+            assert!(back.contains(FOURTH) && back.contains("1.5]"), "{back}");
+        }
+    }
+}
+
+#[gpui_kit::test]
+fn a_piece_carried_by_the_one_that_is_held_is_asked_about_too(cx: &mut TestAppContext) {
+    // The third crate is on the back of the second one.
+    let third = "\n[[placed]]\nkey = \"yard/crate_3\"\nat = [-1, 0.8, 1]\n";
+    let (mut bench, folder) = yard_with(Some(&format!("{NEARER}{third}")), cx);
+    let file = folder.join("yard.placed.toml");
+    enters(&mut bench);
+    let free = Vec3::new(-1.0, 0.8, 1.75);
+    let (from, to) = (
+        in_window(&bench, free),
+        in_window(&bench, free + Vec3::Z * 0.5),
+    );
+    presses_at(&mut bench, from);
+    goes_to(&mut bench, to);
+    let other = third.replace("[-1, 0.8, 1]", "[0.5, 0, 2.2]");
+    bench.save(&file, &format!("{NEARER}{other}"));
+    bench.rests();
+    lets_go(&mut bench, to);
+    assert_eq!(
+        bench.label("places-moved"),
+        ASKED.replace("crate_2", "crate_3")
+    );
+}
+
+#[gpui_kit::test]
+fn a_gesture_that_goes_on_over_a_join_is_not_one_step_with_it(cx: &mut TestAppContext) {
+    // By a key that is held, then by a number that is stepped through.
+    for is_key in [true, false] {
+        let (mut bench, folder, file) = nearer(cx);
+        picks(&mut bench, SECOND + Vec3::X * 1.5);
+        let goes = |bench: &mut Bench, times: usize| match is_key {
+            true => holds(bench, "right", times),
+            false => {
+                bench.library.update(&mut bench.cx, |library, cx| {
+                    let to = 0.5 + times as f64 / 10.0;
+                    let view = &library.view;
+                    view.update(cx, |view, cx| view.steps_x("yard/crate_3", to, cx));
+                });
+                bench.settle();
+            }
+        };
+        goes(&mut bench, 1);
+        assert!(unsaved(&bench, &folder).is_some());
+        bench.save(&file, &format!("{NEARER}{FOURTH}"));
+        bench.wait("what is said of both", |bench| {
+            told(bench).as_deref() == Some(JOINED)
+        });
+        bench.rests();
+        let joined = unsaved(&bench, &folder);
+        goes(&mut bench, 2);
+        assert_ne!(unsaved(&bench, &folder), joined);
+        bench.press("ctrl-z");
+        assert_eq!(unsaved(&bench, &folder), joined, "by a key: {is_key}");
+    }
+}
+
+#[gpui_kit::test]
+fn a_key_that_is_held_while_it_is_asked_joins_once(cx: &mut TestAppContext) {
+    let (mut bench, folder, file) = nearer(cx);
+    picks(&mut bench, SECOND + Vec3::Z * 0.5);
+    bench.press("r");
+    bench.save(&file, FARTHER);
+    bench.rests();
+    assert_eq!(bench.label("places-moved"), ASKED);
+    let count = |bench: &Bench| of_view(bench, ModelView::joins);
+    picks(&mut bench, SECOND + Vec3::X * 1.5);
+    let before = count(&bench);
+    bench.press("right");
+    assert_eq!(count(&bench), before + 1);
+    holds(&mut bench, "right", 5);
+    assert_eq!(count(&bench), before + 1);
+    // The answer has all that the key did.
+    let mine = unsaved(&bench, &folder);
+    bench.click("places-mine");
+    assert_eq!(count(&bench), before + 2);
+    assert_eq!(unsaved(&bench, &folder), mine);
+}
+
+#[gpui_kit::test]
+fn the_side_of_the_script_names_the_piece_that_is_asked_about(cx: &mut TestAppContext) {
+    let (mut bench, folder, file) = nearer(cx);
+    picks(&mut bench, SECOND + Vec3::Z * 0.5);
+    bench.press("r");
+    let mine = unsaved(&bench, &folder);
+    bench.press("ctrl-e");
+    bench.click("script-tabs-yard.placed.toml");
+    assert_eq!(bench.label("script-over-line"), BY_HAND);
+    assert!(!bench.sees("script-mine"));
+    bench.save(&file, FARTHER);
+    bench.rests();
+    assert_eq!(bench.label("script-over-line"), ASKED);
+    bench.click("script-mine");
+    assert_eq!(bench.label("script-over-line"), BY_HAND);
+    assert!(!bench.sees("script-mine"));
+    assert_eq!(unsaved(&bench, &folder), mine);
+}
+
+#[gpui_kit::test]
+fn a_press_after_a_release_that_was_not_heard_puts_the_piece_down(cx: &mut TestAppContext) {
+    let (mut bench, folder) = placing(cx);
+    let (from, to) = (in_window(&bench, LID), in_window(&bench, LID + Vec3::Z));
+    presses_at(&mut bench, from);
+    goes_to(&mut bench, to);
+    assert_eq!(unsaved(&bench, &folder), None);
+    // At the very same place, as with a pen.
+    presses_at(&mut bench, to);
+    let text = unsaved(&bench, &folder).expect("it is where it was held");
+    assert_near(only_place(&text).0, THERE);
+    lets_go(&mut bench, to);
+    assert_eq!(unsaved(&bench, &folder), Some(text));
 }
 
 #[gpui_kit::test]

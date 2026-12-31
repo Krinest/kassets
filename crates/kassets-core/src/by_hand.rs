@@ -16,7 +16,7 @@ use std::ops::Range;
 use std::path::Path;
 use std::sync::Arc;
 
-use toml_edit::{Item, Table, Value};
+use toml_edit::{Document, Item, Table, Value};
 
 use crate::changes::text::{TextError, VERSION_KEY, check_version, choices, parsed, tried_variant};
 use crate::changes::{Choices, MOST_CHOICES, PieceTried, TriedVariant};
@@ -163,14 +163,32 @@ pub struct Wrong {
 
 /// Reads a text. An error is of the text as a whole: nothing of it is known.
 pub fn read(text: &str) -> Result<ByHand, String> {
-    // Not as it is said of the changes of a model.
-    let what = |error| match error {
+    read_in(&document_of(text)?, text)
+}
+
+#[cfg(test)]
+thread_local! {
+    /// How many texts were parsed.
+    static PARSED: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// Not as it is said of the changes of a model.
+fn why_not(error: TextError) -> String {
+    match error {
         TextError::NotUnderstood(what) => what,
         other => other.to_string(),
-    };
-    let document = parsed(text);
-    let document = document.map_err(|error| conflict(text).unwrap_or_else(|| what(error)))?;
-    check_version(document.get(VERSION_KEY), VERSION).map_err(what)?;
+    }
+}
+
+fn document_of(text: &str) -> Result<Document<&str>, String> {
+    #[cfg(test)]
+    PARSED.set(PARSED.get() + 1);
+    parsed(text).map_err(|error| conflict(text).unwrap_or_else(|| why_not(error)))
+}
+
+/// Reads a text whose document is this one.
+fn read_in(document: &Document<&str>, text: &str) -> Result<ByHand, String> {
+    check_version(document.get(VERSION_KEY), VERSION).map_err(why_not)?;
     let lines = Lines::of(text);
     let mut read = ByHand::default();
     if let Some(table) = document.as_item().as_table() {

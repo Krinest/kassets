@@ -18,7 +18,7 @@ use crate::apart::{Cut, gap};
 use crate::by_hand::standing::{Put, Puts};
 use crate::engine::{Moves, Moving, end_of, flipped};
 use crate::model::{Bounds, Model};
-use crate::motions::{Noted, Place, Track};
+use crate::motions::{Noted, ONE_PLACE, Place, Track};
 
 /// No point goes farther between two moments whose triangles are looked at, in metres. What goes through a
 /// piece by [`LET`] and half of it, at any moment, is seen.
@@ -27,8 +27,8 @@ const STEP: f64 = 2.0 * LET;
 /// The movements that a script gives to its own pieces, once a hand put some elsewhere, as a run would note
 /// them: it puts a piece at every value of a setting, over what the script does with it. `fixed` are the
 /// parts of those that have an `at`: they stay there, and only their turn and their size are left. One that
-/// is only turned goes the way that it went, and not the one that it is turned to. One that nothing moves any
-/// more [stays](Noted::stays), and one of the last run that a hand gave back since does not.
+/// is only turned goes the way that it went, and not the one that it is turned to. One that has an `at` and that
+/// the script takes elsewhere [stays](Noted::stays), and one of the last run that a hand gave back since does not.
 pub fn once_put(moves: &mut Moves, by_hand: &Puts, fixed: &HashSet<usize>) {
     for moving in &mut moves.movements {
         moving.noted.stays.retain(|part| fixed.contains(part));
@@ -49,8 +49,17 @@ pub fn once_put(moves: &mut Moves, by_hand: &Puts, fixed: &HashSet<usize>) {
             let Ok(at) = tracks.binary_search_by_key(&put.part, |track| track.part) else {
                 continue;
             };
+            let is_fixed = fixed.contains(&put.part);
+            let mut places = tracks[at].translations.iter();
+            let stays = &mut moving.noted.stays;
+            if is_fixed
+                && places.any(|place| !place.abs_diff_eq(from, ONE_PLACE))
+                && let Err(at) = stays.binary_search(&put.part)
+            {
+                stays.insert(at, put.part);
+            }
             for place in &mut tracks[at].translations {
-                *place = match fixed.contains(&put.part) {
+                *place = match is_fixed {
                     true => from,
                     false => from + back * (*place - from),
                 };
@@ -59,10 +68,6 @@ pub fn once_put(moves: &mut Moves, by_hand: &Puts, fixed: &HashSet<usize>) {
             // Nothing moves it any more.
             if rest.is_some_and(|rest| tracks[at].changes(&rest) == [false; 3]) {
                 tracks.remove(at);
-                let stays = &mut moving.noted.stays;
-                if let Err(at) = stays.binary_search(&put.part) {
-                    stays.insert(at, put.part);
-                }
             }
         }
     }

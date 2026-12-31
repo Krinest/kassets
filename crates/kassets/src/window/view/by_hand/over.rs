@@ -395,6 +395,7 @@ impl ModelView {
         let draft = file.as_ref().and_then(|file| self.draft_of(file));
         let is_disputed = draft.is_some_and(|draft| draft.is_disputed());
         let is_beside = self.has_panel() && self.is_script_side();
+        let is_disputed = is_disputed && !self.is_join_awaited();
         let is_asked = is_disputed && !is_beside;
         let there = fade("places-moved-there", is_asked, HOVER, window, cx);
         let file = file.filter(|_| there > 0.0)?;
