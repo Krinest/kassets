@@ -161,3 +161,36 @@ fn a_command_on_a_file_of_a_later_version_says_to_update() {
         assert_eq!(home.files(), before, "{args:?}");
     }
 }
+
+/// The places given by hand are beside their script, and not under `kassets/`.
+#[test]
+fn places_of_a_later_version_are_left_and_said() {
+    let home = Home::new();
+    home.put(
+        "yard.kasset",
+        "\
+local stool = require('./stool.kasset')
+return ka.model({ version = 1, placed = './yard.placed.toml', make = function()
+	return ka.part('yard', { stool:make() })
+end })
+",
+    );
+    let places = "version = 2\nlater = 3\n\n[[placed]]\nkey = \"yard/stool\"\nturn = 15\n";
+    home.put("yard.placed.toml", places);
+    let before = home.files();
+    for args in [
+        &["validate", "yard.kasset"][..],
+        &["inspect", "yard.kasset"],
+        &["place", "yard.kasset", "yard/stool", "--by", "1,0,0"],
+        &["place", "yard.kasset", "yard/stool", "--as-script"],
+    ] {
+        let output = home.run(args);
+        let said = text(&output.stdout) + &text(&output.stderr);
+        assert_ne!(output.status.code(), Some(0), "{args:?}: {said}");
+        let line = said.lines().find(|line| line.contains("yard.placed.toml"));
+        let line = line.unwrap_or_else(|| panic!("{args:?}: {said}"));
+        let is_said = line.contains("version 2") && line.contains("`ka update`");
+        assert!(is_said, "{args:?}: {line}");
+        assert_eq!(home.files(), before, "{args:?}");
+    }
+}
