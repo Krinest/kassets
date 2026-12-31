@@ -341,6 +341,7 @@ impl Shelf {
         let stem = path.file_stem().unwrap_or_default();
         let file = Rc::new(FileModel {
             model,
+            path: Arc::from(path),
             stem: stem.to_string_lossy().into_owned(),
         });
         let (part, holder) = part_of_file(bench, &file, &name, calls)?;
@@ -609,6 +610,8 @@ fn file_part(
         deep,
         rank,
         volume,
+        is_point: false,
+        role: None,
     };
     Part {
         name,
@@ -616,6 +619,7 @@ fn file_part(
         content: Rc::new(content),
         named: None,
         label: None,
+        id: None,
         apart: None,
         given_by: None,
     }

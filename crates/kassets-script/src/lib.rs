@@ -153,6 +153,12 @@ pub struct Asked {
     /// They come over all the others.
     pub typed: BTreeMap<String, String>,
     pub detail: Detail,
+    /// For a build for an engine: each value of a setting, that of a model that is placed too, is the one
+    /// that its key says. See [`Setting::on_step`].
+    pub on_grid: bool,
+    /// The variant that the model is made with, by the name of its file without `.toml`, as when another
+    /// script places it: its changes are then in the model, and its settings come under all those above.
+    pub placed_with: Option<String>,
 }
 
 impl Default for Asked {
@@ -163,6 +169,8 @@ impl Default for Asked {
             settings: BTreeMap::new(),
             typed: BTreeMap::new(),
             detail: Detail::Fine,
+            on_grid: false,
+            placed_with: None,
         }
     }
 }
@@ -182,6 +190,9 @@ pub struct Made {
     pub made_of: MadeOf,
     /// What the script says the model is. None when it says nothing.
     pub kind: Option<ModelKind>,
+    /// The path that the script says the model is held by, from the root of the project and without
+    /// its extension, when it is not that of the script.
+    pub id: Option<String>,
     /// Whether the script says that the model is of use alone, though others place it.
     pub standalone: bool,
     /// What it asks of its one picture. None when it asks none.
@@ -223,7 +234,10 @@ pub fn model(
     files: &mut Files,
 ) -> Result<Made, ScriptError> {
     let used = Used::default();
-    let work = Work::new(script, limits, asked.detail, used.clone());
+    let work = Work {
+        on_grid: asked.on_grid,
+        ..Work::new(script, limits, asked.detail, used.clone())
+    };
     let asked = asked.clone();
     let made = watched(work, limits, stop, move |ran| ran.model(asked));
     *files = used.so_far();
@@ -386,6 +400,7 @@ struct Work {
     shown: u64,
     time: Duration,
     detail: Detail,
+    on_grid: bool,
     used: Used,
     is_over: Arc<AtomicBool>,
 }
@@ -411,6 +426,7 @@ impl Work {
             shown: limits.shown,
             time: limits.time,
             detail,
+            on_grid: false,
             used,
             is_over: Arc::default(),
         }
@@ -432,6 +448,7 @@ impl Work {
         let (lua, given) = given::machine(SEED).map_err(not_run)?;
         let bench = Bench::new(self.shapes, self.shown, self.detail, self.is_over);
         bench.until.set(start.checked_add(self.time));
+        bench.on_grid.set(self.on_grid);
         let bench = Rc::new(bench);
         let scripts = Scripts::new(
             &lua,
@@ -506,9 +523,12 @@ impl Ran<'_> {
             kind: ScriptErrorKind::Refused,
             ..Said::failed(why)
         })?);
-        let (part, values) = library::part_of_model(self.bench, &making, given, None, None)?;
+        let variant = asked.placed_with.as_deref();
+        let variant = variant.map(|file| self.scripts.variant(self.bench, &making, file));
+        let (part, values) =
+            library::part_of_model(self.bench, &making, given, None, variant.transpose()?)?;
         let assembling = Instant::now();
-        let (model, leads, noted, numbers, signs) = assemble::model(&part, self.bench)?;
+        let (model, leads, noted, numbers, signs, looks) = assemble::model(&part, self.bench)?;
         if making.picture.is_some() {
             let refused = |what: String| Said {
                 at: making.home.at,
@@ -528,7 +548,16 @@ impl Ran<'_> {
             is_read: valued.is_read.get(),
         });
         let ran = self.scripts.ran();
-        let made_of = sources::made_of(&noted, &ran, self.bench)?;
+        let mut made_of = sources::made_of(&noted, &ran, self.bench)?;
+        for look in looks {
+            let at = look.at;
+            let at = at.and_then(|(script, line)| Some((ran.get(script)?.path.as_path(), line)));
+            made_of.materials.push(look.id);
+            made_of.material_files.push(look.of_file);
+            made_of
+                .material_lines
+                .push(at.map(|(script, line)| (Arc::from(script), line)));
+        }
         let root = self.folder.root();
         let unlike = making
             .kind
@@ -565,6 +594,7 @@ impl Ran<'_> {
             lines: Lines::new(ran, leads),
             made_of,
             kind: making.kind,
+            id: making.id.as_deref().map(str::to_owned),
             standalone: making.standalone,
             picture: making.picture,
             sharing: making.sharing.clone(),

@@ -69,7 +69,7 @@ when a model places another one, then `All`, then
 the [favourites](#the-favourites) when there are some, and the lists of these two are cut by category, then
 [`Corrected`](#those-that-are-corrected) when the project corrects a size. What
 is chosen in the column is what the list is about. [`Checks`](#checking-the-project) is just over them: its list
-is of what is wrong.
+is of what is wrong. [`For the engine`](#for-the-engine) is under them all: it is a page about the whole project.
 
 | | Mouse | Keys |
 |---|---|---|
@@ -251,6 +251,58 @@ beside it.
 `Copy as JSON` gives the [document](cli.md#validate-1) of `ka validate --json`, with the paths from the opened folder.
 `complete` is `false` as long as the check is not over. It holds no path that says where the folder is: the `project`
 of the scripts that are not run is `.`, or the way up to it.
+
+## For the engine
+
+What the project gives an engine, and why: the plan of [`ka export --all`](engine.md), in the place of the list
+and of the picture. The window shows it and adds nothing to it.
+
+| | Mouse | Keys |
+|---|---|---|
+| Go to a line | Click on it | ↑ ↓, Page Up, Page Down, Home, End in the list |
+| Say `Always`, `On demand` or `Never` of it | The three words of the panel | Tab to them, then ← → |
+| Go to what places it, or to what it places | Click on its name in the panel | Tab to them, ↑ ↓, then Enter |
+| See those that are the same | `Show` | Tab to it, then Enter |
+| Write the build | `Export 3` | Tab to it, then Enter |
+
+- **Nothing is written by itself.** One of the three words writes its line, in `kassets.toml` for a model and in its
+  file for a variant. The build is written by the button alone.
+- **What is to write comes first**, the new ones then those that changed. Those that nobody asks for any more come next:
+  they leave the build, and their files in the engine stay. Those that are the same are only counted, unless there is
+  nothing else to see. What is not made is last, with its reason: one that only what is stopped places says so, and
+  leads to it.
+- **Each line says why it is there**: `Always`, or what places it by its name to read. Its identity is under its name.
+- **The word is of a model, whatever its settings**, and the panel says so for one that is made with some. A variant
+  has its own.
+- **The number in the column is how many outputs wait to be written**, or `!` when something stops them. It is there
+  once the plan was made, and goes away when a file changes, until the page is seen again.
+- **A model that is never made and that something needs stops everything.** The message names both and has the two ways
+  out, and `Export` is off. Outputs that part, or that become one, are said the same way, with who goes where; they stop
+  nothing.
+- **The first time, nobody asks for a model**: the page offers those that place others and that nothing places, two at
+  most, once the small pictures have told what each one places. `Choose among all the models` lists them all. None is
+  chosen by itself.
+- **A word that cannot be said stays there, faded, and the line under it says why**: `Always` of a file, which an engine
+  gets with what places it, and any word of a model that stays in the script of another one.
+- What the build does not say as the models do is said over the lines, as the command says it. A material or a picture
+  that changed is in the first line of the page: the outputs that wear it may be the same, and there is something to
+  export. So it is when only what is said of the outputs changed, as why one is there, and when a file of the build is
+  missing or has another size.
+- With no model asked for, the first line says that nothing will be written, and `Export` is off even when there was a
+  build: it stays as it was, and nothing is said to leave it.
+
+**Making the plan runs the scripts**, away from the window, and the page says that it goes on. It is made when the page
+is seen, and again when a file of the project changes while it is; otherwise it waits for the page. The one that is there
+stays meanwhile, and nothing is exported from it. One plan is made at a time: what changes while it is made is taken by
+the next one. Leaving the page, or going to another folder, waits for nothing; a build that is being written goes on to
+its end.
+
+A project whose scripts nobody allowed has no plan: `Run them` is the yes for the
+[whole project](scripts.md#when-it-runs), as anywhere else. When the plan cannot be made, the page says why, with the
+script and its line, and `Try again`. So it is when the folder of the build holds something else, or has a link in it.
+
+The keys of the models and of the picture do nothing there. Ctrl F, a new script, and what the menu of a category opens
+bring the models back.
 
 ## The list and the grid
 
@@ -1129,14 +1181,16 @@ A file, and a script that is made of itself alone, have nothing of what follows.
   occurrence, which then has `Open` and `All 10 of them`. The nearest one around is said; the one around that one is said
   once it is chosen. Several parts, or a material, say one only when all of them are in it. A part that the script itself
   makes says none.
-- **`All 10 of them` are those of one line of `Made of`**: the same source, given the same variant and the same settings. The same
-  script with others is another one. They are chosen as if each was by hand: nothing is changed by it, and what is done then is
-  done to each, in one step. There is no button when there is only one.
+- **`All 10 of them` are those of one line of `Made of`**: the same source, in one
+  [configuration](assemblies.md#the-configuration). One that was given what its script says is with those that were given
+  nothing; the same script with other values is another one. They are chosen as if each was by hand: nothing is changed by
+  it, and what is done then is done to each, in one step. There is no button when there is only one.
 
-**`Made of`** has a line for each source with its settings, in the order of the parts, the script itself first: how many times
-it is there, the triangles of one and those of all. **A triangle is counted once, for the nearest source around it**: a shelf
-is without its books, which have their own line, and what is in all of each line makes the triangles that are drawn. No line
-says what is unique: parts of one source may share a mesh, and so may two sources.
+**`Made of`** has a line for each source, in the order of the parts, the script itself first: how many times
+it is there, the triangles of one and those of all, then its variant and its settings that are not as its script says.
+However it was asked for, one [configuration](assemblies.md#the-configuration) is one line.
+**A triangle is counted once, for the nearest source around it**: a shelf is without its books, which have their own line,
+and what is in all of each line makes the triangles that are drawn. No line says what is unique: parts of one source may share a mesh, and so may two sources.
 The triangles of one are those of the first: where a script draws by chance, the others may have more or less. One whose part
 another model gave back as it is has no occurrence of its own, and says which one. A part that is hidden is counted, as in the
 numbers over it. After twelve lines, the others are counted together with their triangles; `ka inspect --json` has them all.

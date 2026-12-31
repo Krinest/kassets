@@ -77,6 +77,8 @@ Give the person the picture, what can be set, what you assumed and what you are 
 **What is kept is theirs to choose.** Do not do these without being asked:
 
 - write an export, or write over one: `ka export bench.kasset`;
+- say what a game engine gets of a model, with `ka engine`, or write what it gets. `ka export --all --plan` says what
+  that would be and why, and writes nothing;
 - keep, rename or delete a variant, a view, a look or a reference;
 - change the limits, the categories or the sizes that are corrected;
 - let the scripts of a project run from now on, with `ka trust`. To run one, name it: that is enough.

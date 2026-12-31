@@ -1,0 +1,29 @@
+{
+  "version": 1,
+  "id": "gate",
+  "name": "gate",
+  "source": { "script": "gate", "variant": null, "settings": { "open": 0 }, "detail": "fine" },
+  "model": "models/gate.fbx",
+  "nodes": [
+    { "id": "", "parent": null, "name": "gate", "label": null, "kind": "part",
+      "position": [0, 0, 0], "rotation": [0, 0, 0, 1], "scale": [1, 1, 1] },
+    { "id": "leaf_left", "parent": "", "name": "leaf_west", "label": null, "kind": "part",
+      "position": [-1, 0, 0], "rotation": [0, 0, 0, 1], "scale": [1, 1, 1],
+      "mesh": { "node": "gate/leaf_west", "materials": ["steel"] } },
+    { "id": "leaf_right", "parent": "", "name": "leaf_right", "label": null, "kind": "part",
+      "position": [1, 0, 0], "rotation": [0, 0, 0, 1], "scale": [1, 1, 1],
+      "mesh": { "node": "gate/leaf_right", "materials": ["steel"] } },
+    { "id": "stop", "parent": "", "name": "stop", "label": null, "kind": "volume", "role": "collision",
+      "position": [0, 0.1, 0], "rotation": [0, 0, 0, 1], "scale": [1, 1, 1], "box": [0.2, 0.2, 0.2] },
+    { "id": "sweep", "parent": "", "name": "sweep", "label": null, "kind": "volume", "role": "collision",
+      "position": [0, 0, 0], "rotation": [0, 0, 0, 1], "scale": [1, 1, 1],
+      "mesh": { "node": "gate/sweep", "materials": [] } },
+    { "id": "reach", "parent": "", "name": "reach", "label": null, "kind": "volume", "role": null,
+      "position": [0, 1, 0], "rotation": [0, 0, 0, 1], "scale": [1, 1, 1], "box": [3, 2, 3] },
+    { "id": "bell", "parent": "", "name": "bell", "label": null, "kind": "point", "role": "sound",
+      "position": [0, 2, 0], "rotation": [0, 0, 0, 1], "scale": [1, 1, 1] }
+  ],
+  "movements": [
+    { "name": "open", "seconds": 1, "clip": "open", "nodes": ["leaf_left", "leaf_right"] }
+  ]
+}

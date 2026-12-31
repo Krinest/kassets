@@ -13,7 +13,9 @@ bookcase that is made of books, a table and a lamp. `ka assets/demo` shows it wi
 |---|---|
 | What an assembly is | A script like another. No new kind of file, no new function to declare one. It [may say it](#what-a-script-says-it-is) |
 | Source, occurrence | The source is what is repeated: a model with its settings. An occurrence is a part that `:make` gave, wherever it is then put. Kassets notes what it came from |
-| Its identity | Its name, in the path of the names from the root. It is the key, and it is what a file holds. Two assemblies inside another one may each have a `box_1` |
+| Its key | Its name, in the path of the names from the root. It is what the changes and a file hold. Two assemblies inside another one may each have a `box_1` |
+| Its identity | What an engine holds it by: its name, unless the script [says the one it had](#the-identity) |
+| A configuration | A model with [what differs from its script](#the-configuration). Two ways to ask for the same are one |
 | Its label | A text beside the name, that identifies nothing |
 | Its mesh | Written once, and shared by nodes. No extension |
 | Chance | `ka.random(seed, name, min, max)`: a number that depends on these four, and on no other call |
@@ -98,7 +100,7 @@ writes nothing for it, and existing scripts have occurrences at once.
 
 ### The key
 
-**The key is the name, and the identity is the whole path.** Two rows each have a `lamp_1`:
+**The key is the name, and the changes hold the whole path.** Two rows each have a `lamp_1`:
 
 ```lua
 --!strict
@@ -172,6 +174,89 @@ search of the parts.
 
 Left out: a hidden number for each occurrence, which the script would have to hold and nobody can read; and a
 label kept among the changes, which would differ from a variant to another.
+
+### The identity
+
+**When you rename a part that an engine already has, say the name it had**:
+
+```lua
+ka.part("mast", { ... }, { id = "post" })           -- it was named "post"
+lamp:make():named("lamp_west", { id = "lamp_left" })
+ka.point("socket", { id = "light" })
+ka.volume("around", 1, 2, 1, { id = "box" })
+ka.material("oak_dark", { id = "oak", tint = "#8a5a3c" })
+return ka.model({ id = "parts/lamp", version = 1, make = make })  -- the script was parts/lamp.kasset
+```
+
+What an engine holds on to is the identity, and not the name. **It is the name, unless `id` says another one.**
+Nobody writes one until something is renamed: the old name is then one line that a reader understands.
+
+- **That of a part is the path of the identities from the root of its model**, which is the empty text: `leaf/hinge`.
+  A holder that says the name it had keeps those of what it holds.
+- **What an occurrence holds is of the model that it places**, with the identities of there: the occurrence is a part
+  of the model that places it, `lamp_left`, and its bulb is `bulb`. The identity that the root of a model writes is
+  not carried: where it is placed, it goes by its name, or by `:named`.
+- `id` is written as a name, without `/`, `#` nor `~`. That of a model is a path from the root of the project, without
+  its extension: without one, it is that of its script.
+- **It goes with the name it was given with**, as [the label](#the-label) does. `:move`, `:turn`, `:mirror` and copies
+  keep it. A part that is named again has the identity that is given then, or else its new name: that of the first
+  would make two.
+- **Two parts of one identity under one holder are refused** when one of them wrote it, with both lines:
+  `in the part "gate", two parts have the identity "post", given at gate.kasset:2 and at gate.kasset:5`. Two that only
+  have one name are [a warning](#the-key), as before, and the second identity is `post#2`, as its path. Two
+  materials of one identity are refused, with the line of the other.
+- That of a material of a file that a script places is the path of the file from the root of the project, `~~`, and its
+  key in that file: `parts/bench.glb~~wood`. Its [name in the model](#with-settings-a-variant-or-a-file) goes by what
+  else is placed there. No `id` nor name can write it.
+- **Nothing that is kept holds on to it yet.** The changes, the variants, the looks and the zones go by the paths of
+  the names, and no byte of a GLB or an FBX changes. `ka inspect --json` says it, as `id` beside `path`, with the
+  `kind` of each part: `part`, `point`, `volume` or `occurrence`. A point is told from an empty group.
+- An export says [the parts that are gone](cli.md#export) by their paths: a `peg` that goes from `right` while the one
+  of `left` stays is said.
+
+Out of it: guessing that a part was renamed; a part that goes under another holder, which is one that goes and one
+that comes.
+
+### The configuration
+
+`lamp:make()` and `lamp:make({ height = 3 })`, when 3 is what the script says, are one lamp. **A configuration is a model
+with what differs from its script**, and its key says it:
+
+| Asked for | Key | To read |
+|---|---|---|
+| `slab:make()`, or a setting as the script says it | `parts/slab` | `slab` |
+| `slab:make({ wide = 4, long = 6 })` | `parts/slab#long=6,wide=4` | `slab 6.00 x 4.00 m` |
+| `slab:make({ seed = 3, detail = "light" })` | `parts/slab#detail=light,seed=3` | `slab, seed 3, light` |
+| `slab:make({ long = 6 }, { variant = "worn" })` | `parts/slab~worn#long=6` | `slab 6.00 m, worn` |
+| `ka.file("./bench.glb"):make()` | `bench.glb` | `bench.glb` |
+| A model that stays in `yard.kasset`, whose part is `bulb` | `yard:bulb` | `bulb` |
+
+- **A setting counts when the script read it and its value is not the one that the script writes.** Given or not does not
+  matter, and one that nothing reads makes no other.
+- **When the script then says another value, `slab:make()` is still the same configuration**, with another shape. One that
+  asks for 3 stays at 3: it was as the script says, and has a key of its own now. So two that are one can part, and two can
+  become one. A setting that is added to a script makes no other.
+- **Values are compared on a grid**: a hundredth of a millimetre for a length, a thousandth of a degree for an angle, a
+  millionth for a number. 2 m and 2.00001 m are two, 2 m and 2.000001 m are one. The shape is made with the exact value,
+  in an export and in the window. Only [the build for an engine](engine.md#the-outputs) makes it with the one that the key
+  says.
+- **The detail is the one that the model was made with**, given to `:make` or that of what places it. `light` is said,
+  `fine` is not.
+- **A variant is a configuration by its file**: never one with another, nor with the model without it, were they the same.
+  What is given beside it counts when the model would have another value with that variant alone.
+- **It begins with [the identity](#the-identity) of the model**, or with the path of a file, with its extension. A model
+  that stays in a script and writes no `id` has the identity of that script and the name of its part, and no line, which any
+  edit moves. **Two such models whose parts have one name have the same key**: they stay two sources, and an `id` on one of
+  them tells them apart.
+- The settings go by their names, whatever the order of the script. What would be read as something else is written as in
+  an address: `dark%2C old`.
+- The name to read has the order of the script, the lengths first. It identifies nothing.
+- **With `--variant` or `--trial`, the key of the script that is asked for says the settings they give it**, as `settings`
+  does, and not the variant: only one that is placed is said.
+
+Out of it: two that give the same shape by chance, which are two.
+
+[The build for an engine](engine.md) has one output for each, by its key.
 
 ### What is kept on an occurrence
 
@@ -369,6 +454,9 @@ repeat is a `for`.
     holds it. `ka inspect` says each one, with its size, that of the box around another shape, its triangles and its
     corners. The window [draws its outline](window.md#points-and-pivots) with the points.
   - It has no meaning: what it is for is a rule of the game or of the engine.
+- **A point and a volume may say what they are for**, in a word of the project:
+  `ka.point("light", { role = "socket" })`. Kassets reads no meaning in it. [The build for an engine](engine.md) and
+  `ka inspect --json` say it, and it changes no other file.
 
 ### The convex form
 
@@ -466,14 +554,17 @@ number says both: `triangles  2,140, in 20 meshes`.
 the street and the row:
 
 ```json
-{ "script": "street.kasset", "line": 5, "settings": {}, "variant": null, "file": null, "by": 1, "occurrences": 10, "other_settings": [] }
+{ "key": "street:lamp", "label": "lamp", "script": "street.kasset", "line": 5, "settings": {}, "variant": null, "file": null, "by": 1, "occurrences": 10, "other_settings": [] }
 ```
 
-- **One entry for each source with its settings**, in the order of the parts. The first is the script itself, with
+- **One entry for each way a source was asked for**, in the order of the parts. The first is the script itself, with
   the settings that the command or the variant gave it.
+- **`key` and `label`** are those of [its configuration](#the-configuration): the entries of one model that have one key are
+  one source, asked for in several ways, and the window shows them so. What a light model places is light, and is another
+  entry than the same in a fine one.
 - **`settings` are those that were given**: what is written between the braces of `:make`, once checked, whatever the
   order. One that says the same as its script was given too: `chair:make()` and `chair:make({ arms = true })` are two
-  entries, of one mesh. `detail` is among them when it is written there.
+  entries, of one key and one mesh. `detail` is among them when it is written there.
 - **`variant`** is the one that was given, by its file, or `null`. Its settings are not among `settings`: they are in
   that file. The same source under another variant is another entry.
 - **`other_settings`** are those that were not given, in the order of its script, with the values it was made with
@@ -488,7 +579,8 @@ the street and the row:
   other part. One whose part another model gave back as it is has 0, and that other one is its `by`.
 - **With `--variant`**, it is that of the file to be written, as all the rest: a part that is hidden is not counted.
 - A file has no list: `sources` is `null`.
-- **In text**: `made of`, a line for each, 40 at most as for the other lists. Nothing when the script is alone.
+- **In text**: `made of`, a line for each, 40 at most as for the other lists, with what was given and what was not.
+  Nothing when the script is alone.
 
 - **`file`** is the file that a source is, for one that [`ka.file`](#with-settings-a-variant-or-a-file) gives, and
   `null` for the others. Its `script` and its `line` are where it is asked for, and the window opens the file.
@@ -513,7 +605,7 @@ at 50.
 | Triangles written again by an export | 2,000,000, for the occurrences that are changed: counted before they are copied |
 | Labels | 300 letters each. They count in the memory of a run, and in the 16 MiB of the paths, once for each part that has one |
 | Meshes compared | Each is read once for a number, a SHA-256, and those of one number are the same |
-| Entries of `sources` | One for a part, and 50 at most for one that models gave back to each other: those before are not noted. Their scripts and the texts of their settings count in the 16 MiB of the paths |
+| Entries of `sources` | One for a part, and 50 at most for one that models gave back to each other: those before are not noted. Their keys, their scripts and the texts of their settings count in the 16 MiB of the paths |
 | `ka.random` | A text of 300 letters: a bounded work, between two looks at the stop |
 | A variant that is placed | 8 MiB, read once in a run, through the `Folder` of the project. 100 in a run, with 1,000 pictures in all. What it takes once read is counted in the memory of the run, as 16 times its file |
 | What the variants that are placed change | 2,000,000: the changes of each, and the materials of the parts it is on with their layers, each time it is placed. 256 bytes of its file count as a change |
@@ -549,7 +641,7 @@ What is done is said in [`window.md`](window.md#the-occurrences-of-an-assembly):
   folded.
 - **A part that has a label** is read by it, with its key beside: `Lamp by the door · lamp_1`.
 - **An occurrence that is chosen** says its source, with `Open` for the script, and `All 10 of them`, which chooses
-  those of that source with that variant and those settings. [`×5`](same.md) stays.
+  those of that [configuration](#the-configuration). [`×5`](same.md) stays.
 - **Its `Settings` are all those of its script**, in a section of their own, with the values it was made with and where
   each comes from: the assembly, the variant, or its script. They are read there, not changed: the script of the
   assembly says them, and a click on `assembly` goes to the line, as `<>` does.

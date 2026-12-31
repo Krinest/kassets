@@ -20,7 +20,7 @@ use crate::given;
 use crate::library::{self, Desk};
 use crate::lines::RanScript;
 use crate::shelf::Shelf;
-use crate::things::{Model, held};
+use crate::things::{Making, Model, Placed, held};
 use crate::words::{self, quoted};
 
 /// How a script asks for another one, by its path from the folder it is in.
@@ -97,6 +97,16 @@ impl Scripts {
         self.ran.borrow().clone()
     }
 
+    /// A variant of a model that a script gave back.
+    pub fn variant(
+        &self,
+        bench: &Bench,
+        making: &Making,
+        file: &str,
+    ) -> std::result::Result<Rc<Placed>, Said> {
+        self.shelf.variant(bench, making, file)
+    }
+
     /// What the variants that were placed say, and that is not in the model.
     pub fn left(&self) -> Vec<Finding> {
         self.shelf.left()
@@ -167,6 +177,7 @@ impl Scripts {
         self.ran.borrow_mut().push(RanScript {
             path: path.clone(),
             number: String::new(),
+            id: None,
         });
         self.used.script(&path);
         self.known.borrow_mut().insert(path.clone(), None);
@@ -230,7 +241,10 @@ impl Scripts {
         if let Some(Model(making)) = held::<Model>(&value) {
             // One that gives back the model of another script does not make it its own.
             let given_back = &making.home.given_back;
-            given_back.set(given_back.get().or(Some(rank)));
+            if given_back.get().is_none() {
+                given_back.set(Some(rank));
+                self.ran.borrow_mut()[rank].id = making.id.clone();
+            }
         }
         let given_back: Table = lua.named_registry_value(GIVEN_BACK)?;
         given_back.raw_set(rank + 1, &value)?;

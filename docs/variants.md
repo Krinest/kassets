@@ -29,6 +29,7 @@ tint = "#3f6a8c"
 | `model` | The path of the model from the root of the project, with `/` between the folders. It does not leave the project |
 | `content` | A number made from the content of the model: [see below](#content-the-number-of-the-model). It may be absent |
 | `size` | The bytes of the file of the model then. It may be absent |
+| `engine` | [Whether an engine gets it](engine.md#what-an-engine-gets): `"always"` or `"never"`. Without it, when something that is made places it. [`ka engine set`](cli.md#engine) writes it, and a copy of the variant has it too |
 | `[settings]` | For the model of a script, [its settings](scripts.md#settings-changes-and-variants) that are not as the script says. There may be none |
 | `[[change]]` | [The changes](changes.md), to the letter, [the zones](changes.md#a-zone) among them. There may be none |
 

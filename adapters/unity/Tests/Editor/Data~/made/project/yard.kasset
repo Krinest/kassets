@@ -1,0 +1,20 @@
+--!strict
+-- SPDX-License-Identifier: MIT
+-- yard.kasset: a floor of its own, and what it places: a lamp, its mirror, a gate, a variant of a crate.
+local crate = require("./parts/crate.kasset")
+local gate = require("./gate.kasset")
+local lamp = require("./parts/lamp.kasset")
+local stone = ka.material("stone", { texture = { color = "./textures/stone_color.png" }, roughness = 0.9 })
+return ka.model({
+	version = 1,
+	make = function()
+		local one = lamp:make()
+		return ka.part("yard", {
+			ka.part("café floor", { ka.box(8, 0.2, 4):move(0, 0.1, 0):paint(stone) }),
+			one:turn("y", 90):move(-3, 0.2, 1):named("lamp_west", { id = "lamp_left", label = "By the door" }),
+			one:mirror("x"):move(3, 0.2, 1):named("lamp_east"),
+			gate:make():move(0, 0.2, -1),
+			crate:make({}, { variant = "red" }):move(2, 0.2, 0):named("crate_red"),
+		})
+	end,
+})

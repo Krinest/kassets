@@ -39,6 +39,12 @@ pub struct Making {
     /// It is about the other model of a picture, whose options have names of their own.
     #[arg(skip)]
     is_other: bool,
+    /// It is for a build for an engine, whose models are those that their keys say.
+    #[arg(skip)]
+    on_grid: bool,
+    /// The variant that such a model is made with, as when a script places it.
+    #[arg(skip)]
+    placed_with: Option<String>,
 }
 
 #[derive(Clone, Copy, ValueEnum)]
@@ -69,6 +75,17 @@ impl Making {
             }),
             given,
             is_other: false,
+            on_grid: false,
+            placed_with: None,
+        }
+    }
+
+    /// A model as its script writes it, or with one of its variants, for a build for an engine.
+    pub fn of_build(variant: Option<&str>) -> Self {
+        Self {
+            on_grid: true,
+            placed_with: variant.map(str::to_owned),
+            ..Self::default()
         }
     }
 
@@ -80,6 +97,8 @@ impl Making {
             detail: self.detail.filter(|_| is_script(model)),
             given: Choices::default(),
             is_other: true,
+            on_grid: false,
+            placed_with: None,
         }
     }
 
@@ -207,6 +226,9 @@ pub struct Opened {
     pub made_of: MadeOf,
     /// What the script says its model is. None for a file, and for a script that says nothing.
     pub kind: Option<ModelKind>,
+    /// The path that the script says its model is held by. None for a file, and for a script that says
+    /// none.
+    pub id: Option<String>,
     /// Whether the script says that its model is of use alone. A file says nothing.
     pub standalone: bool,
     /// What the script asks of its one picture. None for a file, and for a script that asks none.
@@ -261,6 +283,7 @@ impl Asked<'_> {
             lines: None,
             made_of: MadeOf::default(),
             kind: None,
+            id: None,
             standalone: false,
             picture: None,
             sharing: Vec::new(),
@@ -283,6 +306,8 @@ impl Asked<'_> {
             settings: self.making.named(),
             typed: self.making.typed(),
             detail: self.making.detail(),
+            on_grid: self.making.on_grid,
+            placed_with: self.making.placed_with.clone(),
         };
         let made = script.run(&asked);
         let (made, files) = made.map_err(|error| script.failure(error))?;
@@ -306,6 +331,7 @@ impl Asked<'_> {
             lines: Some(made.lines),
             made_of: made.made_of,
             kind: made.kind,
+            id: made.id,
             standalone: made.standalone,
             picture: made.picture,
             sharing: made.sharing,

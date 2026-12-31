@@ -113,6 +113,7 @@ impl Library {
         self.answered(cx);
         self.guest_answered(cx);
         self.hear_checks(cx);
+        self.hear_engine(cx);
         self.sort_shapes(cx);
         self.follow_placed(cx);
         let changes = self.again.watcher.as_ref().and_then(Watcher::take);
@@ -177,6 +178,11 @@ impl Library {
         // Any file may be one that went in an export, or one that was made.
         self.count_exports(cx);
         self.count_changed(cx);
+        let is_kept = changes.rules || changes.variants || changes.textures;
+        let is_another = moved_or_saved(changes).next().is_some();
+        if is_kept || is_another || changes.list_again || has_begun {
+            self.plan_again(cx);
+        }
         // What a script that is running gives is of before.
         let has_script = moved_or_saved(changes).any(|path| is_luau(path));
         // It is made of the variants and the files that it may place too, of the data of a file, and of the
@@ -214,6 +220,7 @@ impl Library {
             self.pixels_again(cx);
             self.count_exports(cx);
             self.count_changed(cx);
+            self.plan_again(cx);
             self.view.update(cx, |view, cx| view.scripts_changed(cx));
         }
         // Also when it is watched: a texture in a hidden folder is not.

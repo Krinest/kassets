@@ -1,7 +1,7 @@
 //! Checks what a function is given, by the table of `api.rs`.
 
 use std::cell::{Cell, RefCell};
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::rc::Rc;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -35,10 +35,14 @@ pub struct Bench {
     pub most_shown: u64,
     /// Those that are made follow it.
     pub detail: Cell<Detail>,
+    /// Whether `make` is given each value as the key of its model says it.
+    pub on_grid: Cell<bool>,
     /// How many models are being made, one for the other.
     pub making: Cell<usize>,
     /// By their names.
     pub looks: RefCell<BTreeMap<String, Rc<Look>>>,
+    /// The same, by what an engine holds them by.
+    pub identities: RefCell<HashMap<String, Rc<Look>>>,
     /// The lines that led to what was made, each list once.
     calls: RefCell<HashSet<Calls>>,
     pub is_over: Arc<AtomicBool>,
@@ -60,8 +64,10 @@ impl Bench {
             most_shown,
             budget: RefCell::new(budget),
             detail: Cell::new(detail),
+            on_grid: Cell::default(),
             making: Cell::default(),
             looks: RefCell::default(),
+            identities: RefCell::default(),
             calls: RefCell::default(),
             is_over,
             shaping: Cell::default(),

@@ -80,7 +80,8 @@ fn weight(facts: &Facts) -> usize {
         let settings = settings.map(|it| size_of_val(it) + it.0.len());
         let variant = it.variant.as_ref().map_or(0, String::len);
         let file = it.file.as_ref().map_or(0, String::len);
-        size_of::<SourceFacts>() + it.script.len() + variant + file + settings.sum::<usize>()
+        let texts = it.key.len() + it.label.len() + it.script.len() + variant + file;
+        size_of::<SourceFacts>() + texts + settings.sum::<usize>()
     });
     let materials = facts.materials.iter();
     let materials = materials.map(|it| size_of::<MaterialFacts>() + it.key.len() + it.name.len());
@@ -411,6 +412,7 @@ impl Library {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        self.leave_engine(cx);
         let category = category.map(SharedString::from);
         self.view.update(cx, |view, cx| {
             view.open_limits(category, None, window, cx);

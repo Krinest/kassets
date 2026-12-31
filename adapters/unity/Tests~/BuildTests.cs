@@ -1,0 +1,336 @@
+// SPDX-License-Identifier: MIT
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.IO;
+using System.Linq;
+
+namespace Kassets.Tests
+{
+    // The reading of a build, on those the tests in the editor read (Tests/Editor/Data~): build, written by
+    // hand, and made/build, that Kassets made.
+    public static class BuildTests
+    {
+        static string Data(string build = "build")
+        {
+            for (var dir = new DirectoryInfo(AppContext.BaseDirectory); dir != null; dir = dir.Parent)
+            {
+                var data = Path.Combine(dir.FullName, "adapters", "unity", "Tests", "Editor", "Data~", build);
+                if (Directory.Exists(data)) return data;
+            }
+            throw new Exception("the build of the tests is not found above " + AppContext.BaseDirectory);
+        }
+
+        // A copy of the build, changed by the test.
+        static string Copy(Func<string, string, string> change = null)
+        {
+            var from = Data();
+            var to = Path.Combine(Path.GetTempPath(), "kassets-build-" + Guid.NewGuid().ToString("N"));
+            foreach (var file in Directory.GetFiles(from, "*", SearchOption.AllDirectories))
+            {
+                var name = file.Substring(from.Length + 1).Replace('\\', '/');
+                var target = Path.Combine(to, name);
+                Directory.CreateDirectory(Path.GetDirectoryName(target));
+                if (change != null && name.EndsWith(".json")) File.WriteAllText(target, change(name, File.ReadAllText(file)));
+                else File.Copy(file, target);
+            }
+            return to;
+        }
+
+        static string Refused(string folder)
+        {
+            try
+            {
+                Build.Read(folder);
+            }
+            catch (Build.Error e)
+            {
+                return e.Message;
+            }
+            finally
+            {
+                Directory.Delete(folder, true);
+            }
+            throw new Exception("the build was read");
+        }
+
+        public static void the_build_of_the_tests_is_read()
+        {
+            var build = Build.Read(Data());
+            Check.Equal("parts/lamp,yard,place,gate", string.Join(",", build.Outputs.Select(o => o.Id)), "the outputs, in the order of the build");
+            var yard = build.Outputs[1];
+            Check.Equal("yard", yard.Name, "the name");
+            Check.Equal("models/yard.fbx", yard.Model, "the model");
+            var left = yard.Nodes.Single(n => n.Id == "lamp_left");
+            Check.Equal("lamp_west", left.Name, "the name of an occurrence");
+            Check.Equal("parts/lamp", left.Output, "what it places");
+            Check.Equal(-3.0, left.Position[0], "its place");
+            Check.Equal("yard/slab", yard.Nodes.Single(n => n.Id == "slab").MeshNode, "the node of a mesh");
+            Check.Equal(",slab,lamp_left,lamp_right", string.Join(",", yard.Ordered().Select(n => n.Id)), "each node after its parent");
+            Check.Equal("stone", build.Materials.Single(m => m.Id == "stone").ColorMap, "a picture of a material");
+            Check.Equal("color", build.Pictures.Single(p => p.Id == "stone").Holds, "what a picture holds");
+            Check.Equal("brass~orm", build.Materials.Single(m => m.Id == "brass").OrmMap, "the orm picture of a material");
+            Check.Equal(null, build.Outputs[2].Model, "an output that draws nothing has no model");
+            var gate = build.Outputs[3];
+            Check.Equal("gate/sweep", gate.Nodes.Single(n => n.Id == "sweep").ShapeNode, "the mesh of a volume");
+            Check.Equal("collision", gate.Nodes.Single(n => n.Id == "sweep").Role, "its role");
+            Check.Equal("open", gate.Movements.Single().Clip, "the clip of a movement");
+        }
+
+        // To the thousandth, and 0 for -0.
+        static string Numbers(params double[] all) =>
+            all == null ? "-" : string.Join(" ", all.Select(n => (Math.Round(n, 3) + 0.0).ToString(CultureInfo.InvariantCulture)));
+
+        // All that is read of a node, of a material and of a picture, each on a line.
+        static string Line(Node n) => string.Join(" | ", n.Id, n.Parent ?? "-", n.Name, n.Kind, n.Role ?? "-", n.Output ?? "-",
+            Numbers(n.Position), Numbers(n.Rotation), Numbers(n.Scale),
+            n.MeshNode ?? "-", n.Materials == null ? "-" : string.Join(",", n.Materials), Numbers(n.Box), n.ShapeNode ?? "-");
+
+        static string Line(MaterialEntry m) => string.Join(" | ", m.Id, m.Name, m.Transparency, Numbers(m.Color), Numbers(m.Emissive),
+            Numbers(m.Metallic), Numbers(m.Roughness), m.Cutoff == null ? "-" : Numbers(m.Cutoff.Value), m.DoubleSided ? "two sides" : "one side",
+            m.ColorMap ?? "-", m.NormalMap ?? "-", m.OrmMap ?? "-", m.EmissiveMap ?? "-");
+
+        static string Line(Picture p) => string.Join(" | ", p.Id, p.File, p.Holds);
+
+        static void Lines(string what, IEnumerable<string> got, params string[] expected) =>
+            Check.Equal("\n" + string.Join("\n", expected) + "\n", "\n" + string.Join("\n", got) + "\n", what);
+
+        // What is expected is what the scripts of made/project say.
+        public static void a_build_that_kassets_made_is_read()
+        {
+            var build = Build.Read(Data(Path.Combine("made", "build")));
+            Lines("the outputs", build.Outputs.Select(o => string.Join(" | ", o.Id, o.Name, o.File, o.Model ?? "-")),
+                "parts/lamp | lamp | outputs/parts.lamp.json | models/parts.lamp.fbx",
+                "parts/lamp~mirrored | lamp, mirrored | outputs/parts-lamp-mirrored-184910b1b7.json | models/parts-lamp-mirrored-184910b1b7.fbx",
+                "gate | gate | outputs/gate.json | models/gate.fbx",
+                "parts/crate~red | crate, red | outputs/parts-crate-red-d42e34cf91.json | models/parts-crate-red-d42e34cf91.fbx",
+                "yard | yard | outputs/yard.json | models/yard.fbx");
+            const string still = "0 0 0 1 | 1 1 1";
+            Lines("the lamp", build.Outputs[0].Nodes.Select(it => Line(it)),
+                " | - | lamp | part | - | - | 0 0 0 | " + still + " | - | - | - | -",
+                "post |  | post | part | - | - | 0 0 0 | " + still + " | lamp/post | brass | - | -",
+                "head |  | head | part | - | - | 0.3 3.1 0 | " + still + " | lamp/head | glass | - | -",
+                "light |  | light | point | socket | - | 0.3 3 0 | " + still + " | - | - | - | -");
+            Lines("the lamp in a mirror", build.Outputs[1].Nodes.Select(it => Line(it)),
+                " | - | lamp | part | - | - | 0 0 0 | " + still + " | - | - | - | -",
+                "post |  | post | part | - | - | 0 0 0 | " + still + " | lamp/post | brass | - | -",
+                "head |  | head | part | - | - | -0.3 3.1 0 | " + still + " | lamp/head | glass | - | -",
+                "light |  | light | point | socket | - | -0.3 3 0 | " + still + " | - | - | - | -");
+            // The second leaf has the name that it has in the FBX, where a clip finds it.
+            Lines("the gate", build.Outputs[2].Nodes.Select(it => Line(it)),
+                " | - | gate | part | - | - | 0 0 0 | " + still + " | - | - | - | -",
+                "leaf |  | leaf | part | - | - | -1 0 0 | " + still + " | gate/leaf | wire | - | -",
+                "leaf#2 |  | leaf#2 | part | - | - | 1 0 0 | " + still + " | gate/leaf#2 | wire | - | -",
+                "stop |  | stop | volume | collision | - | 0 0.2 0 | " + still + " | - | - | 0.2 0.4 0.6 | -",
+                "sweep |  | sweep | volume | collision | - | 0 0 0 | " + still + " | - | - | - | gate/sweep");
+            Lines("the crate", build.Outputs[3].Nodes.Select(it => Line(it)),
+                " | - | crate | part | - | - | 0 0 0 | " + still + " | crate | oak~red | - | -");
+            Lines("the yard", build.Outputs[4].Nodes.Select(it => Line(it)),
+                " | - | yard | part | - | - | 0 0 0 | " + still + " | - | - | - | -",
+                "café floor |  | café floor | part | - | - | 0 0 0 | " + still + " | yard/café floor | stone | - | -",
+                "lamp_left |  | lamp_west | occurrence | - | parts/lamp | -3 0.2 1 | 0 0.707 0 0.707 | 1 1 1 | - | - | - | -",
+                "lamp_east |  | lamp_east | occurrence | - | parts/lamp~mirrored | 3 0.2 1 | " + still + " | - | - | - | -",
+                "gate |  | gate | occurrence | - | gate | 0 0.2 -1 | " + still + " | - | - | - | -",
+                "crate_red |  | crate_red | occurrence | - | parts/crate~red | 2 0.2 0 | " + still + " | - | - | - | -");
+            Lines("the movements", build.Outputs.SelectMany(o => o.Movements.Select(m => o.Id + " | " + m.Name + " | " + m.Clip)), "gate | open | open");
+            Lines("the materials", build.Materials.Select(it => Line(it)),
+                "brass | brass | opaque | 1 0.216 0 1 | 0 0 0 | 1 | 1 | - | one side | - | - | textures/brass_orm.png~as_data | -",
+                "glass | glass | blend | 1 1 1 0.5 | 2 2 2 | 0 | 0.1 | - | one side | - | - | - | -",
+                "oak~red | oak, red | opaque | 1 0 0 1 | 0 0 0 | 0 | 0.8 | - | one side | - | - | - | -",
+                "stone | stone | opaque | 1 1 1 1 | 0 0 0 | 0 | 0.9 | - | one side | textures/stone_color.png | - | - | -",
+                "wire | wire | mask | 1 1 1 1 | 0 0 0 | 1 | 0.4 | 0.5 | one side | textures/stone_color.png | - | - | -");
+            Lines("the pictures", build.Pictures.Select(it => Line(it)),
+                "textures/brass_orm.png~as_data | pictures/textures-brass-orm-png-as-data-a912ea4de6.png | data",
+                "textures/stone_color.png | pictures/textures.stone_color.png | color");
+        }
+
+        // Kassets writes the index first with that mark, and again without it at the end.
+        public static void a_build_that_is_not_finished_is_refused()
+        {
+            var message = Refused(With("index.json", "\"version\": 1,", "\"version\": 1, \"unfinished\": true,"));
+            Check.That(message.Contains("not finished") && message.Contains("Export again from Kassets"), message);
+        }
+
+        public static void a_metal_or_a_roughness_out_of_its_range_is_refused()
+        {
+            var above = Refused(With("index.json", "\"roughness\": 0.9", "\"roughness\": 1.5"));
+            Check.That(above.Contains("the material \"stone\"") && above.Contains("\"roughness\" is not from 0 to 1"), above);
+            var below = Refused(With("index.json", "\"metallic\": 0, \"roughness\": 0.9", "\"metallic\": -1, \"roughness\": 0.9"));
+            Check.That(below.Contains("\"metallic\" is not from 0 to 1"), below);
+        }
+
+        public static void a_volume_that_has_a_shape_is_known()
+        {
+            var folder = With("outputs/lamp.json", "\n  ],\n  \"movements\"",
+                ",\n    { \"id\": \"reach\", \"parent\": \"\", \"name\": \"reach\", \"label\": null, \"kind\": \"volume\", \"role\": null,"
+                + " \"position\": [0, 1, 0], \"rotation\": [0, 0, 0, 1], \"scale\": [1, 1, 1], \"box\": [1, 2, 1] }\n  ],\n  \"movements\"");
+            try
+            {
+                var lamp = Build.Read(folder).Outputs[0];
+                Check.Equal("reach", string.Join(",", lamp.Nodes.Where(n => n.Box != null).Select(n => n.Id)), "the volumes that are a box");
+                Check.Equal(2.0, lamp.Nodes.Single(n => n.Id == "reach").Box[1], "its height");
+            }
+            finally
+            {
+                Directory.Delete(folder, true);
+            }
+        }
+
+        public static void a_version_that_is_not_known_is_refused()
+        {
+            var message = Refused(Copy((name, text) => name == "outputs/lamp.json" ? text.Replace("\"version\": 1", "\"version\": 2") : text));
+            Check.That(message.Contains("outputs/lamp.json") && message.Contains("version 2"), message);
+        }
+
+        public static void a_field_that_is_not_known_is_passed_over()
+        {
+            var folder = Copy((name, text) => text.Replace("\"version\": 1,", "\"version\": 1, \"later\": { \"a\": [1, 2] },"));
+            try
+            {
+                Check.Equal(4, Build.Read(folder).Outputs.Count, "the outputs");
+            }
+            finally
+            {
+                Directory.Delete(folder, true);
+            }
+        }
+
+        public static void a_build_that_was_never_made_says_the_command()
+        {
+            var folder = Copy();
+            File.Delete(Path.Combine(folder, "index.json"));
+            var message = Refused(folder);
+            Check.That(message.Contains("index.json") && message.Contains("ka export --all --engine") && !message.Contains("stopped"), message);
+        }
+
+        public static void an_output_after_one_that_places_it_is_refused()
+        {
+            var message = Refused(Copy((name, text) =>
+            {
+                if (name != "index.json") return text;
+                // The lamp after the yard, which places it.
+                var lines = text.Split('\n').ToList();
+                var lamp = lines.FindIndex(l => l.Contains("\"id\": \"parts/lamp\""));
+                var line = lines[lamp];
+                lines.RemoveAt(lamp);
+                lines.Insert(lamp + 1, line);
+                return string.Join("\n", lines);
+            }));
+            Check.That(message.Contains("outputs/yard.json") && message.Contains("parts/lamp") && message.Contains("comes after it"), message);
+        }
+
+        public static void a_size_below_zero_is_refused()
+        {
+            var message = Refused(Copy((name, text) => name == "outputs/gate.json" ? text.Replace("\"position\": [1, 0, 0], \"rotation\": [0, 0, 0, 1], \"scale\": [1, 1, 1]", "\"position\": [1, 0, 0], \"rotation\": [0, 0, 0, 1], \"scale\": [-1, 1, 1]") : text));
+            Check.That(message.Contains("leaf_right") && message.Contains("below 0"), message);
+        }
+
+        // A copy of the build where one text of one file is another.
+        static string With(string file, string from, string to) => Copy((name, text) =>
+        {
+            if (name != file) return text;
+            if (!text.Contains(from)) throw new Exception(file + " does not hold " + from);
+            return text.Replace(from, to);
+        });
+
+        public static void a_path_that_leaves_the_build_is_refused()
+        {
+            foreach (var path in new[] { "", "/stone.png", "../stone.png", "pictures/../../stone.png", "pictures/./stone.png", "pictures//stone.png", "C:/stone.png", "pictures\\\\stone.png", "pictures/\\u0001.png" })
+            {
+                var message = Refused(With("index.json", "\"pictures/stone.png\"", "\"" + path + "\""));
+                Check.That(message.Contains("the picture \"stone\"") && message.Contains("no path inside the build"), message);
+            }
+            var model = Refused(With("outputs/lamp.json", "\"models/lamp.fbx\"", "\"../lamp.fbx\""));
+            Check.That(model.Contains("outputs/lamp.json") && model.Contains("no path inside the build"), model);
+            var output = Refused(With("index.json", "\"outputs/gate.json\"", "\"../gate.json\""));
+            Check.That(output.Contains("the output \"gate\"") && output.Contains("no path inside the build"), output);
+        }
+
+        public static void a_kind_of_file_that_is_not_expected_is_refused()
+        {
+            // Unity would compile it.
+            var picture = Refused(With("index.json", "\"pictures/stone.png\"", "\"pictures/stone.cs\""));
+            Check.That(picture.Contains("pictures/stone.cs") && picture.Contains(".png, .jpg or .jpeg"), picture);
+            var model = Refused(With("outputs/lamp.json", "\"models/lamp.fbx\"", "\"models/lamp.dll\""));
+            Check.That(model.Contains("models/lamp.dll") && model.Contains(".fbx"), model);
+            var output = Refused(With("index.json", "\"outputs/gate.json\"", "\"outputs/gate.txt\""));
+            Check.That(output.Contains("outputs/gate.txt") && output.Contains(".json"), output);
+        }
+
+        public static void a_file_that_is_not_in_the_build_is_told()
+        {
+            foreach (var file in new[] { "pictures/stone.png", "models/gate.fbx", "outputs/gate.json" })
+            {
+                var folder = Copy();
+                File.Delete(Path.Combine(folder, file));
+                var message = Refused(folder);
+                Check.That(message.Contains(file) && message.Contains("is not there"), message);
+            }
+        }
+
+        public static void a_link_in_a_build_is_refused()
+        {
+            var folder = Copy();
+            var picture = Path.Combine(folder, "pictures", "stone.png");
+            File.Delete(picture);
+            File.CreateSymbolicLink(picture, Path.Combine(Data(), "pictures", "stone.png"));
+            var message = Refused(folder);
+            Check.That(message.Contains("pictures/stone.png") && message.Contains("link"), message);
+
+            folder = Copy();
+            var models = Path.Combine(folder, "models");
+            Directory.Delete(models, true);
+            Directory.CreateSymbolicLink(models, Path.Combine(Data(), "models"));
+            message = Refused(folder);
+            Check.That(message.Contains("models/lamp.fbx") && message.Contains("link"), message);
+        }
+
+        public static void half_a_letter_is_refused()
+        {
+            // Two of them are two texts, and one id once written in bytes.
+            foreach (var half in new[] { "\\ud800", "\\udc00", "\\ud800a", "\\udc00\\ud800" })
+            {
+                var message = Refused(With("index.json", "\"name\": \"stone\"", "\"name\": \"" + half + "\""));
+                Check.That(message.Contains("half a letter"), message);
+            }
+            Check.Equal("\ud83d\ude00", (string)Json.Parse("\"\\ud83d\\ude00\""), "a letter in two halves");
+        }
+
+        public static void an_output_that_places_itself_is_refused()
+        {
+            var message = Refused(With("outputs/place.json", "\"output\": \"yard\"", "\"output\": \"place\""));
+            Check.That(message.Contains("outputs/place.json") && message.Contains("yard_south") && message.Contains("which is its own output"), message);
+        }
+
+        public static void a_root_that_has_an_id_is_refused()
+        {
+            var message = Refused(With("outputs/gate.json", "\"id\": \"\", \"parent\": null", "\"id\": \"gate\", \"parent\": null"));
+            Check.That(message.Contains("outputs/gate.json") && message.Contains("the id of the root is \"gate\""), message);
+        }
+
+        public static void a_number_too_large_for_unity_is_refused()
+        {
+            var material = Refused(With("index.json", "\"roughness\": 0.9", "\"roughness\": 1e39"));
+            Check.That(material.Contains("stone") && material.Contains("\"roughness\" is too large"), material);
+            var place = Refused(With("outputs/lamp.json", "[0, 3.1, 0]", "[0, -1e300, 0]"));
+            Check.That(place.Contains("head") && place.Contains("\"position\" is too large"), place);
+        }
+
+        public static void a_turn_whose_length_is_not_one_is_refused()
+        {
+            foreach (var turn in new[] { "[0, 1, 0, 1]", "[0, 0, 0, 0]" })
+            {
+                var message = Refused(With("outputs/place.json", "[0, 0.7071068, 0, 0.7071068]", turn));
+                Check.That(message.Contains("yard_north") && message.Contains("turn"), message);
+            }
+        }
+
+        public static void two_materials_or_two_pictures_of_one_id_are_refused()
+        {
+            var material = Refused(With("index.json", "\"id\": \"glass\"", "\"id\": \"steel\""));
+            Check.That(material.Contains("the material \"steel\"") && material.Contains("given twice"), material);
+            var picture = Refused(With("index.json", "\"pictures\": [", "\"pictures\": [ { \"id\": \"stone\", \"file\": \"pictures/stone.png\", \"content\": \"p0\", \"holds\": \"data\" }, "));
+            Check.That(picture.Contains("the picture \"stone\"") && picture.Contains("given twice"), picture);
+        }
+    }
+}

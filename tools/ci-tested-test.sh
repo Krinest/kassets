@@ -47,7 +47,7 @@ usual() {
   echo "[$(status 1 success "$tree")]" >"$ANSWERS/status-one"
 }
 failed=0
-expect() { # <none|all> <scenario> [scope] [head]
+expect() { # <none|adapters|all> <scenario> [scope] [head]
   local got
   got=$("$here/ci-tested.sh" "${3:-all}" "$before" "${4:-HEAD}" 2>"$tmp/why") || got="failed"
   if [ "$got" = "$1" ]; then echo "ok   $2"; else echo "FAIL $2: $got, $(cat "$tmp/why")"; failed=1; fi
@@ -85,4 +85,9 @@ usual; check null >"$ANSWERS/checks";                           expect all 'a do
 usual; check '"success"' other >"$ANSWERS/checks";              expect all 'a document after a commit that another tool finds green' none
 usual; echo '{"check_runs":[]}' >"$ANSWERS/checks";             expect all 'a document after a commit that nothing tested' none
 usual; rm "$ANSWERS/checks";                                    expect all 'a document after a commit that cannot be read' none
+# The adapters alone build in a short job: tested again, unless what is before them is not known green.
+usual;                                                          expect adapters 'an adapter after a green commit' adapters
+usual; check '"failure"' >"$ANSWERS/checks";                    expect all 'an adapter after a red commit' adapters
+usual; check null >"$ANSWERS/checks";                           expect all 'an adapter after a commit that is being tested' adapters
+usual; rm "$ANSWERS/checks";                                    expect all 'an adapter after a commit that cannot be read' adapters
 exit $failed

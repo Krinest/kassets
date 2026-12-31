@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Says what CI has to build for the changes between two commits: none or all.
+# Says what CI has to build for the changes between two commits: none, adapters or all.
 #   tools/ci-scope.sh <base> <head>
 # Only what is known to be harmless is left out: a path that no line below names builds everything.
 set -euo pipefail
@@ -14,6 +14,10 @@ while IFS= read -r path; do
   case "$path" in
     '') ;;
     crates/*) echo all; exit ;;
+    # A test of the crates makes the build of that project again.
+    'adapters/unity/Tests/Editor/Data~/made/'*) echo all; exit ;;
+    # The adapters for engines are built apart, without the crates.
+    adapters/*) scope=adapters ;;
     # The tests run them.
     docs/scripts/*|skills/*) echo all; exit ;;
     docs/*|*.md|LICENSE) ;;

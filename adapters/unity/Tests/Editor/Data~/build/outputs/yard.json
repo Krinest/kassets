@@ -1,0 +1,19 @@
+{
+  "version": 1,
+  "id": "yard",
+  "name": "yard",
+  "source": { "script": "yard", "variant": null, "settings": {}, "detail": "fine" },
+  "model": "models/yard.fbx",
+  "nodes": [
+    { "id": "", "parent": null, "name": "yard", "label": null, "kind": "part",
+      "position": [0, 0, 0], "rotation": [0, 0, 0, 1], "scale": [1, 1, 1] },
+    { "id": "slab", "parent": "", "name": "slab", "label": null, "kind": "part",
+      "position": [0, 0, 0], "rotation": [0, 0, 0, 1], "scale": [1, 1, 1],
+      "mesh": { "node": "yard/slab", "materials": ["stone"] } },
+    { "id": "lamp_left", "parent": "", "name": "lamp_west", "label": "By the door", "kind": "occurrence",
+      "output": "parts/lamp", "position": [-3, 0.2, 1], "rotation": [0, 0, 0, 1], "scale": [1, 1, 1] },
+    { "id": "lamp_right", "parent": "", "name": "lamp_east", "label": null, "kind": "occurrence",
+      "output": "parts/lamp", "position": [3, 0.2, 1], "rotation": [0, 1, 0, 0], "scale": [1, 1, 1] }
+  ],
+  "movements": []
+}

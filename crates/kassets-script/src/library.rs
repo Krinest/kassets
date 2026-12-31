@@ -1,7 +1,7 @@
 //! What the functions of `api.rs` do.
 
 use std::cell::Cell;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::fs::File;
 use std::io::BufReader;
 use std::iter;
@@ -509,18 +509,23 @@ pub fn part(lua: &Lua, desk: &Desk, call: Call) -> Answer {
             ))
         })
     })?;
-    part_of(lua, desk, name, things, None, call.maybe("apart"))
+    one_identity_each(name, &things)?;
+    let made = part_of(
+        lua,
+        desk,
+        (name, false, None),
+        things,
+        None,
+        call.maybe("apart"),
+    )?;
+    identified(lua, made, call.text("id"))
 }
 
 pub fn point(lua: &Lua, desk: &Desk, call: Call) -> Answer {
-    part_of(
-        lua,
-        desk,
-        call.text("name").unwrap_or_default(),
-        Vec::new(),
-        None,
-        None,
-    )
+    let name = call.text("name").unwrap_or_default();
+    let named = (name, true, call.text("role"));
+    let made = part_of(lua, desk, named, Vec::new(), None, None)?;
+    identified(lua, made, call.text("id"))
 }
 
 /// A box when it is given three lengths, else the shape it is given, which is made with the meshes.
@@ -550,15 +555,68 @@ pub fn volume(lua: &Lua, desk: &Desk, call: Call) -> Answer {
             Carried::Shape { shape, is_convex }
         }
     };
-    part_of(lua, desk, name, Vec::new(), Some(carried), None)
+    let named = (name, false, call.text("role"));
+    let made = part_of(lua, desk, named, Vec::new(), Some(carried), None)?;
+    identified(lua, made, call.text("id"))
+}
+
+/// The same part, held by this identity when it is given one.
+fn identified(lua: &Lua, made: Value, id: Option<&str>) -> Answer {
+    let Some(id) = id else {
+        return Ok(made);
+    };
+    let part = held::<Part>(&made).ok_or_else(lost)?;
+    let id = Some(Arc::from(id));
+    give(lua, Part { id, ..part })
+}
+
+/// Two parts beside each other may not have one identity when one of them wrote it: an engine would
+/// hold one for the other. Two that only have the same name are told apart by their ranks, as their
+/// paths are, and it is said elsewhere.
+fn one_identity_each(name: &str, things: &[Held]) -> std::result::Result<(), Said> {
+    let parts = things.iter().filter_map(|thing| match thing {
+        Held::Part(part) => Some(part),
+        _ => None,
+    });
+    if parts.clone().all(|part| part.id.is_none()) {
+        return Ok(());
+    }
+    let mut seen: HashMap<&str, &Part> = HashMap::new();
+    for part in parts {
+        let identity = part.id.as_deref().unwrap_or(&part.name);
+        let Some(other) = seen.get(identity).copied() else {
+            seen.insert(identity, part);
+            continue;
+        };
+        if other.id.is_none() && part.id.is_none() {
+            continue;
+        }
+        let (name, identity) = (quoted(name), quoted(identity));
+        let (one, two) = (identified_at(other), identified_at(part));
+        return Err(Said::failed(format!(
+            "in the part {name}, two parts have the identity {identity}, given at {one} and at {two}: each says its own with id"
+        )));
+    }
+    Ok(())
+}
+
+/// Where a part was given its identity: where it was named last, or else made. As Luau writes it, so
+/// that the name of the script is put in its place.
+fn identified_at(part: &Part) -> String {
+    let calls = part.named.as_ref().unwrap_or(&part.content.calls);
+    match calls.first() {
+        Some(line) => format!("@{}:{}", line.script, line.line),
+        None => "a line that is not known".to_owned(),
+    }
 }
 
 /// Counted as they are made: a few parts that hold each other twice would be more than any memory
-/// holds. What a volume is counts in no triangle that is shown.
+/// holds. What a volume is counts in no triangle that is shown. A point is said to be one: an empty
+/// group holds nothing either.
 fn part_of(
     lua: &Lua,
     desk: &Desk,
-    name: &str,
+    (name, is_point, role): (&str, bool, Option<&str>),
     things: Vec<Held>,
     volume: Option<Carried>,
     apart: Option<f64>,
@@ -601,6 +659,8 @@ fn part_of(
             deep,
             rank: None,
             volume,
+            is_point,
+            role: role.map(Arc::from),
         };
         return give(
             lua,
@@ -610,6 +670,7 @@ fn part_of(
                 content: Rc::new(content),
                 named: None,
                 label: None,
+                id: None,
                 apart,
                 given_by: None,
             },
@@ -629,10 +690,13 @@ pub fn named(lua: &Lua, desk: &Desk, call: Call) -> Answer {
         let what = format!("\"label\" of :named is {label}: it is empty");
         return Err(Said::failed(what));
     }
-    desk.bench.keep(ONE + label.map_or(0, str::len))?;
+    let id = call.text("id");
+    desk.bench
+        .keep(ONE + label.map_or(0, str::len) + id.map_or(0, str::len))?;
     let name = call.text("name").unwrap_or_default().into();
-    // Without one, that of the part is not kept: it was said of the other name.
+    // Without them, those of the part are not kept: they were said of the other name.
     let label: Option<Arc<str>> = label.map(Arc::from);
+    let id: Option<Arc<str>> = id.map(Arc::from);
     let named = Some(desk.bench.calls(lua)?);
     give(
         lua,
@@ -640,6 +704,7 @@ pub fn named(lua: &Lua, desk: &Desk, call: Call) -> Answer {
             name,
             named,
             label,
+            id,
             ..part
         },
     )
@@ -652,6 +717,7 @@ pub fn material(lua: &Lua, desk: &Desk, call: Call) -> Answer {
     desk.bench.keep(ONE)?;
     let strength = call.maybe("strength");
     let mut said = LookSaid {
+        id: call.text("id").map(str::to_owned),
         pattern: call.maybe("pattern"),
         roughness: call.maybe("roughness"),
         metallic: call.maybe("metallic"),
@@ -728,12 +794,25 @@ pub fn material(lua: &Lua, desk: &Desk, call: Call) -> Answer {
             "there is another material {name}{place}{other:?} is not the same. One of them needs another name"
         )));
     }
+    let identity = said.id.clone().unwrap_or_else(|| name.to_owned());
+    let mut identities = desk.bench.identities.borrow_mut();
+    if let Some(other) = identities.get(&identity) {
+        let place = other
+            .at
+            .map(|(script, line)| format!(" at @{script}:{line}"));
+        let (name, identity) = (quoted(name), quoted(&identity));
+        let other = format!("{}{}", quoted(&other.name), place.unwrap_or_default());
+        return Err(Said::failed(format!(
+            "the material {name} has the identity {identity}, as the material {other} has: one of them says another with id"
+        )));
+    }
     let look = Rc::new(Look {
         name: name.to_owned(),
         said,
         at,
     });
     looks.insert(name.to_owned(), Rc::clone(&look));
+    identities.insert(identity, Rc::clone(&look));
     give(lua, Paint(look))
 }
 
@@ -1022,6 +1101,13 @@ pub fn model(lua: &Lua, desk: &Desk, call: Call) -> Answer {
             "the script is written for the version {version} of the functions, and this Kassets has the version {known}"
         )));
     }
+    let id = call.text("id");
+    if let Some(id) = id.filter(|id| !is_model_path(id)) {
+        return Err(Said::failed(format!(
+            "\"id\" of ka.model is {}: the path of a script from the root of the project, without its extension, as \"parts/lamp\"",
+            quoted(id)
+        )));
+    }
     let made = desk.models.get() + 1;
     desk.models.set(made);
     if made > MOST_MODELS {
@@ -1090,6 +1176,7 @@ pub fn model(lua: &Lua, desk: &Desk, call: Call) -> Answer {
         _ => (None, Vec::new()),
     };
     let making = Making {
+        id: id.map(Arc::from),
         settings: settings.into(),
         kind,
         standalone,
@@ -1101,6 +1188,17 @@ pub fn model(lua: &Lua, desk: &Desk, call: Call) -> Answer {
         clips,
     };
     give(lua, Model(Rc::new(making)))
+}
+
+/// Whether a path from the root of the project names a script, as the identity of a model: its names
+/// with `/` between them, as those of parts are written, and without the end of a script.
+fn is_model_path(path: &str) -> bool {
+    let is_name = |step: &str| !step.is_empty() && step != "." && step != "..";
+    let steps_are_names = path
+        .split('/')
+        .all(|step| is_name(step) && !step.contains(['#', '~', '\\']));
+    let is_script = [".kasset", ".luau"].iter().any(|end| path.ends_with(end));
+    steps_are_names && !is_script
 }
 
 /// A movement, whose ends were checked against each other only.
@@ -1234,6 +1332,7 @@ pub fn file(lua: &Lua, desk: &Desk, call: Call) -> Answer {
         file: Some(filed),
     };
     let making = Making {
+        id: None,
         settings: Vec::new().into(),
         kind: None,
         standalone: false,
@@ -1316,6 +1415,11 @@ pub fn part_of_model(
         }
         values[at] = value.clone();
     }
+    if bench.on_grid.get() {
+        for (value, setting) in values.iter_mut().zip(making.settings.iter()) {
+            *value = setting.on_step(value);
+        }
+    }
     let values = values.into_iter().map(|value| Valued {
         value,
         is_read: Cell::new(false),
@@ -1338,17 +1442,30 @@ pub fn part_of_model(
             .map(|(at, value)| (Rc::clone(&making.settings[at]), value))
             .collect(),
         detail: given_detail,
+        made_at: detail,
         variant,
+        id: making.id.clone(),
         name: Rc::clone(&part.name),
         declared: Rc::clone(&making.settings),
         values: Rc::clone(&values),
         motions: making.motions.len(),
+        is_mirrored: part.place.is_mirrored(),
     });
     // One that others gave back too, without an end, does not hold them all.
     let before = part.given_by.iter().flat_map(|all| all.iter().cloned());
     let given_by = iter::once(occurrence).chain(before).take(DEEPEST_MODELS);
     let given_by = Some(given_by.collect());
-    Ok((Part { given_by, ..part }, values))
+    // In its own model, it is the root, whose identity is the empty text. Where it is placed, it goes
+    // by its name, or by the one that :named gives it there.
+    let id = None;
+    Ok((
+        Part {
+            given_by,
+            id,
+            ..part
+        },
+        values,
+    ))
 }
 
 /// What the function of a model gives, with these settings.

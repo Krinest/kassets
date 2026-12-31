@@ -1,0 +1,37 @@
+{
+  "version": 1,
+  "made_by": "1.5.0",
+  "outputs": [
+    { "id": "parts/lamp", "file": "outputs/lamp.json", "content": "c1", "asked": "needed", "needed_by": ["yard"] },
+    { "id": "yard", "file": "outputs/yard.json", "content": "c2", "asked": "needed", "needed_by": ["place"] },
+    { "id": "place", "file": "outputs/place.json", "content": "c3", "asked": "always", "needed_by": [] },
+    { "id": "gate", "file": "outputs/gate.json", "content": "c4", "asked": "always", "needed_by": [] }
+  ],
+  "materials": [
+    { "id": "steel", "name": "steel", "color": [0.19, 0.22, 0.25, 1], "metallic": 1, "roughness": 0.5,
+      "emissive": [0, 0, 0], "transparency": "opaque", "cutoff": null, "double_sided": false,
+      "maps": { "color": null, "normal": null, "orm": null, "emissive": null } },
+    { "id": "glass", "name": "glass", "color": [0.94, 0.91, 0.75, 1], "metallic": 0, "roughness": 0.1,
+      "emissive": [1, 0.9, 0.6], "transparency": "opaque", "cutoff": null, "double_sided": false,
+      "maps": { "color": null, "normal": null, "orm": null, "emissive": null } },
+    { "id": "stone", "name": "stone", "color": [1, 1, 1, 1], "metallic": 0, "roughness": 0.9,
+      "emissive": [0, 0, 0], "transparency": "opaque", "cutoff": null, "double_sided": false,
+      "maps": { "color": "stone", "normal": null, "orm": null, "emissive": null } },
+    { "id": "pane", "name": "pane", "color": [0.8, 0.9, 1, 0.3], "metallic": 0, "roughness": 0.2,
+      "emissive": [0, 0, 0], "transparency": "blend", "cutoff": null, "double_sided": true,
+      "maps": { "color": null, "normal": null, "orm": null, "emissive": null } },
+    { "id": "wire", "name": "wire", "color": [1, 1, 1, 1], "metallic": 1, "roughness": 0.4,
+      "emissive": [0, 0, 0], "transparency": "mask", "cutoff": 0.3, "double_sided": false,
+      "maps": { "color": "stone", "normal": null, "orm": null, "emissive": null } },
+    { "id": "brass", "name": "brass", "color": [0.9, 0.7, 0.3, 1], "metallic": 1, "roughness": 1,
+      "emissive": [0, 0, 0], "transparency": "opaque", "cutoff": null, "double_sided": false,
+      "maps": { "color": null, "normal": null, "orm": "brass~orm", "emissive": null } },
+    { "id": "bronze", "name": "bronze", "color": [0.8, 0.5, 0.2, 1], "metallic": 0.5, "roughness": 0.5,
+      "emissive": [0, 0, 0], "transparency": "opaque", "cutoff": null, "double_sided": false,
+      "maps": { "color": null, "normal": null, "orm": "brass~orm", "emissive": null } }
+  ],
+  "pictures": [
+    { "id": "stone", "file": "pictures/stone.png", "content": "p1", "holds": "color" },
+    { "id": "brass~orm", "file": "pictures/brass.orm.png", "content": "p2", "holds": "data" }
+  ]
+}

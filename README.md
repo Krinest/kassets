@@ -71,7 +71,9 @@ desktop: xkbcommon and its X11 part, xcb, fontconfig, freetype, and the C++ libr
 - [The models made by a script](docs/scripts.md), and [moving a project of before to `.kasset`](docs/moving-to-kasset.md)
 - [Assemblies: an object made of others](docs/assemblies.md)
 - [One picture: a model and its settings in one picture and one material](docs/one-picture.md)
+- [What an engine reads: the build of a project, and its format](docs/engine.md)
 - [Movements: what a script declares moves, and the places noted along it](docs/movements.md)
+- [Unity: a base that follows and a variant that is the project's, a trial](docs/unity.md)
 - [How textures are found](docs/textures.md)
 - [Zones: choosing a piece the file does not tell apart, and where it fails](docs/zones.md)
 - [Broken and hostile files: the limits, the fuzzing](docs/hostile-files.md)
@@ -86,6 +88,6 @@ desktop: xkbcommon and its X11 part, xcb, fontconfig, freetype, and the C++ libr
 - **Kassets is [AGPL-3.0-only](LICENSE)**: the window, the command line, the renderer, and the generators inside it.
 - **What you make with it is yours.** Kassets claims no right on your models, textures, scripts, assemblies, maps
   and exports: you choose their conditions, within those of what you put in them and that others made.
-- **The adapters for engines will be MIT**, to be used and changed in any project.
+- **The adapters for engines are MIT**, to be used and changed in any project.
 
 [What this covers](docs/licence.md), and what comes from others.

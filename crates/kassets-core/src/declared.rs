@@ -108,6 +108,18 @@ impl Setting {
         }
     }
 
+    /// The value that a build for an engine is made with: the one that the [key](SettingKind::on_grid)
+    /// of the model says, or the limit just before it. Two models of one key have then one shape.
+    pub fn on_step(&self, value: &Given) -> Given {
+        let on_grid = match value {
+            Given::Number(number) => {
+                Given::Number(self.kind.on_grid(value).parse().unwrap_or(*number))
+            }
+            other => other.clone(),
+        };
+        self.nearest(&on_grid)
+    }
+
     /// Whether this is the value of the script, also once it went through a slider.
     pub fn is_as_written(&self, value: &Given) -> bool {
         if let (Given::Number(written), Given::Number(value)) = (&self.written, value) {
@@ -180,6 +192,33 @@ impl SettingKind {
             _ => "",
         }
     }
+
+    /// The value on the grid of the settings of this kind, as a [key](crate::made_of::Source::key)
+    /// writes it, without the digits that nobody wrote. Two that are on one step are one there. The
+    /// shape is made with the exact one, but in a build for an engine: see [`Setting::on_step`].
+    pub fn on_grid(&self, value: &Given) -> String {
+        // A hundredth of a millimetre, a thousandth of a degree, a millionth, a whole number.
+        let decimals = match self {
+            Self::Length { .. } => 5,
+            Self::Angle { .. } => 3,
+            Self::Number { .. } => 6,
+            Self::Whole { .. } | Self::Switch | Self::Choice(_) => 0,
+        };
+        match value {
+            Given::Number(number) => {
+                let text = format!("{number:.decimals$}");
+                let short = match text.contains('.') {
+                    true => text.trim_end_matches('0').trim_end_matches('.'),
+                    false => text.as_str(),
+                };
+                // One zero, not two.
+                let short = if short == "-0" { "0" } else { short };
+                short.to_owned()
+            }
+            Given::Switch(value) => value.to_string(),
+            Given::Word(word) => word.clone(),
+        }
+    }
 }
 
 /// A value in a sentence.
@@ -216,6 +255,61 @@ pub fn plain(v: f64) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_value_is_written_on_the_grid_of_its_kind() {
+        let (min, max) = (-1e300, 1e300);
+        let length = SettingKind::Length { min, max };
+        let angle = SettingKind::Angle { min, max };
+        let number = SettingKind::Number { min, max };
+        let whole = SettingKind::Whole {
+            min: None,
+            max: None,
+        };
+        for (kind, value, written) in [
+            (&length, 40.0, "40"),
+            (&length, 2.000_004, "2"),
+            (&length, 2.000_01, "2.00001"),
+            (&length, 0.1 + 0.2, "0.3"),
+            (&length, -0.000_001, "0"),
+            (&angle, 45.000_4, "45"),
+            (&angle, -0.5, "-0.5"),
+            (&number, 0.000_001, "0.000001"),
+            (&number, 100.0, "100"),
+            (&whole, 100.0, "100"),
+            (&whole, -0.0, "0"),
+        ] {
+            assert_eq!(kind.on_grid(&Given::Number(value)), written, "{value}");
+        }
+    }
+
+    #[test]
+    fn the_value_of_a_step_is_the_one_that_its_key_says() {
+        let of = |min, max| Setting {
+            name: "it".to_owned(),
+            kind: SettingKind::Length { min, max },
+            written: Given::Number(1.0),
+            group: None,
+            note: None,
+            colours: BTreeMap::new(),
+        };
+        let wide = of(0.0, 9.0);
+        // Out of the limits of the setting by less than a step, it is the limit.
+        let narrow = of(0.000_004, 2.000_006);
+        for (setting, value, wanted) in [
+            (&wide, 2.000_004, 2.0),
+            (&wide, 2.000_01, 2.000_01),
+            (&wide, 0.1 + 0.2, 0.3),
+            (&narrow, 0.000_004, 0.000_004),
+            (&narrow, 2.000_006, 2.000_006),
+        ] {
+            let on_step = setting.on_step(&Given::Number(value));
+            assert_eq!(on_step, Given::Number(wanted), "{value}");
+            assert_eq!(setting.on_step(&on_step), on_step, "{value}");
+            let text = |value: &Given| setting.kind.on_grid(value);
+            assert_eq!(text(&on_step), text(&Given::Number(value)), "{value}");
+        }
+    }
 
     #[test]
     fn what_is_typed_is_read_by_the_kind_of_the_setting() {

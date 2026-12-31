@@ -36,7 +36,7 @@ const ACT: &str = "checks-act";
 
 impl Bench {
     /// Gives the window what the check and the loader say, until `ready`.
-    fn until(&mut self, what: &str, ready: impl Fn(&mut Self) -> bool) {
+    pub(super) fn until(&mut self, what: &str, ready: impl Fn(&mut Self) -> bool) {
         let start = Instant::now();
         while !ready(self) {
             assert!(start.elapsed() < Duration::from_secs(60), "{what}");
@@ -47,7 +47,7 @@ impl Bench {
     }
 
     /// What an element says, when it is there.
-    fn words_of(&mut self, id: &str) -> String {
+    pub(super) fn words_of(&mut self, id: &str) -> String {
         match self.sees(id) {
             true => self.label(id),
             false => String::new(),

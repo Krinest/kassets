@@ -28,7 +28,7 @@ pub(super) struct Placing {
 impl Library {
     /// From the parts of the model to its script, or back.
     pub(super) fn turn_side(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if !keys_held(cx) {
+        if !keys_held(cx) && !self.is_for_engine() {
             self.view.update(cx, |view, cx| view.turn_over(window, cx));
         }
     }
@@ -234,6 +234,7 @@ impl Library {
             let toast = Toast::failure("The scripts of this project do not run").detail(why);
             return self.toasts.update(cx, |toasts, cx| toasts.push(toast, cx));
         }
+        self.plan_again(cx);
         self.renew_pictures();
         self.varying.shots.draw_again(|_| true);
         // Something else may be looked at since.

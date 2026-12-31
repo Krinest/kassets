@@ -1,0 +1,20 @@
+<!-- SPDX-License-Identifier: MIT -->
+<!-- The half of the package that holds no class of Unity, tested without Unity. The folder ends with
+     ~, so that Unity does not import it. -->
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <!-- The dotnet of the runner may be newer than the framework. -->
+    <RollForward>Major</RollForward>
+    <!-- What the editor of Unity compiles. -->
+    <LangVersion>9.0</LangVersion>
+    <Nullable>disable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <RootNamespace>Kassets.Tests</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../Editor/Description/*.cs" />
+  </ItemGroup>
+</Project>

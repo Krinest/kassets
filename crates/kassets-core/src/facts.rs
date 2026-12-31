@@ -13,10 +13,11 @@ use serde_json::Value;
 
 use crate::changes::Given;
 use crate::folder::Folder;
-use crate::made_of::{MadeOf, MadeWith, Source, ValueFrom};
+use crate::made_of::{MadeOf, MadeWith, PartKind, Source, ValueFrom, path_from};
 use crate::model::{Found, Map, Material, Model, TextureSource, Transparency, Volume};
 use crate::report::{Finding, ReadError, ReadErrorKind};
-use crate::{Reading, checks, faces};
+use crate::solids::Detail;
+use crate::{Reading, checks, faces, project};
 
 /// The bytes the paths of the parts, their labels, the names of their materials and the texts of
 /// their sources may take together. A path holds every name above its part, so a small hostile file
@@ -70,6 +71,12 @@ impl Size {
 pub struct PartFacts {
     /// See [`Model::part_path`].
     pub path: String,
+    /// What an engine holds it by: see [`MadeOf::identities`].
+    pub id: String,
+    pub kind: PartKind,
+    /// What its script says that a point or a volume is for: a word of the project, that means nothing
+    /// here.
+    pub role: Option<String>,
     pub name: String,
     /// What a script wrote beside the name, for whoever reads. It identifies nothing.
     pub label: Option<String>,
@@ -106,6 +113,10 @@ pub struct PartFacts {
 /// A model of a script, with the settings it was given: what is repeated.
 #[derive(Clone, Debug, Serialize)]
 pub struct SourceFacts {
+    /// What tells the model with its settings from any other: see [`Source::key`].
+    pub key: String,
+    /// The same for whoever reads: see [`Source::label`].
+    pub label: String,
     /// From the opened folder.
     pub script: String,
     /// That of a model that stays in its script. None for the one that the script gives back.
@@ -128,6 +139,9 @@ pub struct SourceFacts {
     /// its sources.
     #[serde(rename = "other_settings", serialize_with = "not_given")]
     pub made_with: Arc<MadeWith>,
+    /// The one it was made with: the key says it on the command line.
+    #[serde(skip)]
+    pub detail: Detail,
 }
 
 impl SourceFacts {
@@ -195,6 +209,8 @@ pub struct OwnBox {
 pub struct MaterialFacts {
     /// See [`Model::material_key`].
     pub key: String,
+    /// What an engine holds it by: see [`MadeOf::material_identity`].
+    pub id: String,
     pub name: String,
     pub base_color: [f32; 3],
     pub metallic: f32,
@@ -306,6 +322,18 @@ impl Facts {
         let mut left = MOST_NAMES;
         let parts = parts(model, &mut left);
         let mut parts = parts.ok_or_else(|| too_large("the paths of its parts"))?;
+        // A file says no identity: its parts are held by their names.
+        let none = MadeOf::default();
+        let of = made_of.unwrap_or(&none);
+        // They are about as long as the paths: with a room of their own, no model that was read is
+        // refused for them.
+        let ids = of.identities(model, &mut { MOST_NAMES });
+        let ids = ids.ok_or_else(|| too_large("the identities of its parts"))?;
+        for (at, (facts, id)) in parts.iter_mut().zip(ids).enumerate() {
+            facts.id = id;
+            facts.kind = of.kind_of(model, at);
+            facts.role = of.roles.get(at).cloned().flatten().map(|it| it.to_string());
+        }
         let sources = match made_of {
             Some(made_of) => {
                 let labelled = labels(made_of, &mut parts, &mut left);
@@ -342,6 +370,8 @@ impl Facts {
                 }),
             }
         });
+        // As those of the sources.
+        let root = project::root_of(folder);
         let size_m = model.bounds().map(|bounds| size(bounds.size()));
         let held = model.held_meshes().map(|mesh| mesh.triangle_count());
         let held: Vec<usize> = held.collect();
@@ -353,7 +383,10 @@ impl Facts {
             parts,
             sources,
             materials: (0..model.materials.len())
-                .map(|index| material(model, index))
+                .map(|index| MaterialFacts {
+                    id: of.material_identity(model, index, root),
+                    ..material(model, index)
+                })
                 .collect(),
             textures: textures.collect(),
             findings: Vec::new(),
@@ -363,9 +396,7 @@ impl Facts {
 
 /// A file of the opened folder, from that folder, with `/`. What is not UTF-8 is replaced.
 pub fn relative(folder: &Folder, file: &Path) -> String {
-    let inside = file.strip_prefix(folder.root()).unwrap_or(file);
-    let steps: Vec<_> = inside.iter().map(|step| step.to_string_lossy()).collect();
-    steps.join("/")
+    path_from(folder.root(), file)
 }
 
 /// The sides of a box, from its size along X, Y and Z.
@@ -428,6 +459,10 @@ fn parts(model: &Model, left: &mut usize) -> Option<Vec<PartFacts>> {
         let parent = parent.map(str::to_owned);
         parts.push(PartFacts {
             path,
+            // Said after, of what the model is made of.
+            id: String::new(),
+            kind: PartKind::Part,
+            role: None,
             name: part.name.clone(),
             label: None,
             parent,
@@ -471,6 +506,8 @@ fn sources(
     parts: &mut [PartFacts],
     left: &mut usize,
 ) -> Option<Vec<SourceFacts>> {
+    // As the identity of the model: a folder of the project may be the one that is opened.
+    let root = project::root_of(folder);
     let mut all: Vec<SourceFacts> = Vec::new();
     let mut places: Vec<Option<usize>> = vec![None; made_of.sources.len()];
     // The nearest one around what each part holds.
@@ -487,9 +524,14 @@ fn sources(
                         settings,
                         variant,
                         file,
+                        id: _,
+                        part: _,
+                        detail,
                         motions: _,
                         made_with,
                     } = &made_of.sources[source];
+                    let key = made_of.sources[source].key(root);
+                    let label = made_of.sources[source].label(root);
                     let script = relative(folder, script);
                     let file = file.as_ref().map(|file| relative(folder, file));
                     let texts = settings.iter().map(|(name, value)| match value {
@@ -504,13 +546,17 @@ fn sources(
                         Given::Word(word) => setting.name.len() + word.len(),
                         Given::Number(_) | Given::Switch(_) => setting.name.len(),
                     });
-                    let texts = script.len()
+                    let texts = key.len()
+                        + label.len()
+                        + script.len()
                         + variant_text
                         + file_text
                         + texts.sum::<usize>()
                         + others.sum::<usize>();
                     *left = left.checked_sub(texts)?;
                     all.push(SourceFacts {
+                        key,
+                        label,
                         script,
                         line: *line,
                         settings: settings.clone(),
@@ -519,6 +565,7 @@ fn sources(
                         by,
                         occurrences: 0,
                         made_with: Arc::clone(made_with),
+                        detail: *detail,
                     });
                     all.len() - 1
                 }
@@ -546,6 +593,8 @@ fn material(model: &Model, index: usize) -> MaterialFacts {
     };
     MaterialFacts {
         key: model.material_key(index),
+        // Said after, of what the model is made of.
+        id: String::new(),
         name: material.name.clone(),
         base_color: material.base_color.to_array(),
         metallic: material.metallic,

@@ -70,6 +70,10 @@ impl Error {
         &self.message
     }
 
+    pub fn file(&self) -> Option<&str> {
+        self.file.as_deref()
+    }
+
     /// The script that is wrong, as it is named here, and its line.
     pub fn script_line(&self) -> Option<(&str, u32)> {
         self.file.as_deref().zip(self.line)

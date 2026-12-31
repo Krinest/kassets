@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Says whether a commit pushed to a base branch has to be tested again: none or all.
-#   tools/ci-tested.sh <none|all> <before> <head>
+# Says whether a commit pushed to a base branch has to be tested again: none, adapters or all.
+#   tools/ci-tested.sh <none|adapters|all> <before> <head>
 # The first word is what tools/ci-scope.sh found between the two commits. The answer goes to the
 # standard output, its reason to the error output. Whatever is not known for sure is tested.
 # In the environment: GH_TOKEN, GITHUB_REPOSITORY, GITHUB_REF, GITHUB_RUN_ATTEMPT.
@@ -9,12 +9,14 @@ scope=$1 before=$2 head=$(git rev-parse "$3^{commit}")
 repository=repos/$GITHUB_REPOSITORY
 answer() { echo "$2" >&2; echo "$1"; exit; }
 
-if [ "$scope" = none ]; then
-  # Nothing to build here, but the beta of this commit also holds what was before it.
+if [ "$scope" = none ] || [ "$scope" = adapters ]; then
+  # Nothing of the crates to build here, but the beta of this commit also holds what was before it.
   verified=$(gh api "$repository/commits/$before/check-runs?check_name=verify" --jq '
     [.check_runs[] | select(.app.slug == "github-actions")] | max_by(.id) | .conclusion') || verified=
   [ "$verified" = success ] || answer all "the commit before is not known to be green"
-  answer none "nothing to build"
+  [ "$scope" = adapters ] || answer none "nothing to build"
+  # Their job is short: it runs again rather than trust a status.
+  answer adapters "only the adapters changed"
 fi
 
 # Someone wants it tested again.
