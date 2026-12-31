@@ -83,8 +83,8 @@ struct Judged {
     /// The sentence of that, or that it is as near to two places of its rope. Then the same once the parts are broken,
     /// with that a hair decides which piece carries it.
     said: [Option<SharedString>; 2],
-    /// Which of its ends is on a rope, and the place of its line there, in the space of the part.
-    on_rope: Option<(usize, [f64; 3])>,
+    /// Each of its ends that is on a rope, and the place of its line there, in the space of the part.
+    on_rope: Vec<(usize, [f64; 3])>,
     /// The piece that carries each of its ends, by its number in the part, and its lines.
     carriers: Vec<Option<Carried>>,
 }
@@ -385,16 +385,20 @@ impl ModelView {
         self.fixing_at(path.filter(|_| fixings.is_looked_at())?)
     }
 
-    /// Where a fixing on a rope is on its line, in the space of the part of that rope. None for another one, and as
-    /// long as it is not known of this very model.
+    /// Where a fixing on a rope is on its line, in the space of the part of that rope: of the rope that is chosen when it
+    /// is between two, otherwise of the first. None for another one, and as long as it is not known of this very model.
     pub(super) fn place_on_rope(&self, at: usize) -> Option<(usize, Vec3)> {
         let shown = self.shown.as_ref()?;
         let read = shown.read.as_ref()?;
         let found = self.fixings.found.as_ref()?;
         let judged = found.judged.get(path_of(read, at));
-        let judged = judged.filter(|_| found.of.model == shown.id());
-        let (end, place) = judged?.on_rope?;
-        let part = read.script.made_of.fixings[at].ends.all().get(end)?.part;
+        let judged = judged.filter(|_| found.of.model == shown.id())?;
+        let ends = read.script.made_of.fixings[at].ends.all();
+        let places = judged.on_rope.iter();
+        let mut places = places.filter_map(|&(end, place)| Some((ends.get(end)?.part, place)));
+        let chosen = self.part_chosen();
+        let first = places.clone().next();
+        let (part, place) = places.find(|(part, _)| Some(*part) == chosen).or(first)?;
         Some((part, Vec3::from_array(place.map(|it| it as f32))))
     }
 
@@ -1032,11 +1036,11 @@ fn look_at(
         let one = Judged {
             left_out: facts.left_out,
             said: [joined(whole), joined(&said)],
-            on_rope: ties.first().map(|tie| (tie.end, tie.at)),
+            on_rope: ties.iter().map(|tie| (tie.end, tie.at)).collect(),
             carriers: carriers.next().unwrap_or_default(),
         };
         let [_, said] = &one.said;
-        let has_place = said.is_some() || one.on_rope.is_some();
+        let has_place = said.is_some() || !one.on_rope.is_empty();
         let is_carried = one.carriers.iter().any(Option::is_some);
         if one.left_out.is_some() || has_place || is_carried {
             judged.insert(facts.path, one);

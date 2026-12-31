@@ -691,7 +691,8 @@ from its start to its end: at how many metres, and the part at the other end, or
   is hidden. While they are looked for again in a model that changed, the ties of the one before stay, and no end is said to
   be free.
 - **The mark of a fixing on a rope is on its line**, where [the build](ropes.md#what-a-rope-is-tied-to) says its `position`:
-  the point may be beside it, on the skin of a thick one.
+  the point may be beside it, on the skin of a thick one. Between two ropes, it is on the one that is chosen, or on the
+  first in the order of the parts.
 - **A place that is as near to two bits of the rope** is said on its line under `Fixings`, in the words of `ka inspect`, and
   comes first there. Under `Rope`, it has both numbers: `2.00 m or 6.03 m`.
 - The length, the width and how it hangs are there at once. What holds it comes with what is found for `Fixings`, by the same
