@@ -977,7 +977,8 @@ out of date: furniture/chair.glb
 ```
 
 The code is 1 when one is out of date, for a CI to use it. It is 3, whatever the others are, when one is to be looked
-at by somebody: its script or its variant is not there any more, its file is not there or was changed by something
+at by somebody: its script or its variant is not there any more, its script is [a model of before
+1.4](moving-to-kasset.md), which is said with its new name, its file is not there or was changed by something
 else, or a record is not understood. One that was only moved is right, and an FBX that lacks one of its pictures is
 out of date.
 
