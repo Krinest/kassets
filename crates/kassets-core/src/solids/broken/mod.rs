@@ -299,7 +299,8 @@ impl Solid {
     pub fn width(&self) -> f64 {
         let [low, high] = self.ends();
         let mut sides = high - low;
-        sides[grain_of(sides)] = 0.0;
+        let grain = grain_of(sides);
+        sides[grain] = 0.0;
         sides.max_element()
     }
 
