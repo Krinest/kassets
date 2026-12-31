@@ -13,6 +13,7 @@
 
 mod cells;
 mod flats;
+mod settled;
 
 use std::cmp::Ordering;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
