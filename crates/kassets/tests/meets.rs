@@ -1,5 +1,7 @@
 //! What a piece that a hand put meets, as `ka validate` says it of a script.
 
+// The models written by hand are of no use here: a script makes them.
+#[allow(dead_code)]
 mod common;
 
 use std::fs;
