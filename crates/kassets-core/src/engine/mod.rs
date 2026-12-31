@@ -332,7 +332,7 @@ fn is_changed_since(path: &Path, began: SystemTime) -> bool {
 
 /// Has `one` be the one of `all` that is the same, or adds it there.
 fn one_of<T: PartialEq>(all: &mut Vec<Arc<T>>, one: &mut Arc<T>) {
-    match all.iter().find(|known| **known == **one) {
+    match all.iter().find(|known| ***known == **one) {
         Some(known) => *one = Arc::clone(known),
         None => all.push(Arc::clone(one)),
     }
