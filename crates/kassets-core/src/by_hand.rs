@@ -230,8 +230,8 @@ fn conflict(text: &str) -> Option<String> {
     let is_mark = |line: &str| marks.iter().any(|mark| line.starts_with(mark));
     let line = text.lines().position(is_mark)? + 1;
     Some(format!(
-        "line {line}: a conflict that Git left. Each table is a piece: keep those of both sides, one for each \
-         key, and take away the lines that begin with <<<<<<<, ======= and >>>>>>>"
+        "line {line}: a conflict that Git left. Each table is a piece: keep those of both sides, each \
+         under its own [[placed]], and take away the lines that begin with <<<<<<<, ======= and >>>>>>>"
     ))
 }
 
