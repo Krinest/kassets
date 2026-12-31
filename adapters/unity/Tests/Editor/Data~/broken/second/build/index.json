@@ -2,9 +2,9 @@
   "version": 1,
   "made_by": "0.0.0",
   "outputs": [
-    {"id":"parts/wall","file":"outputs/parts.wall.json","content":"364a603a3ba8eafc60c30de66cf0e799c1a216db79991d9d801521fbafd67c6f","asked":"needed","needed_by":["yard"]},
-    {"id":"parts/wall~mirrored","file":"outputs/parts-wall-mirrored-8c78c76c31.json","content":"a9dfc780288231f5b8e4aaa0a21a95ebac4fb4e8386cfa046b1a8edbfd3210b5","asked":"needed","needed_by":["yard"]},
-    {"id":"yard","file":"outputs/yard.json","content":"2d3f337b87e00be9c052ae2719e9379608f9504b39bdde76ca92941306070947","asked":"always","needed_by":[]}
+    {"id":"parts/wall","file":"outputs/parts.wall.json","content":"52786316939283b28a62b30222a8352de09e6b155a4d1045e7a58084ba1a4399","asked":"needed","needed_by":["yard"]},
+    {"id":"parts/wall~mirrored","file":"outputs/parts-wall-mirrored-8c78c76c31.json","content":"9eca2ee687a2960887530889efa2c2d7ec3873ba3bd17edc0b2280244e355529","asked":"needed","needed_by":["yard"]},
+    {"id":"yard","file":"outputs/yard.json","content":"0eac3690d645d00a4de28ca00f31424e849ebb74d210e7189fbc5156623d6aa4","asked":"always","needed_by":[]}
   ],
   "materials": [
     {"id":"plaster","name":"plaster","color":[0.6866853,0.6444797,0.55201143,1],"metallic":0,"roughness":0.9,"emissive":[0,0,0],"transparency":"opaque","cutoff":null,"double_sided":false,"maps":{"color":null,"normal":"textures/bump_normal.png~as_normal","orm":null,"emissive":null}},

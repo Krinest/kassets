@@ -718,6 +718,25 @@ fn the_exact_light_comes_at_rest(cx: &mut TestAppContext) {
     assert_eq!(bench.draws(), draws);
 }
 
+/// Crates that are all different: their exact light is more draws than an image may ask for.
+const YARD: &str = "return ka.model({ version = 1, make = function()
+    local all = {}
+    for i = 1, 130 do
+        local crate = ka.part('crate_' .. i, { ka.box(0.1 + i * 0.001, 0.1, 0.1) })
+        all[i] = crate:move(i % 12 * 0.3, 0, i // 12 * 0.3)
+    end
+    return ka.part('yard', all)
+end })";
+
+#[gpui_kit::test]
+fn a_large_model_is_opened_before_its_light_is_exact(cx: &mut TestAppContext) {
+    let (mut bench, _) = trusted(&[("yard.kasset", YARD)], cx);
+    bench.wait("the model", |bench| bench.draws() > 0);
+    assert!(!bench.is_whole()[0], "it waited for its exact light");
+    bench.settle();
+    assert!(bench.is_whole()[0], "no exact light at rest");
+}
+
 #[gpui_kit::test]
 fn the_same_picture_is_not_drawn_again_while_the_light_comes(cx: &mut TestAppContext) {
     let (mut bench, _) = stool(STOOL, cx);

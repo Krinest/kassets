@@ -4,7 +4,7 @@
   "name": "wall, mirrored",
   "source": {"script":"parts/wall","variant":null,"settings":{},"detail":"fine"},
   "model": "models/parts-wall-mirrored-8c78c76c31.fbx",
-  "pieces": {"file":"pieces/parts-wall-mirrored-8c78c76c31.pieces","content":"9c7a034a15e54721eef85b50e52ef3fe97ca8013b28c5e20789455be0419fea6"},
+  "pieces": {"file":"pieces/parts-wall-mirrored-8c78c76c31.pieces","content":"af8d3a263b6a71779902debc2f64217592ecc6f69716c46796c610f13b36f75e"},
   "nodes": [
     {"id":"","parent":null,"name":"wall","label":null,"kind":"part","position":[0,0,0],"rotation":[0,0,0,1],"scale":[1,1,1]},
     {"id":"body","parent":"","name":"body","label":null,"kind":"part","matter":"concrete","position":[0,0,0],"rotation":[0,0,0,1],"scale":[1,1,1],"mesh":{"node":"wall/body","materials":["plaster"],"bounds":[-1.4,0,-0.1,0.6,1.5,0.1]}}

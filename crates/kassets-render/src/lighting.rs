@@ -158,7 +158,7 @@ struct State {
     around: usize,
     /// The light the model is drawn with.
     shown: Option<Main>,
-    /// Whether its maps were drawn before a piece was hidden, or shown again.
+    /// Whether some of its maps were drawn before a piece was hidden, shown again, or moved.
     is_old: bool,
     making: Option<Making>,
     still: Option<Still>,
@@ -393,7 +393,7 @@ impl Lighting {
     }
 
     /// Pieces moved along a movement, or away from each other: the same, but a light of a few directions
-    /// that is half way is finished first, as under a hand.
+    /// that is half way is finished first, as under a hand. It is then an old one: another follows it.
     pub fn was_posed(&self) {
         let state = &mut *self.state.borrow_mut();
         state.known = 0;

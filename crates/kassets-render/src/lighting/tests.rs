@@ -5,7 +5,9 @@ use std::path::Path;
 use std::sync::Arc;
 
 use kassets_core::changes::Look;
+use kassets_core::glam::Quat;
 use kassets_core::model::Bounds;
+use kassets_core::motions::{Noted, Track};
 use kassets_core::{Folder, Limits, read_model};
 
 use super::*;
@@ -105,6 +107,27 @@ impl Studio {
             }
         }
         panic!("the light is never there");
+    }
+
+    /// A movement of a second that takes the whole model aside, by so many times its radius, and turns it.
+    fn movement(&self, aside: f32, degrees: f32) -> Arc<Noted> {
+        let tree = &self.scene.tree;
+        let turned = Quat::from_rotation_y(degrees.to_radians());
+        let roots = (0..tree.parents.len()).filter(|part| tree.parents[*part].is_none());
+        let tracks = roots.map(|part| {
+            let (scale, turn, from) = tree.locals[part].to_scale_rotation_translation();
+            Track {
+                part,
+                translations: vec![from, from + Vec3::X * aside * self.scene.radius],
+                rotations: vec![turn, turned * turn],
+                scales: vec![scale],
+            }
+        });
+        Arc::new(Noted {
+            times: vec![0.0, 1.0],
+            values: vec![0.0, 1.0],
+            tracks: tracks.collect(),
+        })
     }
 
     fn shown(&self) -> Main {
@@ -360,6 +383,85 @@ fn the_same_picture_is_not_drawn_again_while_the_light_comes() {
         }
     }
     assert!(changes > 1, "{changes}");
+}
+
+#[test]
+fn a_large_model_that_stops_has_the_shadow_of_where_it_stops() {
+    // Not even three directions fit in an image. Between the two moments, the ball of the model stays, then
+    // it grows: turned by half a quarter, it is wider than at both ends.
+    let mut studio = Studio::new(|triangles| triangles * 5 / 2);
+    for (aside, degrees) in [(1.0, 0.0), (0.0, 90.0)] {
+        let noted = studio.movement(aside, degrees);
+        let mut seen = Vec::new();
+        for is_seen_on_its_way in [false, true] {
+            studio.exact();
+            studio.scene.lighting.asked.take();
+            studio.scene.hold(true);
+            studio.scene.pose(&noted, 0.25);
+            let radius = studio.scene.radius;
+            if is_seen_on_its_way {
+                // Its light is half way as the hand goes on.
+                assert!(!studio.image().1);
+            }
+            studio.scene.pose(&noted, 0.5);
+            assert_eq!(studio.scene.radius > radius, degrees > 0.0);
+            seen.push(studio.rest().0);
+            studio.scene.rest();
+            studio.scene.hold(false);
+        }
+        assert!(seen[0] == seen[1], "it has the shadow of two places");
+    }
+}
+
+#[test]
+fn a_light_is_read_from_the_ball_it_was_drawn_from() {
+    let mut studio = Studio::new(|triangles| triangles * 5 / 2);
+    let (light, center) = (studio.request.light, studio.scene.center);
+    let other = center + Vec3::X * studio.scene.radius * 0.2;
+    let mut seen = Vec::new();
+    for is_half_way in [false, true] {
+        studio.exact();
+        studio.scene.hold(true);
+        studio.request.light.yaw += 40.0;
+        assert!(!studio.image().1);
+        // As a movement does that reaches further than it did, or that is left.
+        if is_half_way {
+            studio.scene.center = other;
+        }
+        for images in 1.. {
+            assert!(images < 100, "it is never there");
+            if studio.go_on().0.is_changed {
+                break;
+            }
+        }
+        studio.scene.center = other;
+        seen.push(studio.image().0);
+        studio.scene.hold(false);
+        studio.scene.center = center;
+        studio.request.light = light;
+    }
+    assert!(
+        seen[0] == seen[1],
+        "its shadows are not where they were drawn"
+    );
+}
+
+#[test]
+fn a_shadow_goes_on_when_each_image_changes_the_ball() {
+    let mut studio = Studio::new(|triangles| triangles * 5 / 2);
+    let noted = studio.movement(0.0, 90.0);
+    studio.scene.hold(true);
+    let mut radius = 0.0;
+    let mut moves = 0;
+    for image in 0..12 {
+        studio.scene.pose(&noted, 0.3 + image as f32 * 0.01);
+        assert!(studio.scene.radius > radius, "the ball is the same");
+        radius = studio.scene.radius;
+        let before = studio.shown();
+        assert!(!studio.image().1);
+        moves += usize::from(studio.shown() != before);
+    }
+    assert!(moves >= 2, "its shadow moved {moves} times");
 }
 
 #[test]
