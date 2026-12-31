@@ -791,9 +791,10 @@ fn a_variant_that_is_kept_over_has_its_own_pieces_still(cx: &mut TestAppContext)
 
     // Taken back, each is where it was, as it is now.
     bench.choose_named("lamp_2");
-    bench.drags_the_piece(&[0.4]);
+    // Far from the notch of what the yard gives, on which a drag stops.
+    bench.drags_the_piece(&[0.2]);
     let now = bench.on_lamp();
-    assert_ne!(now, on_blue);
+    assert!(high_of(&now) < high_of(&on_blue));
     bench.takes_back();
     assert_eq!(bench.tried(), on_model);
     assert_eq!(the_only(&file).changes, blue.changes);
