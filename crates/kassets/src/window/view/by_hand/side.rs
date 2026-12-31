@@ -20,7 +20,7 @@ use super::super::ModelView;
 use super::super::script::{NOT_SAVED, Save};
 use super::super::sections::{Drawn, Section};
 use super::super::setting::SIDE;
-use super::{ByHand, Stood, does, name_of, stood, turned};
+use super::{ByHand, Stood, name_of, stood, turned};
 use crate::window::parts::last_step;
 use crate::window::said::MOST_LINES;
 
