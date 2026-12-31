@@ -828,3 +828,25 @@ fn a_model_is_measured_apart_once_its_project_asks() {
     assert!(!Arc::ptr_eq(&second.0, &first.0));
     assert!(has_apart(&second));
 }
+
+#[test]
+fn a_check_that_fails_is_told_and_ends_no_thread() {
+    let home = tempfile::tempdir().unwrap();
+    let stool = stool(home.path(), 8);
+    let fails = |_: &dyn Fn() -> bool| -> Option<(Facts, Measures)> { panic!("a corner too far") };
+    let judging = Judging {
+        judged: OnceLock::new(),
+        judge: Box::new(fails),
+        counted: stool.facts.clone(),
+        path: PathBuf::from("stool.gltf"),
+    };
+    let (facts, _) = judging.judge(&|| true).expect("it is told");
+    let [finding] = facts.findings.as_slice() else {
+        panic!("{:?}", facts.findings)
+    };
+    assert!(finding.what.contains("a corner too far"), "{finding:?}");
+    // What was counted stays, and it is not tried again.
+    assert_eq!(facts.size_m, stool.facts.size_m);
+    let (again, _) = judging.judge(&|| true).expect("it is told");
+    assert!(Arc::ptr_eq(&again, &facts));
+}

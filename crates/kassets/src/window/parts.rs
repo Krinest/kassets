@@ -463,12 +463,12 @@ impl Tree {
         }
     }
 
-    /// The same, with all that goes through its rows once: whoever shows it does not wait for it.
+    /// The same, with all that goes through its rows once: whoever shows it does not wait for it. Not what a
+    /// search looks in, which few models need: each value of a setting would wait for it.
     pub fn with_all_found(self) -> Self {
         self.by_key();
         self.places();
         self.folded_at_first();
-        self.index();
         #[cfg(test)]
         let _ = self.found_in.set(std::thread::current().id());
         self

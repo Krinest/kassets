@@ -40,7 +40,9 @@ use kassets_core::motions::{Motion, Noted};
 use kassets_core::project::{self, LeftOut, Modules};
 use kassets_core::scripts::{is_luau, is_script};
 use kassets_core::sizes::{Correction, SaidSize};
-use kassets_core::{Folder, Limits, Model, ReadError, ReadErrorKind, Sources, same_pictures};
+use kassets_core::{
+    Finding, FindingKind, Folder, Limits, Model, ReadError, ReadErrorKind, Sources, same_pictures,
+};
 use kassets_script::Took;
 use kassets_script::motions::Unnoted;
 
@@ -111,6 +113,9 @@ pub type LayOut = dyn Fn(&Ready, &Path) -> LaidOut + Send + Sync;
 pub struct Judging {
     judged: OnceLock<Judged>,
     judge: Box<Judge>,
+    /// What is said of the model when it cannot be judged, and its path.
+    counted: Arc<Facts>,
+    path: PathBuf,
 }
 
 /// What was judged of a model.
@@ -125,7 +130,18 @@ impl Judging {
         if let Some(judged) = self.judged.get() {
             return Some(judged.clone());
         }
-        let (facts, measures) = (self.judge)(still_wanted)?;
+        // Whoever asks has no thread to lose: a mistake is told, as that of a reader is.
+        let judge = AssertUnwindSafe(|| (self.judge)(still_wanted));
+        let (facts, measures) = match catch_unwind(judge) {
+            Ok(judged) => judged?,
+            Err(cause) => {
+                let mut facts = Facts::clone(&self.counted);
+                let what = panicked(&self.path, &*cause).what;
+                let finding = Finding::new(FindingKind::NotRead, "", what);
+                facts.findings.push(finding);
+                (facts, Measures::default())
+            }
+        };
         let judged = (Arc::new(facts), Arc::new(measures));
         Some(self.judged.get_or_init(|| judged).clone())
     }
@@ -802,7 +818,8 @@ fn read(
             let (model, counted, folder) = (model.clone(), facts.clone(), folder.clone());
             let (findings, on_card) = (reading.findings, prepared.on_card());
             let judging = move |still_wanted: &dyn Fn() -> bool| {
-                let mut facts = Facts::clone(&counted);
+                // It may have waited for its turn.
+                let mut facts = still_wanted().then(|| Facts::clone(&counted))?;
                 facts.check(&model, findings.clone(), &folder);
                 let measures = still_wanted().then(|| Measures::of(&model, &textures, on_card))?;
                 let mut measures = measures.with_signs(&model, &signs);
@@ -814,6 +831,8 @@ fn read(
             Judging {
                 judged: OnceLock::new(),
                 judge: Box::new(judging),
+                counted: facts.clone(),
+                path: path.to_owned(),
             }
         });
         Ready {

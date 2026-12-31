@@ -168,7 +168,9 @@ impl Model {
     /// left for when nothing moves.
     pub fn waits_for_gaps(&self) -> bool {
         let read = self.read.as_ref();
-        read.is_some_and(|read| read.gaps_wait) && !self.measures.is_measured_apart()
+        // Those of a model that is judged come with the rest.
+        let waits = read.is_some_and(|read| read.gaps_wait && read.judging.is_none());
+        waits && !self.measures.is_measured_apart()
     }
 
     /// Only what its picture needs was counted of it: what is checked of it, its measures and its gaps come

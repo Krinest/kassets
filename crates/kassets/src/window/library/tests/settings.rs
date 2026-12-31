@@ -1171,3 +1171,28 @@ fn the_rows_are_found_once_while_the_camera_turns(cx: &mut TestAppContext) {
     assert!(bench.draws() >= draws + 4);
     assert_eq!(made(&bench), before);
 }
+
+#[gpui_kit::test]
+fn what_is_said_of_the_model_before_chooses_no_part_of_this_one(cx: &mut TestAppContext) {
+    // A narrow stool has one more part, before those that are said.
+    let pad = "if s.width < 0.9 then\n\
+               table.insert(parts, 1, ka.part('pad', { ka.box(0.1, 0.1, 0.1) }))\n\
+               end\n\
+               if s.foot then";
+    let (mut bench, _) = stool(&legged().replace("if s.foot then", pad), cx);
+    bench.wait("the legs", |bench| bench.to_know() > 0);
+    bench.click("findings");
+    // Under the hand, this one is not judged.
+    bench.stays(0.05);
+    assert!(bench.findings().is_empty());
+    bench.click("finding-SameName");
+    let chosen: Vec<String> = of_view(&bench, |view| {
+        let tree = view.parts.tree();
+        let names = view.parts.chosen().iter().filter_map(|row| tree.get(*row));
+        names.map(|part| part.name.to_string()).collect()
+    });
+    assert!(
+        chosen.iter().all(|name| name.starts_with("leg")),
+        "{chosen:?}"
+    );
+}
