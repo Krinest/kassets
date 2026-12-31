@@ -334,6 +334,7 @@ fn a_hundred_gates_are_followed_in_time() {
                     rotations: turned.to_vec(),
                     scales: vec![Vec3::ONE],
                 }],
+                stays: Vec::new(),
             },
         }],
     };
@@ -373,6 +374,7 @@ fn slid(rest: Vec<Part>, part: usize, places: [Vec3; 2], scales: Vec<Vec3>) -> M
                     rotations: vec![Quat::IDENTITY; 2],
                     scales,
                 }],
+                stays: Vec::new(),
             },
         }],
     }
@@ -635,6 +637,7 @@ fn a_piece_that_its_own_script_moves_goes_as_a_run_has_it() {
                         rotations: places.iter().map(|it| it.rotation).collect(),
                         scales: vec![Vec3::ONE],
                     }],
+                    stays: Vec::new(),
                 },
             }],
         }
@@ -681,8 +684,12 @@ fn a_piece_that_a_hand_put_is_not_slid_into_another() {
     let found = said_of_moves(yard(there), &["crate"], &[itself(&moves)]);
     assert_eq!(found.len(), 1);
     once_put(&mut moves, &puts(&[(1, there)]), &HashSet::from([1]));
+    assert_eq!(moves.movements[0].noted.stays, [1]);
     let found = said_of_moves(yard(there), &["crate"], &[itself(&moves)]);
     assert!(found.is_empty(), "{found:?}");
+    // Given back to its script, it follows it again.
+    once_put(&mut moves, &Puts::default(), &HashSet::new());
+    assert!(moves.movements[0].noted.stays.is_empty());
 }
 
 #[test]

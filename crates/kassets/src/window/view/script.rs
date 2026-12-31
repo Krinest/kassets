@@ -409,6 +409,7 @@ impl ModelView {
         }
         if let Some((of, texts)) = self.scripting.arrived.take() {
             self.take_texts(of, texts, window, cx);
+            self.join_places(cx);
         }
         self.scripting.settle_told();
         if self.scripting.goes == Some(Goes::Asked)

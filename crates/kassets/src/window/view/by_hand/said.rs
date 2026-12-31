@@ -286,7 +286,8 @@ fn rank(kind: FindingKind) -> u8 {
         FindingKind::GoesThrough => 0,
         FindingKind::InTheWay => 1,
         FindingKind::TouchesNothing => 2,
-        _ => 3,
+        FindingKind::OutOfMotion => 3,
+        _ => 4,
     }
 }
 

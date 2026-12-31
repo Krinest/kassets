@@ -100,6 +100,8 @@ pub struct Noted {
     pub values: Vec<f64>,
     /// One for each part that moves, in the order of the parts.
     pub tracks: Vec<Track>,
+    /// The pieces that the script moves along it and that stay where a hand put them, in the order of the parts.
+    pub stays: Vec<usize>,
 }
 
 /// A movement as a file holds it: its name, and its places, of the parts of the model that is
@@ -143,6 +145,22 @@ impl Noted {
         })
     }
 
+    /// Why it moves nothing, for the sentence that says so, when that is for the pieces that a hand put:
+    /// `, as crate_2 is placed by hand`.
+    pub fn why_still(&self, model: &Model) -> String {
+        let there = self.stays.iter().filter(|part| **part < model.parts.len());
+        let there: Vec<usize> = there.copied().collect();
+        let Some(first) = there.first() else {
+            return String::new();
+        };
+        let path = model.part_path(*first);
+        let name = path.rsplit('/').next().unwrap_or_default();
+        match there.len() - 1 {
+            0 => format!(", as {name} is placed by hand"),
+            more => format!(", as {name} and {more} more are placed by hand"),
+        }
+    }
+
     /// How long it takes.
     pub fn seconds(&self) -> f32 {
         self.times.last().copied().unwrap_or_default()
@@ -163,6 +181,9 @@ impl Noted {
             times: self.times.clone(),
             values: self.values.clone(),
             tracks: tracks.collect(),
+            stays: (self.stays.iter())
+                .filter_map(|part| became.get(*part).copied().flatten())
+                .collect(),
         }
     }
 
@@ -245,6 +266,7 @@ mod tests {
                 rotations: vec![Quat::IDENTITY, quarter, quarter * quarter],
                 scales: vec![Vec3::ONE],
             }],
+            stays: Vec::new(),
         };
         let at = |seconds: f32| noted.at(seconds).collect::<Vec<_>>();
         let [(part, half)] = at(0.5)[..] else {

@@ -27,6 +27,7 @@ fn after(texts: &[(&str, &str, &str)], cx: &mut TestAppContext) -> (Bench, PathB
             model: folder.join(model),
             base: number_of(&a_box("1")),
             text: wide(width).into(),
+            over: None,
         };
         unsaved.keep(&text).unwrap();
     }

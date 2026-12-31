@@ -2918,6 +2918,9 @@ def pieces(binary, folder, home, environment, mouse, theme=""):
             window.is_idle()
             return now
 
+        # The lines of the slider and of the colours are there once the pieces are, with their cracks.
+        window.key("b", "shift")
+        seen("the pieces", "pieces-cracks", rest, 0)
         click(mouse, left + 45, line)
         mouse.move(WIDTH - 1, HEIGHT - 1)
         apart = seen("the pieces apart", "pieces-apart", rest, 0.02)
@@ -4708,6 +4711,14 @@ def placing(binary, folder, home, environment, mouse, theme=""):
         before = window.shot(f"placing-mode{theme}")
         red, blue = lid(before, 0), lid(before, 2)
         print(f"the red crate is at {red}, the blue one at {blue}")
+        # The keyboard comes for that key while the button is down: the pointer is then said again without it.
+        carry(mouse, red, blue)
+        window.key("Escape")
+        mouse.left(0)
+        mouse.move(WIDTH - 1, HEIGHT - 1)
+        given = lid(window.shot(f"placing-given-back{theme}"), 0)
+        if max(abs(now - was) for now, was in zip(given, red)) > 3:
+            fail(f"Escape does not give the crate back: it is at {given}")
         carry(mouse, red, blue)
         window.now(f"placing-held{theme}")
         mouse.left(0)

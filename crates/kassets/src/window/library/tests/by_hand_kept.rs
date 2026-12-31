@@ -13,8 +13,10 @@ use super::by_hand::{
     lets_go, of_view, only_place, pivot, placing, presses_at, reading, runs_again, unsaved,
     yard_with,
 };
+use super::kept::copy_all;
 use super::references::picture;
 use super::scripts::trusted;
+use super::typing::kept_texts;
 use super::*;
 use crate::window::pose::Act;
 use crate::window::trials::Way;
@@ -623,6 +625,98 @@ fn mine_is_kept_over_what_is_there(cx: &mut TestAppContext) {
         &bench,
         "yard closed | What was placed by hand in it is not saved.",
     );
+}
+
+/// What `ka place` writes of the last crate of the row.
+const FOURTH: &str = "\n[[placed]]\nkey = \"yard/crate_4\"\nat = [2, 0, 2]\nwas = [2, 0, 1]\n";
+
+/// What is said once the fourth crate was joined.
+const JOINED: &str = "yard.placed.toml changed on the disk: crate_4 is taken, yours are kept";
+
+/// Turns the third crate, and gives the text that is then not saved.
+fn turns_third(bench: &mut Bench, folder: &Path) -> String {
+    picks(bench, SECOND + Vec3::X * 1.5);
+    bench.press("r");
+    let mine = unsaved(bench, folder).expect("it is turned");
+    assert!(mine.contains("yard/crate_3"), "{mine}");
+    mine
+}
+
+#[gpui_kit::test]
+fn two_hands_on_two_pieces_are_both_kept_and_nothing_is_asked(cx: &mut TestAppContext) {
+    let (mut bench, folder) = yard_with(Some(NEARER), cx);
+    let file = folder.join("yard.placed.toml");
+    enters(&mut bench);
+    let mine = turns_third(&mut bench, &folder);
+    bench.save(&file, &format!("{NEARER}{FOURTH}"));
+    bench.wait("what is said of both", |bench| {
+        told(bench).as_deref() == Some(JOINED)
+    });
+    bench.rests();
+    assert!(!bench.sees("places-moved"));
+    let both = format!("{mine}{FOURTH}");
+    assert_eq!(unsaved(&bench, &folder).as_ref(), Some(&both));
+    assert_eq!(pivot(&bench, "crate_4"), Vec3::new(2.0, 0.0, 2.0));
+
+    // It is one step of the history.
+    bench.press("ctrl-z");
+    assert_eq!(unsaved(&bench, &folder).as_ref(), Some(&mine));
+    bench.press("ctrl-shift-z");
+    bench.press("ctrl-s");
+    assert_eq!(fs::read_to_string(&file).unwrap(), both);
+    assert_eq!(unsaved(&bench, &folder), None);
+}
+
+#[gpui_kit::test]
+fn an_answer_is_for_the_piece_that_both_placed_and_keeps_the_rest(cx: &mut TestAppContext) {
+    let theirs = format!("{}{FOURTH}", NEARER.replace("1.5]", "2.5]"));
+    for (id, place) in [("places-mine", "1.5]\nturn = 15"), ("places-take", "2.5]")] {
+        let (mut bench, folder) = yard_with(Some(NEARER), cx);
+        let file = folder.join("yard.placed.toml");
+        enters(&mut bench);
+        picks(&mut bench, SECOND + Vec3::Z * 0.5);
+        bench.press("r");
+        let mine = turns_third(&mut bench, &folder);
+        bench.save(&file, &theirs);
+        bench.rests();
+        let asked = "yard.placed.toml changed on the disk: crate_2 was placed here and there";
+        assert_eq!(bench.label("places-moved"), asked);
+        assert_eq!(unsaved(&bench, &folder).as_ref(), Some(&mine));
+        bench.click(id);
+        assert!(!bench.sees("places-moved"));
+        let both = unsaved(&bench, &folder).expect("the third one is not saved");
+        assert!(both.contains(place), "{id}: {both}");
+        for key in ["crate_2", "crate_3", "crate_4"] {
+            assert_eq!(both.matches(key).count(), 1, "{id}: {both}");
+        }
+        bench.press("ctrl-z");
+        assert_eq!(unsaved(&bench, &folder), Some(mine), "{id}");
+        bench.press("ctrl-shift-z");
+        bench.press("ctrl-s");
+        assert_eq!(fs::read_to_string(&file).unwrap(), both, "{id}");
+    }
+}
+
+#[gpui_kit::test]
+fn places_found_again_at_the_next_start_are_joined_too(cx: &mut TestAppContext) {
+    let (mut bench, folder) = yard_with(Some(NEARER), cx);
+    enters(&mut bench);
+    let mine = turns_third(&mut bench, &folder);
+    bench.wait("the text on the disk", |bench| {
+        kept_texts(&state_in(&bench.home)).len() == 1
+    });
+    let home = tempfile::tempdir().unwrap();
+    copy_all(&bench.home.path().join("state"), &home.path().join("state"));
+    // Another tool writes while no window is open.
+    fs::write(folder.join("yard.placed.toml"), format!("{NEARER}{FOURTH}")).unwrap();
+    let mut again = Bench::starts_scripts(home, &folder, cx);
+    again.wait("the yard", |bench| bench.shown().as_deref() == Some("yard"));
+    let both = format!("{mine}{FOURTH}");
+    again.wait("both", |bench| {
+        unsaved(bench, &folder).as_ref() == Some(&both)
+    });
+    again.rests();
+    assert!(!again.sees("places-moved"));
 }
 
 #[gpui_kit::test]
