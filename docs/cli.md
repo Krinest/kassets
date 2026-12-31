@@ -998,8 +998,9 @@ kassets/build: 2 outputs, 7 files written
 
 The code is 1 when a model cannot be described, or two of them together, 2 when the folder holds something else than a
 build, and 3 when it cannot be the one that `kassets.toml` names, or cannot be written. With `--all`, it is 1 too when
-the project is not trusted, or when a model that is never made is needed, and 2 when no model is asked for, or when one
-that is always made is not there.
+the project is not trusted, or when a model that is never made is needed, each on its line, and 2 when no model is
+asked for, or when one that is always made is not there. A folder that the build cannot take is refused before a script
+runs.
 
 **`--all --plan` says what `--all --engine` would write**, and writes nothing: each output, why it is there, whether it
 is new, changed or the same, and what nobody asks for any more. See [the plan](engine.md#the-plan). The code is 1 when a
@@ -1136,7 +1137,8 @@ memory](hostile-files.md).
 
 ## Messages
 
-Errors go to the error output, one line: `error: file: place: message`. Under `--json`, warnings are
+Errors go to the error output, one line: `error: file: place: message`. Several refusals of Kassets, as those of a
+build, are a line each; under `--json` they are one `message`, a line each. Under `--json`, warnings are
 also written there. In a text for a terminal, the control characters of a name are escaped. A closed
 pipe is not an error.
 
@@ -1550,7 +1552,7 @@ With `--all --plan`, what the text says, and more. Nothing in it is cut:
 | `worn` | The identities of its materials and of its pictures that are not the same any more |
 | `damaged` | Its files that would be the same, and that are missing or have another size, from `folder` |
 | `left` | The models and the variants that are not made: `id`, `name`, `source`, `variant`, `wanted` and `needed_by` (`id`, `name` and `source` of what places it and is not made because of what is stopped; empty when nothing does) |
-| `settle` | When no model is asked for, a command that asks for one. `null` otherwise, and when no script may be |
+| `settle` | When no model is asked for, a command that asks for one: of a model that places others, by the `require` of its script, and that none places, or else of the first. `null` otherwise, and when no script may be |
 
 ### `engine`
 

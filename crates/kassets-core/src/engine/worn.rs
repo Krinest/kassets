@@ -14,6 +14,7 @@ use crate::made_of::{encoded_path, path_from};
 use crate::model::{Channel, Map, Material, TextureSource, Transparency, Wrap};
 
 /// A picture of the build.
+#[derive(Clone, PartialEq)]
 pub(super) struct Picture {
     pub id: String,
     pub holds: Holds,
