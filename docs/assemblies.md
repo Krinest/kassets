@@ -365,7 +365,7 @@ before and knows nothing of them: a cable that it hung on a lamp stays where it 
 | `model` | One more piece: the path of its model from the folder of the script, with its extension. A `.kasset`, as `require` takes it, or a `.glb`, a `.gltf` or a `.fbx`, as `ka.file` does |
 | `settings`, `variant` | With `model` only: those of that model, written as for `:make`: `settings = { wide = 0.5 }`, `variant = "worn-2k4p"`. A setting that the model does not have, or a value that it does not take, is no error here as it is with `:make`: it is said, and the nearest value is used |
 | `label`, `id` | With `model` only: those of `:named` |
-| `meant` | What it is right that the piece goes through or is in the way of, by the paths that the warnings say: `["yard/slab"]`, or `["yard/gate/leaf"]` for the leaf of a gate that opens. `["air"]` when it is right that it touches nothing. It changes nothing in the model, nor in the number of an export: see [what a piece meets](#what-a-piece-put-by-hand-meets) |
+| `meant` | What it is right that the piece goes through or is in the way of, by the paths that the warnings say: `["yard/slab"]`, or `["yard/gate/leaf"]` for the leaf of a gate that opens. `["air"]` when it is right that it touches nothing. It changes nothing in the model, nor in the number of an export once the piece has its table: see [what a piece meets](#what-a-piece-put-by-hand-meets). `ka place --meant` writes it |
 
 **What a hand can move is an occurrence**: a piece that `:make` gave and that the script placed, from `require` or from
 `ka.file`, in a loop or not, in a group or not.
@@ -387,10 +387,11 @@ before and knows nothing of them: a cable that it hung on a lamp stays where it 
   most. A link leads to a file of such a name too. It is watched, it is among the `sources` of [an
   export](scripts.md#an-export-and-what-it-was-made-from), which is out of date when it changes, and it moves with its
   script.
-- [`ka place`](cli.md#place) writes it, one piece at a time with what stands on it, and so does [a hand on the
-  picture](window.md#placing-the-pieces-by-hand). Whoever types it does too: each keeps what the others wrote. It puts the
-  tables in the order of their keys. Two branches that move two pieces merge without a conflict when each piece has a table,
-  or when another table is between the two that are new; two new ones side by side conflict, and both are kept.
+- [`ka place`](cli.md#place) writes it, a piece or several at once with what stands on them, and so does [a hand on the
+  picture](window.md#placing-the-pieces-by-hand). Whoever types it does too: each keeps what the
+  others wrote. It puts the tables in the order of their keys. Two branches that move two pieces merge without a conflict
+  when each piece has a table, or when another table is between the two that are new; two new ones side by side conflict,
+  and both are kept.
 
 **What does not go is a warning**, one for each, with its line, `yard.placed.toml:3`, and the rest is put on. The first 100
 of a text are said, then how many more there are: `and 50 more: only the first 100 are said`. When a run makes the model
@@ -469,7 +470,11 @@ go. These are warnings, never errors: the piece stays where it was put.
   are, and how many on the way of what moves. The lighter of the two shapes is copied at each moment that is looked at: a
   piece and a part that moves that are both of many thousands of triangles, near each other for long, may take all the time.
 
-`meant` in the table of a piece says that it is right so, and it is not said again. `It is right so`, in the window, writes it:
+`meant` in the table of a piece says that it is right so, and it is not said again. `It is right so`, in the window, writes it,
+and so does [`ka place --meant`](cli.md#place), whose command ends each of these warnings of `ka validate`:
+`crate_7 goes through "yard/shed" by 240 mm. If it is right so: ka place yard.kasset yard/crate_7 --meant yard/shed`.
+`--not-meant` takes it back. A piece of the script that has no table gets one that moves nothing, `turn = 0`,
+and is judged from then on, until `--as-script` takes the table away:
 
 ```toml
 [[placed]]

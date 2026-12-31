@@ -4,9 +4,11 @@
 use std::collections::HashMap;
 
 use crate::Folder;
+use crate::checking::Checking;
 use crate::conflicts;
-use crate::faces::{self, Turned};
+use crate::faces::{self, Steps, Turned};
 use crate::facts::{PartFacts, Size, SourceFacts};
+use crate::known_parts::Kept;
 use crate::limits::header_of;
 use crate::model::{Channel, Map, Material, Model, Transparency};
 use crate::project::FILE;
@@ -19,14 +21,34 @@ pub(crate) const SMALLEST: f64 = 0.01;
 /// The same, over this.
 pub(crate) const BIGGEST: f64 = 1000.0;
 
+impl Size {
+    /// What is said of a model that is so small or so large. None for the others.
+    pub fn finding(&self) -> Option<Finding> {
+        let longest = self.longest();
+        let (kind, what) = if longest < SMALLEST {
+            let what =
+                "the model is under a centimetre: if its unit is wrong, `ka size set` corrects it";
+            (FindingKind::TooSmall, what)
+        } else if longest > BIGGEST {
+            let what =
+                "the model is over a kilometre: if its unit is wrong, `ka size set` corrects it";
+            (FindingKind::TooBig, what)
+        } else {
+            return None;
+        };
+        Some(Finding::new(kind, "", what))
+    }
+}
+
 /// `size` and `parts` are those of the model as they are said, so that a finding never contradicts
-/// them.
+/// them. None once it is given up.
 pub(crate) fn of(
     model: &Model,
     size: Option<Size>,
     parts: &[PartFacts],
     folder: &Folder,
-) -> Vec<Finding> {
+    checking: &Checking,
+) -> Option<Vec<Finding>> {
     let mut findings = Findings::default();
     match size {
         None if model.animated && model.meshes.is_empty() => {
@@ -35,22 +57,19 @@ pub(crate) fn of(
         }
         None => findings.add(FindingKind::NothingShown, "", "nothing is shown"),
         Some(size) => {
-            let longest = size.longest();
-            if longest < SMALLEST {
-                let what = "the model is under a centimetre: if its unit is wrong, `ka size set` corrects it";
-                findings.add(FindingKind::TooSmall, "", what);
-            } else if longest > BIGGEST {
-                let what = "the model is over a kilometre: if its unit is wrong, `ka size set` corrects it";
-                findings.add(FindingKind::TooBig, "", what);
+            if let Some(finding) = size.finding() {
+                findings.push(finding);
             }
         }
     }
     without_uvs(model, &mut findings);
-    inside_out(model, parts, &mut findings);
-    in_conflict(model, parts, &mut findings);
-    pictures(model, parts, folder, &mut findings);
+    inside_out(model, parts, checking, &mut findings)?;
+    checking.go_on()?;
+    in_conflict(model, parts, checking, &mut findings)?;
+    checking.go_on()?;
+    pictures(model, parts, (folder, checking), &mut findings)?;
     cut_without_holes(model, folder, &mut findings);
-    findings.into_vec()
+    Some(findings.into_vec())
 }
 
 /// The parts of a script that only their order tells apart: a change on one of them goes to another when
@@ -110,19 +129,32 @@ struct SameName {
 }
 
 /// The parts whose triangles show their back. A mesh is judged once, whatever the parts that show it:
-/// a mirrored part is drawn with its triangles turned over, so that its front is the one of the mesh.
-fn inside_out(model: &Model, parts: &[PartFacts], findings: &mut Findings) {
+/// a mirrored part is drawn with its triangles turned over, so that its front is the one of the mesh. None
+/// once it is given up.
+fn inside_out(
+    model: &Model,
+    parts: &[PartFacts],
+    checking: &Checking,
+    findings: &mut Findings,
+) -> Option<()> {
     let both_sides = |material: Option<usize>| {
         material.is_some_and(|material| model.materials[material].double_sided)
     };
-    let mut steps = faces::STEPS;
+    let mut steps = Steps::of(faces::STEPS);
     let mut known: Vec<Option<Option<Turned>>> = vec![None; model.meshes.len()];
     for (part, facts) in model.parts.iter().zip(parts) {
         // One that is made flat has no inside.
         let mesh = part.mesh.filter(|_| part.world.determinant() != 0.0);
         let Some(mesh) = mesh else { continue };
-        let judge = || faces::turned(&model.meshes[mesh], both_sides, &mut steps);
-        let Some(Turned { triangles, of }) = *known[mesh].get_or_insert_with(judge) else {
+        let turned = match known[mesh] {
+            Some(turned) => turned,
+            None => {
+                checking.go_on()?;
+                let turned = checking.turned(mesh, &model.meshes[mesh], both_sides, &mut steps);
+                *known[mesh].insert(turned)
+            }
+        };
+        let Some(Turned { triangles, of }) = turned else {
             continue;
         };
         let name = quoted(&facts.path);
@@ -134,10 +166,17 @@ fn inside_out(model: &Model, parts: &[PartFacts], findings: &mut Findings) {
         let finding = Finding::new(FindingKind::InsideOut, "", what);
         findings.push(finding.about(Some(facts.path.clone()), None));
     }
+    Some(())
 }
 
-/// The parts whose picture is stretched, or is laid on coordinates that hold no surface.
-fn pictures(model: &Model, parts: &[PartFacts], folder: &Folder, findings: &mut Findings) {
+/// The parts whose picture is stretched, or is laid on coordinates that hold no surface. None once it is
+/// given up.
+fn pictures(
+    model: &Model,
+    parts: &[PartFacts],
+    with: (&Folder, &Checking),
+    findings: &mut Findings,
+) -> Option<()> {
     let say = |worn: &Worn, part: &str, material: &Material| -> Vec<Finding> {
         let names = || (quoted(part), quoted(&material.key()));
         let stretched = worn.stretched().map(|(times, share)| {
@@ -158,7 +197,7 @@ fn pictures(model: &Model, parts: &[PartFacts], folder: &Folder, findings: &mut 
         });
         stretched.into_iter().chain(flat).collect()
     };
-    let found = stretch::find(model, folder, parts, say);
+    let found = stretch::find(model, with, parts, say)?;
     for finding in found.findings {
         findings.push(finding);
     }
@@ -166,6 +205,7 @@ fn pictures(model: &Model, parts: &[PartFacts], folder: &Folder, findings: &mut 
         let what = format!("no material is left out of the checks: {FILE}: {why}");
         findings.add(FindingKind::NotLeftOut, "", what);
     }
+    Some(())
 }
 
 /// The materials cut out by the alpha of a picture that has none. Only the beginning of the picture is
@@ -211,15 +251,22 @@ pub(crate) fn percent(share: f64) -> f64 {
     (share * 100.0).round().min(100.0)
 }
 
-/// The materials, and the parts, that have faces in one plane: which one is seen changes with the view.
-fn in_conflict(model: &Model, parts: &[PartFacts], findings: &mut Findings) {
-    let Some(all) = conflicts::of(model) else {
+/// The materials, and the parts, that have faces in one plane: which one is seen changes with the view. None
+/// once it is given up.
+fn in_conflict(
+    model: &Model,
+    parts: &[PartFacts],
+    checking: &Checking,
+    findings: &mut Findings,
+) -> Option<()> {
+    let look = |known: &mut Kept| conflicts::of(model, checking, &mut known.planes);
+    let Ok(all) = checking.parts.with(look)? else {
         let most = grouped(conflicts::MOST_TRIANGLES as u64);
         let what = format!(
             "faces that share a plane are not looked for: the model shows more than {most} triangles"
         );
         findings.add(FindingKind::NotRead, "", what);
-        return;
+        return Some(());
     };
     let mut left = MOST_NAMES;
     for found in all {
@@ -231,7 +278,7 @@ fn in_conflict(model: &Model, parts: &[PartFacts], findings: &mut Findings) {
         let names = object.len() + other_object.len() + keys.map(String::len).sum::<usize>();
         // Two long names may be in as many findings as there are parts.
         let Some(after) = left.checked_sub(names) else {
-            return;
+            return Some(());
         };
         left = after;
 
@@ -266,6 +313,7 @@ fn in_conflict(model: &Model, parts: &[PartFacts], findings: &mut Findings) {
             ..finding.about(Some(object.clone()), material)
         });
     }
+    Some(())
 }
 
 /// An area with the three digits that tell something.

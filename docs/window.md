@@ -475,8 +475,13 @@ control that its limits allow. Nothing chosen is the whole model: they are in si
   it](kassets-toml.md#pieces-that-touch-nothing), as for a model that is opened and for each text that is typed:
   its picture comes first, and it is judged once nothing moves. Until then, the line of what there is to know
   stays in its place and says `Things to know once the hand rests`, the limits say `once the hand rests`, and no
-  number nor part is marked by what was judged of the model before. Its size, its parts and its numbers are
-  counted at once.
+  number nor part is marked by what was judged of the model before. For any other model of the same parts, when no
+  hand is on a setting, nothing blinks: what was said stays until the new judgement. So it is for a text that is
+  typed, a file that is written again, a value typed in its field, a variant, `As written` or a piece put down by
+  hand. The size of a model, its parts and its numbers are counted at once, and the limits judge them: a
+  strange size is said, or not any more, with its card. A texture that is there now, or that is another one, is not
+  said to be missing. The rest is of the model before, and says so: `being checked` is after a number on [the page of
+  the limits](#the-limits-of-the-project), and after the line of what there is to know once that has lasted a second.
 - **A hand on the setting of a [movement](#the-movements) runs no script** while its value is between the two ends
   of that movement and the movement is noted: the model takes the moment of that value, from the places that were
   noted, at each image. Of several movements along one setting, the first whose ends hold the value is taken. The
@@ -1140,7 +1145,8 @@ what it has. The file and the rules are those of [`ka limits`](cli.md#limits).
 With no limit nothing is judged, and nothing is said. The limits, and the category of the model, are followed without
 reading the model again, but for [`apart`](kassets-toml.md#pieces-that-touch-nothing): how far its pieces are is
 measured only once a line of the project says it, so a model is read again then. Until that line is saved, a model
-has no number for it and a trial of it judges nothing: its line says `once saved` where the number would be. A script
+has no number for it and a trial of it judges nothing: its line says `once saved` where the number would be, then
+`once the hand rests` from the save to the measure. A script
 is judged as it is seen, with the settings that are tried: what goes over only with other settings is for
 `ka validate`.
 
@@ -1343,18 +1349,22 @@ it. The script is not touched, but for the line that asks for that text, the fir
   text. `Take away`, `As the script says` and `Repeat` are for what is chosen alone, and the picture says what is left
   over nothing.
 - **Several pieces that are chosen move as one**, with what stands on any of them, once. The one that is dragged leads:
-  it rests on what is under it, and the others keep their place beside it, in height too, over nothing if need be. For
-  the keys, the ring and the panel, the last one that was chosen leads: the numbers are its own, `crate_7 and 3 others.`,
-  and one that is written moves them all by as much. With Ctrl, what stands on them stays.
-- They turn around the middle of the box that is around them all, and line up by the sides and the middle of that box.
-  `Take away`, `As the script says` and `Repeat` are for them all, in one step: `Repeat` puts down whole groups, and the
-  last one is then chosen.
+  it rests on what is under it, and the others keep their place beside it, in height too: over nothing, or under the
+  ground, if need be. For the keys, the ring and the panel, the last one that was chosen leads: the numbers are its own,
+  `crate_7 and 3 others.`, and one that is written moves them all by as much. With Ctrl, what stands on them stays.
+- They turn around the middle of the box that is around them all, the same way whoever leads, and line up by the sides and
+  the middle of that box. When the one that leads is in a group that leans, they turn around the axis of that group, and
+  one that is upright may not keep its place beside the others.
+- **Turns that follow each other count from the first**: turned, then turned back, all is where it was. Each is a step.
+- `Take away`, `As the script says` and `Repeat` are for them all, in one step. `Repeat` puts down whole groups, and the
+  last one is then chosen. When one of them cannot be repeated, none is, and it says why.
+- One that was taken away, and is chosen with others, is neither moved nor counted. `As the script says` brings it back.
 - A press on one of them that moves nothing chooses that one alone, and a drag of any other piece takes that one alone.
 - What cannot be moved is left where it is and said, with how many others are, and the rest moves.
 - **A piece that is dragged lines up** with the sides and the middle of what is less than 3 m away, when they are within 8
   pixels, however far the camera is. A line goes to the other piece, with how far it is.
-- With Ctrl, a click on a piece, by any of its parts, chooses it with the others, or no longer. Beside the pieces, a drag with Ctrl turns the light, as
-  out of the mode.
+- With Ctrl, a click on a piece chooses it with the others, or no longer: by any of its parts, once the pieces are made
+  ready. Beside the pieces, a drag with Ctrl turns the light, as out of the mode.
 - **`Put down` lists the models of the folder**, those that were looked at last first: 60 at most. The one that is chosen
   is made away from the window, then follows the pointer as a piece that is dragged, until a click. Escape gives it up.
   The model is put down as it is written.
@@ -1402,7 +1412,8 @@ What does not move says why, where the hand is:
 | `door is in shed.kasset: open it to move it there` | A part inside a piece, for a key. A drag on it takes the whole piece |
 | `yard.kasset does not run: its pieces can be moved once it does` | The last model is shown, over an error |
 | `middle and high stood on it, and now hang over nothing` | A piece is taken away, or given back to its script, under others |
-| `there is too much to look at to know what stands on it: nothing else is moved` | A model of very many triangles |
+| `there is too much to look at to know what stands on it: nothing else is moved` | A model of very many triangles. Of several: `what stands on them: only what is chosen is moved` |
+| `crate_2 is not placed by yard.kasset any more: none of the 3 was moved` | The script ran while they were dragged, and the one that leads is gone. When it is another one, the rest moves |
 | `crate.kasset places nothing yet: what is put down makes it an assembly` | The first piece that is put down in it |
 | `crate is being made. Escape gives it up.` | A model was chosen, and is not under the pointer yet |
 | `yard.kasset has a text that is not saved, and needs one line more: save it first` | The first piece that is put down or repeated, while something is typed in the script |
@@ -2262,7 +2273,8 @@ tools/measure.sh ./kassets ./large-models
 thousand times, then as many that are all different, made by a script. For each, the time of its first
 picture, then of those while the camera moves and while the light moves: on the processor step by step,
 until the card is done, and of its commands on the card by its own clock; the draws and the triangles of a
-picture, from where all of it is seen and from close by; and a click; then two of its pieces that turn along
+picture, from where all of it is seen and from close by, with what choosing its pieces takes, and their boxes
+against the view alone; and a click; then two of its pieces that turn along
 a movement, held as the window plays it, without the script, with the same line as `moment` above. No time
 makes the test fail. CI times up to a thousand pieces with its software driver
 (`the_pictures_of_a_large_assembly_are_timed`), and ten thousand when
@@ -2281,10 +2293,12 @@ What the window holds in the memory of the machine, beside what is on the card:
 | What | Until when |
 |---|---|
 | The decoded pixels of a model: four bytes each, and a third more for the smaller levels | The card has them, or another model is given before they were sent |
-| The files of its textures as they were read, and its shapes: once to be drawn, once to be given [zones](#choosing-a-zone) | The model leaves the last ones seen: 1 GiB for all of them, and any one that is shown, compared or in a question |
+| The files of its textures as they were read, its shapes, once to be drawn and once to be given [zones](#choosing-a-zone), and what the panel says of its parts | The model leaves the last ones seen: 1 GiB for all of them, and any one that is shown, compared or in a question |
 | The pixels of a texture that is tried, or of the layers | They are sent. Two are read at once at most |
 | The [shapes that a script made](scripts.md#speed), for its next run | The window is closed: 256 MiB at most, counted by what a run may take to make them, which is over what they hold. Those that no run asked for since the longest leave first |
 | The meshes of the parts that were laid from these shapes, for its next run too | The same, beside them: 64 MiB at most, counted by what they hold |
+| What was checked of these meshes, for the next model to be judged sooner | The same, 40,000 of them at most: past that, all are forgotten |
+| What was found of the parts where they stand, and of those that are near each other: how their pictures lie, the planes they share, the boxes around them and the gaps between them | Another model is judged, which leaves what its parts have not, or no model of a script is among the last ones seen. It counts once in their 1 GiB. 64 MiB at most, by estimate, a quarter for each of the four: past that, one is looked at each time. A model that is judged while another one still is leaves nothing there |
 | The [pictures of the list](thumbnails.md#where-they-are-kept) and of the textures | 96 MiB of each, those in sight and those seen last |
 
 **Two poses of a script share what did not change.** A shape whose mesh is the same to the last bit, as

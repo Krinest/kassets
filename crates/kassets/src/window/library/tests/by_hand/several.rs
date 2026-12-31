@@ -12,7 +12,7 @@ const CRATES: [&str; 4] = [
 ];
 
 /// The two crates of the middle of the row, the one that is taken first.
-const PAIR: [&str; 2] = ["yard/crate_2", "yard/crate_3"];
+pub(super) const PAIR: [&str; 2] = ["yard/crate_2", "yard/crate_3"];
 
 /// Two crates with a plank on both.
 const BRIDGE: &str = "\
@@ -50,7 +50,7 @@ pub(super) fn picks_all(bench: &mut Bench, keys: &[&str]) {
 }
 
 /// The names of the pieces that are chosen, in order.
-fn picked(bench: &Bench) -> Vec<String> {
+pub(super) fn picked(bench: &Bench) -> Vec<String> {
     of_view(bench, |view| {
         let tree = view.parts.tree();
         let keys = view.parts.chosen().iter();
@@ -65,7 +65,7 @@ fn picked(bench: &Bench) -> Vec<String> {
 
 /// Where a text puts the pivot of the piece of this name.
 #[track_caller]
-fn place_of(text: &str, name: &str) -> [f64; 3] {
+pub(super) fn place_of(text: &str, name: &str) -> [f64; 3] {
     let all = places(text);
     let found = all.into_iter().find(|(it, ..)| it == name);
     found.unwrap_or_else(|| panic!("no {name}: {text}")).1
@@ -272,10 +272,14 @@ fn an_arrow_moves_them_all_and_is_one_step(cx: &mut TestAppContext) {
     holds(&mut bench, "right", 3);
     assert_eq!(of_view(&bench, ModelView::loads), before + 1);
     let text = unsaved(&bench, &folder).expect("they moved");
-    for (key, x) in CRATES.iter().zip([-2.5, -1.0, 0.5, 2.0]) {
+    let [x, _, z] = place_of(&text, "crate_1");
+    let way = [x + 2.5, z - 1.0];
+    assert!((way[0].hypot(way[1]) - 0.4).abs() < 1e-9, "{text}");
+    for (key, before) in CRATES.iter().zip([-2.5, -1.0, 0.5, 2.0]) {
         let name = key.trim_start_matches("yard/");
-        let [now, _, z] = place_of(&text, name);
-        assert!(((now - x).hypot(z - 1.0) - 0.4).abs() < 1e-9, "{text}");
+        let [x, _, z] = place_of(&text, name);
+        let aside = (x - before - way[0]).hypot(z - 1.0 - way[1]);
+        assert!(aside < 1e-9, "{name} goes another way: {text}");
     }
     bench.press("ctrl-z");
     assert_eq!(unsaved(&bench, &folder), None);

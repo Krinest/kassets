@@ -36,9 +36,10 @@ ka references [<model>] [--folder <path>] [--json]
 ka references add <model> <picture> [--name <name>] [--view <name> | --camera <json or file>] [--over [--opacity <0 to 1>] [--move <right>,<down>] [--scale <n>]]
 ka references rename <name or file> <new name>
 ka references delete <name or file>
-ka place <script> <piece> [--at <x,y,z> | --by <x,y,z>] [--turn <degrees>] [--alone] [--try] [--folder <path>] [--json]
+ka place <script> <piece>… [--at <x,y,z> | --by <x,y,z>] [--turn <degrees>] [--alone] [--try] [--folder <path>] [--json]
+ka place <script> <piece> [--meant <path>]… [--not-meant <path>]… [--at <x,y,z> | --by <x,y,z>] [--turn <degrees>] [--alone] [--try] [--folder <path>] [--json]
 ka place <script> <piece> --by <x,y,z> --repeat <how many> [--try] [--folder <path>] [--json]
-ka place <script> <piece> --away | --as-script [--try] [--folder <path>] [--json]
+ka place <script> <piece>… --away | --as-script [--try] [--folder <path>] [--json]
 ka place <script> --model <model> --at <x,y,z> | --on <piece> [--turn <degrees>] [--try] [--folder <path>] [--json]
 ka render <model or script> [--set <name>=<value>]... [--set-variant <part>=<name or file>]... [--detail fine|light] [--output <file.png>] [--size WxH] [--view <name> | --camera <json or file> | --reference <name or file> [--with-reference]] [--variant <name or file>] [--trial] [--motion <name> [--at <seconds>] | --broken <0 to 1> [--piece-colours]] [--beside <other> | --curtain <other> [--at <0 to 1>]] [--other-variant <name or file>] [--other-set <name>=<value>]... [--other-set-variant <part>=<name or file>]...
 ka export <script> [--to <file.glb|file.fbx>] [--set <name>=<value>]... [--detail fine|light] [--variant <name or file>] [--folder <path>] [--json]
@@ -280,7 +281,8 @@ parts (7)
 
 Parts that have the same pieces, as those of a wall that is placed ten times, are broken once: the count is on the first,
 with `×10`, and the others say `the same`. The mean size is the side of a cube of the mean volume: a wall that is thinner than
-its pieces has a smaller one than its script asks for. A part that cannot be broken is no error of the command.
+its pieces has a smaller one than its script asks for. A part that cannot be broken is no error of the command. Another one with the
+same reason says `not broken, as` and the path of the first.
 
 All the parts have [one limit](pieces.md#what-is-not-broken) together. Past it, the line of the pieces says how many were
 counted, how many of the parts fit, and from which part on they are not. Those that were not say `not counted`. The code
@@ -494,8 +496,8 @@ those checked and is not there is said, and so is a file of variant that is not 
 each, and neither changes the code nor counts as a model. A model checked alone has its variants only.
 A key that is not known in a change, as one typed wrong, is a warning too, `unknown_key`, with its line: it is
 [kept, and changes nothing](changes.md#how-it-is-written).
-Trials are not looked at. In text, and on the error output, what is said of the parts of a model and the
-files of variants stop after 40, with how many more there are.
+Trials are not looked at. In text, and on the error output, the files of variants stop after 40, with how many
+more there are.
 
 **A script** is run as it is written, then with the settings of each of its variants, then with each setting
 at its lowest and at its highest, each other choice and the other side of each switch, one at a time. What
@@ -518,8 +520,10 @@ error: chair.kasset
 - A piece put by hand that goes through something is one, `goes_through`, with how deep, and so is one that is near
   nothing, `touches_nothing`, with how far the nearest is, and one that stands where a movement moves a part, `in_the_way`,
   with the moment: [what a piece meets](assemblies.md#what-a-piece-put-by-hand-meets). They are said of the script as it is
-  written, on the line of the piece, unless its table says that it is `meant`. The models that are placed are run alone for
-  their movements, and one whose movements cannot be noted so is said, `not_tried`.
+  written, on the line of the piece, unless its table says that it is `meant`. Each ends with the command that says it is
+  right so: `. If it is right so: ka place yard.kasset yard/crate_7 --meant yard/shed`, with `--folder` when it was
+  given. The models that are placed are run alone for their movements, and one whose movements cannot be noted so is
+  said, `not_tried`.
 - A script that [says what it is](assemblies.md#what-a-script-says-it-is) and is not has an error, `wrong_kind`,
   on the line of its `ka.model`: an assembly that draws, an asset that places another model. It names the first
   part that is drawn, or the first model that is placed, and how many they are. The code is 1.
@@ -597,6 +601,22 @@ In text, a model that is right has no line. Those with errors come first, as the
 those with warnings, then the count of the three. A folder of game assets holds many files that are
 an animation without a mesh: they have one line together, with their number. They count as warnings,
 and `--json` lists each.
+
+What is said of a model goes kind by kind, the errors first. Each kind has five lines at the most, then how many more
+there are, and a model 40 lines: with many kinds, each has fewer. `--json` has all of them, and cuts the error output in
+the same way. When a model has errors and warnings, each line says which it is:
+
+```text
+error: yard.kasset
+  error: kassets.toml:3: 47 parts, 40 at most
+  warning: faces of the part "yard/crate_1" (material "red") and of the same part (material "blue") share a plane on 6.00 m², around (2, 0, 0): they flicker
+  warning: faces of the part "yard/crate_2" (material "red") and of the same part (material "blue") share a plane on 6.00 m², around (4, 0, 0): they flicker
+  warning: faces of the part "yard/crate_3" (material "red") and of the same part (material "blue") share a plane on 6.00 m², around (6, 0, 0): they flicker
+  warning: faces of the part "yard/crate_4" (material "red") and of the same part (material "blue") share a plane on 6.00 m², around (8, 0, 0): they flicker
+  warning: faces of the part "yard/crate_5" (material "red") and of the same part (material "blue") share a plane on 6.00 m², around (10, 0, 0): they flicker
+  warning: … 40 more places have two faces in one plane: they flicker (all listed with --json)
+  warning: yard/steps: it cannot be broken into pieces: it holds 2 shapes, and one is broken at a time. Give each its own part
+```
 
 The triangles of a model given alone are said before the count, as [`inspect`](#inspect) says them, right or not. In a
 folder, `--json` has them for each. Those of a script are of the script as it is written.
@@ -802,9 +822,9 @@ line, and does not stop the rest. It is never written over.
 
 ## `place`
 
-Moves, turns, adds, repeats or takes away one piece of an assembly, by its path, and writes it in the text of its [places
-given by hand](assemblies.md#places-given-by-hand). What stands on a piece goes with it. One command is one gesture, written
-at once.
+Moves, turns, adds, repeats or takes away one piece of an assembly, or several together, by their paths, and writes it in
+the text of its [places given by hand](assemblies.md#places-given-by-hand). What stands on a piece goes with it. One command
+is one gesture, written at once.
 
 ```text
 $ ka place yard.kasset yard/crate_7 --at -1.9,0,1.2 --turn 15
@@ -824,6 +844,12 @@ $ ka place yard.kasset yard/lamp_1 --by 2.5,0,0 --repeat 2
 yard.placed.toml: yard/lamp_1 repeated 2 times
 yard.placed.toml: yard/lamp_p4x9 put down at 2.5, 0, 3
 yard.placed.toml: yard/lamp_c2w6 put down at 5, 0, 3
+$ ka place yard.kasset yard/crate_7 --meant yard/shed
+yard.placed.toml: yard/crate_7 may meet "yard/shed"
+$ ka place yard.kasset yard/crate_3 yard/crate_2 --by 0,0,1
+yard.placed.toml: yard/crate_3 moved 1000 mm
+yard.placed.toml: yard/crate_2 moved 1000 mm
+yard.placed.toml: yard/crate_k7m2 goes with them, to -0.3, 0.8, 1
 ```
 
 | Option | |
@@ -837,7 +863,28 @@ yard.placed.toml: yard/lamp_c2w6 put down at 5, 0, 3
 | `--as-script` | Its table leaves the text, and it is where the script puts it, alone. Once no piece is left, the text and the line of the script stay, and it is said |
 | `--model <model>` | One more piece: a script or a file of the project, from the current folder. It gets [a key that nothing had](assemblies.md#places-given-by-hand), which is said |
 | `--on <piece>` | With `--model`: it lies on that piece, the middle of one over the middle of the other. What is first under a line that falls there holds it up: a lid, or the seat of a chair. It may be a part that the script draws. What lies there already is not looked at |
+| `--meant <path>` | It is right that the piece meets this, and `ka validate` does not say it again: [what a piece meets](assemblies.md#what-a-piece-put-by-hand-meets), by the path that the warning says, `yard/shed`, or `air` for one that touches nothing. Again for more. With `--at`, `--by` or `--turn` too, where it goes. Neither with `--away`, `--as-script`, `--model` nor `--repeat` |
+| `--not-meant <path>` | Takes it back: it is warned again. A path that is not there is said, and nothing is taken back. Alone, it never writes in the script. The same way |
 | `--try` | Writes nothing, and says what would be done, or why it would be refused: the assembly is run in the same way |
+
+**Several pieces go together**, as [under a hand](window.md#placing-the-pieces-by-hand), with what stands on any of them,
+once: a plank on two crates goes when both go. A piece that is named twice, or that stands on another one that is named,
+moves once, and a part of one that is named goes with it.
+
+- **The last one named leads.** `--at` puts it there, and the others keep their distances to it. `--by` moves each one as
+  far.
+- **`--turn` is the turn of the one that leads, as for one piece**: over the turn that its script gives it, so the same
+  command twice changes nothing. The others turn by as much as it does, and all of them go around the middle of the box
+  around them. With `--at` or `--by` too, they are turned first.
+- `--alone`, `--away` and `--as-script` are for all of them. Taken away, what stood on any of them is named.
+- **One that cannot be moved stops them all**: each one is said, on a line of its own, and nothing is written. So is one
+  that was taken away, for `--at`, `--by` and `--turn`: alone, a gesture brings it back, or `--as-script`.
+- `--meant`, `--not-meant` and `--repeat` are for one piece: with several, they are refused, code 2.
+- With `--json`, the document has `parts` in place of `part`, `at`, `turn`, `given`, `model`, `carried`, `repeated`, `meant`,
+  `not_known` and `not_paths`: a line for each piece that the gesture places, those that are named in their order, then what stands on
+  them. Each has `part`, `at`, `turn`, `given` and `model` as above, and `carried_by`: the paths of what holds it up and went
+  too, empty for one that is named. `action`, `gesture`, `file`, `script_line`, `pieces`, `others`, `over_nothing` and
+  `is_load_unknown` are as for one.
 
 - **What stands on a piece goes with it**: two crates on a third. It is what touches it from above, within 5 mm, then
   what stands on that, and each gets its own table. What is sunk stands too, a plant in its pot or a post in its deck:
@@ -859,6 +906,13 @@ yard.placed.toml: yard/lamp_c2w6 put down at 5, 0, 3
   draws and a piece that is in another model, in [the words of `ka inspect`](assemblies.md#places-given-by-hand). So it
   does for a repeat of what a text cannot say: a piece that its script lays down, mirrors or makes of another size, and one
   whose model stays in the script. A text that would be over 1 MiB is refused too, with its size.
+- **What is meant is what the piece meets**, where it is once the gesture is done, as `ka validate` looks for it: at
+  rest and on the way of each movement. A path that it does not meet is refused, code 2, with what it does meet, or that
+  it meets nothing: `crate_7 neither goes through nor is in the way of "yard/fence": --meant takes "yard/shed" for it`.
+  Nothing of the gesture is written then. When some of what moves could not be looked at, a path of it that is not known
+  to be met is written all the same, and it is said. A piece of the script that has no table gets one that moves nothing,
+  `turn = 0`, beside its `meant`. From then on `ka validate` judges that piece, also once the word is taken back:
+  `--as-script` takes its table away. What `meant` had that is no path is taken out of it, and is said.
 - The model is run with its settings as written. A piece that only another setting brings cannot be moved from here.
 
 ## `render`
@@ -1072,7 +1126,13 @@ ka render yard.kasset --broken 0 --piece-colours
   of glass one behind the other, the near one dims the light of the far one, as another part would. It costs a few draws for
   each piece of glass shown, whatever the size of the model.
 - A part that cannot be broken is drawn whole, and a warning says why, `cannot_break`. When none can be, it is an error of
-  that name, and the code is 1.
+  that name, and the code is 1. The error output has one line for each reason, with how many parts have it, the first
+  three, and how far their numbers go. `--json` has each part:
+
+  ```text
+  warning: yard.kasset: 5 parts cannot be broken into pieces, and are drawn as they are: "yard/steps_1", "yard/steps_2", "yard/steps_3" and 2 more. For each: it holds 2 to 3 shapes, and one is broken at a time. Give each its own part
+  ```
+
 - **The layers and the zones of a part are not drawn on its pieces.** One warning says of which parts.
 - A file, a script that asks for no piece and a project that says `destruction = false` are a wrong command. Without a line for
   it, it is the error `module_not_said`, with the line to write, and the code is 1.
@@ -1723,7 +1783,7 @@ After `give`, `variant` and `file` are not there, and these are:
 | Field | |
 |---|---|
 | `action` | `written`, `unchanged` (it is so already) or `tried` |
-| `gesture` | `moved`, `put_down`, `taken_away`, `as_script` or `repeated` |
+| `gesture` | `moved`, `put_down`, `taken_away`, `as_script`, `repeated`, or `meant` when the piece does not move |
 | `file` | The text of the places |
 | `part` | The `path` of the piece, that of a new one too. With `--try`, a new one gets another when it is written |
 | `at`, `turn`, `given` | Where it is then, as `placed[]` of [`inspect`](#inspect-1) says it. `null` for what has none |
@@ -1735,6 +1795,9 @@ After `give`, `variant` and `file` are not there, and these are:
 | `repeated` | With `--repeat`, each one more, in the same way: `part`, `at`, `turn`, `given` and `model`. Not there otherwise |
 | `over_nothing` | With `--away`, the `path` of each piece that stood on it. Not there when none did |
 | `is_load_unknown` | `true` when there was too much to look at to know what stands on the piece: nothing went with it, and with `--away` nothing is named. Not there otherwise |
+| `meant` | What it is right that the piece meets then, as its table says it. `[]` when it says nothing |
+| `not_known` | The paths of `--meant` that are written though the piece is not known to meet them: some of what moves was not looked at. Not there otherwise |
+| `not_paths` | With `--meant`, what `meant` had that is no path, as it was written, and that is taken out. Not there otherwise |
 
 ### `render`
 

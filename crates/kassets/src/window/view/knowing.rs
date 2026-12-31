@@ -7,6 +7,7 @@ use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::Duration;
 
 use gpui_design_system::motion::HOVER;
 use gpui_design_system::rows::TWO_LINES;
@@ -15,15 +16,17 @@ use gpui_design_system::{
     presence, turning,
 };
 use gpui_kit::{
-    AnyElement, App, AppContext, Bounds, Context, FocusHandle, FontWeight, Hsla,
+    AnyElement, App, AppContext, Bounds, Context, FocusHandle, FontWeight, HighlightStyle, Hsla,
     InteractiveElement, IntoElement, ParentElement, Pixels, Role, ScrollHandle, SharedString,
-    StatefulInteractiveElement, Styled, Task, TestSupportExt, Transformation, Window, canvas, div,
-    px, radians,
+    StatefulInteractiveElement, Styled, StyledText, Task, TestSupportExt, Transformation, Window,
+    canvas, div, px, radians,
 };
+use kassets_core::facts::{Facts, Memory};
 use kassets_core::limits::{Kind, Line as Limit};
+use kassets_core::{Finding, FindingKind};
 use kassets_render::{Judged, PieceKey};
 
-use super::{Model, ModelView, OnLimits, moment};
+use super::{Model, ModelView, OnLimits, Waiting, moment};
 use crate::window::known::{Known, LimitOf, Line, Spot, Words};
 use crate::window::parts::Tree;
 
@@ -36,6 +39,10 @@ const SHARE: f32 = 0.4;
 const WORDS: f32 = 90.0;
 /// The line while what is said is of the model before: it is judged once nothing moves.
 const AWAITED: &str = "Things to know once the hand rests";
+/// After what was judged of the model before, until this one is.
+pub(super) const CHECKED: &str = ", being checked";
+/// How long the line waits before it says so: a judgement that is short makes nothing blink.
+const LONG: Duration = Duration::from_secs(1);
 
 pub struct Knowing {
     /// It stays as it was left, from a model to the next.
@@ -77,6 +84,68 @@ pub struct Knowing {
     _wanted: Option<Wanted>,
     /// What is said is of a pose before: the model that is shown waits for the hand to rest.
     awaits: bool,
+    /// The last model that was judged, with its parts.
+    judged: Option<(Arc<Tree>, Judged)>,
+    /// None while nothing is said of the model that is shown.
+    basis: Option<Basis>,
+    /// Since what is said is of the model before, whatever came meanwhile.
+    waiting: Option<Waiting>,
+    /// A test looks at what is said before the judgement.
+    #[cfg(test)]
+    is_held_back: bool,
+}
+
+/// What all that is said of the model that is shown is found from.
+#[derive(Clone)]
+pub struct Basis {
+    judged: Judged,
+    /// What is counted of the model that is shown, and what it takes on a card, when it waits to be judged:
+    /// the rest is then of the one before.
+    counted: Option<(Arc<Facts>, Memory)>,
+}
+
+impl Basis {
+    /// The facts and the measures to say it from. Away from the window: they may be copied.
+    pub fn whole(self) -> Judged {
+        let (before, measures) = self.judged;
+        let Some((counted, memory)) = self.counted else {
+            return (before, measures);
+        };
+        let mut facts = Facts::clone(&counted);
+        facts.findings.clone_from(&before.findings);
+        // It is said by the rank of its texture: one that is there now, or is another one, lacks nothing.
+        let is_left_out = |at: usize| {
+            let [was, is] = [&before, &counted].map(|facts| facts.textures.get(at));
+            was.zip(is).is_some_and(|(was, is)| {
+                is.source == "missing" && (&was.name, &was.named) == (&is.name, &is.named)
+            })
+        };
+        facts
+            .findings
+            .retain(|it| it.texture.is_none_or(is_left_out));
+        // The card over the picture goes by the size that is counted.
+        let of_size = counted.size_m.and_then(|size| size.finding());
+        let kind = of_size.as_ref().map(|it| it.kind);
+        let is_of_size =
+            |it: &Finding| matches!(it.kind, FindingKind::TooSmall | FindingKind::TooBig);
+        facts
+            .findings
+            .retain(|it| !is_of_size(it) || Some(it.kind) == kind);
+        if !facts.findings.iter().any(is_of_size) {
+            facts.findings.extend(of_size);
+        }
+        let measures = measures.meanwhile(&counted, memory);
+        (Arc::new(facts), Arc::new(measures))
+    }
+
+    /// Whether what is not counted is of the model before: this one is not judged yet.
+    pub fn waits(&self) -> bool {
+        self.counted.is_some()
+    }
+
+    pub fn is_measured_apart(&self) -> bool {
+        self.judged.1.is_measured_apart()
+    }
 }
 
 /// Whether what is judged away from the window is still wanted: no longer once this is dropped.
@@ -125,6 +194,11 @@ impl Knowing {
             _measuring: None,
             _wanted: None,
             awaits: false,
+            judged: None,
+            basis: None,
+            waiting: None,
+            #[cfg(test)]
+            is_held_back: false,
         }
     }
 
@@ -137,6 +211,10 @@ impl Knowing {
     pub fn leave(&mut self) {
         self.known = None;
         self.of = None;
+        self.awaits = false;
+        self.judged = None;
+        self.basis = None;
+        self.waiting = None;
         self._finding = None;
         self.judge_no_more();
         self.mended.clear();
@@ -181,6 +259,11 @@ impl Knowing {
         }
     }
 
+    /// None while nothing is said of the model that is shown: it waits to be judged.
+    pub fn basis(&self) -> Option<&Basis> {
+        self.basis.as_ref()
+    }
+
     /// Nothing is gone to any more.
     pub fn let_go(&mut self) {
         self.chosen = None;
@@ -210,8 +293,8 @@ impl ModelView {
     /// one that takes the place of the same one, what was said stays until then: nothing blinks. So it is
     /// when the limits of the project change, or the category of the model.
     ///
-    /// What was said stays too while the gaps of the model wait for the hand, and follows once. So it
-    /// does while its facts wait, and says that it is of a pose before.
+    /// What was said stays too while the gaps of the model wait for the hand, and follows once. While its
+    /// facts wait, see [`Self::said_meanwhile`]: when nothing is said, the line stays and says so.
     pub(super) fn know(&mut self, is_same: bool, cx: &mut Context<Self>) {
         if !is_same {
             self.knowing.leave();
@@ -221,7 +304,24 @@ impl ModelView {
             self.knowing.judge_no_more();
         }
         self.put_gaps();
-        self.knowing.awaits = self.shown.as_ref().is_some_and(Model::waits_for_facts);
+        let judged = self.shown.as_ref().filter(|it| !it.waits_for_facts());
+        let judged = judged.map(|it| (it.parts.clone(), (it.facts.clone(), it.measures.clone())));
+        self.knowing.basis = match &judged {
+            Some((_, judged)) => Some(Basis {
+                judged: judged.clone(),
+                counted: None,
+            }),
+            None => self.said_meanwhile(),
+        };
+        if judged.is_some() {
+            self.knowing.judged = judged;
+        }
+        match self.knowing.basis.as_ref().is_some_and(Basis::waits) {
+            false => self.knowing.waiting = None,
+            true if self.knowing.waiting.is_some() => {}
+            true => self.knowing.waiting = Some(Self::wait_for_judgement(cx)),
+        }
+        self.knowing.awaits = self.shown.is_some() && self.knowing.basis.is_none();
         if self.knowing.awaits {
             return self.judge_tried(cx);
         }
@@ -229,13 +329,15 @@ impl ModelView {
             return;
         }
         self.judge_tried(cx);
-        let Some(shown) = &self.shown else { return };
-        let (id, mut facts, parts) = (shown.id(), shown.facts.clone(), shown.parts.clone());
-        let ready = shown.ready.clone();
-        let (file, measures) = (shown.file.clone(), shown.measures.clone());
+        let (Some(shown), Some(basis)) = (&self.shown, self.knowing.basis.clone()) else {
+            return;
+        };
+        let (id, parts) = (shown.id(), shown.parts.clone());
+        let (ready, file) = (shown.ready.clone(), shown.file.clone());
         let rules = self.limiting.saved();
         let of = parts.clone();
         let found = cx.background_spawn(async move {
+            let (mut facts, measures) = basis.whole();
             let mut found = (*ready).as_ref().findings.clone();
             let mut most = BTreeMap::new();
             if let Some((limits, category)) = rules {
@@ -273,6 +375,40 @@ impl ModelView {
         }));
     }
 
+    fn wait_for_judgement(cx: &mut Context<Self>) -> Waiting {
+        let timer = cx.spawn(async move |view, cx| {
+            cx.background_executor().timer(LONG).await;
+            // The view may be closed.
+            let _ = view.update(cx, |view, cx| {
+                if let Some(waiting) = &mut view.knowing.waiting {
+                    waiting.is_late = true;
+                    cx.notify();
+                }
+            });
+        });
+        Waiting {
+            is_late: false,
+            _timer: timer,
+        }
+    }
+
+    /// What is said of a model that waits to be judged, for nothing to blink: what was checked and measured
+    /// of the one before, when the rows are the same, with what is counted of this one. None when a hand is on
+    /// a setting, which moves what is judged, and as long as nothing was said of the one before.
+    fn said_meanwhile(&self) -> Option<Basis> {
+        let shown = self.shown.as_ref()?;
+        let (parts, judged) = self.knowing.judged.as_ref()?;
+        let is_silent = self.knowing.awaits || self.is_setting_moved();
+        if is_silent || !parts.has_rows_of(&shown.parts) {
+            return None;
+        }
+        let memory = shown.read.as_ref()?.prepared.on_card();
+        Some(Basis {
+            judged: judged.clone(),
+            counted: Some((shown.facts.clone(), memory)),
+        })
+    }
+
     /// Gives the model that is shown what was judged of its reading, its gaps too.
     fn put_gaps(&mut self) {
         let (Some(shown), Some((read, Some((facts, measures))))) =
@@ -290,6 +426,10 @@ impl ModelView {
     /// other too, and judges it again: its picture did not wait for it, as it may take seconds.
     /// The model is not made again for it.
     pub(super) fn settle_gaps(&mut self, cx: &mut Context<Self>) {
+        #[cfg(test)]
+        if self.knowing.is_held_back {
+            return;
+        }
         let is_other = self.waiting.is_some() || self.coming.is_some() || self.next.is_some();
         if is_other || self.is_setting_moved() {
             return;
@@ -349,8 +489,9 @@ impl ModelView {
             None => return,
             Some(Sought::Finding(file, _)) => {
                 let shown = self.shown.as_ref();
-                let is_known = self.knowing.known.is_some() && !self.knowing.awaits;
-                is_known && shown.is_some_and(|shown| shown.file == *file)
+                // What was said of the one before may not have it.
+                let is_it = |shown: &Model| shown.file == *file && !shown.waits_for_facts();
+                self.knowing.known.is_some() && shown.is_some_and(is_it)
             }
             Some(Sought::Line { of, .. }) => self.scripting.is_of(of),
         };
@@ -411,6 +552,22 @@ impl ModelView {
         known.map_or(0, |known| known.count(&self.mended_in(known)))
     }
 
+    /// No model is judged as long as it `is_held_back`.
+    #[cfg(test)]
+    pub fn hold_judgement(&mut self, is_held_back: bool, cx: &mut Context<Self>) {
+        self.knowing.is_held_back = is_held_back;
+        cx.notify();
+    }
+
+    /// How many parts are marked, how many numbers are red, and what all that is said is found from.
+    #[cfg(test)]
+    pub fn says(&self) -> (usize, usize, Option<Judged>) {
+        let knowing = &self.knowing;
+        let basis = knowing.basis.clone();
+        let (marked, _) = knowing.signs();
+        (marked.len(), knowing.over().len(), basis.map(Basis::whole))
+    }
+
     /// The line, and the list under it once it is open.
     pub(super) fn things_to_know(
         &mut self,
@@ -454,6 +611,14 @@ impl ModelView {
             many => format!("{many} things to know"),
         };
         let words = SharedString::from(words);
+        let is_late = (self.knowing.waiting.as_ref()).is_some_and(|waiting| waiting.is_late);
+        let (said, words) = match is_late {
+            true => {
+                let said = SharedString::from(format!("{words}{CHECKED}"));
+                (said, being_checked(&words, cx).into_any_element())
+            }
+            false => (words.clone(), words.into_any_element()),
+        };
         let turned = turning("findings", is_open, window, cx);
         let turn = Transformation::rotate(radians(-std::f32::consts::FRAC_PI_2 * turned));
         let chevron = icon(Icon::Chevron).flex_none().size(px(12.0));
@@ -464,7 +629,7 @@ impl ModelView {
         let line = div()
             .id("findings")
             .role(Role::Button)
-            .aria_label(words.clone())
+            .aria_label(said)
             .aria_expanded(is_open)
             .tab_index(0)
             .flex()
@@ -680,6 +845,17 @@ impl ModelView {
 
 fn id_of(known: &Known, line: Line) -> SharedString {
     format!("finding-{}", known.key(line)).into()
+}
+
+/// What was judged of the model before, then, fainter, that this one is being checked.
+pub(super) fn being_checked(words: &str, cx: &App) -> StyledText {
+    let mute = HighlightStyle {
+        color: Some(palette(cx).mute),
+        ..HighlightStyle::default()
+    };
+    let text = format!("{words}{CHECKED}");
+    let marks = [(words.len()..text.len(), mute)];
+    StyledText::new(text).with_highlights(marks)
 }
 
 fn warning(ink: Hsla) -> impl IntoElement {

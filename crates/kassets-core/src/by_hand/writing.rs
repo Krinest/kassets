@@ -6,8 +6,8 @@ use std::path::{Path, PathBuf};
 use toml_edit::{Array, ArrayOfTables, DocumentMut, InlineTable, Item, RawString, Table, Value};
 
 use super::{
-    AT, GONE, KEY, MEANT, MODEL, PLACED, SETTINGS, TURN, VARIANT, VERSION, WAS, number, piece,
-    place,
+    AT, GONE, KEY, MEANT, MODEL, PLACED, SETTINGS, TURN, VARIANT, VERSION, WAS, is_word, number,
+    piece, place,
 };
 use crate::Folder;
 use crate::changes::Choices;
@@ -42,8 +42,10 @@ pub enum Gesture {
         variant: Option<String>,
     },
     /// It is right that it meets this, a path or [`AIR`](super::AIR): one word more in
-    /// [`meant`](super::Piece::meant). For a piece that has a table already.
+    /// [`meant`](super::Piece::meant). A piece without a table gets one that moves nothing.
     Means(String),
+    /// It is not right any more that it meets this: the word leaves [`meant`](super::Piece::meant).
+    TakesBack(String),
     /// Nothing is said of it any more: a piece of the script is where it puts it, and one that a hand
     /// put down is gone.
     Leaves,
@@ -105,14 +107,11 @@ fn write(
     key: &str,
     gesture: &Gesture,
 ) -> bool {
-    let is_it = |table: &Table| table.get(KEY).and_then(Item::as_str) == Some(key);
-    // Of several, the reader takes the first one that says something it understands.
-    let is_read = |table: &Table| is_it(table) && piece(table, &mut Vec::new()).is_ok();
-    let found = tables.iter().position(is_read);
-    let found = found.or_else(|| tables.iter().position(is_it));
-    match (gesture, found) {
-        (Gesture::Leaves | Gesture::Means(_), None) => return false,
+    let is_it = |table: &Table| is_of(table, key);
+    match (gesture, table_of(tables, key)) {
+        (Gesture::Leaves | Gesture::TakesBack(_), None) => return false,
         (Gesture::Means(word), Some(at)) => return means(&mut tables[at], word),
+        (Gesture::TakesBack(word), Some(at)) => return takes_back(&mut tables[at], word),
         (Gesture::Leaves, Some(_)) => {
             // All of them: another one would be read in its place.
             while let Some(at) = tables.iter().position(is_it) {
@@ -142,6 +141,45 @@ fn write(
     true
 }
 
+fn is_of(table: &Table, key: &str) -> bool {
+    table.get(KEY).and_then(Item::as_str) == Some(key)
+}
+
+/// Which table is that of a piece.
+fn table_of(tables: &[Table], key: &str) -> Option<usize> {
+    // Of several, the reader takes the first one that says something it understands.
+    let is_read = |table: &Table| is_of(table, key) && piece(table, &mut Vec::new()).is_ok();
+    let found = tables.iter().position(is_read);
+    found.or_else(|| tables.iter().position(|table| is_of(table, key)))
+}
+
+/// What a text has in the place of the paths that a piece may meet and that is none, as it is written:
+/// [`Gesture::Means`] takes it out.
+pub fn not_words(text: &str, key: &str) -> Vec<String> {
+    let shown = typed::shown(text);
+    let Ok(document) = parsed(&shown) else {
+        return Vec::new();
+    };
+    let document = document.into_mut();
+    let tables = document.get(PLACED).and_then(Item::as_array_of_tables);
+    let tables: Vec<Table> = tables.into_iter().flatten().cloned().collect();
+    let meant = table_of(&tables, key).and_then(|at| tables[at].get(MEANT));
+    let bare = |value: &Value| {
+        let mut value = value.clone();
+        value.decor_mut().clear();
+        value.to_string()
+    };
+    match meant {
+        None => Vec::new(),
+        Some(Item::Value(Value::Array(list))) => {
+            let wrong = list.iter().filter(|it| !is_a_word(it));
+            wrong.map(bare).collect()
+        }
+        Some(Item::Value(value)) => vec![bare(value)],
+        Some(other) => vec![other.to_string().trim().to_owned()],
+    }
+}
+
 /// Writes a gesture in the table of its piece. A number that says the same already stays as it is.
 fn change(table: &mut Table, gesture: &Gesture) {
     let (at, turn) = match gesture {
@@ -159,8 +197,12 @@ fn change(table: &mut Table, gesture: &Gesture) {
             put(table, GONE, Some(true.into()));
             return;
         }
+        Gesture::Means(word) => {
+            means(table, word);
+            return;
+        }
         // Neither is of a place.
-        Gesture::Leaves | Gesture::Means(_) => return,
+        Gesture::Leaves | Gesture::TakesBack(_) => return,
     };
     table.remove(GONE);
     put_place(table, AT, at);
@@ -182,21 +224,91 @@ fn change(table: &mut Table, gesture: &Gesture) {
     }
 }
 
-/// Adds a word to what a piece may meet. Whether it was not there. A list that is not understood gives its
-/// place to the new one.
+/// Adds a word to what a piece may meet. Whether something changed. What is no word leaves its list, which
+/// is not read with it, and what is no list gives its place to a new one.
 fn means(table: &mut Table, word: &str) -> bool {
-    let list = table.get_mut(MEANT).and_then(Item::as_array_mut);
-    let is_word = |value: &Value| value.as_str().is_some();
-    match list.filter(|list| list.iter().all(is_word)) {
-        Some(list) if list.iter().any(|it| it.as_str() == Some(word)) => return false,
-        Some(list) => list.push(on_one_line(word)),
-        None => put(
-            table,
-            MEANT,
-            Some(Array::from_iter([on_one_line(word)]).into()),
-        ),
+    // A table that says nothing else is not read, and a turn of nothing over that of the script keeps the
+    // piece where it is.
+    let is_whole = [AT, TURN, GONE, MODEL]
+        .iter()
+        .any(|name| table.contains_key(name));
+    if !is_whole {
+        put(table, TURN, Some(written_number(0.0)));
+    }
+    let Some(list) = table.get_mut(MEANT).and_then(Item::as_array_mut) else {
+        let list = Array::from_iter([on_one_line(word)]);
+        put(table, MEANT, Some(list.into()));
+        return true;
+    };
+    let is_cleaned = take_out(list, |it| !is_a_word(it));
+    if list.iter().any(|it| it.as_str() == Some(word)) {
+        return is_cleaned || !is_whole;
+    }
+    let mut value = on_one_line(word);
+    let end = said(Some(list.trailing())).to_owned();
+    if end.contains('#')
+        && let Some((_, indent)) = end.rsplit_once('\n')
+    {
+        // A comment after the last comma is of the word before it.
+        value.decor_mut().set_prefix(format!("{end}  "));
+        list.set_trailing(format!("\n{indent}"));
+        list.push_formatted(value);
+    } else {
+        list.push(value);
     }
     true
+}
+
+/// Takes a word away from what a piece may meet. Whether it was there. A list that says nothing more goes,
+/// as an empty one is a mistake of the text.
+fn takes_back(table: &mut Table, word: &str) -> bool {
+    let Some(list) = table.get_mut(MEANT).and_then(Item::as_array_mut) else {
+        return false;
+    };
+    if !take_out(list, |it| it.as_str() == Some(word)) {
+        return false;
+    }
+    if list.is_empty() {
+        table.remove(MEANT);
+    }
+    true
+}
+
+/// As it is read.
+fn is_a_word(value: &Value) -> bool {
+    value.as_str().is_some_and(is_word)
+}
+
+/// Takes some values out of a list. Whether there was one. The others keep their lines and their comments: the
+/// end of the line of a value is written before the next one, or at the end of the list.
+fn take_out(list: &mut Array, is_out: impl Fn(&Value) -> bool) -> bool {
+    let before = list.len();
+    loop {
+        let at = list.iter().position(&is_out);
+        let Some(at) = at else {
+            return list.len() < before;
+        };
+        let out = list.remove(at);
+        let above = said(out.decor().prefix());
+        let next = match list.get(at) {
+            Some(next) => said(next.decor().prefix()),
+            None => said(Some(list.trailing())),
+        };
+        let after = format!("{}{next}", said(out.decor().suffix()));
+        let is_last = at == list.len();
+        let left = match (above.rfind('\n'), after.find('\n')) {
+            // It was alone on its line, which goes with its comment.
+            (Some(end), Some(start)) => format!("{}{}", &above[..end], &after[start..]),
+            // Others are on its line: the comment there may be of them.
+            (None, Some(_)) => after,
+            (_, None) if is_last && !above.contains('#') => after,
+            (_, None) => above.to_owned(),
+        };
+        match list.get_mut(at) {
+            Some(next) => next.decor_mut().set_prefix(left),
+            None => list.set_trailing(left),
+        }
+    }
 }
 
 fn put_place(table: &mut Table, name: &str, new: Option<[f64; 3]>) {
@@ -492,9 +604,131 @@ turn = 1.50e1
             moved.contains("meant = [\"yard/slab\", \"air\"]"),
             "{moved}"
         );
-        // Of a piece that is not said, there is nothing to write.
+    }
+
+    #[test]
+    fn a_piece_without_a_table_gets_one_that_moves_nothing() {
         let gesture = Gesture::Means("air".to_owned());
+        let after = done(TEXT, "yard/crate_5", &gesture);
+        let table = "[[placed]]\nkey = \"yard/crate_5\"\nturn = 0\nmeant = [\"air\"]\n";
+        let seventh = "[[placed]]\nkey = \"yard/crate_7\"";
+        assert_eq!(after, TEXT.replace(seventh, &format!("{table}\n{seventh}")));
+        let read = super::super::read(&after).unwrap();
+        let piece = read
+            .pieces
+            .iter()
+            .find(|it| it.key == "yard/crate_5")
+            .unwrap();
+        let still = super::super::Moved {
+            at: None,
+            turn: 0.0,
+            was: None,
+        };
+        assert_eq!(piece.does, super::super::Does::Moves(still));
+        assert_eq!(*piece.meant, ["air"]);
+        // Nothing of it is wrong: only what the text had.
+        let before = super::super::read(TEXT).unwrap().wrong;
+        let what = |wrong: &[super::super::Wrong]| {
+            wrong.iter().map(|it| it.what.clone()).collect::<Vec<_>>()
+        };
+        assert_eq!(what(&read.wrong), what(&before));
+        // So is the first one.
+        let first = done("", "yard/crate_5", &gesture);
+        assert_eq!(first, format!("version = 1\n\n{table}"));
+    }
+
+    #[test]
+    fn what_is_not_meant_any_more_is_one_word_less() {
+        let back = |text: &str, word: &str| {
+            let gesture = Gesture::TakesBack(word.to_owned());
+            done(text, "yard/crate_7", &gesture)
+        };
+        let both = TEXT.replace(
+            "turn = 1.50e1\n",
+            "turn = 1.50e1\nmeant = [\"yard/slab\", \"air\"]\n",
+        );
+        let one = back(&both, "yard/slab");
+        assert_eq!(one, both.replace("[\"yard/slab\", \"air\"]", "[\"air\"]"));
+        // What is not there, and a table that is not there, change nothing.
+        assert_eq!(back(&one, "yard/slab"), one);
+        assert_eq!(back(TEXT, "air"), TEXT);
+        let gesture = Gesture::TakesBack("air".to_owned());
         assert_eq!(done(TEXT, "yard/crate_5", &gesture), TEXT);
+        // The last one takes the line with it: an empty list is a mistake.
+        assert_eq!(back(&one, "air"), TEXT);
+    }
+
+    /// The text with this list in the table of the seventh crate.
+    fn with_meant(list: &str) -> String {
+        TEXT.replace(
+            "turn = 1.50e1\n",
+            &format!("turn = 1.50e1\nmeant = {list}\n"),
+        )
+    }
+
+    #[test]
+    fn the_comments_of_what_is_still_meant_stay() {
+        let slab = "  \"yard/slab\", # sunk\n";
+        let shed = "  # Until spring.\n  \"yard/shed\", # against its wall\n";
+        let both = with_meant(&format!("[\n{slab}{shed}]"));
+        let crate_7 = |gesture: Gesture| done(&both, "yard/crate_7", &gesture);
+        let back = |word: &str| crate_7(Gesture::TakesBack(word.to_owned()));
+        assert_eq!(back("yard/slab"), with_meant(&format!("[\n{shed}]")));
+        // What is above a word may be of more than it.
+        let left = format!("[\n{slab}  # Until spring.\n]");
+        assert_eq!(back("yard/shed"), with_meant(&left));
+        // Nor does the comment of one word go to the next one.
+        let more = format!("[\n{slab}{shed}  \"air\",\n]");
+        assert_eq!(crate_7(Gesture::Means("air".to_owned())), with_meant(&more));
+
+        // Without a last comma, and with two words on one line.
+        for (list, word, left) in [
+            (
+                "[\n  \"a\", # one\n  \"b\" # two\n]",
+                "b",
+                "[\n  \"a\" # one\n]",
+            ),
+            ("[\n  \"a\", # one\n  \"b\"]", "b", "[\n  \"a\" # one\n  ]"),
+            ("[\n  \"a\", \"b\", # both\n]", "b", "[\n  \"a\", # both\n]"),
+            ("[\n  \"a\", \"b\", # both\n]", "a", "[\n  \"b\", # both\n]"),
+            ("[\"a\", \"b\", \"a\"]", "a", "[\"b\"]"),
+        ] {
+            let gesture = Gesture::TakesBack(word.to_owned());
+            let after = done(&with_meant(list), "yard/crate_7", &gesture);
+            assert_eq!(after, with_meant(left));
+            super::super::read(&after).unwrap();
+        }
+    }
+
+    #[test]
+    fn what_is_no_path_leaves_what_is_meant() {
+        let list = "[\n  \"yard/slab\", # sunk\n  \"\", # what?\n  3,\n]";
+        let text = with_meant(list);
+        assert_eq!(not_words(&text, "yard/crate_7"), ["\"\"", "3"]);
+        let means = |text: &str, word: &str| {
+            let gesture = Gesture::Means(word.to_owned());
+            done(text, "yard/crate_7", &gesture)
+        };
+        // One that is there already is read then, and one more goes beside it.
+        let clean = with_meant("[\n  \"yard/slab\", # sunk\n]");
+        assert_eq!(means(&text, "yard/slab"), clean);
+        let read = super::super::read(&means(&text, "air")).unwrap();
+        assert_eq!(*read.pieces[1].meant, ["yard/slab", "air"]);
+        assert!(not_words(&clean, "yard/crate_7").is_empty());
+        assert!(not_words(&text, "yard/crate_2").is_empty());
+        // What is no list is not one of paths.
+        let text = with_meant("\"yard/slab\" # sunk");
+        assert_eq!(not_words(&text, "yard/crate_7"), ["\"yard/slab\""]);
+        assert_eq!(means(&text, "air"), with_meant("[\"air\"] # sunk"));
+    }
+
+    #[test]
+    fn a_table_that_says_only_what_is_meant_is_made_whole() {
+        let text = "version = 1\n\n[[placed]]\nkey = \"yard/a\"\nmeant = [\"air\"]\n";
+        let gesture = Gesture::Means("air".to_owned());
+        let after = done(text, "yard/a", &gesture);
+        assert_eq!(after, format!("{text}turn = 0\n"));
+        assert_eq!(done(&after, "yard/a", &gesture), after);
     }
 
     #[test]

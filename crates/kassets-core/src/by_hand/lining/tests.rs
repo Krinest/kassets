@@ -179,3 +179,40 @@ fn several_line_up_by_the_box_around_them_all() {
     let lined = line_up(&yard, [0.0; 3]);
     assert!(lined.lines[0].is_none(), "{lined:?}");
 }
+
+/// What the first crate lines up with where it is, when another one is chosen with it.
+fn line_up_both(yard: &Yard) -> LinedUp {
+    let trees = Trees::new(Arc::new(yard.model.clone()));
+    let (placer, worlds) = (yard.placer(), as_made(&trees));
+    let said: (&[Piece], &Worlds) = (&[], &worlds);
+    let taken = Taken {
+        key: "yard/crate",
+        others: &["yard/other".to_owned()],
+    };
+    let (_, near) = Near::with_load(&trees, &placer, said, taken).expect("a piece");
+    let near = near.expect("it shows something");
+    let (_, at) = placer.at("yard/crate", &[]).expect("a piece");
+    near.line_up(at, WITHIN)
+}
+
+#[test]
+fn what_is_between_several_is_a_line_too() {
+    let mut yard = yard(Place::HERE);
+    yard.put("other", Some(0), at([3.0, 0.0, 0.0]), Some([1.0; 3]));
+    yard.put("between", Some(0), at([1.53, 0.0, 0.0]), Some([1.0; 3]));
+    // Their middle goes on its middle.
+    let lined = line_up_both(&yard);
+    assert_eq!(lined.at, [0.03, 0.0, 0.0]);
+    assert_eq!(lined.lines[0].as_ref().expect("a line").key, "yard/between");
+}
+
+#[test]
+fn what_holds_the_one_that_leads_gives_no_line() {
+    let mut yard = yard(at([0.0, 0.1, 0.0]));
+    yard.put("other", Some(0), at([3.0, 0.0, 0.0]), Some([1.0; 3]));
+    // A side of it is 2 cm from a side of the crate, and the middle of the two is beside it.
+    let pallet = Some([1.0, 0.1, 1.0]);
+    yard.put("pallet", Some(0), at([0.02, 0.0, 0.0]), pallet);
+    let lined = line_up_both(&yard);
+    assert_eq!((lined.at, lined.lines), ([0.0, 0.1, 0.0], [None, None]));
+}

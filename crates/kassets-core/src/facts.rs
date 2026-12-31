@@ -13,6 +13,7 @@ use serde_json::Value;
 
 use crate::boxes::Boxes;
 use crate::changes::Given;
+use crate::checking::Checking;
 use crate::engine::one_way;
 use crate::folder::Folder;
 use crate::made_of::{MadeOf, MadeWith, PartKind, Source, ValueFrom, path_from};
@@ -21,7 +22,7 @@ use crate::model::{Bounds, Found, Map, Material, Model, TextureSource, Transpare
 use crate::motions::Place;
 use crate::report::{Finding, ReadError, ReadErrorKind};
 use crate::solids::Detail;
-use crate::{Reading, checks, faces, project};
+use crate::{Reading, checks, project};
 
 /// The bytes the paths of the parts, their labels, the names of their materials and the texts of
 /// their sources may take together. A path holds every name above its part, so a small hostile file
@@ -70,6 +71,11 @@ impl Size {
     /// The longest side.
     pub fn longest(&self) -> f64 {
         self.width.max(self.depth).max(self.height)
+    }
+
+    /// Whether no model is so small or so large: its unit is most likely wrong.
+    pub fn is_strange(&self) -> bool {
+        !(checks::SMALLEST..=checks::BIGGEST).contains(&self.longest())
     }
 }
 
@@ -303,20 +309,31 @@ impl Facts {
     }
 
     /// Adds to what was [counted](Self::counted) of `model` what is checked of it: `findings` are those of
-    /// its reading. They are then the facts of [`Facts::of`] or of [`Facts::of_script`], to the last digit.
-    pub fn check(&mut self, model: &Model, findings: Vec<Finding>, folder: &Folder) {
-        let same_corners: Vec<Option<usize>> =
-            model.meshes.iter().map(faces::same_corners).collect();
+    /// its reading. They are then the facts of [`Facts::of`] or of [`Facts::of_script`], to the last digit,
+    /// whatever was known of its meshes and of its parts. None once it is given up: what is there is then of no use.
+    pub fn check(
+        &mut self,
+        model: &Model,
+        findings: Vec<Finding>,
+        folder: &Folder,
+        checking: &Checking,
+    ) -> Option<()> {
+        let same_corners = model.meshes.iter().enumerate().map(|(at, mesh)| {
+            checking.go_on()?;
+            Some(checking.same_corners(at, mesh))
+        });
+        let same_corners: Vec<Option<usize>> = same_corners.collect::<Option<_>>()?;
         for (facts, part) in self.parts.iter_mut().zip(&model.parts) {
             facts.same_corners = part.mesh.map_or(Some(0), |mesh| same_corners[mesh]);
         }
         self.findings = findings;
-        let checked = checks::of(model, self.size_m, &self.parts, folder);
+        let checked = checks::of(model, self.size_m, &self.parts, folder, checking)?;
         self.findings.extend(checked);
         if let Some(sources) = &self.sources {
             self.findings
                 .extend(checks::same_names(&self.parts, sources));
         }
+        Some(())
     }
 
     fn with(
@@ -332,7 +349,11 @@ impl Facts {
             made_of,
             &Boxes::of(&reading.model),
         )?;
-        facts.check(&reading.model, reading.findings.clone(), folder);
+        let findings = reading.findings.clone();
+        // Nobody gives it up.
+        let _ = Checking::from_nothing(|checking| {
+            facts.check(&reading.model, findings, folder, checking)
+        });
         Ok(facts)
     }
 

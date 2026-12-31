@@ -89,7 +89,7 @@ fn embedded(made: image::DynamicImage) -> Texture {
         .unwrap();
     Texture {
         name: "picture".into(),
-        source: TextureSource::Embedded(bytes),
+        source: TextureSource::Embedded(bytes.into()),
         found: None,
     }
 }
@@ -607,7 +607,7 @@ fn a_picture_of_8192_pixels_is_painted() {
         .unwrap();
     let texture = Texture {
         name: "large.png".into(),
-        source: TextureSource::Embedded(bytes),
+        source: TextureSource::Embedded(bytes.into()),
         found: None,
     };
     let model = side_by_side(vec![texture], 16.0);

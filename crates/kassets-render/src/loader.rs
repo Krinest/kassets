@@ -33,7 +33,9 @@ use std::{fs, io, mem, thread};
 
 use kassets_core::by_hand::is_by_hand;
 use kassets_core::changes::{Given as Value, Places};
+use kassets_core::checking::{Checking, KnownMeshes};
 use kassets_core::facts::Facts;
+use kassets_core::known_parts::KnownParts;
 use kassets_core::limits::{Kind, Measures};
 use kassets_core::model::TextureSource;
 use kassets_core::motions::{Motion, Noted};
@@ -102,8 +104,14 @@ pub struct Ready {
     pub laid_out: Option<LaidOut>,
 }
 
-/// What a window makes of a model that was read. It knows what it is.
-pub type LaidOut = Arc<dyn Any + Send + Sync>;
+/// What a window makes of a model that was read.
+#[derive(Clone)]
+pub struct LaidOut {
+    /// The window knows what it is.
+    pub what: Arc<dyn Any + Send + Sync>,
+    /// About how many it takes: they are counted with those of the model.
+    pub bytes: u64,
+}
 
 /// Makes it, of a model and its path.
 pub type LayOut = dyn Fn(&Ready, &Path) -> LaidOut + Send + Sync;
@@ -113,6 +121,8 @@ pub type LayOut = dyn Fn(&Ready, &Path) -> LaidOut + Send + Sync;
 pub struct Judging {
     judged: OnceLock<Judged>,
     judge: Box<Judge>,
+    /// What was found of the parts of the last one, the same for all those that are looked at. None for a file.
+    parts: Option<Arc<KnownParts>>,
     /// What is said of the model when it cannot be judged, and its path.
     counted: Arc<Facts>,
     path: PathBuf,
@@ -780,7 +790,15 @@ fn read(
     let mut facts = Facts::counted(path, &reading.model, folder, made_of, &boxes);
     // What is only judged of a model that is looked at is not on the way to its picture.
     if !waits && let Ok(facts) = &mut facts {
-        facts.check(&reading.model, reading.findings.clone(), folder);
+        let checking = Checking {
+            known: decoded.meshes(),
+            // One that is only beside it is judged from nothing, and leaves what is known of the other.
+            parts: &KnownParts::default(),
+            numbers: &numbers,
+            still_wanted,
+        };
+        let findings = reading.findings.clone();
+        facts.check(&reading.model, findings, folder, &checking)?;
     }
     let mut spent = Spent {
         facts: lap(),
@@ -817,20 +835,42 @@ fn read(
         let judging = waits.then(|| {
             let (model, counted, folder) = (model.clone(), facts.clone(), folder.clone());
             let (findings, on_card) = (reading.findings, prepared.on_card());
+            let known = decoded.meshes().clone();
+            let parts = (!numbers.is_empty()).then(|| decoded.parts());
+            let of_script = parts.clone();
+            // Nobody gives those of a file: the places of its meshes tell them apart in this one judgement, after
+            // which nothing is kept.
+            let numbers = match numbers.is_empty() {
+                true => (0..model.meshes.len()).map(|at| at.to_string()).collect(),
+                false => numbers,
+            };
             let judging = move |still_wanted: &dyn Fn() -> bool| {
                 // It may have waited for its turn.
                 let mut facts = still_wanted().then(|| Facts::clone(&counted))?;
-                facts.check(&model, findings.clone(), &folder);
-                let measures = still_wanted().then(|| Measures::of(&model, &textures, on_card))?;
+                let of_file = (KnownMeshes::default(), KnownParts::default());
+                let (known, parts) = match &of_script {
+                    Some(parts) => (&*known, &**parts),
+                    None => (&of_file.0, &of_file.1),
+                };
+                let checking = Checking {
+                    known,
+                    parts,
+                    numbers: &numbers,
+                    still_wanted,
+                };
+                facts.check(&model, findings.clone(), &folder, &checking)?;
+                let measures = still_wanted()
+                    .then(|| Measures::after(&model, &textures, on_card, &checking))??;
                 let mut measures = measures.with_signs(&model, &signs);
                 if apart && still_wanted() {
-                    measures.measure_apart(&model, &facts);
+                    measures.measure_apart_after(&model, &facts, &checking);
                 }
                 still_wanted().then_some((facts, measures))
             };
             Judging {
                 judged: OnceLock::new(),
                 judge: Box::new(judging),
+                parts,
                 counted: facts.clone(),
                 path: path.to_owned(),
             }
@@ -1032,8 +1072,9 @@ impl Shared {
                 values,
             }
         });
+        let laid_out = ready.laid_out.as_ref().map_or(0, |laid_out| laid_out.bytes);
         Loaded(Arc::new(Held {
-            memory: ready.prepared.lasting() + held_by(&ready.model),
+            memory: ready.prepared.lasting() + held_by(&ready.model, &ready.prepared) + laid_out,
             ready: Some((ready, made_of)),
             freed: self.freed.clone(),
             from: (key.clone(), path.to_owned()),
@@ -1393,7 +1434,7 @@ impl Drop for Held {
 }
 
 /// The bytes of the models that are kept, whose pixels may have been let go since they were read. A
-/// shape that several have counts once.
+/// shape that several have counts once, and so does what was found of their parts.
 fn held(seen: &VecDeque<(Key, Loaded)>) -> u64 {
     let mut counted: HashSet<*const Shape> = HashSet::new();
     let mut held = 0;
@@ -1407,11 +1448,14 @@ fn held(seen: &VecDeque<(Key, Loaded)>) -> u64 {
         held -= theirs.map(|(_, bytes)| bytes).sum::<u64>();
         counted.extend(own.into_keys());
     }
-    held
+    let mut judging = seen.iter().filter_map(|(_, seen)| seen.judging.as_ref());
+    let parts = judging.find_map(|judging| judging.parts.as_ref());
+    held + parts.map_or(0, |parts| parts.bytes())
 }
 
-/// The bytes of the geometry of a model, and of the pictures inside it, which stay for what is judged.
-fn held_by(model: &Model) -> u64 {
+/// The bytes of the geometry of a model, and of the pictures inside it, which stay for what is judged: but for
+/// those that what is prepared of it counts already.
+fn held_by(model: &Model, prepared: &Prepared) -> u64 {
     let surfaces = model.meshes.iter().flat_map(|mesh| &mesh.surfaces);
     let bytes = surfaces.map(|it| {
         let uvs = it.uv_sets.iter().map(|uvs| size_of_val(&**uvs));
@@ -1423,7 +1467,10 @@ fn held_by(model: &Model) -> u64 {
             + size_of_val(&*it.triangles)
     });
     let pictures = model.textures.iter().map(|it| match &it.source {
-        TextureSource::Embedded(bytes) => bytes.len(),
+        TextureSource::Embedded(bytes) => {
+            let is_counted = prepared.pictures.iter().any(|it| it.shares(bytes));
+            if is_counted { 0 } else { bytes.len() }
+        }
         TextureSource::File(_) | TextureSource::Missing(_) => 0,
     });
     (bytes.sum::<usize>() + pictures.sum::<usize>()) as u64

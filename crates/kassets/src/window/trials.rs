@@ -233,6 +233,12 @@ impl Opened {
         }
     }
 
+    /// About how many bytes it takes, without the places, which are those of the model.
+    pub fn bytes(&self) -> usize {
+        let own = self.materials.capacity() * size_of::<Own>();
+        own + self.looks.bytes() + self.hidden.0.capacity() * size_of::<usize>()
+    }
+
     /// Of a model that was given these zones.
     pub fn with_zones(self, zones: Vec<Target>) -> Self {
         Self { zones, ..self }
@@ -615,6 +621,22 @@ struct Gesture {
     is_tried: bool,
     /// The history when it began.
     before: History,
+}
+
+/// What the look of each piece is found from: as long as it is the same one, so are they all.
+#[derive(Clone)]
+pub struct SeenAs {
+    file: SharedString,
+    opened: Arc<Opened>,
+    looks: Arc<Looks>,
+}
+
+impl PartialEq for SeenAs {
+    fn eq(&self, other: &Self) -> bool {
+        self.file == other.file
+            && Arc::ptr_eq(&self.opened, &other.opened)
+            && Arc::ptr_eq(&self.looks, &other.looks)
+    }
 }
 
 /// The model that is shown.
@@ -1531,6 +1553,15 @@ impl Trials {
     /// What the model that is shown looks like now.
     pub fn looks(&self) -> Option<&Arc<Looks>> {
         self.now.as_ref().map(|now| &now.looks)
+    }
+
+    /// What [`Self::values`], [`Self::wearing`] and [`Self::stack`] find what they say from.
+    pub fn seen_as(&self) -> Option<SeenAs> {
+        self.now.as_ref().map(|now| SeenAs {
+            file: now.file.clone(),
+            opened: now.opened.clone(),
+            looks: now.looks.clone(),
+        })
     }
 
     /// What it looked like when it was opened.

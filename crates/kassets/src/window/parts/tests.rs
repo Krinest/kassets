@@ -799,14 +799,25 @@ fn what_is_tried_on_pieces_is_counted_by_their_names() {
     assert_eq!(pieces_said(&Changes::default()), None);
 }
 
+#[test]
+fn a_tree_says_what_it_holds() {
+    let long = "a very long name for a stool in the yard";
+    let of = |name: &str| Tree::of(&"yard".into(), &facts(&[(name, &["Wood"]), ("lamp", &[])]));
+    assert!(of(long).bytes() >= of("a").bytes() + long.len() - 1);
+    // What is found of it once counts with it.
+    assert!(of(long).with_all_found().bytes() > of(long).bytes() + long.len());
+}
+
 /// What the list and the panel are given is what the parts say, and was found once.
 #[track_caller]
 fn assert_kept(kept: &KeptParts, what: &str) {
     let rows = kept.rows().clone();
     let said = kept.said();
+    let looked = kept.looked().clone();
     let made = kept.made();
     assert!(Rc::ptr_eq(&rows, kept.rows()), "after {what}");
     assert_eq!(kept.said(), said, "after {what}");
+    assert!(Rc::ptr_eq(&looked, kept.looked()), "after {what}");
     assert_eq!(kept.made(), made, "after {what}");
 
     let all: Vec<usize> = rows.all.iter().map(|row| row.part).collect();
@@ -822,12 +833,14 @@ fn assert_kept(kept: &KeptParts, what: &str) {
     assert_eq!(on, listed, "after {what}");
     assert_eq!(rows.is_found, kept.found().is_some(), "after {what}");
     assert_eq!(said, Parts::said(kept), "after {what}");
+    assert_eq!(looked.pieces, Parts::looked(kept), "after {what}");
+    assert_eq!(looked.targets, kept.look_targets(), "after {what}");
 }
 
 #[test]
 fn what_is_kept_of_the_parts_follows_each_change() {
     type Change = (&'static str, fn(&mut KeptParts));
-    let changes: [Change; 16] = [
+    let changes: [Change; 17] = [
         ("a model", |parts| parts.show(street(2), false)),
         ("a choice", |parts| parts.choose(4, How::Alone)),
         ("a fold", |parts| parts.fold(1, false)),
@@ -850,6 +863,10 @@ fn what_is_kept_of_the_parts_follows_each_change() {
         }),
         ("the model read again", |parts| parts.show(street(3), true)),
         ("several", |parts| parts.choose_all(&[1, 3])),
+        ("one material", |parts| {
+            let key = parts.worn().pop().map(|material| material.key);
+            parts.narrow(key);
+        }),
         ("nothing chosen", |parts| parts.clear()),
         ("another model", |parts| parts.show(tree(&STOOL), false)),
     ];

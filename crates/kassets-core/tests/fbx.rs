@@ -355,7 +355,7 @@ fn triangles_by_material(model: &Model, mesh: &Mesh) -> BTreeMap<String, usize> 
 fn picture(model: &Model, map: &Option<Map>) -> Option<(String, Vec<u8>)> {
     let texture = &model.textures[map.as_ref()?.texture];
     let bytes = match &texture.source {
-        TextureSource::Embedded(bytes) => bytes.clone(),
+        TextureSource::Embedded(bytes) => bytes.to_vec(),
         TextureSource::File(path) => fs::read(path).unwrap(),
         TextureSource::Missing(name) => panic!("{name} is missing"),
     };
@@ -1006,7 +1006,7 @@ fn a_texture_inside_the_model_is_read() {
     );
     fbx.object("Video", 5, "wood", "Clip", &body).link(5, 4);
     let model = fbx.model_of();
-    let wanted = TextureSource::Embedded(b"\x89PNG not really".to_vec());
+    let wanted = TextureSource::Embedded(b"\x89PNG not really".to_vec().into());
     assert_eq!(model.textures[0].source, wanted);
 }
 

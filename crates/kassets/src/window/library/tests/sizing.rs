@@ -3,6 +3,7 @@
 
 use kassets_core::project::FILE;
 
+use super::by_hand::of_view;
 use super::line::kept;
 use super::*;
 
@@ -152,6 +153,31 @@ fn the_length_typed_is_the_one_of_the_model(cx: &mut TestAppContext) {
     // The keys are those of the view again.
     bench.press("s");
     assert!(bench.numbers().is_empty());
+}
+
+#[gpui_kit::test]
+fn the_size_is_said_where_its_card_is_before_the_judgement(cx: &mut TestAppContext) {
+    let line = |factor: &str| format!("[scale]\n\"stool.gltf\" = {factor}\n");
+    let (mut bench, folder) = stool("stool.gltf", Some(&line("0.01")), cx);
+    bench.wait("what is judged", |bench| {
+        of_view(bench, |view| {
+            view.shown().is_some_and(|it| !it.waits_for_facts())
+        })
+    });
+    bench.settle();
+    assert!(bench.sees("size-strange"));
+    let known = of_view(&bench, ModelView::to_know);
+    bench.holds_judgement(true);
+    bench.project_says(&folder, &line("1"));
+    bench.settle();
+    assert!(!bench.sees("size-strange"));
+    assert_eq!(of_view(&bench, ModelView::to_know), known - 1);
+
+    // Both come back together too.
+    bench.project_says(&folder, &line("0.005"));
+    bench.settle();
+    assert!(bench.sees("size-strange"));
+    assert_eq!(of_view(&bench, ModelView::to_know), known);
 }
 
 #[gpui_kit::test]

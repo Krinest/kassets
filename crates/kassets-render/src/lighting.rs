@@ -117,6 +117,9 @@ pub(crate) struct Lighting {
     rays: wgpu::Buffer,
     rays_group: wgpu::BindGroup,
     lights: wgpu::Buffer,
+    /// The middle and half of the side of each map of what comes from around, as it was drawn: what
+    /// `lights` says of them. A light that is given up half way leaves maps of several balls.
+    around: RefCell<[[f32; 4]; AROUND]>,
     pub lights_group: wgpu::BindGroup,
     hidden: wgpu::TextureView,
     hidden_group: wgpu::BindGroup,
@@ -243,6 +246,7 @@ struct LightsValues {
     main: [[f32; 4]; 3],
     main_rays: [u32; 4],
     rays: [RayValues; MOST_RAYS],
+    around: [[f32; 4]; AROUND],
 }
 
 impl RayValues {
@@ -342,6 +346,7 @@ impl Lighting {
             rays,
             rays_group,
             lights,
+            around: RefCell::new([[0.0; 4]; AROUND]),
             lights_group,
             hidden,
             hidden_group,
@@ -763,6 +768,7 @@ impl Scene {
         for (map, ray) in main.rays(state.around) {
             lights.rays[map] = RayValues::of(&ray);
         }
+        lights.around = *lighting.around.borrow();
         common
             .queue
             .write_buffer(&lighting.lights, 0, bytes_of(&lights));
@@ -863,12 +869,18 @@ impl Scene {
         if making.over.is_some() && making.started() == 0 {
             lighting.copy_still(&mut encoder, &making.main.maps);
         }
+        let mut has_other_balls = false;
         for _ in 0..MAPS_AT_ONCE {
             if left == 0 || draws == 0 || making.is_drawn() {
                 break;
             }
             let map = making.maps[making.map];
             let is_new = (making.caster, making.triangle) == (0, 0);
+            if is_new && map < AROUND {
+                let (ball, _) = making.seen;
+                let was = std::mem::replace(&mut lighting.around.borrow_mut()[map], ball);
+                has_other_balls |= was != ball;
+            }
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("depth map"),
                 depth_stencil_attachment: Some(depth(
@@ -922,6 +934,14 @@ impl Scene {
                 making.map += 1;
                 making.caster = 0;
             }
+        }
+        if has_other_balls {
+            // The light that is seen may read these maps before the one they are drawn for is shown.
+            let place = offset_of!(LightsValues, around) as u64;
+            let around = lighting.around.borrow();
+            common
+                .queue
+                .write_buffer(&lighting.lights, place, bytes_of(&*around));
         }
         let drawn = [most[0] - left, most[1] - draws];
         #[cfg(test)]

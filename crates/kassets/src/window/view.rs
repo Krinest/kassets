@@ -13,6 +13,7 @@ mod keeping;
 mod kept;
 mod knowing;
 mod limiting;
+mod look_kept;
 mod looking;
 mod losing;
 mod luau;
@@ -90,6 +91,7 @@ use knowing::Knowing;
 pub use knowing::Sought;
 use limiting::Limiting;
 pub use limiting::{Goes, NoLimits, OnLimits, Set, Would};
+use look_kept::KeptLook;
 use looking::Looking;
 pub use looking::{AboutLook, Onto, Seen};
 use losing::Losing;
@@ -233,6 +235,7 @@ pub struct ModelView {
     breaking: Breaking,
     scripting: Scripting,
     changing: Changing,
+    look_kept: KeptLook,
     stacking: Stacking,
     giving: Giving,
     texturing: Texturing,
@@ -359,6 +362,7 @@ impl ModelView {
             breaking: Breaking::default(),
             scripting: Scripting::default(),
             changing: Changing::new(cx),
+            look_kept: KeptLook::default(),
             stacking: Stacking::new(cx),
             giving: Giving::default(),
             texturing: Texturing::new(window, cx),
@@ -668,6 +672,8 @@ impl ModelView {
         // After it: what is alone keeps the camera that stepped back for the pieces.
         self.pieces_leave(false, cx);
         self.parts = KeptParts::default();
+        // It would hold the looks of a model that is not there.
+        self.look_kept = KeptLook::default();
         self.stacking.leave();
         self.by_hand.leave();
         self.giving.leave();

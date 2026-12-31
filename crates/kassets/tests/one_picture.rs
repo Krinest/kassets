@@ -520,7 +520,7 @@ fn worn(model: &Model, material: &Material) -> Vec<Option<Worn>> {
     let worn = maps.into_iter().map(|map| {
         let map = map.as_ref()?;
         let bytes = match &model.textures[map.texture].source {
-            TextureSource::Embedded(bytes) => bytes.clone(),
+            TextureSource::Embedded(bytes) => bytes.to_vec(),
             TextureSource::File(path) => fs::read(path).unwrap(),
             TextureSource::Missing(name) => panic!("{name} is missing"),
         };
@@ -657,7 +657,7 @@ fn an_fbx_of_one_picture_is_read_as_its_glb() {
         .textures
         .iter()
         .map(|texture| match &texture.source {
-            TextureSource::Embedded(bytes) => bytes.clone(),
+            TextureSource::Embedded(bytes) => bytes.to_vec(),
             other => panic!("{other:?}"),
         })
         .collect();

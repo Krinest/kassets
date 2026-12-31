@@ -333,14 +333,15 @@ impl Assembly<'_> {
             }
             *drawn = scene.asked.take();
             let [draws, triangles] = *drawn;
-            let (calls, choosing) = calls(&common, &scene, request);
+            let (calls, [choosing, boxes]) = calls(&common, &scene, request);
             say(
                 out,
                 format!(
                     "  {what}, its light kept: {}; {draws} draws of {triangles} triangles, {calls}, of \
-                     which choosing and sorting alone {}",
+                     which choosing and sorting alone {}, and the box of each piece against the view {}",
                     Taken::median(&moving),
-                    ms(choosing)
+                    ms(choosing),
+                    ms(boxes)
                 ),
             );
             if let Some(slowest) = moving.iter().max_by_key(|taken| taken.until_done) {
@@ -653,14 +654,18 @@ impl Recorder {
 }
 
 /// What a picture of this request asks of the card, and the time that choosing and sorting its pieces
-/// take alone.
-fn calls(common: &Common, scene: &Scene, request: &Request) -> (Calls, Duration) {
+/// take alone, then what looking at the box of each piece takes of it.
+fn calls(common: &Common, scene: &Scene, request: &Request) -> (Calls, [Duration; 2]) {
     let view = &view_projection(request, scene, None);
     let sorted = || scene.clear_in_sight(view, request.camera.axes()[2]);
     let start = Instant::now();
     let (runs, _) = black_box(scene.at_once(view));
     black_box(sorted());
     let choosing = start.elapsed();
+    let start = Instant::now();
+    let in_sight = scene.pieces_shown();
+    black_box(in_sight.filter(|it| scene.is_in_sight(it, view)).count());
+    let boxes = start.elapsed();
     let runs_of = |kind: LookKind| {
         let runs = runs.iter();
         runs.filter(move |run| scene.materials[run.piece.material].kind == kind)
@@ -697,7 +702,7 @@ fn calls(common: &Common, scene: &Scene, request: &Request) -> (Calls, Duration)
     (recorder.pipeline, recorder.groups) = Default::default();
     recorder.pipeline(&pipelines.tone);
     set(&mut recorder.calls.groups, &mut recorder.groups[0], 1);
-    (recorder.calls, choosing)
+    (recorder.calls, [choosing, boxes])
 }
 
 fn ms(time: Duration) -> String {

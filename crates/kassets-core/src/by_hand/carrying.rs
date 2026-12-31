@@ -146,6 +146,8 @@ struct Rider {
     held: Held,
     /// Where the script puts it. None for one that a hand put down.
     was: Option<[f64; 3]>,
+    /// The keys of what holds it up and goes too. Empty for one that is chosen.
+    on: Vec<String>,
 }
 
 impl Held {
@@ -178,6 +180,7 @@ impl Rider {
             key,
             held,
             was: (!before.is_added).then(|| to_millimetre(before.place.at())),
+            on: Vec::new(),
         })
     }
 }
@@ -185,7 +188,7 @@ impl Rider {
 impl Load {
     /// Finds what stands on what is taken, on what stands on it, and so on. `placer` is of the model of the
     /// trees, and `worlds` are where all is with `pieces`. None for what is no piece that a hand can move.
-    /// Nothing else goes with it when the model takes too long, and [it is said](Self::is_cut).
+    /// Only what is taken goes when the model takes too long, and [it is said](Self::is_cut).
     pub fn new<'a>(
         trees: &Trees,
         placer: &Placer,
@@ -227,21 +230,25 @@ impl Load {
             known: HashMap::new(),
             work: Work::of(looks),
         };
-        let riding = contacts.riding(&chosen, *ground);
-        let mut is_cut = riding.is_err();
-        let riding = riding.unwrap_or_default();
-        // One alone stands on nothing that goes with it.
-        let mut foot = None;
-        if !others.is_empty() {
-            let all: Vec<usize> = chosen.iter().chain(&riding).copied().collect();
-            let lowest = contacts.lowest_under(piece, &all);
-            is_cut |= lowest.is_err();
-            foot = lowest.unwrap_or_default();
-        }
-        let riders = riding.into_iter();
-        let riders = riders
-            .filter_map(|part| Rider::of(placer, pieces, trees.model().part_path(part)))
-            .collect();
+        let found = contacts.riding(&chosen, *ground).and_then(|riding| {
+            // One alone stands on nothing that goes with it.
+            if others.is_empty() {
+                return Ok((riding, None));
+            }
+            let riding_parts = riding.iter().map(|(part, _)| part);
+            let all: Vec<usize> = chosen.iter().chain(riding_parts).copied().collect();
+            let foot = contacts.lowest_under(piece, &all)?;
+            Ok((riding, foot))
+        });
+        let is_cut = found.is_err();
+        let (riding, foot) = found.unwrap_or_default();
+        let path = |part: usize| trees.model().part_path(part);
+        let riders = riding.into_iter().filter_map(|(part, on)| {
+            let rider = Rider::of(placer, pieces, path(part))?;
+            let on = on.into_iter().map(path).collect();
+            Some(Rider { on, ..rider })
+        });
+        let riders = riders.collect();
         let around = things.iter().filter(|it| chosen.contains(&it.part));
         let around = around.map(|it| it.bounds);
         Some(Self {
@@ -272,6 +279,13 @@ impl Load {
     /// The keys of what stands on what was taken, in the order of the model.
     pub fn keys(&self) -> impl Iterator<Item = &str> {
         self.riders.iter().map(|it| it.key.as_str())
+    }
+
+    /// The keys of what holds up a thing that stands on what is taken, and goes too: none for one that is
+    /// chosen.
+    pub fn under(&self, key: &str) -> &[String] {
+        let rider = self.riders.iter().find(|it| it.key == key);
+        rider.map(|it| it.on.as_slice()).unwrap_or_default()
     }
 
     /// The parts of all that goes with the piece.
@@ -407,8 +421,9 @@ struct Contacts<'a> {
 }
 
 impl Contacts<'_> {
-    /// The parts of the pieces that go with those that are chosen, in order.
-    fn riding(&mut self, chosen: &[usize], ground: f64) -> Result<Vec<usize>, Cut> {
+    /// The parts of the pieces that go with those that are chosen, in order, each with the parts of what holds it
+    /// up and goes too.
+    fn riding(&mut self, chosen: &[usize], ground: f64) -> Result<Vec<(usize, Vec<usize>)>, Cut> {
         let count = self.things.len();
         let is_chosen = |thing: &usize| chosen.contains(&self.things[*thing].part);
         let mut found: Vec<usize> = (0..count).filter(is_chosen).collect();
@@ -458,8 +473,13 @@ impl Contacts<'_> {
             goes[on] = false;
         }
         let riding = found[first..].iter().filter(|on| goes[**on]);
-        let mut riding: Vec<usize> = riding.map(|on| self.things[*on].part).collect();
-        riding.sort_unstable();
+        let riding = riding.map(|&on| {
+            let under = held_by[on].iter().filter(|it| goes[**it]);
+            let under = under.map(|it| self.things[*it].part).collect();
+            (self.things[on].part, under)
+        });
+        let mut riding: Vec<(usize, Vec<usize>)> = riding.collect();
+        riding.sort_unstable_by_key(|(part, _)| *part);
         Ok(riding)
     }
 
@@ -485,45 +505,47 @@ impl Contacts<'_> {
     }
 
     fn stands(&mut self, on: usize, under: usize) -> Result<bool, Cut> {
+        let (one, other) = (&self.things[on], &self.things[under]);
+        // Nearly all the pairs of a large group are far apart: they are neither counted nor kept.
+        if !is_near(one.bounds, other.bounds) {
+            return Ok(false);
+        }
         if let Some(known) = self.known.get(&[on, under]) {
             return Ok(*known);
         }
         self.work.look()?;
-        let (one, other) = (&self.things[on], &self.things[under]);
         let mut stands = false;
-        if is_near(one.bounds, other.bounds) {
-            // What is flat has no face for each side.
-            let is_flat = [one, other].map(Thing::is_flat);
-            // Of two flat ones, each is as near to the other: the higher one stands.
-            let [low, high] = other.bounds.map(|it| it.y);
-            let least = match is_flat[1] {
-                true => (low + high) / 2.0 - SAME,
-                false => f64::NEG_INFINITY,
-            };
-            let drawn_in = drawn_in(one.bounds);
-            'pairs: for part in &one.shown {
-                let part = (part.mesh, drawn_in * part.world);
-                for holder in &other.shown {
-                    let holder = (holder.mesh, holder.world);
-                    if touch(self.trees, [part, holder], (is_flat, least), &mut self.work)? {
-                        stands = true;
-                        break 'pairs;
-                    }
+        // What is flat has no face for each side.
+        let is_flat = [one, other].map(Thing::is_flat);
+        // Of two flat ones, each is as near to the other: the higher one stands.
+        let [low, high] = other.bounds.map(|it| it.y);
+        let least = match is_flat[1] {
+            true => (low + high) / 2.0 - SAME,
+            false => f64::NEG_INFINITY,
+        };
+        let drawn_in = drawn_in(one.bounds);
+        'pairs: for part in &one.shown {
+            let part = (part.mesh, drawn_in * part.world);
+            for holder in &other.shown {
+                let holder = (holder.mesh, holder.world);
+                if touch(self.trees, [part, holder], (is_flat, least), &mut self.work)? {
+                    stands = true;
+                    break 'pairs;
                 }
             }
-            let [low, high] = one.bounds;
-            let foot = ((low + high) / 2.0).with_y(low.y);
-            let [low, high] = other.bounds;
-            if !stands && low.cmple(foot).all() && high.cmpge(foot).all() {
-                for holder in &other.shown {
-                    if self.trees.is_inside(holder, foot, &mut self.work)? {
-                        stands = true;
-                        break;
-                    }
-                }
-            }
-            self.known.insert([on, under], stands);
         }
+        let [low, high] = one.bounds;
+        let foot = ((low + high) / 2.0).with_y(low.y);
+        let [low, high] = other.bounds;
+        if !stands && low.cmple(foot).all() && high.cmpge(foot).all() {
+            for holder in &other.shown {
+                if self.trees.is_inside(holder, foot, &mut self.work)? {
+                    stands = true;
+                    break;
+                }
+            }
+        }
+        self.known.insert([on, under], stands);
         Ok(stands)
     }
 }

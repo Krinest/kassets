@@ -597,7 +597,8 @@ fn a_texture_inside_the_model_is_kept_as_it_is() {
     ] {
         let reading = bench.read_texture(uri);
         let source = &reading.model.textures[0].source;
-        assert_eq!(*source, TextureSource::Embedded(b"wood".to_vec()), "{uri}");
+        let wanted = TextureSource::Embedded(b"wood".to_vec().into());
+        assert_eq!(*source, wanted, "{uri}");
     }
     let reading = bench.read_texture("data:image/png;base64,???");
     assert_eq!(kinds(&reading), [FindingKind::Damaged]);

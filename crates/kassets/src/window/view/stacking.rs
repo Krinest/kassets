@@ -141,12 +141,11 @@ impl ModelView {
     /// any more.
     pub(super) fn hold_stack(&mut self, cx: &mut Context<Self>) -> bool {
         self.stack_of_another();
-        let pieces = self.parts.looked();
-        if pieces.is_empty() {
+        if self.parts.looked().pieces.is_empty() {
             return false;
         }
         let stacking = &mut self.stacking;
-        let stack = self.trials.stack(&stacking.of, &pieces);
+        let stack = self.look_kept.stack(&self.parts, &self.trials).clone();
         let is_there = |id: &LayerId| stack.rows.iter().any(|row| row.id == *id);
         let is_lost = stacking.on.is_some_and(|id| !is_there(&id));
         stacking.on = stacking.on.filter(is_there);
@@ -163,10 +162,10 @@ impl ModelView {
 
     /// Something else may be chosen: a layer is one of what it was chosen on.
     pub(super) fn stack_of_another(&mut self) {
-        let targets = self.parts.look_targets();
-        if self.stacking.of != targets {
+        let targets = &self.parts.looked().targets;
+        if self.stacking.of != *targets {
             self.stacking.leave();
-            self.stacking.of = targets;
+            self.stacking.of.clone_from(targets);
             self.stacking.lines = Listing::default().at_rest();
         }
     }
@@ -199,8 +198,8 @@ impl ModelView {
             return;
         }
         self.stack_of_another();
-        let (targets, pieces) = (self.parts.look_targets(), self.parts.looked());
-        let Some(id) = self.trials.add_layer(&targets, &pieces) else {
+        let looked = self.parts.looked();
+        let Some(id) = self.trials.add_layer(&looked.targets, &looked.pieces) else {
             return;
         };
         self.choose_layer(Some(id), cx);

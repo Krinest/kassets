@@ -249,9 +249,10 @@ the byte.
   from a few for a very large model; then the exact one once it is let go. When even these few are too much for one
   image, what does not move is drawn once for them, over the first images of the movement, and kept: each image then
   copies it and draws only what moves, so the main shadow is the one of the place that is seen. The softer shadow of
-  what comes from around waits for the end, as before. It is drawn again when the light turns, when a piece that does
-  not move is hidden, shown or has other holes, or when other pieces move. A light that takes several images is drawn
-  once more where the pieces stop.
+  what comes from around waits for the end, as before: each of its maps is read from the ball it was drawn from, so
+  it stays in its place when the ball changes. What does not move is drawn again when the light turns, when a piece
+  that does not move is hidden, shown or has other holes, or when other pieces move. A light that takes several images
+  is drawn once more where the pieces stop.
 - **What waits for the hand to rest**: the masks of the layers on the edges and in the hollows, which are looked for
   again for the moment where it stops, and are those of the model again at rest; how far the pieces are from each
   other, which the window measures on the model. The patches of a layer keep the size of the model at rest.

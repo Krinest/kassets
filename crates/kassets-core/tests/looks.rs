@@ -65,9 +65,9 @@ fn square(material: usize) -> Surface {
 
 /// A model of one object, which has a part for each material.
 fn model(object: &str, materials: Vec<Material>, pictures: Vec<Vec<u8>>) -> Model {
-    let texture = |bytes| Texture {
+    let texture = |bytes: Vec<u8>| Texture {
         name: "picture".to_owned(),
-        source: TextureSource::Embedded(bytes),
+        source: TextureSource::Embedded(bytes.into()),
         found: None,
     };
     Model {
@@ -553,7 +553,7 @@ fn the_texture_inside_a_model_goes_with_its_look() {
     let texture = &seen.model.textures[shade.base_color_map.as_ref().unwrap().texture];
     let bytes = match &texture.source {
         TextureSource::File(path) => fs::read(path).unwrap(),
-        TextureSource::Embedded(bytes) => bytes.clone(),
+        TextureSource::Embedded(bytes) => bytes.to_vec(),
         TextureSource::Missing(name) => panic!("{name} is missing"),
     };
     assert_eq!(

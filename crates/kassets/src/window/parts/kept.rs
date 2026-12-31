@@ -6,19 +6,35 @@ use std::collections::HashSet;
 use std::ops::{Deref, DerefMut};
 use std::rc::Rc;
 
+use kassets_core::changes::Target;
+use kassets_render::PieceKey;
+
 use super::{Parts, Said};
 
-/// [`Parts`], with the rows of the list and what is said of what is chosen. Both follow from the parts
-/// alone, which nothing changes but through [`DerefMut`]: that is where they are forgotten, whatever is
-/// done there.
+/// [`Parts`], with the rows of the list, what is said of what is chosen and what the look is of. All follow
+/// from the parts alone, which nothing changes but through [`DerefMut`]: that is where they are forgotten,
+/// whatever is done there.
 #[derive(Default)]
 pub struct KeptParts {
     parts: Parts,
     rows: OnceCell<Rc<Rows>>,
     said: OnceCell<Option<Said>>,
-    /// How many times each of the two was found.
+    looked: OnceCell<Rc<Looked>>,
+    /// How many times each of the three was found.
     #[cfg(test)]
-    made: std::cell::Cell<[usize; 2]>,
+    made: std::cell::Cell<[usize; 3]>,
+}
+
+/// What the look is of.
+pub struct Looked {
+    /// See [`Parts::looked`].
+    pub pieces: Vec<PieceKey>,
+    /// See [`Parts::look_targets`].
+    pub targets: Vec<Target>,
+    /// How many parts these pieces are of.
+    pub parts: usize,
+    /// See [`Parts::reached_everywhere`].
+    pub everywhere: usize,
 }
 
 /// The list, as it is drawn: what is out of sight is in it, and is not laid out.
@@ -80,6 +96,22 @@ impl KeptParts {
         said.clone()
     }
 
+    /// See [`Looked`].
+    pub fn looked(&self) -> &Rc<Looked> {
+        self.looked.get_or_init(|| {
+            #[cfg(test)]
+            self.count(2);
+            let pieces = self.parts.looked();
+            let parts: HashSet<usize> = pieces.iter().map(|piece| piece.part).collect();
+            Rc::new(Looked {
+                parts: parts.len(),
+                pieces,
+                targets: self.parts.look_targets(),
+                everywhere: self.parts.reached_everywhere(),
+            })
+        })
+    }
+
     #[cfg(test)]
     fn count(&self, which: usize) {
         let mut made = self.made.get();
@@ -87,9 +119,9 @@ impl KeptParts {
         self.made.set(made);
     }
 
-    /// How many times the rows were found, and what is said of what is chosen.
+    /// How many times the rows were found, what is said of what is chosen, and what the look is of.
     #[cfg(test)]
-    pub fn made(&self) -> [usize; 2] {
+    pub fn made(&self) -> [usize; 3] {
         self.made.get()
     }
 }
@@ -106,6 +138,7 @@ impl DerefMut for KeptParts {
     fn deref_mut(&mut self) -> &mut Parts {
         self.rows.take();
         self.said.take();
+        self.looked.take();
         &mut self.parts
     }
 }

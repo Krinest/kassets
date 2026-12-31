@@ -432,3 +432,56 @@ fn several_turn_around_the_middle_of_their_box() {
     // One alone turns around its pivot.
     assert_eq!(load_of(&yard, "yard/left", &[]).turned(90.0), [0.0; 3]);
 }
+
+#[test]
+fn a_look_that_is_cut_leaves_all_that_stands_on_them() {
+    let yard = bridge();
+    let trees = Trees::new(Arc::new(yard.model.clone()));
+    let (placer, worlds) = (yard.placer(), as_made(&trees));
+    let taken = Taken {
+        key: "yard/left",
+        others: &["yard/right".to_owned()],
+    };
+    // Wherever it ends, as after the riders are known and before what is under the piece is.
+    for looks in 0..LOOKS {
+        let said: (&[Piece], &Worlds) = (&[], &worlds);
+        let load = Load::within(looks, &trees, &placer, said, taken).expect("a piece");
+        let keys: Vec<&str> = load.keys().collect();
+        if !load.is_cut() {
+            assert_eq!(keys, ["yard/plank"]);
+            assert!(looks > 0);
+            return;
+        }
+        assert!(keys.is_empty(), "{keys:?}, after {looks} looks");
+        let all = load.follow([0.0, 0.0, 1.0], 0.0);
+        assert!(all.len() == 1 && all[0].0 == "yard/right", "{all:?}");
+    }
+    panic!("it never ends");
+}
+
+#[test]
+fn only_what_is_near_counts_as_looked_at() {
+    // 200 crates with one on each, among 10,000 things.
+    let mut yard = yard();
+    let mut others = Vec::new();
+    for rank in 0..9_800_i32 {
+        let (x, z) = (f64::from(rank % 100) * 2.0, f64::from(rank / 100) * 2.0);
+        put(&mut yard, &format!("crate_{rank}"), [x, 0.0, z]);
+        if rank < 200 {
+            put(&mut yard, &format!("on_{rank}"), [x, 1.0, z]);
+            others.push(format!("yard/crate_{rank}"));
+        }
+    }
+    let key = others.remove(0);
+    let trees = Trees::new(Arc::new(yard.model.clone()));
+    let (placer, worlds) = (yard.placer(), as_made(&trees));
+    let taken = Taken {
+        key: &key,
+        others: &others,
+    };
+    // Each of the pairs would be 6 millions.
+    let said: (&[Piece], &Worlds) = (&[], &worlds);
+    let load = Load::within(LOOKS / 10, &trees, &placer, said, taken).expect("a piece");
+    assert!(!load.is_cut());
+    assert_eq!(load.keys().count(), 200);
+}

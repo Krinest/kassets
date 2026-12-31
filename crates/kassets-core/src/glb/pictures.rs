@@ -180,7 +180,7 @@ impl<'a> Images<'a> {
             return Err(WriteError::Model(what));
         };
         let bytes = match &found.source {
-            TextureSource::Embedded(bytes) => Some(bytes.clone()),
+            TextureSource::Embedded(bytes) => Some(bytes.to_vec()),
             TextureSource::File(path) => {
                 Some(fs::read(path).map_err(|error| WriteError::Io(path.clone(), error))?)
             }

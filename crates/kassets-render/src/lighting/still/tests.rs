@@ -8,15 +8,15 @@ use std::time::Duration;
 use kassets_core::by_hand::standing::{Put, Puts};
 use kassets_core::changes::{Changes, Look, Places, Said, Settings, Target, TextureFile, Worn};
 use kassets_core::glam::{Mat4, Vec3};
-use kassets_core::motions::Noted;
+use kassets_core::motions::{Noted, Track};
 use kassets_core::trust::Runnable;
 use kassets_core::{Folder, Limits, Role};
 use kassets_script::motions::note;
 use kassets_script::{Asked, Made, Stop};
 use tempfile::TempDir;
 
-use super::super::tests::followed;
-use super::super::{DRAWS_AN_IMAGE, FEWEST, TRIANGLES_AN_IMAGE, few, kept, memory};
+use super::super::tests::{difference, followed};
+use super::super::{AROUND, DRAWS_AN_IMAGE, FEWEST, TRIANGLES_AN_IMAGE, few, kept, memory};
 use super::*;
 use crate::{
     COLOR_FORMAT, Camera, Driver, Gpu, Picture, Prepared, Renderer, Request, View, Wardrobe,
@@ -175,6 +175,28 @@ impl Yard {
             moved: vec![put],
             gone: Vec::new(),
         }
+    }
+
+    /// A movement of a second that takes the crate of this name so far from its place.
+    fn slides(&self, name: &str, by: Vec3) -> Arc<Noted> {
+        let parts = &self.looking.made.reading.model.parts;
+        let part = parts.iter().position(|part| part.name == name).unwrap();
+        let (scale, turn, from) = self.scene.tree.locals[part].to_scale_rotation_translation();
+        Arc::new(Noted {
+            times: vec![0.0, 1.0],
+            values: vec![0.0, 1.0],
+            tracks: vec![Track {
+                part,
+                translations: vec![from, from + by],
+                rotations: vec![turn, turn],
+                scales: vec![scale],
+            }],
+        })
+    }
+
+    /// The ball that each map of what comes from around was drawn from.
+    fn balls(&self) -> [[f32; 4]; AROUND] {
+        *self.scene.lighting.around.borrow()
     }
 
     /// The first of the maps of the light that is seen: it is another one each time a light is shown.
@@ -538,4 +560,96 @@ fn what_is_kept_is_counted_on_the_card() {
     assert_eq!(kept_of(1_000, DRAWS_AN_IMAGE / FEWEST + 1), FEWEST);
     // Eight maps of 512 x 512, of two bytes a pixel.
     assert_eq!(memory(512, 8, 8) - memory(512, 8, 0), 4 << 20);
+}
+
+/// Moves the yard, which has to change the ball around it, and checks that what comes from around is seen
+/// where it was drawn. Gives a scene that shows the same, whose maps are all of the ball of now, and the
+/// most that a picture may differ from its own.
+fn stays_in_its_place(yard: &mut Yard, moves: impl Fn(&mut Scene)) -> (Scene, f64) {
+    let at_rest = yard.scene.half_map();
+    moves(&mut yard.scene);
+    let now = yard.scene.half_map();
+    assert!(now[3] > at_rest[3] * 1.2, "the ball is the same");
+    let (seen, ..) = yard.settled();
+    assert!(yard.balls().iter().all(|ball| *ball == at_rest));
+
+    // What comes from around is of the yard at rest there too.
+    let mut there = yard.renderer.upload(&yard.prepared).unwrap();
+    (there.center, there.radius) = (yard.scene.center, yard.scene.radius);
+    yard.renderer.picture(&there, &yard.request).unwrap();
+    moves(&mut there);
+    let truth = yard.truth(&mut there);
+    // As it was when all the maps were read with one ball.
+    let mut shifted = yard.fresh();
+    moves(&mut shifted);
+    shifted.lighting.around.borrow_mut().fill(now);
+    let shifted = yard.truth(&mut shifted);
+
+    // The pixels of the two sets of maps are not the same.
+    let most = difference(&shifted, &truth).1 / 4.0;
+    let (_, mean, _) = difference(&seen, &truth);
+    assert!(mean < most, "{mean} on the average, and {most} at most");
+    (there, most)
+}
+
+#[test]
+fn the_light_from_around_stays_in_its_place_while_a_part_moves() {
+    let mut yard = Yard::new(four_images);
+    let noted = yard.slides("crate_9", Vec3::new(7.0, 0.0, 0.0));
+    stays_in_its_place(&mut yard, |scene| scene.pose(&noted, 0.25));
+}
+
+#[test]
+fn the_light_from_around_stays_in_its_place_under_a_hand() {
+    let mut yard = Yard::new(four_images);
+    let puts = yard.puts("crate_9", Vec3::new(7.0, 0.0, 0.0));
+    let (mut there, most) = stays_in_its_place(&mut yard, |scene| scene.place(&puts));
+
+    // The hand lets go: the maps come back one after the other, from the ball of now, beside those of before.
+    let at_rest = yard.balls()[0];
+    let now = yard.scene.half_map();
+    yard.scene.hold(false);
+    there.hold(false);
+    for _ in 0..30 {
+        yard.image();
+        followed(&mut yard.renderer, &there, &yard.request);
+    }
+    let (seen, _) = yard.image();
+    let (truth, _) = followed(&mut yard.renderer, &there, &yard.request);
+    let balls = yard.balls();
+    assert!(balls.contains(&now) && balls.contains(&at_rest));
+    let (_, mean, _) = difference(&seen, &truth);
+    assert!(mean < most, "{mean} on the average, and {most} at most");
+
+    // It takes the crate again before they are all there: they stay as they are.
+    yard.scene.hold(true);
+    let puts = yard.puts("crate_9", Vec3::new(9.0, 0.0, 0.0));
+    yard.scene.place(&puts);
+    yard.settled();
+    assert!(yard.scene.half_map() != now && yard.balls() == balls);
+}
+
+#[test]
+fn a_model_at_rest_is_drawn_as_before() {
+    let mut yard = Yard::new(four_images);
+    let exact = yard.renderer.picture(&yard.scene, &yard.request).unwrap();
+    let at_rest = yard.scene.half_map();
+    let is_of_one_ball = |yard: &Yard| yard.balls().iter().all(|ball| *ball == at_rest);
+    assert!(is_of_one_ball(&yard));
+    let puts = yard.puts("crate_9", Vec3::new(7.0, 0.0, 0.0));
+    yard.scene.place(&puts);
+    yard.settled();
+    // Its exact light begins there, and is not ended.
+    yard.scene.hold(false);
+    yard.image();
+    assert!(!is_of_one_ball(&yard));
+    yard.scene.rest();
+    let mut images = 0;
+    while !yard.scene.has_exact_light() {
+        yard.image();
+        images += 1;
+        assert!(images < 200, "the light is never there");
+    }
+    assert!(is_of_one_ball(&yard));
+    assert!(yard.image().0 == exact, "it is not the picture it was");
 }

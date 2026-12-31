@@ -2,7 +2,6 @@
 //! controls in it, and what is hidden.
 
 use std::cell::Cell;
-use std::collections::HashSet;
 use std::rc::Rc;
 use std::slice;
 
@@ -19,8 +18,8 @@ use gpui_kit::{
 use kassets_core::changes::{LayerChange, Length, Mask, Said, Setting, Share, Target, Tint};
 
 use super::ModelView;
+use super::look_kept::Coloured;
 use super::sections::{Drawn, Section};
-use crate::window::parts::Material;
 use crate::window::said::floating;
 use crate::window::trials::{
     Change, LayerValues, Shown, Spread, Values, hundredths, of_hundredths,
@@ -144,13 +143,15 @@ impl ModelView {
             || self.changing.held.is_none();
         if is_seen {
             let on = self.stacking.on();
-            let values = self.trials.values(&self.parts.looked(), on);
+            let (values, wearing) = self.look_kept.values((&self.parts, &self.trials), on);
             self.changing.held = values.map(|values| (values, self.can_hide()));
             let pattern = values.and_then(|values| values.pattern);
             self.changing.pattern = pattern.or(self.changing.pattern);
             let layer = values.and_then(|values| values.layer);
             self.changing.layer = layer.or(self.changing.layer);
-            self.hold_texture();
+            if let Some(wearing) = wearing {
+                self.hold_texture(wearing);
+            }
         } else {
             // The values wait for the look, but the whole model is never hidden.
             let can_hide = self.can_hide();
@@ -158,6 +159,12 @@ impl ModelView {
                 *held = can_hide;
             }
         }
+    }
+
+    /// How many times what the panel says of the look was found.
+    #[cfg(test)]
+    pub fn look_found(&self) -> usize {
+        self.look_kept.found
     }
 
     /// What a control says is on the model at the next image.
@@ -218,8 +225,7 @@ impl ModelView {
 
     /// The whole model is never hidden.
     pub(super) fn can_hide(&self) -> bool {
-        let targets = self.parts.targets();
-        !self.parts.pieces().is_empty() && !targets.contains(&Target::Model)
+        !self.parts.targets().contains(&Target::Model) && !self.parts.pieces().is_empty()
     }
 
     /// Hides what is chosen, or shows it.
@@ -321,14 +327,14 @@ impl ModelView {
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
         let (values, _) = self.changing.held?;
-        let worn = self.parts.worn();
-        let looked = self.parts.looked();
-        let parts = looked.iter().map(|piece| piece.part);
-        let parts = parts.collect::<HashSet<_>>().len();
+        let worn = self.look_kept.materials(&self.parts, &self.trials);
+        let looked = self.parts.looked().clone();
+        let parts = looked.parts;
         let reach = self.parts.reach().map(str::to_owned);
+        let mut materials = worn.iter().map(|(material, _)| material);
         let reached = reach
             .as_ref()
-            .and_then(|key| worn.iter().find(|it| it.key == *key));
+            .and_then(|key| materials.find(|it| it.key == *key));
         let reach_line = self.reach_line(&worn, reach.as_deref(), cx);
         let said = match reached {
             _ if worn.len() < 2 => None,
@@ -344,8 +350,9 @@ impl ModelView {
             )),
         };
         // Those that have it elsewhere are one click away.
-        let elsewhere = self.parts.reached_everywhere();
-        let everywhere = (reached.is_some() && !is_whole && elsewhere > looked.len()).then(|| {
+        let elsewhere = looked.everywhere;
+        let is_elsewhere = elsewhere > looked.pieces.len();
+        let everywhere = (reached.is_some() && !is_whole && is_elsewhere).then(|| {
             Button::quiet(
                 "look-reach-everywhere",
                 format!("All {elsewhere} that have it"),
@@ -407,7 +414,7 @@ impl ModelView {
     /// by the row of the stack, by its colour and its name.
     fn reach_line(
         &mut self,
-        worn: &[Material],
+        worn: &[Coloured],
         reach: Option<&str>,
         cx: &mut Context<Self>,
     ) -> Option<Div> {
@@ -420,24 +427,19 @@ impl ModelView {
             .gap(space::SM)
             .min_h(px(LINE))
             .px(space::SM);
-        // Each with its colour as it is now.
-        let colour = |material: &Material| {
-            let values = self.trials.values(&material.pieces, None);
-            values.map(|values| colour_of(values.tint.value))
-        };
         let mut options = vec![SelectOption::new(
             ALL_MATERIALS,
             format!("All {} materials", worn.len()),
         )];
-        for material in worn {
+        for (material, tint) in worn {
             let option = SelectOption::new(option_key(&material.key), material.name.clone());
-            options.push(match colour(material) {
-                Some(colour) => option.swatch(colour),
+            options.push(match tint {
+                Some(tint) => option.swatch(colour_of(*tint)),
                 None => option,
             });
         }
-        let at = reach.and_then(|key| worn.iter().position(|it| it.key == key));
-        let keys: Vec<String> = worn.iter().map(|it| it.key.clone()).collect();
+        let at = reach.and_then(|key| worn.iter().position(|(it, _)| it.key == key));
+        let keys: Vec<String> = worn.iter().map(|(it, _)| it.key.clone()).collect();
         let view = cx.weak_entity();
         let select = Select::new("look-reach", options, at.map_or(0, |at| at + 1)).on_choose(
             move |at, _, cx| {

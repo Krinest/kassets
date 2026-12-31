@@ -121,13 +121,18 @@ impl ForPanel {
 
 /// The same for the loader, under the name that the list gives to the file.
 pub fn lay_out(ready: &render::Ready, path: &Path) -> render::LaidOut {
-    Arc::new(ForPanel::of(&name_of(path).into(), ready))
+    let laid = ForPanel::of(&name_of(path).into(), ready);
+    render::LaidOut {
+        // The settings are few beside the parts.
+        bytes: (laid.parts.bytes() + laid.opened.bytes()) as u64,
+        what: Arc::new(laid),
+    }
 }
 
 impl Model {
     pub fn of(name: SharedString, file: SharedString, loaded: Loaded) -> Self {
         let laid = loaded.laid_out.clone();
-        let laid = laid.and_then(|laid| laid.downcast::<ForPanel>().ok());
+        let laid = laid.and_then(|laid| laid.what.downcast::<ForPanel>().ok());
         // Under another name, or from a loader that was not told how, it is made here.
         let laid = match laid.filter(|laid| laid.parts.is_called(&name)) {
             Some(laid) => ForPanel::clone(&laid),

@@ -5,6 +5,7 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use std::mem;
 use std::time::{Duration, Instant};
 
+use kassets_core::by_hand::is_word;
 use kassets_core::changes::{Choices, Places};
 use kassets_core::distances;
 use kassets_core::engine::{self, Moves, Moving, plan};
@@ -234,6 +235,110 @@ fn of_hand(
     let moved = placed.moved(own.as_ref(), has_unknown, &[]);
     found.extend(meets::of(model, facts, &put, &moved));
     found
+}
+
+/// What a piece that a hand put meets, by the words that `meant` takes: the paths of what it goes through
+/// or is in the way of, and [`AIR`](kassets_core::by_hand::AIR) when it touches nothing. It is looked for
+/// as `ka validate` does.
+pub struct Meets {
+    /// All of them only when one is refused.
+    pub words: Vec<String>,
+    /// The first of those that are asked for that it does not meet.
+    pub refused: Option<String>,
+    /// Those that are asked for and that it may meet: some of what moves was not looked at.
+    pub not_known: Vec<String>,
+}
+
+/// The looks of one piece at most: each one that finds what it meets frees what comes after it on the way.
+const MOST_LOOKS: usize = 20;
+
+/// Whether the piece of this key meets what is asked, in a model that a script made. One that is not there
+/// meets nothing.
+pub fn met_by(
+    script: &Script,
+    made: &Made,
+    key: &str,
+    asked: &[String],
+    longest: Duration,
+) -> Result<Meets, Failure> {
+    let Some(put) = made
+        .placed
+        .iter()
+        .find(|it| it.key == key && it.at.is_some())
+    else {
+        return Ok(Meets {
+            words: Vec::new(),
+            refused: asked.first().cloned(),
+            not_known: Vec::new(),
+        });
+    };
+    let facts = script.facts(made)?;
+    let (_, movements) = of_motions(script, made);
+    let (model, made_of) = (&made.reading.model, &made.made_of);
+    let has_unknown = movements.len() < made.motions.len();
+    let own = (!movements.is_empty()).then(|| Moves {
+        rest: model.parts.clone(),
+        movements,
+    });
+    let placed = OfPlacedModels::of(script, (model, made_of), longest);
+    let moved = placed.moved(own.as_ref(), has_unknown, &[]);
+    let place = format!("{}:{}", put.file, put.line);
+    // Alone among the pieces: what another one means of it does not hide it, nor is a pair said of the other.
+    let look = |meant: &[String]| {
+        let one = Put {
+            key,
+            place: place.clone(),
+            meant,
+        };
+        meets::of(model, &facts, &[one], &moved)
+    };
+    let mut is_whole = moved.iter().all(|it| it.moves.is_some());
+    let mut is_ended = true;
+    let mut words: Vec<String> = Vec::new();
+    let mut looks = 0;
+    // What is asked for and found needs no other look.
+    while !asked.iter().all(|it| words.contains(it)) {
+        if looks == MOST_LOOKS {
+            is_ended = false;
+            break;
+        }
+        looks += 1;
+        let found = look(&words);
+        let is_cut = |it: &Finding| match it.kind {
+            FindingKind::NotTried => true,
+            // What is meant and changes nothing is about the piece.
+            FindingKind::NotRead => it.object.is_none(),
+            _ => false,
+        };
+        is_whole &= !found.iter().any(is_cut);
+        let before = words.len();
+        for word in found
+            .into_iter()
+            .filter_map(|it| it.meeting.map(|meeting| meeting.word))
+        {
+            if !words.contains(&word) {
+                words.push(word);
+            }
+        }
+        if words.len() == before {
+            break;
+        }
+    }
+    // As `ka validate` would say it once it is written: what cannot be of a movement that was not looked at
+    // is known not to be met.
+    let is_useless = |word: &str| {
+        let is_said = |it: &Finding| it.kind == FindingKind::NotRead && it.object.is_some();
+        !is_word(word) || look(&[word.to_owned()]).iter().any(is_said)
+    };
+    let unknown = asked.iter().filter(|it| !words.contains(it));
+    let unknown: Vec<String> = unknown.cloned().collect();
+    let is_known = is_whole && is_ended;
+    let refused = unknown.iter().find(|it| is_known || is_useless(it));
+    Ok(Meets {
+        refused: refused.cloned(),
+        not_known: if is_whole { Vec::new() } else { unknown },
+        words,
+    })
 }
 
 /// The movements of the models that a script places, each noted from its script alone.

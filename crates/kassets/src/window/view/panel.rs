@@ -506,7 +506,7 @@ impl ModelView {
     /// while the panel shows it.
     fn can_look_here(&self) -> bool {
         let is_seen = self.parts.on().is_some() || self.has_panel();
-        is_seen && !self.parts.looked().is_empty()
+        is_seen && !self.parts.looked().pieces.is_empty()
     }
 
     /// What a key of the look does is seen.

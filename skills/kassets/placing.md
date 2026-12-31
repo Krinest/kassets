@@ -20,6 +20,10 @@ the text. It changes the table of that piece, and leaves what a hand did to the 
 - What stands on the piece, or is sunk in it as a plant in its pot, goes with it, and is said: `--alone` leaves it. So of a
   pile, move only the lowest one.
 - `--turn` counts from what the script says, not from the last turn.
+- Several go as one, with what stands on any of them:
+  `ka place meeting_place.kasset meeting_place/bench_2 meeting_place/bench_3 --turn 30 --try`. The last one named leads:
+  `--at` puts it there and the others keep their distances, `--turn` is its own turn and they all go around their middle.
+  One that cannot be moved stops them all, and each is said. A plank on two crates goes only when both go.
 - `--by 1.5,0,0 --repeat 3` puts down three more, each 1.5 m farther, from pivot to pivot.
 - `ka place --help` has the rest: take one away, put one more down on another, give one back to its script.
 - One more that has settings says them in its table: `settings = { width = 0.90 }`.
@@ -34,8 +38,8 @@ It judges only the pieces that a hand put: what the script itself puts in front 
 
 | What is said | What to do |
 |---|---|
-| It goes through a thing, or is in the way of it | Move it. When it is right, write `meant = ["meeting_place/tub"]` in its table, with the path that is said, to the letter |
-| It touches nothing | Lower it, or `meant = ["air"]` |
+| It goes through a thing, or is in the way of it | Move it. When it is right, run the command that ends the warning: `ka place` on the piece with `--meant` and the path that is said. `--not-meant` takes it back |
+| It touches nothing | Lower it, or `--meant air` |
 | The script moved it since | Look. `--as-script` follows the script, `--at` puts it again |
 | It is not there: this place waits | The script has no piece of that name any more: correct `key`, or take the table away |
 

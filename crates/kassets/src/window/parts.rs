@@ -23,7 +23,7 @@ use kassets_script::{Calls, Line, Lines};
 use super::choice::How;
 use super::settings::title;
 use crate::output::shown;
-pub use kept::{KeptParts, Row};
+pub use kept::{KeptParts, Looked, Row};
 use made_of::Asked;
 pub use made_of::Source;
 
@@ -472,6 +472,31 @@ impl Tree {
         #[cfg(test)]
         let _ = self.found_in.set(std::thread::current().id());
         self
+    }
+
+    /// About how many bytes it takes, with what was found of it.
+    pub fn bytes(&self) -> usize {
+        let names = |target: &Target| match target {
+            Target::Model => 0,
+            Target::Material(name) | Target::Object(name) => name.len(),
+            Target::MaterialOf { object, material } => object.len() + material.len(),
+            Target::Zone { object, zone } => object.len() + zone.len(),
+        };
+        let parts = self.parts.iter().map(|part| {
+            let label = part.label.as_ref().map_or(0, |label| label.len());
+            let texts = part.name.len() + label + names(&part.target);
+            size_of::<Part>() + texts + size_of_val(&*part.rest)
+        });
+        let by_key = self.by_key.get().map_or(0, |rows| {
+            let keys: usize = rows.keys().map(String::len).sum();
+            keys + rows.capacity() * size_of::<(String, usize)>()
+        });
+        let places = self.places.get().map_or(0, |rows| {
+            let names: usize = rows.keys().map(names).sum();
+            names + rows.capacity() * size_of::<(Target, usize)>()
+        });
+        let folded = self.folded.get().map_or(0, HashSet::capacity) * size_of::<usize>();
+        parts.sum::<usize>() + by_key + places + folded
     }
 
     #[cfg(test)]

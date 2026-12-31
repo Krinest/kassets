@@ -36,7 +36,7 @@ fn board(options: &str) -> (TempDir, Folder, Model) {
     let TextureSource::Embedded(bytes) = holed.source else {
         unreachable!("it is made in memory")
     };
-    fs::write(home.path().join("mesh.png"), bytes).unwrap();
+    fs::write(home.path().join("mesh.png"), bytes.as_slice()).unwrap();
     fs::write(home.path().join("board.kasset"), script).unwrap();
     let folder = Folder::open(home.path()).unwrap();
     let script = Runnable::named(&folder, &folder.root().join("board.kasset")).unwrap();

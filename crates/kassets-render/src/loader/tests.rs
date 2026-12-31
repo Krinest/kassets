@@ -496,6 +496,23 @@ fn the_memory_of_the_models_seen_is_bounded() {
 }
 
 #[test]
+fn what_is_laid_out_is_counted_in_the_memory() {
+    // Two of them and a half, of models that hold nothing.
+    let bench = Bench::new(2_500_000);
+    let lay_out = |_: &Ready, _: &Path| LaidOut {
+        what: Arc::new(()),
+        bytes: 1_000_000,
+    };
+    bench.loader.lay_out_with(Arc::new(lay_out));
+    for name in ["a", "b", "c"] {
+        assert!(bench.is_read(name, 0));
+    }
+    assert!(!bench.is_read("c", 0));
+    assert!(!bench.is_read("b", 0));
+    assert!(bench.is_read("a", 0), "all three are kept");
+}
+
+#[test]
 fn a_model_too_large_to_be_kept_is_not_read_again_while_it_is_shown() {
     let bench = Bench::new(0);
     bench.gates.open("huge", End::Give(1_000_000));
@@ -837,6 +854,7 @@ fn a_check_that_fails_is_told_and_ends_no_thread() {
     let judging = Judging {
         judged: OnceLock::new(),
         judge: Box::new(fails),
+        parts: None,
         counted: stool.facts.clone(),
         path: PathBuf::from("stool.gltf"),
     };

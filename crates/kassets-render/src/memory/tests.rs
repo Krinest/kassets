@@ -56,7 +56,7 @@ fn what_is_not_shown_takes_no_memory() {
         TextureSource::Missing("gone.png".to_owned()),
         TextureSource::File(folder.root().join("bad.png")),
         TextureSource::File(folder.root().join("gone.png")),
-        TextureSource::Embedded(b"nothing".to_vec()),
+        TextureSource::Embedded(b"nothing".to_vec().into()),
     ];
     let model = Model {
         materials: (0..sources.len())
