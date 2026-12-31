@@ -144,6 +144,8 @@ impl Library {
         div()
             .flex_none()
             .h(px(HEIGHT))
+            // Messages are over the picture, not over what acts on the model.
+            .child(toast::uncovered("line-uncovered"))
             .flex()
             .items_center()
             .gap(px(12.0))

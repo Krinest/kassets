@@ -12,6 +12,7 @@ use kassets_core::eyes::Sight;
 use kassets_core::references::{Placed, Reference, References, Stood, Taken, Way};
 use kassets_render::Picture;
 
+use super::kept::SEAT;
 use super::*;
 use crate::window::tests::difference;
 use crate::{Cli, Command, render};
@@ -584,6 +585,35 @@ fn the_question_of_a_tab_keeps_a_picture_and_undo_brings_it_back(cx: &mut TestAp
     bench.press("ctrl-w");
     bench.click("leave-danger");
     assert!(!bench.sees("reference-pill"));
+    bench.press("ctrl-z");
+    assert_eq!(bench.label("reference-unsaved"), "Not kept");
+}
+
+#[gpui_kit::test]
+fn a_reference_is_never_thrown_away_with_the_trials(cx: &mut TestAppContext) {
+    let (mut bench, _, file) = chair_with(&[], cx);
+    bench.tries(SEAT, 0.5);
+    let tried = bench.tried();
+    bench.drops(&file);
+    bench.enters();
+    bench.press("ctrl-shift-w");
+    let title = "Close 1 tab, with something tried?";
+    assert_eq!(bench.asked_of_all().as_deref(), Some(title));
+    assert_eq!(bench.label("leave-all-reference-0"), "chair");
+    let said = bench.label("leave-all-reference-0-line");
+    assert_eq!(said, "reference that was placed");
+    bench.click("leave-all-throw");
+    assert!(bench.tabs().0.is_empty() && bench.tried().is_empty());
+    assert_eq!(bench.label("reference-unsaved"), "Not kept");
+    bench.press("ctrl-z");
+    assert_eq!((bench.tabs().1, bench.tried()), (1, tried.clone()));
+
+    // Its own line throws it away, and `Undo` brings it back.
+    bench.press("ctrl-shift-w");
+    bench.click("leave-all-reference-0-line");
+    bench.click("leave-all-action");
+    assert!(!bench.sees("reference-pill"));
+    assert_eq!(bench.tried(), tried);
     bench.press("ctrl-z");
     assert_eq!(bench.label("reference-unsaved"), "Not kept");
 }

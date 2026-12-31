@@ -114,8 +114,7 @@ impl Library {
                 // It is what is drawn: it is there.
                 let _ = library.update(cx, |library, cx| library.open_again(window, cx));
             })
-            .keyed(NOTICE)
-            .reachable();
+            .keyed(NOTICE);
         toast(notice, cx);
     }
 
@@ -170,8 +169,7 @@ impl Library {
                     // It is what is drawn: it is there.
                     let _ = library.update(cx, |library, cx| library.open_again(window, cx));
                 })
-                .keyed(NOT_OPENED)
-                .reachable();
+                .keyed(NOT_OPENED);
             return toast(failure, cx);
         }
         let Some(program) = self.behind.program.clone() else {

@@ -8,6 +8,7 @@ mod behind;
 mod both_sides;
 mod checks;
 mod closing;
+mod closing_all;
 mod column;
 mod engine;
 mod exports;

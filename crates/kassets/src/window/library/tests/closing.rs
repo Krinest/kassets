@@ -29,6 +29,11 @@ fn names_and_changes(model: &Path) -> Vec<(String, Changes)> {
     all.map(|it| (it.name, it.changes)).collect()
 }
 
+/// Whether a message says this now.
+pub(super) fn is_said(bench: &Bench, what: &str) -> bool {
+    bench.toasts().iter().any(|said| said == what)
+}
+
 impl Bench {
     /// Whether the question of a tab is there.
     fn is_asked_once(&mut self) -> bool {
@@ -43,7 +48,7 @@ impl Bench {
 
     /// `Blue` is kept and changed again, and something else is tried on the model, which is in its
     /// tab: what is tried on the model, then on `Blue`.
-    fn tries_twice(&mut self, file: &Path) -> (Variant, Changes, Changes) {
+    pub(super) fn tries_twice(&mut self, file: &Path) -> (Variant, Changes, Changes) {
         self.press("p");
         self.tries(SEAT, 0.5);
         self.keeps("part-keep", "Blue");
@@ -69,7 +74,7 @@ impl Bench {
     }
 
     /// Lets the messages go.
-    fn waits_for_silence(&mut self) {
+    pub(super) fn waits_for_silence(&mut self) {
         for _ in 0..12 {
             self.pass(1_000);
         }

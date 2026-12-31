@@ -78,7 +78,7 @@ use guest::Guesting;
 pub use guest::{Ask, Guest, Offer, Who};
 use history::Comparing;
 use keeping::Keeping;
-pub use keeping::{Keep, TakeBack};
+pub use keeping::{Keep, TakeBack, ThrowAll};
 use kept::end_gestures;
 use knowing::Knowing;
 pub use knowing::Sought;
