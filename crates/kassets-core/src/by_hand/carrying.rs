@@ -146,6 +146,8 @@ struct Rider {
     held: Held,
     /// Where the script puts it. None for one that a hand put down.
     was: Option<[f64; 3]>,
+    /// The keys of what holds it up and goes too. Empty for one that is chosen.
+    on: Vec<String>,
 }
 
 impl Held {
@@ -178,6 +180,7 @@ impl Rider {
             key,
             held,
             was: (!before.is_added).then(|| to_millimetre(before.place.at())),
+            on: Vec::new(),
         })
     }
 }
@@ -232,16 +235,20 @@ impl Load {
             if others.is_empty() {
                 return Ok((riding, None));
             }
-            let all: Vec<usize> = chosen.iter().chain(&riding).copied().collect();
+            let riding_parts = riding.iter().map(|(part, _)| part);
+            let all: Vec<usize> = chosen.iter().chain(riding_parts).copied().collect();
             let foot = contacts.lowest_under(piece, &all)?;
             Ok((riding, foot))
         });
         let is_cut = found.is_err();
         let (riding, foot) = found.unwrap_or_default();
-        let riders = riding.into_iter();
-        let riders = riders
-            .filter_map(|part| Rider::of(placer, pieces, trees.model().part_path(part)))
-            .collect();
+        let path = |part: usize| trees.model().part_path(part);
+        let riders = riding.into_iter().filter_map(|(part, on)| {
+            let rider = Rider::of(placer, pieces, path(part))?;
+            let on = on.into_iter().map(path).collect();
+            Some(Rider { on, ..rider })
+        });
+        let riders = riders.collect();
         let around = things.iter().filter(|it| chosen.contains(&it.part));
         let around = around.map(|it| it.bounds);
         Some(Self {
@@ -272,6 +279,13 @@ impl Load {
     /// The keys of what stands on what was taken, in the order of the model.
     pub fn keys(&self) -> impl Iterator<Item = &str> {
         self.riders.iter().map(|it| it.key.as_str())
+    }
+
+    /// The keys of what holds up a thing that stands on what is taken, and goes too: none for one that is
+    /// chosen.
+    pub fn under(&self, key: &str) -> &[String] {
+        let rider = self.riders.iter().find(|it| it.key == key);
+        rider.map(|it| it.on.as_slice()).unwrap_or_default()
     }
 
     /// The parts of all that goes with the piece.
@@ -407,8 +421,9 @@ struct Contacts<'a> {
 }
 
 impl Contacts<'_> {
-    /// The parts of the pieces that go with those that are chosen, in order.
-    fn riding(&mut self, chosen: &[usize], ground: f64) -> Result<Vec<usize>, Cut> {
+    /// The parts of the pieces that go with those that are chosen, in order, each with the parts of what holds it
+    /// up and goes too.
+    fn riding(&mut self, chosen: &[usize], ground: f64) -> Result<Vec<(usize, Vec<usize>)>, Cut> {
         let count = self.things.len();
         let is_chosen = |thing: &usize| chosen.contains(&self.things[*thing].part);
         let mut found: Vec<usize> = (0..count).filter(is_chosen).collect();
@@ -458,8 +473,13 @@ impl Contacts<'_> {
             goes[on] = false;
         }
         let riding = found[first..].iter().filter(|on| goes[**on]);
-        let mut riding: Vec<usize> = riding.map(|on| self.things[*on].part).collect();
-        riding.sort_unstable();
+        let riding = riding.map(|&on| {
+            let under = held_by[on].iter().filter(|it| goes[**it]);
+            let under = under.map(|it| self.things[*it].part).collect();
+            (self.things[on].part, under)
+        });
+        let mut riding: Vec<(usize, Vec<usize>)> = riding.collect();
+        riding.sort_unstable_by_key(|(part, _)| *part);
         Ok(riding)
     }
 
