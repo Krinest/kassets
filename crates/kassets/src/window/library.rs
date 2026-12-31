@@ -1116,6 +1116,10 @@ impl Library {
                 (!is_whole).then_some(Mark::Incomplete)
             }
             Err(error) => {
+                if !is_played {
+                    // The model that was left for this one may not be judged.
+                    self.count_over(cx);
+                }
                 if self.refuse_played(&error, cx) {
                     return;
                 }

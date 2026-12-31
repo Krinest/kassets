@@ -20,6 +20,25 @@ pub(crate) const SMALLEST: f64 = 0.01;
 /// The same, over this.
 pub(crate) const BIGGEST: f64 = 1000.0;
 
+impl Size {
+    /// What is said of a model that is so small or so large. None for the others.
+    pub fn finding(&self) -> Option<Finding> {
+        let longest = self.longest();
+        let (kind, what) = if longest < SMALLEST {
+            let what =
+                "the model is under a centimetre: if its unit is wrong, `ka size set` corrects it";
+            (FindingKind::TooSmall, what)
+        } else if longest > BIGGEST {
+            let what =
+                "the model is over a kilometre: if its unit is wrong, `ka size set` corrects it";
+            (FindingKind::TooBig, what)
+        } else {
+            return None;
+        };
+        Some(Finding::new(kind, "", what))
+    }
+}
+
 /// `size` and `parts` are those of the model as they are said, so that a finding never contradicts
 /// them. None once it is given up.
 pub(crate) fn of(
@@ -37,13 +56,8 @@ pub(crate) fn of(
         }
         None => findings.add(FindingKind::NothingShown, "", "nothing is shown"),
         Some(size) => {
-            let longest = size.longest();
-            if longest < SMALLEST {
-                let what = "the model is under a centimetre: if its unit is wrong, `ka size set` corrects it";
-                findings.add(FindingKind::TooSmall, "", what);
-            } else if longest > BIGGEST {
-                let what = "the model is over a kilometre: if its unit is wrong, `ka size set` corrects it";
-                findings.add(FindingKind::TooBig, "", what);
+            if let Some(finding) = size.finding() {
+                findings.push(finding);
             }
         }
     }

@@ -1152,6 +1152,37 @@ fn what_was_said_stays_until_the_next_judgement(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
+fn what_was_said_says_that_it_waits_once_it_is_long(cx: &mut TestAppContext) {
+    let wide = legged().replace("s.width", "s.width * wide");
+    let (mut bench, _) = super::typing::typing(&format!("local wide = 1\n{wide}"), cx);
+    bench.wait("the legs", |bench| bench.to_know() > 0);
+    bench.settle();
+    let words = bench.label("findings");
+    assert!(!words.is_empty());
+
+    bench.holds_judgement(true);
+    let types = |bench: &mut Bench, letter: &str| {
+        let before = bench.reading();
+        bench.types(letter);
+        bench.wait("another model", |bench| bench.reading() != before);
+        bench.pass(16);
+    };
+    types(&mut bench, "2");
+    assert_eq!(bench.label("findings"), words);
+    bench.pass(1000);
+    let waiting = format!("{words}, being checked");
+    assert_eq!(bench.label("findings"), waiting);
+    // Another letter does not begin it again.
+    types(&mut bench, "3");
+    assert_eq!(bench.label("findings"), waiting);
+
+    bench.holds_judgement(false);
+    bench.wait("the findings", |bench| !bench.findings().is_empty());
+    bench.settle();
+    assert_eq!(bench.label("findings"), words);
+}
+
+#[gpui_kit::test]
 fn what_is_judged_comes_once_nothing_moves(cx: &mut TestAppContext) {
     let (mut bench, _) = stool(&legged(), cx);
     let said = bench.is_judged_after();
