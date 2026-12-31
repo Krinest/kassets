@@ -10,15 +10,15 @@
 use std::collections::{HashMap, HashSet};
 use std::hash::Hash;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError, TryLockError};
 
 use glam::Mat4;
 
 use crate::{apart, conflicts, stretch};
 
-/// The most parts, and pairs of them, that each check keeps. What is over is looked at again each time. It is some
-/// tens of megabytes.
-const MOST: usize = 400_000;
+/// The bytes that each of the four [`OfParts`] keeps at most, about: 64 MiB together. What is over is looked at again
+/// each time.
+const MOST: usize = 16 << 20;
 
 /// What was found of the parts of the last model that was judged.
 #[derive(Default)]
@@ -74,12 +74,17 @@ impl KnownParts {
         self.kept.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    /// One check at a time looks: another judgement waits until it is done, or given up.
+    /// One check at a time has what is kept. Another judgement does not wait for it, which may take seconds: it looks
+    /// with nothing known, and keeps nothing.
     pub(crate) fn with<T>(&self, look: impl FnOnce(&mut Kept) -> T) -> T {
-        let mut kept = self.lock();
+        let mut kept = match self.kept.try_lock() {
+            Ok(kept) => kept,
+            // As in `lock`.
+            Err(TryLockError::Poisoned(stopped)) => stopped.into_inner(),
+            Err(TryLockError::WouldBlock) => return look(&mut Kept::default()),
+        };
         let found = look(&mut kept);
-        let bytes =
-            stretch::held(&kept.pictures) + conflicts::held(&kept.planes) + kept.gaps.held();
+        let bytes = kept.pictures.held() + kept.planes.held() + kept.gaps.held();
         self.bytes.store(bytes as u64, Ordering::Relaxed);
         found
     }
@@ -90,6 +95,17 @@ pub(crate) fn bits(world: &Mat4) -> [u32; 16] {
     world.to_cols_array().map(f32::to_bits)
 }
 
+/// What is kept says about how many bytes it holds beside its own size.
+pub(crate) trait Holds {
+    fn held(&self) -> usize;
+}
+
+impl Holds for () {
+    fn held(&self) -> usize {
+        0
+    }
+}
+
 /// What a check found of the parts, by their keys, and of two of them.
 pub(crate) struct OfParts<K, V, P> {
     /// How many models were looked at.
@@ -98,6 +114,8 @@ pub(crate) struct OfParts<K, V, P> {
     last: u64,
     parts: HashMap<K, Known<V>>,
     pairs: HashMap<Pair, P>,
+    /// About how many both take.
+    bytes: usize,
     /// How many parts, then pairs, were looked at.
     looked: [u64; 2],
 }
@@ -127,12 +145,13 @@ impl<K, V, P> Default for OfParts<K, V, P> {
             last: ITSELF,
             parts: HashMap::new(),
             pairs: HashMap::new(),
+            bytes: 0,
             looked: [0; 2],
         }
     }
 }
 
-impl<K: Eq + Hash, V, P: Default> OfParts<K, V, P> {
+impl<K: Eq + Hash + Holds, V: Holds, P: Default + Holds> OfParts<K, V, P> {
     /// Before the parts of a model.
     pub fn begin(&mut self) {
         self.turn += 1;
@@ -150,13 +169,17 @@ impl<K: Eq + Hash, V, P: Default> OfParts<K, V, P> {
         self.looked[0] += 1;
         self.last += 1;
         let (number, what) = (self.last, Arc::new(find()));
-        if let Some(key) = key.filter(|_| self.has_room()) {
-            let known = Known {
-                number,
-                turn: self.turn,
-                what: what.clone(),
-            };
-            self.parts.insert(key, known);
+        if let Some(key) = key {
+            let bytes = Self::of_part(&key, &what);
+            if self.has_room(bytes) {
+                let known = Known {
+                    number,
+                    turn: self.turn,
+                    what: what.clone(),
+                };
+                self.parts.insert(key, known);
+                self.bytes += bytes;
+            }
         }
         (number, what)
     }
@@ -170,12 +193,17 @@ impl<K: Eq + Hash, V, P: Default> OfParts<K, V, P> {
         self.looked[1] += 1;
     }
 
-    /// Where what is found of them goes, which has to be put there at once. None when there is no room for more.
-    pub fn keep(&mut self, pair: Pair) -> Option<&mut P> {
-        if !self.has_room() && !self.pairs.contains_key(&pair) {
-            return None;
+    /// `put` adds what was found of them to what is known. When there is no room for it, nothing is known of them.
+    pub fn keep(&mut self, pair: Pair, put: impl FnOnce(&mut P)) {
+        let known = self.pairs.remove(&pair);
+        self.bytes -= known.as_ref().map_or(0, Self::of_pair);
+        let mut found = known.unwrap_or_default();
+        put(&mut found);
+        let bytes = Self::of_pair(&found);
+        if self.has_room(bytes) {
+            self.pairs.insert(pair, found);
+            self.bytes += bytes;
         }
-        Some(self.pairs.entry(pair).or_default())
     }
 
     /// After the parts of a model, all of them: what was found of those that are not there goes. When a model is
@@ -187,6 +215,17 @@ impl<K: Eq + Hash, V, P: Default> OfParts<K, V, P> {
         let there: HashSet<u64> = there.chain([ITSELF]).collect();
         let is_there = |pair: &Pair| pair.parts.iter().all(|part| there.contains(part));
         self.pairs.retain(|pair, _| is_there(pair));
+        // After a model that is far larger, the room of its tables would stay.
+        self.parts.shrink_to(2 * self.parts.len());
+        self.pairs.shrink_to(2 * self.pairs.len());
+        let parts = self.parts.iter();
+        let parts = parts.map(|(key, known)| Self::of_part(key, &known.what));
+        self.bytes = parts.sum::<usize>() + self.pairs.values().map(Self::of_pair).sum::<usize>();
+    }
+
+    #[cfg(test)]
+    pub fn parts_looked(&self) -> u64 {
+        self.looked[0]
     }
 
     pub fn pairs_looked(&self) -> u64 {
@@ -197,18 +236,21 @@ impl<K: Eq + Hash, V, P: Default> OfParts<K, V, P> {
         self.parts.len() + self.pairs.len()
     }
 
-    fn has_room(&self) -> bool {
-        self.count() < MOST
+    /// About how many bytes it takes.
+    pub fn held(&self) -> usize {
+        self.bytes
     }
 
-    /// About how many bytes it takes: `of_part` and `of_pair` say what each has beside itself.
-    pub fn held(&self, of_part: impl Fn(&K, &V) -> usize, of_pair: impl Fn(&P) -> usize) -> usize {
-        let part = size_of::<(K, Known<V>)>() + size_of::<V>();
-        let parts = self.parts.iter();
-        let parts = parts.map(|(key, known)| part + of_part(key, &known.what));
-        let pairs = self.pairs.values();
-        let pairs = pairs.map(|found| size_of::<(Pair, P)>() + of_pair(found));
-        parts.sum::<usize>() + pairs.sum::<usize>()
+    fn has_room(&self, bytes: usize) -> bool {
+        self.bytes + bytes <= MOST
+    }
+
+    fn of_part(key: &K, what: &V) -> usize {
+        size_of::<(K, Known<V>)>() + size_of::<V>() + key.held() + what.held()
+    }
+
+    fn of_pair(found: &P) -> usize {
+        size_of::<(Pair, P)>() + found.held()
     }
 }
 
@@ -259,37 +301,142 @@ pub(crate) mod yard {
 
 #[cfg(test)]
 mod tests {
+    use std::cell::Cell;
+    use std::panic::{AssertUnwindSafe, catch_unwind};
+    use std::sync::mpsc;
+    use std::thread;
+    use std::time::Duration;
+
     use super::*;
+    use crate::checking::{Checking, KnownMeshes};
+    use crate::model::Model;
+
+    /// How many conflicts the parts of a model have. None once it is given up.
+    fn conflicts_of(
+        model: &Model,
+        parts: &KnownParts,
+        still_wanted: &dyn Fn() -> bool,
+    ) -> Option<usize> {
+        let checking = Checking {
+            known: &KnownMeshes::default(),
+            parts,
+            numbers: &yard::numbers(model),
+            still_wanted,
+        };
+        let look = |kept: &mut Kept| conflicts::of(model, &checking, &mut kept.planes);
+        parts.with(look)?.ok().map(|found| found.len())
+    }
+
+    #[test]
+    fn a_judgement_does_not_wait_for_the_one_that_looks() {
+        let (model, parts) = (yard::row(6), KnownParts::default());
+        assert_eq!(conflicts_of(&model, &parts, &|| true), Some(5));
+        let kept = (parts.looked(), parts.count(), parts.bytes());
+        let (say, said) = mpsc::channel();
+        thread::scope(|scope| {
+            let given = parts.with(|_| {
+                scope.spawn(|| say.send(conflicts_of(&model, &parts, &|| true)));
+                // Far more than it takes: one that waits ends only once this one does.
+                said.recv_timeout(Duration::from_secs(60))
+            });
+            assert_eq!(given, Ok(Some(5)));
+        });
+        // It left what is kept as it was.
+        assert_eq!((parts.looked(), parts.count(), parts.bytes()), kept);
+    }
+
+    #[test]
+    fn a_panic_while_it_looks_leaves_what_was_found() {
+        let (model, parts) = (yard::row(6), KnownParts::default());
+        // It is asked for each part, then for each two that are compared: some of these are.
+        let asked = Cell::new(0);
+        let still_wanted = || {
+            asked.set(asked.get() + 1);
+            assert!(asked.get() < model.parts.len() + 4, "a mistake");
+            true
+        };
+        let look = AssertUnwindSafe(|| conflicts_of(&model, &parts, &still_wanted));
+        assert!(catch_unwind(look).is_err());
+        let found = parts.looked().planes;
+        assert!(found > 0);
+        // The next one has it, and says the same as from nothing.
+        assert_eq!(conflicts_of(&model, &parts, &|| true), Some(5));
+        let whole = KnownParts::default();
+        assert_eq!(conflicts_of(&model, &whole, &|| true), Some(5));
+        assert_eq!(parts.looked(), whole.looked());
+    }
+
+    /// What is found of a part or of a pair, which holds so many bytes.
+    #[derive(Debug, Default, PartialEq)]
+    struct Heavy(usize);
+
+    impl Holds for Heavy {
+        fn held(&self) -> usize {
+            self.0
+        }
+    }
+
+    impl Holds for usize {
+        fn held(&self) -> usize {
+            0
+        }
+    }
 
     #[test]
     fn what_is_kept_of_the_parts_is_bounded() {
-        let mut known: OfParts<usize, usize, usize> = OfParts::default();
+        let mut known: OfParts<usize, Heavy, Heavy> = OfParts::default();
         known.begin();
-        let first = known.part(Some(0), || 7).0;
-        for at in 0..MOST as u32 + 10 {
-            let pair = Pair {
-                parts: [first; 2],
-                pieces: [at, 0],
-            };
-            let kept = known.keep(pair).map(|it| *it = 1);
-            assert_eq!(kept.is_some(), at < MOST as u32 - 1);
+        let first = known.part(Some(0), || Heavy(7)).0;
+        let pair = |at: u32| Pair {
+            parts: [first; 2],
+            pieces: [at, 0],
+        };
+        // A megabyte each: a few of them, and not one more, whatever comes after.
+        for at in 0..40 {
+            known.keep(pair(at), |it| it.0 = 1 << 20);
+            assert!(known.held() <= MOST);
         }
-        assert_eq!(known.count(), MOST);
-        // One over it is found all the same, each time.
-        let numbers = [(); 2].map(|()| known.part(Some(1), || 8));
-        assert_eq!([*numbers[0].1, *numbers[1].1], [8, 8]);
+        let count = known.count();
+        assert!((10..=16).contains(&count), "{count}");
+        // One that grows past what is left is not known any more, and leaves its room.
+        known.keep(pair(0), |it| it.0 += MOST);
+        assert_eq!((known.pair(&pair(0)), known.count()), (None, count - 1));
+        known.keep(pair(0), |it| it.0 += 1 << 20);
+        assert_eq!(known.count(), count);
+        // A part that there is no room for is found all the same, each time.
+        let numbers = [(); 2].map(|()| known.part(Some(1), || Heavy(MOST)));
+        assert_eq!([numbers[0].1.0, numbers[1].1.0], [MOST; 2]);
         assert_ne!(numbers[0].0, numbers[1].0);
-        assert_eq!(known.count(), MOST);
+        assert_eq!(known.count(), count);
         // The first one is known still.
-        assert_eq!(known.part(Some(0), || 9), (first, Arc::new(7)));
+        assert_eq!(known.part(Some(0), || Heavy(9)).1.0, 7);
+        known.end();
+        assert_eq!(known.count(), count);
         // Once it is gone, all that was found of it is too, and there is room again.
         known.begin();
-        known.part(Some(1), || 8);
-        known.end();
-        assert_eq!(known.count(), 0);
-        known.begin();
-        known.part(Some(1), || 8);
+        known.part(Some(1), || Heavy(8));
         known.end();
         assert_eq!(known.count(), 1);
+        assert!(known.held() < 1 << 10);
+    }
+
+    #[test]
+    fn the_room_of_a_large_model_is_given_back() {
+        let mut known: OfParts<usize, Heavy, Heavy> = OfParts::default();
+        known.begin();
+        for at in 0..10_000 {
+            let number = known.part(Some(at), || Heavy(0)).0;
+            let parts = [number, ITSELF];
+            let pieces = [0; 2];
+            known.keep(Pair { parts, pieces }, |_| {});
+        }
+        known.end();
+        assert_eq!(known.count(), 20_000);
+        known.begin();
+        known.part(Some(0), || Heavy(0));
+        known.end();
+        assert_eq!(known.count(), 2);
+        let tables = [known.parts.capacity(), known.pairs.capacity()];
+        assert!(tables.iter().all(|room| *room < 100), "{tables:?}");
     }
 }

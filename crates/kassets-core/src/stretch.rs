@@ -16,7 +16,7 @@ use glam::{DMat3, DVec2, DVec3, Mat3, Vec2};
 use crate::checking::Checking;
 use crate::checks::maps;
 use crate::facts::PartFacts;
-use crate::known_parts::{Kept, OfParts};
+use crate::known_parts::{Holds, Kept, OfParts};
 use crate::layout::Picture;
 use crate::limits::size_in_pixels;
 use crate::model::{Material, Mesh, Model, Part, Texture};
@@ -340,16 +340,17 @@ pub(crate) struct Lies {
     times: Arc<[Spread]>,
 }
 
-/// About how many bytes what is known takes.
-pub(crate) fn held(known: &Known) -> usize {
-    let of_lies = |it: &Lies| size_of::<Lies>() + size_of_val(&*it.seen) + size_of_val(&*it.times);
-    known.held(
-        |key, all| {
-            let own = key.mesh.len() + size_of_val(&*key.onto);
-            own + all.iter().map(of_lies).sum::<usize>()
-        },
-        |_| 0,
-    )
+impl Holds for Key {
+    fn held(&self) -> usize {
+        self.mesh.len() + size_of_val(&*self.onto)
+    }
+}
+
+impl Holds for Vec<Lies> {
+    fn held(&self) -> usize {
+        let of_lies = |it: &Lies| size_of_val(&*it.seen) + size_of_val(&*it.times);
+        size_of_val(&**self) + self.iter().map(of_lies).sum::<usize>()
+    }
 }
 
 /// How the pictures lie on each part, in the order of the parts, in one look for all that is asked of it. None

@@ -17,7 +17,7 @@ use glam::{DVec3, Mat4, Vec3};
 
 use crate::checking::Checking;
 use crate::checks::maps;
-use crate::known_parts::{ITSELF, OfParts, Pair, bits};
+use crate::known_parts::{Holds, ITSELF, OfParts, Pair, bits};
 use crate::model::{Material, Model, Transparency};
 use crate::report::Side;
 
@@ -119,12 +119,22 @@ struct Shared {
     is_whole: bool,
 }
 
-/// About how many bytes what is known takes.
-pub(crate) fn held(known: &Known) -> usize {
-    known.held(
-        |key, _| key.mesh.len() + size_of_val(&*key.looks),
-        |found| size_of_val(&*found.shared),
-    )
+impl Holds for Key {
+    fn held(&self) -> usize {
+        self.mesh.len() + size_of_val(&*self.looks)
+    }
+}
+
+impl Holds for Around {
+    fn held(&self) -> usize {
+        0
+    }
+}
+
+impl Holds for OfTwo {
+    fn held(&self) -> usize {
+        size_of_val(&*self.shared)
+    }
 }
 
 /// By the order of the parts. None once it is given up.
@@ -379,12 +389,13 @@ impl Search<'_> {
             .extend(shared.iter().map(|shared| (pair, *shared)));
         compared.ok_or(Stop::NoWorkLeft)?;
         let after = self.left.all();
-        // What was not counted to its end may be, in another model.
-        if is_whole && let Some(kept) = self.known.keep(of_two) {
-            *kept = OfTwo {
+        // What was not counted to its end may be, in another model. Without one after this, nobody asks for it again.
+        if is_whole && self.checking.keeps() {
+            let found = OfTwo {
                 took: [0, 1, 2].map(|at| before[at] - after[at]),
                 shared: shared.into(),
             };
+            self.known.keep(of_two, |kept| *kept = found);
         }
         Ok(())
     }

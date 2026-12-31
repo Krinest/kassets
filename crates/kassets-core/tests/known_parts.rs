@@ -1,6 +1,7 @@
 //! What is checked of the parts where they stand is kept from a judgement to the next: by count, never by a time,
 //! and what is said is that of a judgement that knows nothing.
 
+use std::cell::Cell;
 use std::fs;
 use std::path::Path;
 
@@ -147,6 +148,26 @@ impl Judge {
         fs::write(self.project.path().join("kassets.toml"), toml).unwrap();
     }
 
+    /// Judges a model until it was asked so many times whether it is wanted.
+    fn give_up(&self, model: &Model, times: u32) {
+        let folder = Folder::open(self.project.path()).unwrap();
+        let numbers: Vec<String> = model.meshes.iter().map(Mesh::number).collect();
+        let asked = Cell::new(0);
+        let still_wanted = || {
+            asked.set(asked.get() + 1);
+            asked.get() < times
+        };
+        let checking = Checking {
+            known: &self.meshes,
+            parts: &self.parts,
+            numbers: &numbers,
+            still_wanted: &still_wanted,
+        };
+        let file = Path::new("yard.kasset");
+        let mut facts = Facts::counted(file, model, &folder, None, &Boxes::of(model)).unwrap();
+        facts.check(model, Vec::new(), &folder, &checking);
+    }
+
     /// What is said of a model and what it has, as text, with what had to be looked at for it. It is what is said
     /// from nothing, to the last digit.
     #[track_caller]
@@ -224,6 +245,11 @@ fn a_crate_that_moves_is_compared_with_what_is_near_it_alone() {
     let (_, looked) = judge.judge(&model);
     assert_eq!(looked.planes, 1, "{looked:?}");
     assert!((1..=3).contains(&looked.gaps), "{looked:?}");
+
+    // The lamp is the top of the whole model, which is then a little larger: nothing else is measured again.
+    model.parts[CRATES + 1].world = at(0.0, 3.2, 0.0);
+    let (_, looked) = judge.judge(&model);
+    assert!((1..10).contains(&looked.gaps), "{looked:?}");
 }
 
 #[test]
@@ -259,18 +285,32 @@ fn what_is_judged_is_the_same_as_from_nothing() {
     said("taken away", &model);
     model.parts.push(away);
     said("put back", &model);
-    // The lamp elsewhere, higher than the box of the model was: how near two points are one changes too.
-    model.parts[lamp - 1].world = at(2.0, 6.0, 2.0);
-    let higher = said("higher", &model);
-    assert_ne!(higher, first);
+    // The lamp far higher than the box of the model was: how near two points are one changes too, from 0.24 mm to
+    // 0.49 mm. Two crates in the air have their corners 0.35 mm from each other: two pieces, then one.
+    judge.limit(&LIMITS.replace("0.002", "0.0001"));
+    model.parts.push(put("left", CRATE, at(-6.0, 4.0, -6.0)));
+    model
+        .parts
+        .push(put("right", CRATE, at(-4.99965, 4.0, -6.0)));
+    let in_the_air = |said: &str| {
+        let is_said = |name: &&str| said.contains(&format!("a piece of the part \\\"{name}\\\""));
+        ["left", "right"].into_iter().filter(is_said).count()
+    };
+    assert_eq!(in_the_air(&said("in the air", &model)), 2);
+    model.parts[lamp - 1].world = at(2.0, 30.0, 2.0);
+    assert_eq!(in_the_air(&said("higher", &model)), 1);
     // The first crate, which the nail is inside.
     model.parts[crate_at(0)].world = at(-1.0, 0.5, -3.0);
     said("the nail alone", &model);
     // Another shape for all the crates, then another picture on the metal, and a clear wood.
     model.meshes[CRATE] = a_box("crate", [1.2, 1.0, 0.8], WOOD, 1.0);
-    said("another shape", &model);
+    // A slab whose top is that of the ground, of the same metal: one hides nothing of the other until the metal has
+    // a picture.
+    model.parts.push(put("slab", LAMP, at(-8.0, -0.15, 8.0)));
+    let over_the_ground = "of the part \\\"slab\\\" (material";
+    assert!(!said("another shape", &model).contains(over_the_ground));
     model.materials[METAL].base_color_map = model.materials[WOOD].base_color_map.clone();
-    said("another material", &model);
+    assert!(said("another material", &model).contains(over_the_ground));
     model.materials[WOOD].transmission = 1.0;
     said("a clear one", &model);
     // Another size of the picture, whose name is the same.
@@ -349,29 +389,19 @@ fn a_part_that_goes_takes_what_was_found_of_it() {
 
 #[test]
 fn a_judgement_that_is_given_up_keeps_what_it_found() {
-    let (judge, model) = (Judge::new(), yard());
-    let folder = Folder::open(judge.project.path()).unwrap();
-    let numbers: Vec<String> = model.meshes.iter().map(Mesh::number).collect();
-    let asked = std::cell::Cell::new(0);
-    // Once some of the crates were compared with the ground.
-    let still_wanted = || {
-        asked.set(asked.get() + 1);
-        asked.get() < 80
-    };
-    let checking = Checking {
-        known: &judge.meshes,
-        parts: &judge.parts,
-        numbers: &numbers,
-        still_wanted: &still_wanted,
-    };
-    let file = Path::new("yard.kasset");
-    let mut facts = Facts::counted(file, &model, &folder, None, &Boxes::of(&model)).unwrap();
-    let done = facts.check(&model, Vec::new(), &folder, &checking);
-    assert!(done.is_none());
-    let found = judge.parts.looked().planes;
-    assert!(found > 0);
+    let model = yard();
+    let whole = Judge::new().judge(&model).1.planes;
+    // Given up later and later, until some of the pairs of parts were compared, and not all.
+    let (judge, found) = (1..100)
+        .map(|tens| {
+            let judge = Judge::new();
+            judge.give_up(&model, 10 * tens);
+            let found = judge.parts.looked().planes;
+            (judge, found)
+        })
+        .find(|(_, found)| (1..whole).contains(found))
+        .expect("it is asked among the pairs");
     // From nothing it takes that much more.
     let (_, looked) = judge.judge(&model);
-    let whole = Judge::new().judge(&model).1;
-    assert_eq!(looked.planes, whole.planes - found);
+    assert_eq!(looked.planes, whole - found);
 }

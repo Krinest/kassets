@@ -41,7 +41,7 @@ use glam::{DVec3, Mat4, Vec3};
 use crate::checking::Checking;
 use crate::conflicts::MOST_TRIANGLES;
 use crate::facts::Facts;
-use crate::known_parts::{OfParts, Pair, bits};
+use crate::known_parts::{Holds, OfParts, Pair, bits};
 use crate::masks::space::Triangle;
 use crate::model::{Model, Surface};
 use crate::shape::{Groups, NONE, Points, TOLERANCE, ends, joined_within};
@@ -49,10 +49,18 @@ use crate::solids::grouped;
 
 /// More pieces, and nothing is looked at.
 const MOST_PIECES: usize = 50_000;
+/// The pairs of parts whose boxes meet, and those of bits that wait to be measured for two pieces. Each part of a heap
+/// meets all the others: past this, the model takes too long to look at.
+const MOST_PAIRS: usize = 2_000_000;
+/// The bits of two parts that share a point, two by two, in all. Those of a real model touch a few others each.
+const MOST_JOINED: usize = 4_000_000;
 /// The looks that a model may take, and so many more for each of its triangles. One is a box, or two
 /// triangles.
 const LOOKS: usize = 20_000_000;
 const LOOKS_BY_TRIANGLE: usize = 400;
+/// How many times [`Looking::touch`] the boxes of two parts may be apart: past that, no point of one is in the cells
+/// of the grid that are around a point of the other, each side of which is twice that length.
+const AROUND: f64 = 6.0;
 /// What a last box of a tree holds.
 const FEW: usize = 4;
 /// Three ways out of a point, along no axis and not in one plane: the side of a box is not in them.
@@ -368,7 +376,7 @@ pub(crate) struct Known {
 type Place = (String, [u32; 16]);
 
 /// What the bits of a part go by: its place, and how near two points of the model are the same one, which is a
-/// share of the size of the whole model.
+/// share of the size of the whole model, down to a power of two.
 #[derive(PartialEq, Eq, Hash)]
 pub(crate) struct Key {
     place: Place,
@@ -378,6 +386,8 @@ pub(crate) struct Key {
 /// The bits of pieces that a part draws, by their first face, and what it takes to put boxes around their faces.
 struct Drawn {
     bits: Vec<Bit>,
+    /// The ends of the box around the points of all the bits, those of the faces without a surface too.
+    around: [Vec3; 2],
     /// Those that have a surface.
     faces: usize,
     looks: usize,
@@ -403,6 +413,37 @@ struct OfTwo {
     crossed: Option<([usize; 3], usize)>,
 }
 
+impl Holds for Place {
+    fn held(&self) -> usize {
+        self.0.len()
+    }
+}
+
+/// The ends of a box.
+impl Holds for [Vec3; 2] {
+    fn held(&self) -> usize {
+        0
+    }
+}
+
+impl Holds for Key {
+    fn held(&self) -> usize {
+        self.place.held()
+    }
+}
+
+impl Holds for Drawn {
+    fn held(&self) -> usize {
+        size_of_val(&*self.bits)
+    }
+}
+
+impl Holds for OfTwo {
+    fn held(&self) -> usize {
+        self.joined.as_ref().map_or(0, |it| size_of_val(&*it.0))
+    }
+}
+
 impl Known {
     /// How many pairs were looked at.
     pub fn looked(&self) -> u64 {
@@ -415,12 +456,7 @@ impl Known {
 
     /// About how many bytes it takes.
     pub fn held(&self) -> usize {
-        let of_two = |found: &OfTwo| found.joined.as_ref().map_or(0, |it| size_of_val(&*it.0));
-        let parts = self.parts.held(
-            |key, drawn| key.place.0.len() + size_of_val(&*drawn.bits),
-            of_two,
-        );
-        parts + self.ends.held(|place, _| place.0.len(), |_| 0)
+        self.ends.held() + self.parts.held()
     }
 }
 
@@ -436,14 +472,9 @@ pub(crate) fn measure(
     known.parts.begin();
     let most = |faces: usize| LOOKS + LOOKS_BY_TRIANGLE * faces;
     let apart = look(model, facts, checking, known, most)?;
-    match apart.unseen {
-        // It was given up before all its parts were there, or it has too many pieces to keep them.
-        Some(Unseen::Triangles | Unseen::Pieces) => *known = Known::default(),
-        Some(Unseen::Work) | None => {
-            known.ends.end();
-            known.parts.end();
-        }
-    }
+    // One with too many pieces too: once a part of it moves, the same is said without looking at the others.
+    known.ends.end();
+    known.parts.end();
     Some(apart)
 }
 
@@ -469,7 +500,7 @@ fn look(
     let place = |&(at, mesh): &(usize, usize)| {
         Some((checking.number_of(mesh)?, bits(&model.parts[at].world)))
     };
-    let mut around = [Vec3::INFINITY, Vec3::NEG_INFINITY];
+    let mut around = NOWHERE;
     for part in &parts {
         checking.go_on()?;
         let find = || ends(&surfaces(model, part.0));
@@ -477,6 +508,8 @@ fn look(
         around = [around[0].min(own[0]), around[1].max(own[1])];
     }
     let touch = (around[1].as_dvec3() - around[0].as_dvec3()).length() * TOLERANCE;
+    // Down to a power of two: a part that moves at the edge of the model seldom changes it, and what is known stays.
+    let touch = f64::from_bits(touch.to_bits() & 0x7ff0_0000_0000_0000);
     let mut spaces = Vec::with_capacity(parts.len());
     let mut drawn = Vec::with_capacity(parts.len());
     for part in &parts {
@@ -645,6 +678,35 @@ fn holds(one: [Vec3; 2], other: [Vec3; 2]) -> bool {
     one[0].cmple(other[0]).all() && one[1].cmpge(other[1]).all()
 }
 
+/// Leaves each two bits that are joined once, and says how many there are.
+fn once_each(unknown: &mut HashMap<[u32; 2], Unknown>) -> usize {
+    let all = unknown.values_mut().map(|new| {
+        new.joined.sort_unstable();
+        new.joined.dedup();
+        new.joined.shrink_to_fit();
+        new.joined.len()
+    });
+    all.sum()
+}
+
+/// The ends of a box around nothing.
+const NOWHERE: [Vec3; 2] = [Vec3::INFINITY, Vec3::NEG_INFINITY];
+
+/// The ends of the box around some places.
+fn around_all(places: impl IntoIterator<Item = Vec3>) -> [Vec3; 2] {
+    let places = places.into_iter();
+    places.fold(NOWHERE, |[low, high], at| [low.min(at), high.max(at)])
+}
+
+/// The looks that [`build`] takes for so many items.
+fn looks_of(count: usize) -> usize {
+    let half = count / 2;
+    match count > FEW {
+        true => count + looks_of(half) + looks_of(count - half),
+        false => count,
+    }
+}
+
 /// The faces of a part, and a tree of boxes around those of each bit.
 struct Space {
     points: Vec<Vec3>,
@@ -653,6 +715,9 @@ struct Space {
     corners: Vec<[u32; 3]>,
     /// The faces of a bit follow each other.
     order: Vec<u32>,
+    /// Where those of each bit begin, and the end.
+    starts: Vec<usize>,
+    /// The trees, once a bit is measured: see [`Self::put_boxes`]. A model of too many pieces is refused before.
     nodes: Vec<Node>,
     /// The first box of each bit.
     roots: Vec<u32>,
@@ -693,46 +758,65 @@ impl Space {
             faces.push((of_root[root], face));
         }
         faces.sort_unstable();
-        let of_face = |face: u32| {
-            let [a, b, c] = corners[face as usize].map(|point| points[point as usize]);
-            [a.min(b).min(c), a.max(b).max(c)]
-        };
-        let mut order: Vec<u32> = faces.iter().map(|(_, face)| *face).collect();
-        let (mut nodes, mut roots) = (Vec::new(), Vec::with_capacity(areas.len()));
-        let mut work = Work::without_end();
-        let mut from = 0;
-        for run in faces.chunk_by(|a, b| a.0 == b.0) {
-            let own = &mut order[from..from + run.len()];
-            // It has no end.
-            if let Ok(root) = build(&mut nodes, own, from, &of_face, &mut work) {
-                roots.push(root);
-            }
-            from += run.len();
-        }
-        let bits = areas.into_iter().zip(&roots).map(|(area, root)| {
-            let node: &Node = &nodes[*root as usize];
-            let first = order[node.items[0] as usize];
-            Bit {
+        let mut starts = vec![0];
+        let mut bits = Vec::with_capacity(areas.len());
+        let mut looks = 0;
+        for (run, area) in faces.chunk_by(|a, b| a.0 == b.0).zip(areas) {
+            let ends = run.iter().map(|(_, face)| {
+                let corners = corners[*face as usize];
+                around_all(corners.map(|point| points[point as usize]))
+            });
+            bits.push(Bit {
                 area,
-                ends: node.bounds(),
-                from: points[corners[first as usize][0] as usize],
-            }
-        });
-        let drawn = Drawn {
-            bits: bits.collect(),
-            faces: order.len(),
-            looks: work.looks,
-        };
+                ends: ends.fold(NOWHERE, |[low, high], [min, max]| {
+                    [low.min(min), high.max(max)]
+                }),
+                from: points[corners[run[0].1 as usize][0] as usize],
+            });
+            looks += looks_of(run.len());
+            starts.push(starts[starts.len() - 1] + run.len());
+        }
         let of_point = (0..points.len() as u32).map(|point| of_root[joints.root(point).0 as usize]);
+        let of_point: Vec<u32> = of_point.collect();
+        let there = points.iter().zip(&of_point);
+        let there = there.filter(|(_, bit)| **bit != NONE).map(|(at, _)| *at);
+        let drawn = Drawn {
+            bits,
+            around: around_all(there),
+            faces: faces.len(),
+            looks,
+        };
         let space = Self {
-            bits: of_point.collect(),
             points,
+            bits: of_point,
             corners,
-            order,
-            nodes,
-            roots,
+            order: faces.into_iter().map(|(_, face)| face).collect(),
+            starts,
+            nodes: Vec::new(),
+            roots: Vec::new(),
         };
         (space, drawn)
+    }
+
+    /// Puts boxes around the faces of each bit, unless they are there.
+    fn put_boxes(&mut self) {
+        if !self.roots.is_empty() {
+            return;
+        }
+        let (points, corners) = (&self.points, &self.corners);
+        let of_face = |face: u32| {
+            let corners = corners[face as usize];
+            around_all(corners.map(|point| points[point as usize]))
+        };
+        // Their looks were counted with those of the bits.
+        let mut work = Work::without_end();
+        for run in self.starts.windows(2) {
+            let own = &mut self.order[run[0]..run[1]];
+            // It has no end.
+            if let Ok(root) = build(&mut self.nodes, own, run[0], &of_face, &mut work) {
+                self.roots.push(root);
+            }
+        }
     }
 
     fn faces_of(&self, node: &Node) -> &[u32] {
@@ -816,7 +900,9 @@ impl Space {
             };
             let far = |[one, two]: [u32; 2]| {
                 let (a, b) = (&self.nodes[one as usize], &other.nodes[two as usize]);
-                gap(a.bounds(), b.bounds())
+                // Where both meet the other one, that whose middle is nearer: most touch there.
+                let middles = (a.min + a.max).as_dvec3() - (b.min + b.max).as_dvec3();
+                (gap(a.bounds(), b.bounds()), middles.length_squared())
             };
             let [first, second] = pairs;
             next.extend(match far(first) < far(second) {
@@ -948,6 +1034,14 @@ impl Looking<'_> {
         }
     }
 
+    /// The same, with the boxes around them.
+    fn see_boxes(&mut self, part: usize) {
+        self.see(part);
+        if let Some(space) = &mut self.spaces[part] {
+            space.put_boxes();
+        }
+    }
+
     /// Asked before two parts are looked at, for want of being known.
     fn go_on(&mut self) -> Result<(), Cut> {
         self.is_given_up = self.checking.go_on().is_none();
@@ -957,6 +1051,7 @@ impl Looking<'_> {
     /// The bits of two parts that share a point.
     fn joined(&mut self) -> Result<Vec<Joined>, Cut> {
         let mut found = Vec::new();
+        let mut count = 0;
         let mut unknown: HashMap<[u32; 2], Unknown> = HashMap::new();
         for [one, other] in self.near()? {
             let pair = Pair {
@@ -966,6 +1061,10 @@ impl Looking<'_> {
             let known = self.known.pair(&pair).and_then(|it| it.joined.as_ref());
             if let Some((joined, looks)) = known {
                 self.work.take(*looks)?;
+                count += joined.len();
+                if count > MOST_JOINED {
+                    return Err(Cut);
+                }
                 if !joined.is_empty() {
                     found.push(([one, other].map(|part| part as usize), joined.clone()));
                 }
@@ -974,19 +1073,22 @@ impl Looking<'_> {
             }
         }
         self.join_points(&mut unknown)?;
+        if count + once_each(&mut unknown) > MOST_JOINED {
+            return Err(Cut);
+        }
         let mut unknown: Vec<_> = unknown.into_iter().collect();
         unknown.sort_unstable_by_key(|(pair, _)| *pair);
-        for (pair, mut new) in unknown {
+        for (pair, new) in unknown {
             self.known.looks_at_two();
-            new.joined.sort_unstable();
-            new.joined.dedup();
             let joined: Arc<[[u32; 2]]> = new.joined.into();
             let of_two = Pair {
                 parts: pair.map(|part| self.drawn[part as usize].0),
                 pieces: [0; 2],
             };
-            if let Some(kept) = self.known.keep(of_two) {
-                kept.joined = Some((joined.clone(), new.looks));
+            // Without a model after this one, nobody asks for it again.
+            if self.checking.keeps() {
+                let found = Some((joined.clone(), new.looks));
+                self.known.keep(of_two, |kept| kept.joined = found);
             }
             if !joined.is_empty() {
                 found.push((pair.map(|part| part as usize), joined));
@@ -1004,6 +1106,8 @@ impl Looking<'_> {
         let mut grid = Points::new(self.touch);
         // The part of each point of the grid, and its bit.
         let mut of_point: Vec<OfPart> = Vec::new();
+        // How many bits were noted as joined, one time for each point that they share.
+        let mut noted = 0;
         for &part in &parts {
             self.go_on()?;
             self.see(part as usize);
@@ -1011,15 +1115,19 @@ impl Looking<'_> {
                 continue;
             };
             let work = &mut self.work;
-            for (place, &bit) in space.points.iter().zip(&space.bits) {
+            let points = space.points.iter().zip(&space.bits);
+            // One that is of no bit joins nothing, and may be far from the box of its part.
+            for (place, &bit) in points.filter(|(_, bit)| **bit != NONE) {
                 let done = grid.beside(*place, |at, is_near| {
                     let (first, joined) = of_point[at as usize];
+                    // Of two parts that are known, whose looks were taken already: see `near`.
                     let Some(new) = unknown.get_mut(&[first, part]) else {
                         return ControlFlow::Continue(());
                     };
                     new.looks += 1;
-                    if is_near && bit != NONE && joined != NONE {
+                    if is_near {
                         new.joined.push([joined, bit]);
+                        noted += 1;
                     }
                     match work.look() {
                         Ok(()) => ControlFlow::Continue(()),
@@ -1029,6 +1137,13 @@ impl Looking<'_> {
                 if let ControlFlow::Break(cut) = done {
                     return Err(cut);
                 }
+                // The parts of a heap share all their points.
+                if noted > 2 * MOST_JOINED {
+                    noted = once_each(unknown);
+                    if noted > MOST_JOINED {
+                        return Err(Cut);
+                    }
+                }
                 // Those of its own part are not looked for: it is put there after them all.
                 of_point.push((part, bit));
                 grid.put(*place);
@@ -1037,26 +1152,19 @@ impl Looking<'_> {
         Ok(())
     }
 
-    /// The pairs of parts whose boxes are near enough for them to share a point, by the ranks of the parts, the
-    /// first one first.
+    /// The pairs of parts whose boxes are near enough for a point of one to be looked at for the other, by the ranks
+    /// of the parts, the first one first. So each look at two points is counted for a pair, known or not.
     fn near(&mut self) -> Result<Vec<[u32; 2]>, Cut> {
-        let around = |part: u32| {
-            let bits = self.drawn[part as usize].1.bits.iter();
-            let nothing = [Vec3::INFINITY, Vec3::NEG_INFINITY];
-            bits.fold(nothing, |[low, high], bit| {
-                [low.min(bit.ends[0]), high.max(bit.ends[1])]
-            })
-        };
-        let around: Vec<[Vec3; 2]> = (0..self.drawn.len() as u32).map(around).collect();
         let is_there = |part: &u32| self.drawn[*part as usize].1.faces > 0;
-        let mut order: Vec<u32> = (0..around.len() as u32).filter(is_there).collect();
+        let mut order: Vec<u32> = (0..self.drawn.len() as u32).filter(is_there).collect();
         let mut pairs = Vec::new();
         if order.is_empty() {
             return Ok(pairs);
         }
+        let reach = AROUND * self.touch;
         let work = &mut self.work;
         let mut nodes = Vec::new();
-        let ends = |part: u32| around[part as usize];
+        let ends = |part: u32| self.drawn[part as usize].1.around;
         build(&mut nodes, &mut order, 0, &ends, work)?;
         for &part in &order {
             let own = ends(part);
@@ -1064,7 +1172,7 @@ impl Looking<'_> {
             while let Some(node) = next.pop() {
                 work.look()?;
                 let node = &nodes[node as usize];
-                if gap(own, node.bounds()) > self.touch {
+                if gap(own, node.bounds()) > reach {
                     continue;
                 }
                 if let Some(inside) = node.inside {
@@ -1072,8 +1180,11 @@ impl Looking<'_> {
                     continue;
                 }
                 for &other in &order[node.items[0] as usize..node.items[1] as usize] {
-                    if part < other && gap(own, ends(other)) <= self.touch {
+                    if part < other && gap(own, ends(other)) <= reach {
                         work.look()?;
+                        if pairs.len() >= MOST_PAIRS {
+                            return Err(Cut);
+                        }
                         pairs.push([part, other]);
                     }
                 }
@@ -1092,17 +1203,17 @@ impl Looking<'_> {
         }
         self.go_on()?;
         let [one, other] = bits.map(|(part, _)| part as usize);
-        self.see(one);
-        self.see(other);
+        self.see_boxes(one);
+        self.see_boxes(other);
         let (Some(space), Some(across)) = (&self.spaces[one], &self.spaces[other]) else {
             return Ok(f64::INFINITY);
         };
         self.known.looks_at_two();
         let before = self.work.looks;
         let far = space.far(across, of_two.pieces, self.touch, &mut self.work)?;
-        if let Some(kept) = self.known.keep(of_two) {
-            kept.far = Some((far, self.work.looks - before));
-        }
+        let looks = self.work.looks - before;
+        self.known
+            .keep(of_two, |kept| kept.far = Some((far, looks)));
         Ok(far)
     }
 
@@ -1117,7 +1228,7 @@ impl Looking<'_> {
         self.go_on()?;
         let from = self.bit(bits[0]).from.as_dvec3();
         let part = bits[1].0 as usize;
-        self.see(part);
+        self.see_boxes(part);
         let Some(space) = &self.spaces[part] else {
             return Ok([0; 3]);
         };
@@ -1127,9 +1238,9 @@ impl Looking<'_> {
         for (count, along) in crossed.iter_mut().zip(RAYS) {
             *count = space.crossings(bits[1].1, from, along, &mut self.work)?;
         }
-        if let Some(kept) = self.known.keep(of_two) {
-            kept.crossed = Some((crossed, self.work.looks - before));
-        }
+        let looks = self.work.looks - before;
+        self.known
+            .keep(of_two, |kept| kept.crossed = Some((crossed, looks)));
         Ok(crossed)
     }
 
@@ -1447,6 +1558,9 @@ impl Whole {
                     for &bit in self.bits_of(a) {
                         for &across in self.bits_of(b) {
                             looking.work.look()?;
+                            if next.len() >= MOST_PAIRS {
+                                return Err(Cut);
+                            }
                             let far = gap(looking.bit(bit).ends, looking.bit(across).ends);
                             let two = [bit.min(across), bit.max(across)];
                             next.push(Reverse((far.to_bits(), true, two)));
@@ -1519,11 +1633,80 @@ mod tests {
     use crate::checking::KnownMeshes;
     use crate::known_parts::KnownParts;
     use crate::known_parts::yard::{numbers, row};
+    use crate::model::Part;
 
-    /// What is known takes the looks it took: the bound is met by the same models, whatever is known.
+    /// So many crates, each a little beside the one before: the box of each meets all the others.
+    fn heap(count: usize) -> Model {
+        let mut model = row(1);
+        let first = model.parts[0].clone();
+        let put = |at: usize| {
+            let world = Mat4::from_translation(Vec3::X * 1e-4 * at as f32);
+            Part {
+                local: world,
+                world,
+                ..first.clone()
+            }
+        };
+        model.parts = (0..count).map(put).collect();
+        model
+    }
+
     #[test]
-    fn a_model_takes_as_many_looks_as_with_nothing_known() {
-        let model = row(6);
+    fn a_heap_is_refused_by_its_pairs() {
+        let unseen = |count: usize| {
+            let (model, facts) = (heap(count), Facts::default());
+            let look = |checking: &Checking| {
+                measure(&model, &facts, checking, &mut Known::default()).map(|it| it.unseen)
+            };
+            Checking::from_nothing(look)
+        };
+        assert_eq!(unseen(200), Some(None));
+        // 2,001,000 pairs, which take less than a quarter of the looks that it has.
+        assert_eq!(unseen(2_001), Some(Some(Unseen::Work)));
+    }
+
+    #[test]
+    fn bits_that_share_many_points_are_noted_once() {
+        let of = |joined: &[[u32; 2]]| Unknown {
+            joined: joined.to_vec(),
+            ..Unknown::default()
+        };
+        let all = [
+            ([0, 1], of(&[[3, 4], [1, 2], [3, 4], [1, 2]])),
+            ([0, 2], of(&[[3, 4]])),
+        ];
+        let mut unknown = HashMap::from(all);
+        assert_eq!(once_each(&mut unknown), 3);
+        assert_eq!(unknown[&[0, 1]].joined, [[1, 2], [3, 4]]);
+    }
+
+    /// What it takes to put boxes around faces is counted before they are put.
+    #[test]
+    fn the_looks_of_a_tree_are_known_before_it() {
+        for count in 1..200 {
+            let mut work = Work::without_end();
+            let mut order: Vec<u32> = (0..count).collect();
+            let place = |item: u32| [Vec3::X * item as f32; 2];
+            let built = build(&mut Vec::new(), &mut order, 0, &place, &mut work);
+            assert!(built.is_ok());
+            assert_eq!(looks_of(count as usize), work.looks, "{count}");
+        }
+    }
+
+    #[test]
+    fn a_model_of_too_many_pieces_is_not_looked_at_again_when_a_part_moves() {
+        // A crate, and crumbs that are a part of their own, a centimetre from each other.
+        let mut model = row(2);
+        let mut crumbs = Surface::default();
+        for at in 0..MOST_PIECES as u32 {
+            let corner = Vec3::new((at % 300) as f32, (at / 300) as f32, 500.0) / 100.0;
+            let first = crumbs.positions.len() as u32;
+            let corners = [Vec3::ZERO, Vec3::X, Vec3::Y].map(|it| corner + it * 0.005);
+            crumbs.positions.extend(corners);
+            crumbs.triangles.push([first, first + 1, first + 2]);
+        }
+        model.meshes[1].surfaces = vec![crumbs];
+        model.parts[1].world = Mat4::IDENTITY;
         let (numbers, facts) = (numbers(&model), Facts::default());
         let checking = Checking {
             known: &KnownMeshes::default(),
@@ -1531,29 +1714,69 @@ mod tests {
             numbers: &numbers,
             still_wanted: &|| true,
         };
-        let within = |known: &mut Known, looks: usize| {
+        let mut known = Known::default();
+        let mut unseen = |model: &Model| {
+            let apart = measure(model, &facts, &checking, &mut known);
+            let unseen = apart.and_then(|it| it.unseen);
+            (unseen, known.parts.parts_looked())
+        };
+        assert_eq!(unseen(&model), (Some(Unseen::Pieces), 2));
+        model.parts[0].world = Mat4::from_translation(Vec3::X * 0.1);
+        assert_eq!(unseen(&model), (Some(Unseen::Pieces), 3));
+    }
+
+    /// What is known takes the looks it took: the bound is met by the same models, whatever is known.
+    #[test]
+    fn a_model_takes_as_many_looks_as_with_nothing_known() {
+        let model = row(6);
+        // The last crate against the side of the one before: they share four corners.
+        let mut moved = model.clone();
+        moved.parts[5].world = Mat4::from_translation(Vec3::X * 4.6);
+        let (numbers, facts) = (numbers(&model), Facts::default());
+        let checking = Checking {
+            known: &KnownMeshes::default(),
+            parts: &KnownParts::default(),
+            numbers: &numbers,
+            still_wanted: &|| true,
+        };
+        let within = |model: &Model, known: &mut Known, looks: usize| {
             known.ends.begin();
             known.parts.begin();
-            let apart = look(&model, &facts, &checking, known, |_| looks);
+            let apart = look(model, &facts, &checking, known, |_| looks);
             apart.expect("it is wanted")
         };
-        let mut known = Known::default();
-        let whole = within(&mut known, usize::MAX);
-        assert_eq!((whole.unseen, whole.pieces.len()), (None, 6));
-        // The least that is enough for it, with nothing known.
-        let is_enough = |looks: usize| within(&mut Known::default(), looks).unseen.is_none();
-        let (mut short, mut enough) = (0, 1_000_000);
-        assert!(is_enough(enough) && !is_enough(short));
-        while enough - short > 1 {
-            let middle = (short + enough) / 2;
-            match is_enough(middle) {
-                true => enough = middle,
-                false => short = middle,
+        // The most that is not enough for a model, with nothing known.
+        let short_of = |model: &Model| {
+            let is_enough =
+                |looks: usize| within(model, &mut Known::default(), looks).unseen.is_none();
+            let (mut short, mut enough) = (0, 1_000_000);
+            assert!(is_enough(enough) && !is_enough(short));
+            while enough - short > 1 {
+                let middle = (short + enough) / 2;
+                match is_enough(middle) {
+                    true => enough = middle,
+                    false => short = middle,
+                }
             }
-        }
-        let looked = known.looked();
-        assert_eq!(within(&mut known, enough), whole);
-        assert_eq!(within(&mut known, short).unseen, Some(Unseen::Work));
+            short
+        };
+        let mut known = Known::default();
+        let whole = within(&model, &mut known, usize::MAX);
+        assert_eq!((whole.unseen, whole.pieces.len()), (None, 6));
+        let (short, looked) = (short_of(&model), known.looked());
+        assert_eq!(within(&model, &mut known, short + 1), whole);
+        let cut = within(&model, &mut known, short);
+        assert_eq!(cut.unseen, Some(Unseen::Work));
         assert_eq!(known.looked(), looked);
+
+        // The same when a part of it is known: the pairs of the other crates are, and those of the last one are not.
+        let whole = within(&moved, &mut Known::default(), usize::MAX);
+        assert_eq!(whole.unseen, None);
+        let short = short_of(&moved);
+        for (looks, unseen) in [(short, Some(Unseen::Work)), (short + 1, None)] {
+            let mut known = Known::default();
+            within(&model, &mut known, usize::MAX);
+            assert_eq!(within(&moved, &mut known, looks).unseen, unseen);
+        }
     }
 }
