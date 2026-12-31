@@ -232,11 +232,12 @@ pub fn facts(
 
 impl RopeFacts {
     /// Whether nothing holds its start, and its end. An end is held by what is as near to it, along the line, as a
-    /// point may be to its part.
+    /// point may be to its part: at either of two places, as where a closed rope is tied, which is said of it already.
     pub fn free(&self) -> [bool; 2] {
         [0.0, self.length].map(|end| {
-            let mut ties = self.ties.iter();
-            !self.unseen && !ties.any(|tie| (tie.along - end).abs() <= REACH)
+            let places = self.ties.iter().flat_map(|tie| [Some(tie.along), tie.also]);
+            let mut places = places.flatten();
+            !self.unseen && !places.any(|at| (at - end).abs() <= REACH)
         })
     }
 

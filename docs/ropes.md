@@ -277,7 +277,8 @@ rope is to its tube at rest. **It is said whatever `destruction` says**, by `ka 
 fixing, the rope falls in any game.
 
 **An end that nothing holds is said, and is no warning**, as `free` in `ka inspect`. It is right for a rope that hangs, and
-for a model whose cable is tied by what places it. An end is held by what is 0.01 m from it at most, along the line.
+for a model whose cable is tied by what places it. An end is held by what is 0.01 m from it at most, along the line, at
+either of [two places as near](#what-a-rope-is-tied-to): a closed rope tied where it closes is held at both ends.
 
 **When a movement is noted**, it is refused when it changes a rope:
 `the movement open pulls the rope hose at open = 22.5: a movement that changes a rope is not noted yet. Hold the rope to parts that it does not move`.
@@ -340,6 +341,7 @@ where it bends the most on its way its radius is 12.7 m.
 | `a_tie_that_is_too_far_is_said_whatever_the_module_says` | Once, by `ka validate` and by `ka inspect` |
 | `an_end_that_is_held_near_it_is_not_free` | 5 mm from the end |
 | `a_rope_whose_fixings_are_not_looked_at_is_not_said_to_be_free` | Those of its model alone, or all of them |
+| `a_closed_rope_tied_where_it_closes_is_not_free` | At 0 and at its length, which is said already |
 | `a_rope_hangs_under_the_straight_line_between_its_ends` | Level, steep, taut, straight down, and on its side |
 | `a_steep_rope_hangs_across_its_line_and_not_under_it` | Stays with a little slack, one that goes under its lower end, and a taut one to the side of its ends |
 | `the_panel_of_a_rope_says_its_length_and_what_holds_it` | In the order of the metres |
