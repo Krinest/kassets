@@ -554,7 +554,7 @@ namespace Kassets
                         Property = property,
                         What = key == "targetCorrespondingSourceObject" ? AddedOn : property != null ? "a value is changed there (" + property + ") on"
                             : isTaken ? "something is taken away there from" : "it refers to",
-                        Object = scene?.ObjectAt(m.Index),
+                        Object = scene?.ObjectAt(scene.UseOf(m.Index) ?? m.Index),
                     };
                     // What is added says most, then a change. A place is said for each value.
                     if (!hit.Piece.Goes) hits.Add(hit);
@@ -574,6 +574,9 @@ namespace Kassets
             // That of an instance: what its root is named there.
             static readonly Regex Renamed = new Regex(@"propertyPath: m_Name\r?\n\s*value: ([^\r\n]*)");
             static readonly Regex Holder = new Regex(@"^ +(m_GameObject|m_PrefabInstance|m_TransformParent|m_Father): \{fileID: (-?\d+)\}", RegexOptions.Multiline);
+            static readonly Regex Stripped = new Regex(@"\A--- !u!\d+ &-?\d+ stripped");
+            // GameObject, Transform, RectTransform, PrefabInstance.
+            static readonly Regex Holds = new Regex(@"\A--- !u!(?:1|4|224|1001) ");
             readonly string text;
             readonly List<(int At, string Id)> heads = new List<(int, string)>();
             readonly Dictionary<string, int> of = new Dictionary<string, int>();
@@ -588,6 +591,32 @@ namespace Kassets
                 }
             }
 
+            // Unity writes what a scene uses of an instance once, stripped, and each object that uses it refers to that. Where the first
+            // of them is: null when none does, as for what is added there.
+            public int? UseOf(int at)
+            {
+                var (used, head) = Document(heads.FindLastIndex(h => h.At <= at));
+                if (!Stripped.IsMatch(used)) return null;
+                foreach (Match m in new Regex(@"\{fileID: " + Regex.Escape(head) + @"\}").Matches(text))
+                {
+                    var (user, _) = Document(heads.FindLastIndex(h => h.At <= m.Index));
+                    // An object, a transform and an instance only say what they hold, and what holds them.
+                    if (Stripped.IsMatch(user) || Holds.IsMatch(user)) continue;
+                    // Nor is a component that is added to it.
+                    var line = text.LastIndexOf('\n', m.Index) + 1;
+                    if (text.IndexOf("m_GameObject:", line, m.Index - line, StringComparison.Ordinal) >= 0) continue;
+                    return m.Index;
+                }
+                return null;
+            }
+
+            (string Body, string Id) Document(int which)
+            {
+                if (which < 0) return ("", "");
+                var end = which + 1 < heads.Count ? heads[which + 1].At : text.Length;
+                return (text.Substring(heads[which].At, end - heads[which].At), heads[which].Id);
+            }
+
             // The name of the closest object of what is written there: itself, the object of a component,
             // or what holds an instance.
             public string ObjectAt(int at)
@@ -595,9 +624,7 @@ namespace Kassets
                 var document = heads.FindLastIndex(h => h.At <= at);
                 for (var steps = 0; document >= 0 && steps < 32; steps++)
                 {
-                    var start = heads[document].At;
-                    var end = document + 1 < heads.Count ? heads[document + 1].At : text.Length;
-                    var body = text.Substring(start, end - start);
+                    var (body, _) = Document(document);
                     var name = body.StartsWith("--- !u!1 ", StringComparison.Ordinal) ? Name.Match(body) : Renamed.Match(body);
                     if (name.Success) return name.Groups[1].Value.Trim().Trim('\'', '"');
                     var holder = Holder.Matches(body).Cast<Match>().Select(m => m.Groups[2].Value).FirstOrDefault(id => id != "0" && of.ContainsKey(id));

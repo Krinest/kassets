@@ -157,9 +157,10 @@ roughness and a metal of a variant are on the pieces.
 
 **All the parts of an output have one limit together**, that of [the shapes of a script](scripts.md#the-shapes): 2,000,000
 triangles and 1 GiB, counted as the work is done, what is let go included. **A wall takes about four times the triangles
-that its pieces have**: the one above, some 15,000, so that 134 of them fit. The part that goes past it stops the build,
-before the next one is broken, and the sentence names it, with how many fit: a larger size makes fewer pieces, and a part
-that is a model of its own is another output, with a limit of its own.
+that its pieces have**: the one above, some 14,800, so that about 135 of them fit, one more or one less as each breaks in
+its own way. The part that goes past it stops the build, before the next one is broken, and the sentence names it, with
+how many fit: a larger size makes fewer pieces, and a part that is a model of its own is another output, with a limit of
+its own.
 
 **A part that goes past it alone is one that cannot be broken**: it is said as the others are, takes nothing from them,
 and the build is made. When its shape alone has too many triangles, that is what is said: a size of the pieces seldom

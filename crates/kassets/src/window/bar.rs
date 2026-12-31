@@ -70,7 +70,8 @@ gpui_kit::assets::icon_assets!(
         Clipboard,
         Target,
         Axis3d,
-        Repeat
+        Repeat,
+        Puzzle
     ]
 );
 
