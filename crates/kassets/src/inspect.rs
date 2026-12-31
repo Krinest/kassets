@@ -799,8 +799,10 @@ fn count_pieces(
         .collect();
     let on_fixings: HashSet<usize> = break_of.values().copied().collect();
     let mut near: HashMap<usize, Near> = HashMap::new();
-    // The breaks that are in several that touch nowhere, each with its place in `findings`.
+    // The breaks that are in several that touch nowhere, each with the place in `findings` of what is said of it, and
+    // those places by what is said: a hundred benches may be broken each in its own way, and are said once.
     let mut apart: HashMap<usize, usize> = HashMap::new();
+    let mut said_apart: HashMap<String, usize> = HashMap::new();
     let (mut together, mut stopped) = (Together::default(), None);
     let to_break = all.parts.iter().flatten().filter(|it| it.is_ok()).count();
     let mut done = 0;
@@ -836,10 +838,16 @@ fn count_pieces(
                             }
                             if let Some(several) = in_several(&broken) {
                                 let (path, what) = (part.path.clone(), format!("it is {several}"));
-                                let finding =
-                                    Finding::new(FindingKind::InSeveral, path.clone(), what);
-                                apart.insert(own.at, findings.len());
-                                findings.push(finding.about(Some(path), None));
+                                let next = findings.len();
+                                let at = *said_apart.entry(what.clone()).or_insert(next);
+                                apart.insert(own.at, at);
+                                if at < next {
+                                    findings[at].count += 1;
+                                } else {
+                                    let kind = FindingKind::InSeveral;
+                                    let finding = Finding::new(kind, path.clone(), what);
+                                    findings.push(finding.about(Some(path), None));
+                                }
                             }
                             PiecesFacts {
                                 count: Some(broken.pieces.len()),

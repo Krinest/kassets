@@ -148,7 +148,8 @@ pub type Assembled = (
 /// What a point holds, by the ranks of the parts in the model.
 pub struct Fixed {
     pub point: usize,
-    pub ends: Ends,
+    /// None when a hand took away all that it held.
+    pub ends: Option<Ends>,
     /// The script and the line that said it.
     pub at: Option<(usize, u32)>,
 }
@@ -443,18 +444,20 @@ impl Assembly<'_> {
             })
         };
         let ends = match (one, other) {
-            (Side::There(one), Some(Side::There(other))) => Ends::Between([end(one)?, end(other)?]),
-            (Side::There(one), None) => Ends::Anchored(end(one)?),
-            (Side::There(left), Some(Side::Gone(gone)))
-            | (Side::Gone(gone), Some(Side::There(left))) => {
-                self.bench.keep(gone.len())?;
-                Ends::Undone {
-                    end: end(left)?,
-                    gone: gone.into(),
-                }
+            (Side::There(one), Some(Side::There(other))) => {
+                Some(Ends::Between([end(one)?, end(other)?]))
             }
-            // Nothing is left to hold.
-            (Side::Gone(_), None | Some(Side::Gone(_))) => return Ok(()),
+            (Side::There(one), None) => Some(Ends::Anchored(end(one)?)),
+            (Side::There(left), Some(Side::Gone { path, is_rope }))
+            | (Side::Gone { path, is_rope }, Some(Side::There(left))) => {
+                self.bench.keep(path.len())?;
+                Some(Ends::Undone {
+                    end: end(left)?,
+                    gone: path.into(),
+                    was_rope: is_rope,
+                })
+            }
+            (Side::Gone { .. }, None | Some(Side::Gone { .. })) => None,
         };
         self.fixings.push(Fixed {
             point: at,

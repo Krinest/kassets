@@ -19,6 +19,8 @@ pub(super) struct Held<'a> {
     fixings: Vec<One<'a>>,
     /// Those that do not hold, by their identities.
     left_out: Vec<(String, LeftOut)>,
+    /// Whether a hand took away all that one of its points held.
+    has_emptied: bool,
 }
 
 struct One<'a> {
@@ -76,7 +78,15 @@ impl<'a> Held<'a> {
         let of = (ran.model, ran.made_of);
         let all = of_output(cutting, cut, at);
         let mut judge = Judge::new(of, cutting.looks.as_ref(), &cutting.identities, all);
-        let (mut held, mut left) = (Self::default(), MOST_TEXT);
+        let is_own = |point: usize| {
+            let own = point.checked_sub(at).and_then(|own| cut.own.get(own));
+            own.is_some_and(Option::is_some)
+        };
+        let mut held = Self {
+            has_emptied: ran.made_of.emptied.iter().any(|&point| is_own(point)),
+            ..Self::default()
+        };
+        let mut left = MOST_TEXT;
         for fixing in of_output(cutting, cut, at) {
             if !(ran.go_on)() {
                 return Err(EngineError::Stopped);
@@ -119,7 +129,7 @@ impl<'a> Held<'a> {
 
     /// Whether the script says one, held or not.
     pub fn is_there(&self) -> bool {
-        !self.fixings.is_empty() || !self.left_out.is_empty()
+        !self.fixings.is_empty() || !self.left_out.is_empty() || self.has_emptied
     }
 
     /// Puts them in a description, after its movements, in the place of what was said of them before their pieces

@@ -244,7 +244,7 @@ one line for each end of a fixing that is on a rope.
 |---|---|
 | A setting moves an end | Another [configuration](assemblies.md#the-configuration), with [its own line](#its-shape-at-rest) |
 | A variant hides what holds it | The rope stays, and that fixing is left out and said, as any: the end is free. When the rope is hidden, or each of its materials, it is not in `ropes` and its fixings go |
-| A hand [moves a piece](assemblies.md#places-given-by-hand) that holds it | The line stays as the script made it. The fixing is then too far from the piece, and it is said: the end is free. So it is, in other words, when the piece is taken away |
+| A hand [moves a piece](assemblies.md#places-given-by-hand) that holds it | The line stays as the script made it. The fixing is then too far from the piece, and it is said: the end is free. So it is, in other words, when the piece is taken away, or the rope itself: that is said whatever the module says |
 | A mirror | The line is in the mirror, as the mesh, and starts at the same end. **A model that holds a rope is always two outputs, plain and `~mirrored`**, as one that has movements: a mirror may exchange the ends of a line whose shape is the same |
 | A size | A part of a script has none, and [a file that is corrected](kassets-toml.md#scale) holds no rope. A game that gives one to the node gives it to the width and the metres too |
 | [A movement](movements.md) | **Refused in this version**, in a sentence of its own: only the line at rest is written, and nothing says how it goes along a movement. A door that pulls a hose waits for [the second step](#the-order) |

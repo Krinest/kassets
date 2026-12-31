@@ -190,6 +190,24 @@ end })
     assert_eq!(all, wanted);
 }
 
+/// What a hand took is a piece, whose table is looked for by that path, and not a part of it.
+#[test]
+fn a_part_that_went_with_its_piece_is_said_by_that_piece() {
+    let things = PIECES.replacen("crate:make()", "crate:make({ boards = 1 })", 1);
+    for board in ["crate_1/board_1", "board_1"] {
+        let clamp = format!("ka.point('clamp'):move(0.5, 1.05, 0):holds('{board}', 'post'),");
+        let made = right(project(&format!("{things}{clamp}"), AWAY).model("yard.kasset"));
+        let clamp = fixing(&made, "yard/clamp");
+        assert!(matches!(&clamp.ends, Ends::Undone { gone, .. } if **gone == *"crate_1"));
+        let all = said(&made, true);
+        let [finding] = &all[..] else {
+            panic!("{all:?}")
+        };
+        let what = "the fixing \"clamp\" is left out: a hand took \"crate_1\" away";
+        assert_eq!(finding.what, what);
+    }
+}
+
 /// A name of the script is what it was as it was written.
 #[test]
 fn no_other_part_is_held_in_the_place_of_a_piece() {

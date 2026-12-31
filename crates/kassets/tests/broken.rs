@@ -2763,6 +2763,45 @@ fn a_part_in_several_that_touch_nowhere_is_said() {
     assert_eq!(workshop.builds("bench.kasset")["lost"], json!([]));
 }
 
+/// Each has a name of its own, so a chance of its own: none is broken as another one.
+#[test]
+fn parts_that_are_in_as_many_are_said_once() {
+    let workshop = Workshop::new(ON);
+    let row = "\
+local timber = ka.matter('timber', { pieces = 3 })
+return ka.model({ version = 1, make = function()
+	local benches = {}
+	for i = 1, 5 do
+		local slats = {}
+		for slat = 1, i == 5 and 2 or 3 do
+			slats[slat] = ka.box(1.4, 0.022, 0.06):move(0, 0, slat * 0.072)
+		end
+		benches[i] = ka.part('bench_' .. i, slats, { matter = timber }):move(0, 0, i)
+	end
+	return ka.part('row', benches)
+end })
+";
+    workshop.put("row.kasset", row);
+    let found = workshop.says(&["inspect", "row.kasset", "--pieces", "--json"]);
+    let said = in_several(&found).into_iter();
+    let said: Vec<[&Value; 2]> = said.map(|it| [&it["object"], &it["count"]]).collect();
+    let wanted = [
+        [&json!("row/bench_1"), &json!(4)],
+        [&json!("row/bench_5"), &json!(1)],
+    ];
+    assert_eq!(said, wanted);
+
+    let lost = workshop.builds("row.kasset")["lost"].clone();
+    let mut said = sentences(&lost);
+    said.sort_unstable();
+    let [three, two] = said[..] else {
+        panic!("{lost:#}");
+    };
+    let first = format!("the part \"row/bench_1\" is {IN_THREE} (in 4 places)");
+    assert!(three.ends_with(&first), "{three}");
+    assert!(two.contains("the part \"row/bench_5\" is in 2 "), "{two}");
+}
+
 #[test]
 fn loose_things_are_a_warning_and_no_error() {
     let workshop = Workshop::new(ON);

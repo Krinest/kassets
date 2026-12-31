@@ -62,7 +62,10 @@ impl Tied {
         let ran = cutting.ran;
         let (model, made_of) = (ran.model, ran.made_of);
         let rope_of = |part: usize| made_of.ropes.get(part).and_then(Option::as_deref);
-        if !made_of.ropes.iter().any(Option::is_some) {
+        // The last rope may be gone, and what held it is still to be said.
+        if !made_of.ropes.iter().any(Option::is_some)
+            && !made_of.fixings.iter().any(|it| made_of.is_on_rope(it))
+        {
             return Ok(Self::default());
         }
         let mut tied = Self::default();

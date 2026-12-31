@@ -41,19 +41,27 @@ public static class HeldPart
 
     // The parts that stand: those that an anchor still holds, those of "known", then all that a fixing holds to one of
     // them. The others of held.fixings fall, as a gutter and its clamps once the wall let go of them. "known" is what stands
-    // and that no anchor of "held" says: what rests on the ground, or what is anchored in the HasPieces of its own model.
+    // and that no anchor of "held" says: what rests on the ground, or what is anchored in the HasPieces of its own model. It is
+    // given back as it is, also a path that names nothing.
     //
     // A rope counts as any fixing: right for a lamp that hangs, and wrong for a mast that has nothing left but its stays.
+    // Once a rope is cut, add to "gone" the ties of the side that fell, by their ids: it would still hold the lamp.
     // By whole parts: for one that is in several bodies since it was hit, ask StandingGroups.
     public static HashSet<string> Standing(PiecesOfOutput held, ICollection<string> gone, IEnumerable<string> known = null) =>
         Walk(held, gone, known, end => end.path);
 
     // The same by groups of pieces, as a wall that is half gone has one on the ground and one in the air. "broken" has what
     // Groups gives for each part that lost pieces, by its path. What stands is a path and the rank of a group there, 0 for a
-    // part that is not in "broken". The groups that are not in it fall, those that no fixing is on too.
+    // part that is not in "broken". The groups that are not in it fall, those that no fixing is on too. A fixing on a piece that
+    // is in no group does not hold, whether TakeOff was told of it or not.
     public static HashSet<(string part, int group)> StandingGroups(PiecesOfOutput held, ICollection<string> gone,
-        IDictionary<string, List<HashSet<int>>> broken, IEnumerable<(string part, int group)> known = null) =>
-        Walk<(string part, int group)>(held, gone, known, end => (end.path, broken.TryGetValue(end.path, out var groups) ? groups.FindIndex(group => group.Contains(end.piece)) : 0));
+        IDictionary<string, List<HashSet<int>>> broken, IEnumerable<(string part, int group)> known = null)
+    {
+        // -1 for a piece that is in none.
+        int GroupOf(EndOfFixing end) => broken.TryGetValue(end.path, out var groups) ? groups.FindIndex(group => group.Contains(end.piece)) : 0;
+        var lost = held.fixings.Where(fixing => fixing.between.Concat(fixing.anchored).Any(end => GroupOf(end) < 0)).Select(fixing => fixing.id);
+        return Walk<(string part, int group)>(held, new HashSet<string>(gone.Concat(lost)), known, end => (end.path, GroupOf(end)));
+    }
 
     // The pieces of a part that are left, by what still touches: each group is one body. "part" is that of the closest
     // HasPieces from the object of the part up.
@@ -81,12 +89,16 @@ public static class HeldPart
     static HashSet<T> Walk<T>(PiecesOfOutput held, ICollection<string> gone, IEnumerable<T> known, Func<EndOfFixing, T> body)
     {
         var alive = held.fixings.Where(fixing => !gone.Contains(fixing.id)).ToList();
-        var stand = new HashSet<T>(alive.SelectMany(fixing => fixing.anchored).Select(body).Concat(known ?? Enumerable.Empty<T>()));
-        for (var before = -1; before != stand.Count;)
+        // From each body to those that it is fixed to: it is asked in the frame of a blow, so each fixing is gone through once.
+        var beside = alive.Where(fixing => fixing.between.Length == 2).Select(fixing => (one: body(fixing.between[0]), other: body(fixing.between[1])))
+            .SelectMany(f => new[] { (from: f.one, to: f.other), (from: f.other, to: f.one) }).ToLookup(f => f.from, f => f.to);
+        var stand = new HashSet<T>();
+        var next = new Stack<T>(alive.SelectMany(fixing => fixing.anchored).Select(body).Concat(known ?? Enumerable.Empty<T>()));
+        while (next.Count > 0)
         {
-            before = stand.Count;
-            foreach (var fixing in alive)
-                if (fixing.between.Any(end => stand.Contains(body(end)))) stand.UnionWith(fixing.between.Select(body));
+            var at = next.Pop();
+            if (!stand.Add(at)) continue;
+            foreach (var other in beside[at]) next.Push(other);
         }
         return stand;
     }

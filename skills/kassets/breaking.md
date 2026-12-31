@@ -37,35 +37,38 @@ return ka.model({
 
 ## Which parts there are
 
-- **What comes apart is one part, with a closed shape for each board or brick**, 1 mm into the next ones. Shapes that are more
-  than 1 mm apart do not hold together: slats side by side need a board across them, in the same part.
-- **What moves, or comes off whole, is a part of its own**, held by a point: a lid, a handle, a gutter.
-- **What a part holds has its matter**, but for a model that is placed, whose script says its own. To keep a handle whole in a
-  door that breaks, give it a matter without `pieces`, as the lid here.
+- **What comes apart by its joints is one part, with a closed shape for each board or brick**, 1 mm into the next ones. More
+  than 1 mm apart, they do not hold: slats side by side need a board across, in that part.
+- **What moves, or lets go by its nails, is a part of its own**, held by a point: a lid, a handle, a gutter. The planks of a
+  fence are a part each, with a point for each nail.
+- **What a part holds has its matter**, but for a model that is placed. To keep a handle whole, give it one without `pieces`,
+  as the lid here. A pane in a shelf is a part with `ka.matter("glass")`, or it breaks as timber.
 
 ## What it breaks into
 
 | `ka.matter("timber", …)` | |
 |---|---|
-| `{ pieces = 0.25 }` | Lumps of 0.25 m, as concrete, whatever its name. Plywood and a stump too |
-| `{ pieces = 3 }`, larger than each shape | Its shapes, whole: boards, bricks |
+| `{ pieces = 0.25 }` | Lumps of 0.25 m, whatever its name |
+| `{ pieces = 3 }`, larger than each shape | Its shapes, whole. A small one, as a bolt or a thin slat on a beam, stays on what it touches: make it a part. Two that go deep into each other are one piece |
 | `{ pieces = 0.04, into = "splinters" }` | Splinters 0.04 m wide. For a pole or a leg, half of its width |
 | Nothing | It stays whole. So does glass: the game breaks it where it is hit |
 
-- **Splinters go along the longest side of each shape as it was made**: make it along X, Y or Z, then turn it, and never aslant
-  by its points.
-- `inside` is the material that a break shows. `ka api matter` has a wall.
+- **Splinters go along the longest side of each shape as it was made**: make it along X, Y or Z, then turn it.
+- `inside` is the material that a break shows.
 
 ## What holds it
 
 - **Two parts are held by a point that says it**, `:holds("frame", "leaf")`, one for each place, each `:named`. It is in both
-  parts, or 0.01 m from them at most, and not on the joint of two boards: one piece carries it.
+  parts, or 0.01 m from them at most, and not on the joint of two boards: one piece carries it. A latch
+  goes in the `if` of the closed door.
 - **What stands in the ground, or on a wall that is not in the model, is anchored**: `ka.point("foot"):anchors("post")`. An anchor
   holds one piece: give a wall one for each half metre.
-- Kassets knows no strength: what gives way, and what falls then, is for the game. `ka api holds` has a gate.
-- **A cable, a stay or a cord is a rope, never a bar**: `ka.rope({ top:xyz(), foot:xyz() }, { width = 0.012 })`, alone in its
-  part, taut, or hanging with a `length` longer than its way. Points hold its ends, with `:holds` and `:anchors`. Over a hook
-  and down, it has two points there, as far apart as it is wide. `ka api rope` has a mast.
+- What gives way is for the game.
+- **A cable, a stay or a cord is a rope, never a bar**: `ka.rope({ top:xyz(), low:xyz() }, { width = 0.012 })`, alone in its
+  part, taut, or hanging with a `length` longer than its way. With a lamp: `top:anchors("cable")`,
+  `low:holds("cable", "lamp")`. Over a hook, it has two points, as far apart as it is wide.
+
+`ka api matter` has a wall, `ka api holds` a gate, `ka api rope` a mast.
 
 ## Look at it broken
 
@@ -73,6 +76,3 @@ return ka.model({
 ka inspect hutch.kasset --pieces
 ka render hutch.kasset --broken 0.3 --output /tmp/hutch.png --force
 ```
-
-The first one breaks it, and says what `ka validate` cannot: how many pieces each part gives or why it gives none, what touches
-nowhere, and which piece carries each point.

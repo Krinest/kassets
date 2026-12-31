@@ -28,7 +28,7 @@ use kassets_core::scripts::asking::asking;
 use kassets_core::scripts::{self, is_script};
 use kassets_core::typed::{self, Typed};
 use kassets_core::zones::Shape;
-use kassets_core::{FindingKind, Folder, Limits, Model};
+use kassets_core::{Finding, FindingKind, Folder, Limits, Model};
 use kassets_script::{Fixed, Made, PutByHand, or_which, plain};
 use serde::Serialize;
 
@@ -164,6 +164,9 @@ struct Report {
     /// The fixings of what moves that held, and are now too far from a part.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     undone: Vec<Undone>,
+    /// Why some of the fixings of what moves were not looked at: nobody knows then whether they are undone.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    fixings_not_read: Vec<String>,
 }
 
 /// A fixing that a gesture undoes.
@@ -313,12 +316,12 @@ pub fn run(options: &Options, json: bool) -> Result<Code, Failure> {
 
     let mut others = 0;
     let mut not_known = Vec::new();
-    let mut undone = Vec::new();
+    let (mut undone, mut fixings_not_read) = (Vec::new(), Vec::new());
     if !is_unchanged {
         let changes = assembly.changes(&after, line.as_ref());
         let (now, script) = assembly.checked(&planned, &changes)?;
         not_known = assembly.met(&script, &now, &planned.key, &options.meant)?;
-        undone = assembly.undone(&planned, &now);
+        (undone, fixings_not_read) = assembly.undone(&planned, &now);
         if line.is_some() {
             // One that is only meant has its table written by the gesture too, unless it had a place.
             let is_new = |key: &str| assembly.says(key).is_none();
@@ -373,6 +376,7 @@ pub fn run(options: &Options, json: bool) -> Result<Code, Failure> {
             not_known,
             not_paths,
             undone,
+            fixings_not_read,
         };
         return Ok(output::print_document(&report, Code::Done));
     }
@@ -408,6 +412,9 @@ pub fn run(options: &Options, json: bool) -> Result<Code, Failure> {
     }
     for it in &undone {
         said.push_str(&format!("{name}: {}\n", shown(&it.what)));
+    }
+    for what in &fixings_not_read {
+        said.push_str(&format!("{name}: {}\n", shown(what)));
     }
     for key in &planned.beside.over_nothing {
         let key = shown(key);
@@ -907,8 +914,9 @@ impl<'a> Assembly<'a> {
         Err(self.refused(what))
     }
 
-    /// The fixings of the pieces that the gesture moves, which held before it and are too far from a part `now`.
-    fn undone(&self, planned: &Planned, now: &Made) -> Vec<Undone> {
+    /// The fixings of the pieces that the gesture moves, which held before it and are too far from a part `now`, and why
+    /// some of them were not looked at.
+    fn undone(&self, planned: &Planned, now: &Made) -> (Vec<Undone>, Vec<String>) {
         let moved = planned.all().filter(|it| it.at.is_some());
         let moved: Vec<&str> = moved.map(|it| it.key.as_str()).collect();
         // As `ka validate` goes by it, which says when it is not understood.
@@ -917,11 +925,14 @@ impl<'a> Assembly<'a> {
         let was = (self.model(), &self.made.made_of);
         let now = (&now.reading.model, &now.made_of);
         let found = fixings::undone(was, now, &moved, is_on).into_iter();
-        let undone = found.map(|finding| Undone {
+        let (far, not_read): (Vec<Finding>, Vec<Finding>) =
+            found.partition(|finding| finding.kind == FindingKind::HoldsNothing);
+        let undone = far.into_iter().map(|finding| Undone {
             fixing: finding.object.unwrap_or_default(),
             what: finding.what,
         });
-        undone.collect()
+        let not_read = not_read.into_iter().map(|finding| finding.what);
+        (undone.collect(), not_read.collect())
     }
 
     /// As many more of a piece, each farther than the one before.

@@ -929,7 +929,8 @@ yard.placed.toml: yard/crate_7 may meet "yard/shed"
   `--as-script` takes its table away. What `meant` had that is no path is taken out of it, and is said.
 - **A [fixing](fixings.md) of what moves that held, and is now too far from a part, is said**, in the words of `ka validate`,
   and nothing is refused: `the fixing "strap" is 1 m from the part "crate_7": 0.01 m at most`. It goes by the module, as
-  there: without `destruction`, only what holds a rope is said.
+  there: without `destruction`, only what holds a rope is said. When they [take too long to look
+  at](hostile-files.md#what-bounds-a-reading), that is said in their place: nobody knows then what is undone.
 - The model is run with its settings as written. A piece that only another setting brings cannot be moved from here.
 
 ## `render`
@@ -1531,7 +1532,7 @@ not UTF-8 in a file name is replaced by `U+FFFD`.
 | `destruction` | Whether the project turns on [the module](kassets-toml.md#modules) that breaks its parts into pieces: `false` with a line that says so, and without one. `null` when no part asks for pieces and no point holds anything but a rope |
 | `fixings` | What [the points of a script hold](fixings.md), in their order, whether the module is on or not: `path` and `id` of the point, `role`, `ends`, `outside` (`true` for an anchor, which has one end) and `left_out` (`too_far`, `hidden`, `taken_away`, `not_looked_at` when those of its model take too long, or `null` for one that holds). Empty for a file, and when `not_read` says that none is looked at |
 | `ropes` | [Its ropes](ropes.md), in the order of their parts, whether the module is on or not: `path`, `width`, `length` and `line`, as in [the build](ropes.md#in-the-build), `hangs`, in metres, 0 for one that is taut, and `ties`, the fixings that hold it: `fixing`, the path of the point, `along`, in metres, `also`, another place as near or `null`, and `other`, the part at the other end or `null` for an anchor. Only there when there is one |
-| `fixings[].taken_away` | The path of the part that a hand took away, which is not among `ends`. Only there with that `left_out` |
+| `fixings[].taken_away` | The path of the piece that a hand took away, as the text of its places has it: the part that is not among `ends`, or what held it. Only there with that `left_out` |
 | `fixings[].ends` | Its parts, in the order of the script: `path`, `distance` (in metres, to the micrometre, 0 when the point is in it, `null` for a part that is hidden, that has no triangle, or that is not looked at, as when the other one was taken away), and with `--pieces`, `piece` (the number, in its part, of the piece that carries it) and `beside` (another piece less than 1 mm farther), or `null` |
 | `pieces_stopped` | With `--pieces`, when all the parts together are more than [the limit](pieces.md#what-is-not-broken): `at` (the `path` of the part where it stopped) and `why`. The counts are then not all there. `null` otherwise |
 | `size_m` | The corrected one: `width`, `depth` and `height` in metres, to the micrometre; `null` when nothing is shown |
@@ -1584,7 +1585,8 @@ With `--pieces`, `inspect` says of [the fixings](fixings.md#what-is-checked) `ho
 `fixing_left_out` (what it holds is hidden, or its point, or a hand took a part away): the `object` is the point. Without it, the first and the last of these for what holds a rope, and `two_places`: a fixing is as near
 to two bits of [a rope](ropes.md#what-a-rope-is-tied-to) that comes back on itself, and takes the first.
 It also says `in_several`, a warning whose `object` is a part: its pieces are in groups that touch nowhere, and a game has nothing
-that holds them together. Its `count` is that of the parts that break alike.
+that holds them together. It is said once for all that are in as many groups: `count` is how many parts, and the `object` is the
+first.
 
 `inspect` also has:
 
@@ -1826,6 +1828,7 @@ After `give`, `variant` and `file` are not there, and these are:
 | `meant` | What it is right that the piece meets then, as its table says it. `[]` when it says nothing |
 | `not_known` | The paths of `--meant` that are written though the piece is not known to meet them: some of what moves was not looked at. Not there otherwise |
 | `undone` | The fixings of what moves that held, and are now too far from a part: `fixing`, the path of the point, and `what`, the sentence. Not there when there is none |
+| `fixings_not_read` | The sentences that say that fixings of what moves were not looked at, as that takes too long: they may be undone. Not there otherwise |
 | `not_paths` | With `--meant`, what `meant` had that is no path, as it was written, and that is taken out. Not there otherwise |
 
 ### `render`

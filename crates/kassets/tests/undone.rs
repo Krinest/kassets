@@ -40,6 +40,56 @@ end })
 const STRAP: &str = "the fixing \"strap\" is left out: a hand took \"crate_1\" away";
 const START: &str = "the fixing \"start\" is left out: a hand took \"crate_1\" away";
 
+/// A crane whose cable holds a post by its free end, which is the only rope of the yard.
+const CRANE: &str = "\
+return ka.model({ version = 1, make = function()
+	return ka.part('crane', {
+		ka.part('arm', { ka.box(0.2, 0.2, 2):move(0, 5.1, 0) }),
+		ka.part('cable', { ka.rope({ { 0, 5, 0 }, { 0, 1, 0 } }, { width = 0.02 }) }),
+		ka.point('top'):move(0, 5, 0):holds('arm', 'cable'),
+	})
+end })
+";
+
+const YARD_OF_CRANE: &str = "\
+local crane = require('./crane.kasset')
+return ka.model({ version = 1, placed = './yard.placed.toml', make = function()
+	return ka.part('yard', {
+		crane:make(),
+		ka.part('post', { ka.box(0.1, 1, 0.1):move(0, 0.5, 0) }),
+		ka.point('hook'):move(0, 1, 0):holds('crane/cable', 'post'),
+	})
+end })
+";
+
+/// A thousand boxes, one in the other, around each point that holds the first crate to them: no tree spares a ray any
+/// of them.
+const CROWDED: &str = "\
+local crate = require('./crate.kasset')
+return ka.model({ version = 1, placed = './yard.placed.toml', make = function()
+	local boxes = {}
+	for i = 1, 1000 do
+		local side = 1 + i / 500
+		boxes[i] = ka.box(side, side, side)
+	end
+	local things = { ka.part('stack', boxes), crate:make():move(8, 0, 0):named('crate_1') }
+	for i = 1, 5000 do
+		table.insert(things, ka.point('pin_' .. i):holds('crate_1', 'stack'))
+	end
+	return ka.part('yard', things)
+end })
+";
+
+fn put(project: &TempDir, name: &str, text: &str) {
+    fs::write(project.path().join(name), text).unwrap();
+}
+
+/// The description of the yard, once it is built.
+fn output_of(project: &TempDir) -> Value {
+    let output = project.path().join("kassets/build/outputs/yard.json");
+    serde_json::from_slice(&fs::read(output).unwrap()).unwrap()
+}
+
 fn project(modules: &str, places: &str) -> TempDir {
     let project = TempDir::new().unwrap();
     let places = format!("version = 1\n\n{places}");
@@ -153,8 +203,7 @@ fn a_fixing_whose_piece_was_taken_away_is_left_out_of_all() {
         for (lost, wanted) in lost.iter().zip(wanted) {
             assert!(lost.ends_with(wanted), "{lost}");
         }
-        let output = yard.path().join("kassets/build/outputs/yard.json");
-        let output: Value = serde_json::from_slice(&fs::read(output).unwrap()).unwrap();
+        let output = output_of(&yard);
         let ties = list(&output["ties"]).iter().map(|it| &it["id"]);
         assert_eq!(ties.collect::<Vec<_>>(), ["end"]);
         let left_out = match modules {
@@ -188,4 +237,79 @@ fn a_fixing_whose_piece_was_taken_away_is_left_out_of_all() {
         row.is_some_and(|row| row.ends_with("holds nothing")),
         "{said}"
     );
+}
+
+/// What holds a rope waits for no module, and that rope is the only thing that said so.
+#[test]
+fn a_rope_that_a_hand_took_away_asks_for_no_module() {
+    let away = "[[placed]]\nkey = 'yard/crane'\ngone = true\n";
+    let hook = "the fixing \"hook\" is left out: a hand took \"crane\" away";
+    for modules in ["", OFF, ON] {
+        let yard = project(modules, away);
+        put(&yard, "crane.kasset", CRANE);
+        put(&yard, "yard.kasset", YARD_OF_CRANE);
+        let checked = says_json(&yard, &["validate", "yard.kasset", "--json"], 0);
+        let findings = &checked["models"][0]["findings"];
+        assert_eq!(of_kind(findings, "fixing_left_out"), [hook], "{modules}");
+        assert!(of_kind(findings, "module_not_said").is_empty(), "{modules}");
+        let found = says_json(&yard, &["inspect", "yard.kasset", "--json"], 0);
+        assert_eq!(of_kind(&found["findings"], "fixing_left_out"), [hook]);
+        assert_eq!(found["fixings"][0]["taken_away"], "yard/crane");
+
+        // The build is made, and says it once: it is not for the module that it is left out.
+        let built = says_json(&yard, &["export", "yard.kasset", "--engine", "--json"], 0);
+        let lost = list(&built["lost"]).iter().filter_map(Value::as_str);
+        let lost: Vec<&str> = lost.filter(|it| it.contains("left out")).collect();
+        let [said] = lost[..] else {
+            panic!("{modules}: {lost:?}")
+        };
+        assert!(said.ends_with(hook), "{said}");
+        let index = fs::read(yard.path().join("kassets/build/index.json")).unwrap();
+        let index: Value = serde_json::from_slice(&index).unwrap();
+        assert_eq!(index["left_out"], Value::Null, "{modules}");
+    }
+}
+
+/// Nothing is left to hold, so nothing is said: the list still tells that the script has one.
+#[test]
+fn an_anchor_whose_part_was_taken_away_leaves_an_empty_list() {
+    let away = "[[placed]]\nkey = 'yard/crate_1'\ngone = true\n";
+    let yard = project(ON, away);
+    let anchored = "\
+local crate = require('./crate.kasset')
+return ka.model({ version = 1, placed = './yard.placed.toml', make = function()
+	return ka.part('yard', {
+		crate:make():named('crate_1'),
+		ka.part('post', { ka.box(0.1, 1, 0.1) }):move(0.55, 0.5, 0),
+		ka.point('foot'):anchors('crate_1'),
+	})
+end })
+";
+    put(&yard, "yard.kasset", anchored);
+    let built = says_json(&yard, &["export", "yard.kasset", "--engine", "--json"], 0);
+    assert_eq!(built["lost"], json!([]));
+    let output = output_of(&yard);
+    assert_eq!(output["fixings"], json!([]));
+    assert_eq!(output["fixings_left_out"], Value::Null);
+}
+
+#[test]
+fn fixings_that_a_hand_moves_and_that_take_too_long_are_said() {
+    let yard = project(ON, "");
+    put(&yard, "yard.kasset", CROWDED);
+    let why = "its 5,000 fixings are not looked at, as that takes too long, and a build that has them is refused";
+    let by = ["--by", "0,0,1", "--try"];
+    let said = says(&yard, &place(&by), 0);
+    let all: Vec<&str> = said.lines().filter(|it| it.contains("fixing")).collect();
+    let [line] = all[..] else { panic!("{said}") };
+    assert!(
+        line.starts_with(&format!("yard.placed.toml: {why}")),
+        "{said}"
+    );
+    let said = says_json(&yard, &place(&[&by[..], &["--json"]].concat()), 0);
+    assert_eq!(said.get("undone"), None);
+    let [what] = list(&said["fixings_not_read"]) else {
+        panic!("{said:#}")
+    };
+    assert!(what.as_str().unwrap().starts_with(why), "{what}");
 }

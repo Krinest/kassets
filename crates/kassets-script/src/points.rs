@@ -51,12 +51,18 @@ struct Under {
     /// None for what holds something.
     point: Option<Part>,
     draws: bool,
+    is_rope: bool,
 }
 
 /// Whether a part has a shape of its own: what a group holds is not its own.
 fn draws(content: &Content) -> bool {
     let mut things = content.things.iter();
     things.any(|thing| matches!(thing, Held::Shape(_) | Held::Mesh(_)))
+}
+
+fn is_rope(content: &Content) -> bool {
+    let mut things = content.things.iter();
+    things.any(|thing| matches!(thing, Held::Shape(shape) if shape.solid.is_rope()))
 }
 
 /// What a point that holds something is called.
@@ -73,8 +79,13 @@ pub enum Side {
     /// 0 for the part that the point is in, else one more than its rank among all that is under that one in the model,
     /// each after what holds it.
     There(usize),
-    /// A hand took it away: its path from the part that the point is in.
-    Gone(String),
+    /// A hand took it away.
+    Gone {
+        /// The path of the piece that it took, from the part that the point is in: this one, or what held it.
+        path: String,
+        /// Whether this one, and not that piece, is a rope.
+        is_rope: bool,
+    },
 }
 
 /// The parts that a point holds, once it is in the part of this content. The second is None for an anchor. `name` is
@@ -250,6 +261,7 @@ impl Points {
                 place,
                 point: is_point.then(|| part.clone()),
                 draws,
+                is_rope: is_rope(&part.content),
             });
             let is_placed = is_placed || part.given_by.is_some();
             self.add(
@@ -314,9 +326,18 @@ impl Points {
         let Some(under) = at.checked_sub(1) else {
             return Side::There(0);
         };
-        match self.under[under].rank {
-            Some(rank) => Side::There(rank + 1),
-            None => Side::Gone(self.path_of(under)),
+        if let Some(rank) = self.under[under].rank {
+            return Side::There(rank + 1);
+        }
+        let mut taken = under;
+        while let Some(holder) = self.under[taken].holder
+            && self.under[holder].rank.is_none()
+        {
+            taken = holder;
+        }
+        Side::Gone {
+            path: self.path_of(taken),
+            is_rope: self.under[under].is_rope,
         }
     }
 

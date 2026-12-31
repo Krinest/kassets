@@ -950,6 +950,8 @@ impl<'a> Building<'a> {
     ) -> Result<Option<Vec<u8>>, EngineError> {
         let (mut pieces, mut together) = (Pieces::default(), Together::default());
         let mut done = 0;
+        // By what is said of those that are in several: the first of them, and how many.
+        let mut several_ones: BTreeMap<String, (String, usize)> = BTreeMap::new();
         // Those that the output has inside alone: no variant changes them.
         let mut alone: BTreeMap<Option<usize>, pieces::Worn> = BTreeMap::new();
         for part in breaking {
@@ -975,8 +977,8 @@ impl<'a> Building<'a> {
             };
             done += 1;
             if let Some(several) = in_several(&broken) {
-                let path = quoted(&part.path);
-                shown.lost.push(format!("the part {path} is {several}"));
+                let first = several_ones.entry(several);
+                first.or_insert_with(|| (quoted(&part.path), 0)).1 += 1;
             }
             let breakable = &part.made.breakable;
             let mut worn = Vec::with_capacity(breakable.shapes.len());
@@ -1005,6 +1007,12 @@ impl<'a> Building<'a> {
             }
             pieces.add(part, (&broken, drawn), &worn);
         }
+        let several_ones = several_ones.into_iter();
+        shown
+            .lost
+            .extend(several_ones.map(|(several, (path, count))| {
+                in_places(format!("the part {path} is {several}"), count)
+            }));
         Ok((!pieces.is_empty()).then(|| pieces.bytes()))
     }
 
@@ -1544,11 +1552,16 @@ fn to_break<'a>(
     let whole_ones = whole_ones.into_values();
     shown
         .lost
-        .extend(whole_ones.map(|(what, count)| match count {
-            1 => what,
-            count => format!("{what} (in {count} places)"),
-        }));
+        .extend(whole_ones.map(|(what, count)| in_places(what, count)));
     (breaking, refused)
+}
+
+/// What is said once for so many parts, at the first of them.
+fn in_places(what: String, count: usize) -> String {
+    match count {
+        1 => what,
+        count => format!("{what} (in {count} places)"),
+    }
 }
 
 /// Whether an output has something to break, for a project that turns `destruction` off: it is said.

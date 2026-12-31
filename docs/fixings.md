@@ -115,10 +115,10 @@ other one is still right.
 | A variant that hides one of the two parts | The fixing [is left out](#what-is-left-out), and it is said. The point stays, as a point, when it is seen |
 | A setting that opens the door | Another configuration, with its places. For a point on the axis of the hinge, only its turn on the leaf is another one. A latch is there only while the door is closed: `if s.open == 0 then table.insert(things, latch) end` |
 | [A movement](movements.md) | Nothing is noted along it: the two places are those of the model at rest, and they part when a leaf slides |
-| A piece that [a hand moved](assemblies.md#places-given-by-hand), in the window or with `ka place` | The point stays where the script put it: its place on the piece is another one. Too far, the fixing is left out as above. `ka place` and the window say it at once |
+| A piece that [a hand moved](assemblies.md#places-given-by-hand), in the window or with `ka place` | The point stays where the script put it: its place on the piece is another one. Too far, the fixing is left out as above. `ka place` and the window say it at once, or that they could not look |
 | A piece that a hand took away | Its fixings [are left out](#what-is-left-out), and it is said once for each. When both ends went, or the only one, or the point with its piece, nothing is said: there is nothing left to hold |
-| A piece that a hand put down | Changes nothing: a name of the script never means it, whatever name it has |
-| [Other settings tried](assemblies.md#other-settings-tried-on-one) on a piece | The names are followed in the piece as it is then. When it has no such part any more, that trial is refused, with the sentence of the script |
+| A piece that a hand put down | Changes nothing: a name of the script of that model never means it. A model that places it sees it as any other part: a name alone may then have two, which is an error. Write the path |
+| [Other settings tried](assemblies.md#other-settings-tried-on-one) on a piece | The names are followed in the piece as it is then. When it has no such part any more, that trial is refused, with the sentence of the script. When two are tried at once, a name alone that one has no more may be found in the other: write the path |
 | A hand that moves a part in the scene of the engine | Kassets does not see it. The game has the two places, and how far they now are |
 
 The turn is kept with the place. **Kassets reads no meaning in it.** The project says which axis is that of a hinge: +Y,
@@ -168,7 +168,7 @@ The numbers of the pieces are only an example. The bolt of the trolley has `["de
 
 | Field | |
 |---|---|
-| `fixings` | Those that hold, in the order of the nodes. Only there when `destruction` is on and the script says one: `[]` when all of them are left out |
+| `fixings` | Those that hold, in the order of the nodes. Only there when `destruction` is on and the script says one: `[]` when none holds, also when a hand took away all that they held |
 | `fixings[].id` | That of the node of its point, which has its name, its label, its `role` and its place in what holds it |
 | `fixings[].between` | Of a fixing: its two ends, in the order of the script. With one name, the part that the point is in comes second |
 | `fixings[].anchored`, `to` | Of an anchor, in the place of `between`: its one end, and `"outside"` |

@@ -257,6 +257,8 @@ pub struct MadeOf {
     pub material_files: Vec<Option<(Arc<Path>, String)>>,
     /// What its points hold, in the order of those points: `docs/fixings.md` says it.
     pub fixings: Vec<Fixing>,
+    /// The points that held something, and nothing any more: a hand took all of it away. Nothing is said of them.
+    pub emptied: Vec<usize>,
     /// For each part of the model, the line of the rope that it draws, in its space: `docs/ropes.md`.
     pub ropes: Vec<Option<Arc<Rope>>>,
 }
@@ -281,8 +283,10 @@ pub enum Ends {
     Undone {
         /// The one that is still there.
         end: End,
-        /// The path of the other part from the one that the point is in.
+        /// The path of the piece that it took, from the part that the point is in: the other part, or what held it.
         gone: Arc<str>,
+        /// Whether the other part is a rope: nothing else says it once it is gone.
+        was_rope: bool,
     },
 }
 
@@ -333,9 +337,14 @@ impl Ends {
         Some(match self {
             Self::Between([one, other]) => Self::Between([now(one)?, now(other)?]),
             Self::Anchored(end) => Self::Anchored(now(end)?),
-            Self::Undone { end, gone } => Self::Undone {
+            Self::Undone {
+                end,
+                gone,
+                was_rope,
+            } => Self::Undone {
                 end: now(end)?,
                 gone: Arc::clone(gone),
+                was_rope: *was_rope,
             },
         })
     }
@@ -584,6 +593,11 @@ impl MadeOf {
                 let all = self.fixings.iter();
                 all.filter_map(|fixing| fixing.moved(now)).collect()
             },
+            emptied: {
+                let all = self.emptied.iter();
+                all.filter_map(|&point| became.get(point).copied().flatten())
+                    .collect()
+            },
             ropes: left_of(self.ropes, became),
         }
     }
@@ -603,9 +617,11 @@ impl MadeOf {
         self.ropes.get(part).is_some_and(Option::is_some)
     }
 
-    /// Whether a fixing has an end on a rope: what a rope is tied to does not wait for the module `destruction`.
+    /// Whether a fixing has an end on a rope, or had one before a hand took it away: what a rope is tied to does not wait
+    /// for the module `destruction`.
     pub fn is_on_rope(&self, fixing: &Fixing) -> bool {
-        fixing.ends.all().iter().any(|end| self.is_rope(end.part))
+        matches!(fixing.ends, Ends::Undone { was_rope: true, .. })
+            || fixing.ends.all().iter().any(|end| self.is_rope(end.part))
     }
 
     /// What a point holds.

@@ -891,32 +891,42 @@ fn across<'a>(
 }
 
 /// What a hand undid as it moved the pieces of these paths: the fixings on them that are too far from a part in the
-/// model as it is `now`, and that held in the one that `was` there. In a project that does not turn `destruction` on,
-/// only those of its ropes: not `all`.
+/// model as it is `now`, and that held in the one that `was` there. What is not looked at `now` is said too, as nobody
+/// knows then what was undone. In a project that does not turn `destruction` on, only those of its ropes: not `all`.
 pub fn undone(
     was: (&Model, &MadeOf),
     now: (&Model, &MadeOf),
     pieces: &[&str],
     all: bool,
 ) -> Vec<Finding> {
-    let too_far = |(model, made_of): (&Model, &MadeOf)| -> Vec<Finding> {
+    let said = |(model, made_of): (&Model, &MadeOf)| -> Vec<Finding> {
         let parts = pieces.iter().filter_map(|key| model.part_at(key));
         let fixings = across((model, made_of), &parts.collect::<Vec<_>>(), all);
         let fixings: Vec<&Fixing> = fixings.into_iter().map(|(fixing, _)| fixing).collect();
-        let mut found = said_of(model, made_of, &fixings);
-        found.retain(|finding| finding.kind == FindingKind::HoldsNothing);
-        found
+        too_far(said_of(model, made_of, &fixings))
     };
-    let mut found = too_far(now);
-    if !found.is_empty() {
-        let before = too_far(was);
-        found.retain(|finding| !before.iter().any(|it| it.object == finding.object));
+    let is_far = |finding: &Finding| finding.kind == FindingKind::HoldsNothing;
+    let mut found = said(now);
+    if found.iter().any(is_far) {
+        let before = said(was);
+        let was_far = |finding: &Finding| {
+            let mut before = before.iter().filter(|it| is_far(it));
+            before.any(|it| it.object == finding.object)
+        };
+        found.retain(|finding| !(is_far(finding) && was_far(finding)));
     }
     found
 }
 
+/// Those that are too far, and that some were not looked at: a hand that hears nothing would think that all hold.
+fn too_far(mut found: Vec<Finding>) -> Vec<Finding> {
+    let kinds = [FindingKind::HoldsNothing, FindingKind::NotRead];
+    found.retain(|finding| kinds.contains(&finding.kind));
+    found
+}
+
 /// The fixings of these pieces that are too far from a part once `puts` are on the model, which no run knows of yet:
-/// each is said of its piece.
+/// each is said of its piece. What is not looked at is said too.
 pub fn too_far_once_put(
     model: &Model,
     made_of: &MadeOf,
@@ -961,14 +971,15 @@ pub fn too_far_once_put(
     let there = there.filter_map(|(fixing, piece)| Some((put(fixing)?, *piece)));
     let there: Vec<(Fixing, usize)> = there.collect();
     let now: Vec<&Fixing> = there.iter().map(|(fixing, _)| fixing).collect();
-    let mut found = said_of(model, made_of, &now);
-    found.retain(|finding| finding.kind == FindingKind::HoldsNothing);
-    for finding in &mut found {
-        let of = there.iter().find(|(fixing, _)| {
-            let path = model.part_path(fixing.point);
-            finding.object.as_ref() == Some(&path)
-        });
-        finding.object = of.map(|(_, piece)| model.part_path(*piece));
+    let mut found = too_far(said_of(model, made_of, &now));
+    let pieces = there
+        .iter()
+        .map(|(fixing, piece)| (model.part_path(fixing.point), *piece));
+    let pieces: HashMap<String, usize> = pieces.collect();
+    let far = found.iter_mut();
+    for finding in far.filter(|it| it.kind == FindingKind::HoldsNothing) {
+        let piece = finding.object.as_ref().and_then(|path| pieces.get(path));
+        finding.object = piece.map(|piece| model.part_path(*piece));
     }
     found
 }
@@ -1175,8 +1186,10 @@ impl FixingFacts {
 mod tests {
     use std::cell::Cell;
     use std::sync::Arc;
+    use std::time::Instant;
 
     use super::*;
+    use crate::by_hand::standing::Put;
     use crate::model::{Mesh, Part, Surface};
     use crate::solids::{Detail, cuboid};
 
@@ -1417,6 +1430,50 @@ mod tests {
         let (facts, refused) = facts(model, made_of, &looks, || true)?;
         assert!(refused.is_empty(), "{refused:?}");
         Ok(facts)
+    }
+
+    /// By going through all of them once: for each of them, it would be some hundred million paths.
+    #[test]
+    fn many_pieces_put_too_far_are_each_said_at_once() {
+        const COUNT: usize = 20_000;
+        let (mut model, _) = yard("post", true, 0, 0.0);
+        let mut made_of = MadeOf::default();
+        let mut puts = Puts::default();
+        let mut pieces = Vec::new();
+        for at in 0..COUNT {
+            let part = |name: String, mesh: Option<usize>| Part {
+                name,
+                mesh,
+                ..model.parts[1].clone()
+            };
+            let (piece, pin) = (
+                part(format!("crate_{at}"), Some(0)),
+                part(format!("pin_{at}"), None),
+            );
+            let index = model.parts.len();
+            model.parts.extend([piece, pin]);
+            let away = Mat4::from_translation(Vec3::X * 3.0);
+            pieces.push(index);
+            puts.moved.push(Put {
+                part: index,
+                local: away,
+                world: away,
+            });
+            made_of.fixings.push(Fixing {
+                point: index + 1,
+                ends: Ends::Anchored(End::of(index, &Place::HERE, &Place::HERE).unwrap()),
+                line: None,
+            });
+        }
+        let start = Instant::now();
+        let found = too_far_once_put(&model, &made_of, &puts, &pieces, true);
+        let took = start.elapsed();
+        assert_eq!(found.len(), COUNT);
+        for (at, finding) in found.iter().enumerate() {
+            assert_eq!(finding.kind, FindingKind::HoldsNothing);
+            assert_eq!(finding.object, Some(format!("yard/crate_{at}")));
+        }
+        assert!(took.as_secs() < 10, "{took:?}");
     }
 
     #[test]

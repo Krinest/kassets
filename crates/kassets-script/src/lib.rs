@@ -657,6 +657,10 @@ impl Ran<'_> {
             made_of.matter_lines.push(line_of(at));
         }
         for assemble::Fixed { point, ends, at } in fixings {
+            let Some(ends) = ends else {
+                made_of.emptied.push(point);
+                continue;
+            };
             let line = line_of(at);
             made_of.fixings.push(Fixing { point, ends, line });
         }
