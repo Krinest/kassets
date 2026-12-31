@@ -17,6 +17,11 @@
       "displayName": "Free a part",
       "description": "Which fixings go with the pieces that come off, or with a part that goes whole, and whether something still holds a part. It decides nothing of what falls.",
       "path": "Samples~/Free"
+    },
+    {
+      "displayName": "Break a pane",
+      "description": "The shards of a pane of glass around the point where the game hits it, and again around a second blow. What falls is for the game to say.",
+      "path": "Samples~/Pane"
     }
   ]
 }

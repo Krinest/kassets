@@ -10,7 +10,7 @@ part gives way, and what falls, is for the game to say.
    its object, and is empty for the root itself, `matter` says what it is made of.
 3. When a script says what holds its parts together, `pieces.fixings` says which parts, where, and which
    piece carries each end. The sample **Free a part** tells when nothing holds a part any more.
-4. What it holds is said in `Runtime/PiecesOfOutput.cs`, `Runtime/FixingOfOutput.cs` and `Runtime/EndOfFixing.cs`. The sample **Break a part**, in the Package Manager, draws it.
+4. What it holds is said in `Runtime/PiecesOfOutput.cs`, `Runtime/FixingOfOutput.cs` and `Runtime/EndOfFixing.cs`. The sample **Break a part**, in the Package Manager, draws it. The sample **Break a pane** breaks a pane of glass where the game hits it, which Kassets cannot know.
 5. The files are in binary. When a `.gitattributes` says that `*.asset` is text, as a common one for Unity does, Git takes
    bytes out of them. Write this line after that one, with the path of the generated folder from that file:
 
