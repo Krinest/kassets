@@ -176,7 +176,7 @@ impl Placer {
         let was = by_key(&self.stands.pieces);
         let now = by_key(pieces);
         // One that is not there cannot come back.
-        let is_gone = |does: Option<&&Does>| matches!(does, Some(Does::TakesAway));
+        let is_gone = |does: Option<&&Does>| matches!(does, Some(Does::TakesAway { .. }));
         let mut all = was.iter();
         if all.any(|(key, does)| is_gone(Some(does)) && !is_gone(now.get(key))) {
             return Err(NotPut::Runs);
@@ -206,7 +206,7 @@ impl Placer {
             let place = match (does, is_added) {
                 (Some(Does::Adds(added)), true) => put_by_hand(&place, added.at, added.turn),
                 (Some(Does::Moves(moved)), false) => put_by_hand(&place, moved.at, moved.turn),
-                (Some(Does::TakesAway), false) | (_, true) => {
+                (Some(Does::TakesAway { .. }), false) | (_, true) => {
                     self.each(part, |part| puts.gone.push(part));
                     continue;
                 }
@@ -237,7 +237,7 @@ impl Placer {
         let at = match does {
             Some(Does::Moves(moved)) => moved.at,
             Some(Does::Adds(added)) => added.at,
-            Some(Does::TakesAway) | None => None,
+            Some(Does::TakesAway { .. }) | None => None,
         };
         Some((part, at.unwrap_or(given.before.place.at())))
     }

@@ -18,6 +18,7 @@ use kassets_core::matters;
 use kassets_core::meets::{self, Moved, Put};
 use kassets_core::motions::{Motion, Noted};
 use kassets_core::project::{self, Modules};
+use kassets_core::scripts::asking::not_asked;
 use kassets_core::solids::grouped;
 use kassets_core::{Finding, FindingKind, Limits, Model};
 use kassets_render::{memory, memory_in_picture};
@@ -107,6 +108,9 @@ pub fn check(
     let on_card = on_card(script, &made, picture);
     let judged = (allowed, modules);
     let (mut found, facts) = findings(script, &made, judged, shared.as_mut(), |_| on_card)?;
+    if made.by_hand.is_none() {
+        found.extend(not_asked(script.folder(), script.path()));
+    }
     let (of_motions, movements) = of_motions(script, &made);
     found.extend(of_hand(script, &made, &facts, movements, longest));
     let mut tries = Tries {

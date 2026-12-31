@@ -5,14 +5,15 @@ use super::more::*;
 use super::several::{PAIR, picked, picks_all, place_of};
 use super::*;
 
-/// Three crates, none at one corner. Turned by 150 degrees, they are at the millimetre to less than a twentieth.
+/// Three crates, none at one corner, whose pivots have the origin in their middle. Turned by 150 degrees, they are
+/// at the millimetre to less than a tenth.
 const CORNERS: &str = "\
 local crate = require('./yard_crate.kasset')
 return ka.model({ version = 1, make = function()
 return ka.part('yard', {
 ka.part('slab', { ka.box(10, 0.1, 8):move(0, -0.05, 0) }),
-crate:make():move(-0.448, 0, -0.896):named('one'),
-crate:make():move(0.448, 0, -0.896):named('two'),
+crate:make():move(-0.448, 0, -0.448):named('one'),
+crate:make():move(0.896, 0, -0.448):named('two'),
 crate:make():move(-0.448, 0, 0.896):named('three'),
 })
 end })
@@ -72,7 +73,7 @@ fn turning_and_turning_back_gives_the_place_of_before(cx: &mut TestAppContext) {
         bench.press("r");
     }
     let pressed = unsaved(&bench, &folder).expect("they turned");
-    let (width, depth) = (0.896_f64, 1.792_f64);
+    let (width, depth) = (1.344_f64, 1.344_f64);
     let before = [width, width.hypot(depth), depth];
     for (now, before) in apart_in(&pressed).into_iter().zip(before) {
         assert!((now - before).abs() < 1e-4, "{now}, and not {before}");

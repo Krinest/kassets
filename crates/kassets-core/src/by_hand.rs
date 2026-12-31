@@ -112,7 +112,10 @@ pub struct Piece {
 pub enum Does {
     Moves(Moved),
     /// The script places it, and it is not there.
-    TakesAway,
+    TakesAway {
+        /// Where the script put it when it was taken away.
+        was: Option<[f64; 3]>,
+    },
     /// One more, that the script does not place.
     Adds(Box<Added>),
 }
@@ -124,7 +127,7 @@ pub struct Moved {
     pub at: Option<[f64; 3]>,
     /// In degrees, over the turn that it has.
     pub turn: f64,
-    /// Where the script put it when it was moved.
+    /// Where the script put it when it was moved, or turned.
     pub was: Option<[f64; 3]>,
 }
 
@@ -310,12 +313,8 @@ fn piece<'a>(table: &'a Table, left: &mut Vec<String>) -> Result<(&'a str, Does)
     if !is_gone && at.is_none() && !table.contains_key(TURN) {
         return Err("it has none of `at`, `turn`, `gone` and `model`".to_owned());
     }
-    // It is there to say that the script moved a piece that stays where a hand put it.
-    if was.is_some() && at.is_none() {
-        left.push("`was` goes with `at`: without it, it changes nothing".to_owned());
-    }
     if is_gone {
-        return Ok((key, Does::TakesAway));
+        return Ok((key, Does::TakesAway { was }));
     }
     Ok((key, Does::Moves(Moved { at, turn, was })))
 }
@@ -340,10 +339,8 @@ fn meant(table: &Table, does: &Does, left: &mut Vec<String>) -> Arc<[String]> {
     let Some(item) = table.get(MEANT) else {
         return Arc::default();
     };
-    if matches!(does, Does::TakesAway) {
-        left.push(
-            "`meant` is for a piece that is there: with `gone`, it changes nothing".to_owned(),
-        );
+    // It is kept for when the piece comes back. Kassets leaves it there itself, and does not warn about it.
+    if matches!(does, Does::TakesAway { .. }) {
         return Arc::default();
     }
     let words = item.as_array().filter(|list| !list.is_empty());
@@ -494,7 +491,7 @@ label = \"By the door\"
             was: Some([-1.5, 0.0, 1.2]),
         };
         assert_eq!(read.pieces[0].does, Does::Moves(moved));
-        assert_eq!(read.pieces[1].does, Does::TakesAway);
+        assert_eq!(read.pieces[1].does, Does::TakesAway { was: None });
         let Does::Adds(added) = &read.pieces[2].does else {
             panic!("{:?}", read.pieces[2]);
         };
@@ -598,13 +595,20 @@ turn = 6
     }
 
     #[test]
-    fn a_was_that_does_nothing_is_said() {
-        let what = "`was` goes with `at`: without it, it changes nothing";
-        for does in ["gone = true", "turn = 5"] {
-            let found = wrong(&format!("key = 'yard/a'\nwas = [1, 0, 0]\n{does}"));
-            assert_eq!(found, [(3, false, what.to_owned())], "{does}");
+    fn a_was_goes_with_all_that_a_hand_does() {
+        let was = Some([1.0, 0.0, 0.0]);
+        let (at, turn) = (Some([2.0, 0.0, 0.0]), 5.0);
+        let moved = |at, turn| Does::Moves(Moved { at, turn, was });
+        for (table, does) in [
+            ("gone = true", Does::TakesAway { was }),
+            ("turn = 5", moved(None, turn)),
+            ("at = [2, 0, 0]", moved(at, 0.0)),
+        ] {
+            let text = format!("[[placed]]\nkey = 'yard/a'\nwas = [1, 0, 0]\n{table}\n");
+            let read = read(&text).unwrap();
+            assert!(read.wrong.is_empty(), "{table}: {:?}", read.wrong);
+            assert_eq!(read.pieces[0].does, does);
         }
-        assert_eq!(wrong("key = 'yard/a'\nwas = [1, 0, 0]\nat = [2, 0, 0]"), []);
         // The table is left out, and that alone is said.
         assert_eq!(wrong("key = 'yard/a'\nwas = [1, 0, 0]").len(), 1);
     }
@@ -615,10 +619,11 @@ turn = 6
         let read = read(text).unwrap();
         assert_eq!(read.wrong, []);
         assert_eq!(*read.pieces[0].meant, ["yard/slab", "air"]);
-        let gone = "`meant` is for a piece that is there: with `gone`, it changes nothing";
+        // One that was taken away keeps the word for when it comes back, and nothing is said of it.
+        let away = "key = 'yard/a'\ngone = true\nmeant = ['yard/slab']";
+        assert!(wrong(away).is_empty());
         let list = "`meant` is not a list of paths, as [\"yard/slab\"], so it changes nothing";
         for (table, what) in [
-            ("gone = true\nmeant = ['yard/slab']", gone),
             ("turn = 5\nmeant = 'yard/slab'", list),
             ("turn = 5\nmeant = ['yard/slab', 3]", list),
             ("turn = 5\nmeant = []", list),

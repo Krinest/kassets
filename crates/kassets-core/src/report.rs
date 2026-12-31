@@ -182,7 +182,7 @@ pub enum FindingKind {
     /// A place that a hand gave to a piece is not put on: the piece is not there, or is not one that the
     /// script places, or the place makes no sense.
     NotPlaced,
-    /// The script puts a piece elsewhere since a hand moved it.
+    /// The script puts a piece elsewhere since a hand moved it, turned it or took it away.
     MovedSince,
     /// A piece that a hand put goes through another thing of the model.
     GoesThrough,

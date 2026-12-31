@@ -278,7 +278,7 @@ fn turn_said(does: Option<&Does>) -> f64 {
     match does {
         Some(Does::Moves(moved)) => moved.turn,
         Some(Does::Adds(added)) => added.turn,
-        Some(Does::TakesAway) | None => 0.0,
+        Some(Does::TakesAway { .. }) | None => 0.0,
     }
 }
 
@@ -321,7 +321,7 @@ fn stood(placer: &Placer, pieces: &[Piece], key: &str) -> Option<Stood> {
     let (part, at) = placer.at(key, pieces)?;
     let is_added = placer.before(part)?.is_added;
     let is_there = match does {
-        Some(does) => *does != Does::TakesAway,
+        Some(does) => !matches!(does, Does::TakesAway { .. }),
         None => !is_added,
     };
     is_there.then(|| (at, turn_said(does)))

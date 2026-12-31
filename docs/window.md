@@ -1435,9 +1435,9 @@ it. The script is not touched, but for the line that asks for that text, the fir
   it rests on what is under it, and the others keep their place beside it, in height too: over nothing, or under the
   ground, if need be. For the keys, the ring and the panel, the last one that was chosen leads: the numbers are its own,
   `crate_7 and 3 others.`, and one that is written moves them all by as much. With Ctrl, what stands on them stays.
-- They turn around the middle of the box that is around them all, the same way whoever leads, and line up by the sides and
-  the middle of that box. When the one that leads is in a group that leans, they turn around the axis of that group, and
-  one that is upright may not keep its place beside the others.
+- They turn around the mean of their pivots, the same way whoever leads, so that a turn back brings them back. They line up
+  by the sides and the middle of the box that is around them all. When the one that leads is in a group that leans, they turn
+  around the axis of that group, and one that is upright may not keep its place beside the others.
 - **Turns that follow each other count from the first**: turned, then turned back, all is where it was. Each is a step.
 - `Take away`, `As the script says` and `Repeat` are for them all, in one step. `Repeat` puts down whole groups, and the
   last one is then chosen. When one of them cannot be repeated, none is, and it says why.
@@ -1479,6 +1479,9 @@ it. The script is not touched, but for the line that asks for that text, the fir
   stays.
 - **When another tool wrote the places meanwhile**, `yard.placed.toml changed on the disk` is over the picture, with
   `Take it`, which Ctrl Z takes back, and `Keep mine`.
+- **A piece that a gesture brings back where its script puts it, and as turned, is not in the text any more**, unless its table
+  says [something else](assemblies.md#places-given-by-hand), which stays. A gesture that would leave a table that is not taken
+  is not written, and the picture says why.
 - **One gesture is one step of [the history](#taking-it-back)**, beside a tint or a setting: a drag, a key however long it
   is held, a number that is stepped through, `Give up`. One that ends where it began is no step. The steps that lead to a
   text that another tool replaced are forgotten.

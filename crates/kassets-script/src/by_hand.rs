@@ -9,9 +9,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use kassets_core::by_hand::standing::{Before, put_by_hand};
-use kassets_core::by_hand::{
-    Added, Does, ENDING, MOST_BYTES, MOST_SAID, Moved, Piece, is_by_hand, read,
-};
+use kassets_core::by_hand::{Added, Does, ENDING, MOST_BYTES, MOST_SAID, Piece, is_by_hand, read};
 use kassets_core::is_model;
 use kassets_core::model::{Ranks, key};
 use kassets_core::report::{Finding, FindingKind};
@@ -425,16 +423,27 @@ impl ByHand {
                 continue;
             }
             let given = there.place.at();
+            // A key may be that of another piece since, as in a loop that starts sooner.
+            let (was, since) = match &piece.does {
+                Does::Moves(moved) if moved.at.is_some() => {
+                    (moved.was, "since: it stays where it was put by hand")
+                }
+                Does::Moves(moved) => (
+                    moved.was,
+                    "since it was turned by hand: it may be another piece",
+                ),
+                Does::TakesAway { was } => {
+                    (*was, "since it was taken away: it may be another piece")
+                }
+                Does::Adds(_) => (None, ""),
+            };
+            if is_as_written && was.is_some_and(|was| is_elsewhere(was, given)) {
+                let (script, name) = (&self.text.script, last(&piece.key));
+                let what = format!("{script} moved {name} {since}");
+                self.say(FindingKind::MovedSince, piece.line, what, bench)?;
+            }
             let edit = match &piece.does {
                 Does::Moves(moved) => {
-                    if is_as_written && is_elsewhere(moved, given) {
-                        let what = format!(
-                            "{} moved {} since: it stays where it was put by hand",
-                            self.text.script,
-                            last(&piece.key)
-                        );
-                        self.say(FindingKind::MovedSince, piece.line, what, bench)?;
-                    }
                     let place = put_by_hand(&there.place, moved.at, moved.turn);
                     let place = place.map_err(|refusal| self.about(piece.line, refusal.into()))?;
                     put.push(PutByHand {
@@ -617,14 +626,10 @@ impl PutByHand {
     }
 }
 
-/// Whether the script puts a piece elsewhere than when a hand moved it.
-fn is_elsewhere(moved: &Moved, given: [f64; 3]) -> bool {
-    // One that is only turned goes with its script.
-    let was = moved.was.filter(|_| moved.at.is_some());
-    was.is_some_and(|was| {
-        let mut both = was.iter().zip(given);
-        both.any(|(was, now)| (was - now).abs() >= SAME_PLACE)
-    })
+/// Whether the script puts a piece elsewhere than where it did when a hand took it.
+fn is_elsewhere(was: [f64; 3], given: [f64; 3]) -> bool {
+    let mut both = was.iter().zip(given);
+    both.any(|(was, now)| (was - now).abs() >= SAME_PLACE)
 }
 
 /// The model of a script, or of a file, by the path that is written of it.

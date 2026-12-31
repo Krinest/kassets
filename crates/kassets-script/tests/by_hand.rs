@@ -257,6 +257,32 @@ fn a_piece_that_the_script_moved_since_is_said() {
 }
 
 #[test]
+fn a_piece_taken_away_or_turned_that_may_be_another_one_since_is_said() {
+    for (does, since) in [
+        ("gone = true", "was taken away"),
+        ("turn = 15", "was turned by hand"),
+    ] {
+        let placed = |was: &str| {
+            let table = "[[placed]]\nkey = \"yard/crate_3\"\n";
+            project(&format!("{table}{does}\n{was}"))
+        };
+        // As when the loop starts one sooner: the key is that of the one before it.
+        let other = placed("was = [4, 0, 0]\n");
+        let made = yard(&other);
+        let what = format!("yard.kasset moved crate_3 since it {since}: it may be another piece");
+        let expected = (FindingKind::MovedSince, "yard.placed.toml:3", what.as_str());
+        assert_eq!(said(&made), [expected]);
+        // With another setting, it is not the script that changed.
+        let made = right(other.model_with("yard.kasset", &with_crates(5.0)).0);
+        assert!(said(&made).is_empty(), "{does}");
+        // One that is where it was, and one whose text does not say where that is.
+        for was in ["was = [3, 0, 0]\n", ""] {
+            assert!(said(&yard(&placed(was))).is_empty(), "{does}, {was}");
+        }
+    }
+}
+
+#[test]
 fn a_place_whose_piece_a_setting_takes_away_sleeps() {
     let project = project("[[placed]]\nkey = \"yard/crate_3\"\nat = [0.5, 0, 2]\n");
     let made = right(project.model_with("yard.kasset", &with_crates(2.0)).0);
