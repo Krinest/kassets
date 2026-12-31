@@ -697,8 +697,9 @@ impl ModelView {
         };
         let found = self.fixings.found.as_ref().map(|found| &found.of);
         let finding = self.fixings.finding.as_ref().map(|(of, _)| of);
-        let mut known = [found, finding].into_iter().flatten();
-        if known.any(|of| of.answers(&wanted)) {
+        let known = [found, finding];
+        let is_known = known.iter().flatten().any(|of| of.answers(&wanted));
+        if is_known {
             return;
         }
         let made = prepared.zip(self.shards().map(|shards| shards.told()));
