@@ -5,11 +5,11 @@ use std::collections::HashMap;
 
 use glam::Vec2;
 
-use super::breaks::Break;
+use super::breaks::{Break, Drawn};
 use super::worn::Laid;
 use crate::matters::{Matter, cover};
 use crate::model::Surface;
-use crate::solids::{Budget, Refusal};
+use crate::solids::Broken;
 
 /// The first bytes of the file.
 const MARK: [u8; 4] = *b"KAPC";
@@ -81,8 +81,6 @@ pub(super) struct Pieces {
     texts: Vec<u8>,
     /// The places of the materials, by their identities.
     known: HashMap<String, u32>,
-    /// What is left for the parts that come after: all of them have one, or each would add as much.
-    budget: Budget,
 }
 
 impl Pieces {
@@ -90,16 +88,15 @@ impl Pieces {
         self.parts.rows == 0
     }
 
-    /// Breaks a part and adds its pieces. `faces` are the materials of its [`Break::breakable`], in the order of
-    /// its faces. Nothing is added when it is refused, nor when `go_on` stops it.
+    /// Adds the pieces of a part. `faces` are the materials of its [`Break::breakable`], in the order of its
+    /// faces.
     pub fn add(
         &mut self,
         part: &Breaking,
+        (broken, drawn): (&Broken, Drawn),
         faces: &[Worn],
         inside: &Worn,
-        go_on: &dyn Fn() -> bool,
-    ) -> Result<(), Refusal> {
-        let (broken, drawn) = part.made.drawn(&mut self.budget, go_on)?;
+    ) {
         let given = &part.made.breakable.faces;
         let of_mark = |mark: u32| given.iter().position(|it| it.mark == mark);
 
@@ -200,7 +197,6 @@ impl Pieces {
         head.copy_from_slice(&numbers.map(whole));
         from.as_flattened_mut().copy_from_slice(&part.made.from);
         self.parts.add(row);
-        Ok(())
     }
 
     /// Adds triangles of a piece, of one material and one contact, with corners of their own: what leaves

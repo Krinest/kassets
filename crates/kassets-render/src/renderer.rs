@@ -223,10 +223,12 @@ pub(crate) struct FrameValues {
 
 impl FrameValues {
     /// Where the pieces are and how their textures are read, without any light.
-    pub fn of_pieces(view_projection: &Mat4, request: &Request) -> Self {
+    /// `apart` is how far from each other those of the scene are.
+    pub fn of_pieces(view_projection: &Mat4, request: &Request, apart: f32) -> Self {
         Self {
             view_projection: view_projection.to_cols_array(),
             sharp: u32::from(request.textures == Filter::Sharp),
+            apart,
             ..Self::zeroed()
         }
     }
@@ -890,13 +892,22 @@ fn put_lit(
     };
     pass.set_pipeline(step(&layered.lit).get(cull));
     pass.set_bind_group(3, &layered.group, &[]);
-    put_layered(pass, scene, piece, layered);
+    put_layered(pass, scene, piece, layered, None);
 }
 
-/// Draws a piece with the pipeline that is set, which has its layers.
-fn put_layered(pass: &mut wgpu::RenderPass, scene: &Scene, piece: &Piece, layered: &Layered) {
+/// Draws a piece with the pipeline that is set, which has its layers. `third` is as in [`put_some`].
+fn put_layered(
+    pass: &mut wgpu::RenderPass,
+    scene: &Scene,
+    piece: &Piece,
+    layered: &Layered,
+    third: Option<&wgpu::Buffer>,
+) {
     if layered.shape.is_none() {
-        return put(pass, scene, piece);
+        return put_some(pass, scene, piece, 0..scene.triangles(piece), third);
+    }
+    if let Some(third) = third {
+        pass.set_vertex_buffer(2, third.slice(..));
     }
     pass.set_bind_group(1, scene.values(piece), &[]);
     pass.set_vertex_buffer(1, scene.places.slice(..));
@@ -925,21 +936,23 @@ fn put_zone(
     };
     pass.set_pipeline(step(zones).get(scene.cull(piece)));
     pass.set_bind_group(3, &layered.group, &[]);
-    pass.set_vertex_buffer(2, over.weights.slice(..));
-    put_layered(pass, scene, piece, layered);
+    put_layered(pass, scene, piece, layered, Some(&over.weights));
 }
 
-/// Draws a piece with the pipeline that is set.
+/// Draws a piece with the pipeline that is set, one of [`Scene::pipelines`] or of a whole model.
 pub(crate) fn put(pass: &mut wgpu::RenderPass, scene: &Scene, piece: &Piece) {
-    put_some(pass, scene, piece, 0..scene.triangles(piece));
+    let triangles = 0..scene.triangles(piece);
+    put_some(pass, scene, piece, triangles, scene.third(piece));
 }
 
-/// The same for some of its triangles.
-pub(crate) fn put_some(
+/// The same for some of its triangles. `third` is what the pipeline reads beside the vertices and the
+/// places, which is not the same for all of them.
+fn put_some(
     pass: &mut wgpu::RenderPass,
     scene: &Scene,
     piece: &Piece,
     triangles: Range<usize>,
+    third: Option<&wgpu::Buffer>,
 ) {
     let Some(shape) = &scene.shapes[piece.shape] else {
         return;
@@ -947,7 +960,9 @@ pub(crate) fn put_some(
     pass.set_bind_group(1, scene.values(piece), &[]);
     pass.set_vertex_buffer(0, shape.vertices.slice(..));
     pass.set_vertex_buffer(1, scene.places.slice(..));
-    scene.put_corners(pass, piece);
+    if let Some(third) = third {
+        pass.set_vertex_buffer(2, third.slice(..));
+    }
     pass.set_index_buffer(shape.triangles.slice(..), wgpu::IndexFormat::Uint32);
     let corners = triangles.start as u32 * 3..triangles.end as u32 * 3;
     pass.draw_indexed(corners, 0, piece.index..piece.index + 1);

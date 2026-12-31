@@ -1,5 +1,6 @@
 //! `ka render`: a picture of a model, without a window.
 
+use std::collections::HashSet;
 use std::fs::{self, File, Permissions};
 use std::io::{self, Read, Write};
 use std::os::unix::fs::PermissionsExt;
@@ -18,8 +19,8 @@ use kassets_core::views::{Views, taken};
 use kassets_core::{Finding, FindingKind, Folder, Limits, Model, zones};
 use kassets_render::{
     Background, Breaking, COLOR_FORMAT, Camera, Driver, Error, Filter, Gpu, Guest, LONGEST_SIDE,
-    Light, Prepared, Renderer, Request, SIDE, Scene, Shattered, View, Viewpoint, Wardrobe,
-    with_signs_shown,
+    Light, Prepared, Renderer, Request, SIDE, Scene, Shattered, Unshattered, View, Viewpoint,
+    Wardrobe, with_signs_shown,
 };
 use kassets_script::{or_which, plain};
 use serde::{Deserialize, Serialize};
@@ -351,7 +352,7 @@ impl<'a> Laid<'a> {
     fn new(
         asked: Asked<'a>,
         mut opened: Opened,
-        breaks: Option<&Breaks>,
+        breaks: Option<(&Breaks, bool)>,
         destination: &Destination,
         limits: &Limits,
     ) -> Result<Self, Failure> {
@@ -377,10 +378,16 @@ impl<'a> Laid<'a> {
             .then(|| changed(&asked, &opened, destination, &unfound))
             .transpose()?;
         let pieces = match breaks {
-            Some(breaks) => {
+            Some((breaks, has_colours)) => {
                 let looks = changed.as_ref().map(|(looks, _)| looks);
                 let model = &opened.reading.model;
-                Some(break_up(&asked, &mut prepared, model, breaks, looks)?)
+                Some(break_up(
+                    &asked,
+                    &mut prepared,
+                    model,
+                    (breaks, has_colours),
+                    looks,
+                )?)
             }
             None => None,
         };
@@ -498,7 +505,10 @@ pub fn run(options: &Options, json: bool) -> Result<Code, Failure> {
     // Before all that is long.
     let photo = reference.as_ref().filter(|_| options.with_reference);
     let photo = photo.map(|it| it.photo(&limits)).transpose()?;
-    let laid = Laid::new(asked, opened, breaks.as_ref(), &destination, &limits)?;
+    let broken = breaks
+        .as_ref()
+        .map(|breaks| (breaks, options.piece_colours));
+    let laid = Laid::new(asked, opened, broken, &destination, &limits)?;
     let other = match &other {
         Some(other) => {
             let asked = Asked {
@@ -726,18 +736,29 @@ fn breaks_of(asked: &Asked, opened: &Opened) -> Result<Breaks, Failure> {
 }
 
 /// Puts a model in its pieces, and gives how many there are. What is not broken, and what the pieces do not
-/// show, is said with what is prepared. `looks` are those of its changes.
+/// show, is said with what is prepared. `has_colours` is whether each has its own, and `looks` are those of its
+/// changes.
 fn break_up(
     asked: &Asked,
     prepared: &mut Prepared,
     model: &Model,
-    breaks: &Breaks,
+    (breaks, has_colours): (&Breaks, bool),
     looks: Option<&Looks>,
 ) -> Result<usize, Failure> {
     let refused = |kind: &str, what: String| {
         Failure::of_kind(Code::ModelErrors, kind, Some(asked.model), what)
     };
-    let Shattered { parts, whole } = Shattered::of(breaks);
+    let shattered = Shattered::of(breaks, &|| true).map_err(|error| match error {
+        Unshattered::TooMuch { part, why } => {
+            let part = model.part_path(part);
+            let what = format!(
+                "its parts are broken into too many pieces, all together. At the part {part:?}, {why}. A larger size makes fewer pieces"
+            );
+            refused("too_large", what)
+        }
+        Unshattered::Stopped => unreachable!("nobody stops it"),
+    });
+    let Shattered { parts, whole } = shattered?;
     if parts.is_empty() {
         let whys = whole.iter().map(|(part, why)| {
             let part = model.part_path(*part);
@@ -761,20 +782,33 @@ fn break_up(
             let what = format!("it cannot be broken into pieces, and is drawn whole: {why}");
             Finding::new(FindingKind::CannotBreak, path.clone(), what).about(Some(path), None)
         }));
-    let bare = parts.iter().filter(|(part, _)| {
+    let has_more = |part: &usize| {
         looks.is_some_and(|looks| has_layers(model, looks, *part) || has_zones(model, looks, *part))
-    });
-    let bare: Vec<String> = bare
-        .map(|(part, _)| format!("{:?}", model.part_path(*part)))
-        .collect();
-    if !bare.is_empty() {
-        let what = format!(
-            "the layers and the zones of a part are not drawn on its pieces: {}",
-            bare.join(", ")
-        );
-        prepared
-            .findings
-            .push(Finding::new(FindingKind::NotRead, "pieces", what));
+    };
+    let broken: Vec<usize> = parts.iter().map(|(part, _)| *part).collect();
+    // A zone is said with what it is on.
+    let zones = model.zones.iter().flatten().map(|zone| zone.part);
+    let left_out: HashSet<usize> = zones.chain(broken.iter().copied()).collect();
+    let coloured = (0..model.parts.len()).filter(|part| has_colours && !left_out.contains(part));
+    let coloured: Vec<usize> = coloured.collect();
+    for (what, parts) in [
+        (
+            "the layers and the zones of a part are not drawn on its pieces",
+            broken,
+        ),
+        (
+            "the layers and the zones of what is whole are not drawn beside the colours of the pieces",
+            coloured,
+        ),
+    ] {
+        let bare = parts.into_iter().filter(has_more);
+        let bare = bare.map(|part| format!("{:?}", model.part_path(part)));
+        let bare: Vec<String> = bare.collect();
+        if !bare.is_empty() {
+            let what = format!("{what}: {}", bare.join(", "));
+            let finding = Finding::new(FindingKind::NotRead, "pieces", what);
+            prepared.findings.push(finding);
+        }
     }
     Ok(parts.iter().map(|(_, own)| own.broken.pieces.len()).sum())
 }
@@ -786,7 +820,8 @@ fn has_layers(model: &Model, looks: &Looks, part: usize) -> bool {
     let mut surfaces = surfaces.into_iter().flatten();
     surfaces.any(|surface| {
         let material = surface.material;
-        !looks.of(Piece { part, material }).layers.is_empty()
+        let look = looks.of(Piece { part, material });
+        !look.hidden && !look.layers.is_empty()
     })
 }
 

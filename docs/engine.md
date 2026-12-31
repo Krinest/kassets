@@ -166,7 +166,7 @@ that [turns `destruction` on](kassets-toml.md#modules). It is in a file of its o
 
 | `destruction` | |
 |---|---|
-| `true` | The pieces are there, and the matters are in the description and the index. What cannot be broken is said, and the build is made without it, but for [too many pieces in one output](pieces.md#what-is-not-broken), which stop it |
+| `true` | The pieces are there, and the matters are in the description and the index. What cannot be broken is said, and the build is made without it, but for [too many pieces in one output](pieces.md#what-is-not-broken), all its parts together, which stop it |
 | `false` | The build of a project without matters, but for `left_out` in the index. What is left out is said, for each output |
 | No line | A script that asks for pieces stops the build and the plan, with the line to write. Nothing is written |
 

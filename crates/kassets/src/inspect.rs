@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 use clap::Args;
 use kassets_core::changes::{Changes, Known, Places};
 use kassets_core::distances::{self, Distances};
-use kassets_core::engine::breaks::Breaks;
+use kassets_core::engine::breaks::{Breaks, Together, Unbroken};
 use kassets_core::export::one::Drawn;
 use kassets_core::facts::{
     self, Facts, MaterialFacts, Memory, PartFacts, PiecesFacts, SourceFacts, TextureFacts,
@@ -92,6 +92,8 @@ struct Inspection {
     trial: bool,
     /// Whether the project turns on the module that its matters ask for. None when they ask for none.
     destruction: Option<bool>,
+    /// Where the pieces stopped being counted. None when they all were, or when it was not asked.
+    pieces_stopped: Option<PiecesStopped>,
     #[serde(flatten)]
     facts: Facts,
     /// On a graphics card.
@@ -100,6 +102,15 @@ struct Inspection {
     /// By name.
     variants: Vec<Entry>,
     unread_variants: Vec<Unread>,
+}
+
+/// The part that was too much with those before it. Those after it have a count only when they break as one of
+/// these does.
+#[derive(Serialize)]
+struct PiecesStopped {
+    /// By its path.
+    at: String,
+    why: String,
 }
 
 /// A movement that a script declares.
@@ -477,6 +488,7 @@ fn inspect(asked: &Asked, noting: bool, breaking: bool) -> Result<Inspection, Fa
         facts.findings.extend(found);
         is_on
     });
+    let mut pieces_stopped = None;
     if breaking {
         // As a build does: nobody chose.
         let mut findings = facts.findings.iter();
@@ -486,7 +498,8 @@ fn inspect(asked: &Asked, noting: bool, breaking: bool) -> Result<Inspection, Fa
         if let (Some(true), Some(script), Some(run_with)) = (destruction, &script, &opened.run_with)
         {
             let changed = (&opened.changes, became.as_deref());
-            count_pieces(script, run_with, &opened.folder, changed, &mut facts.parts)?;
+            let parts = &mut facts.parts;
+            pieces_stopped = count_pieces(script, run_with, &opened.folder, changed, parts)?;
         }
     }
     // What its export takes, in its one picture when it is laid.
@@ -513,6 +526,7 @@ fn inspect(asked: &Asked, noting: bool, breaking: bool) -> Result<Inspection, Fa
         trial: asked.trial,
         same: Groups::of(&same, became.as_deref(), &facts.parts),
         destruction,
+        pieces_stopped,
         facts,
         memory_bytes,
         variants: of_model.variants,
@@ -640,13 +654,14 @@ pub(crate) fn breaks_of(
 
 /// Breaks the parts of a script, and says of each what it gives. The script is run again with the shapes of
 /// those parts, which a model does not keep. `became` is what each part is now, once the changes are put on it.
+/// All of them have one limit: it gives where it stopped.
 fn count_pieces(
     script: &Script,
     run_with: &kassets_script::Asked,
     folder: &Folder,
     (changes, became): (&Changes, Option<&[Option<usize>]>),
     parts: &mut [PartFacts],
-) -> Result<(), Failure> {
+) -> Result<Option<PiecesStopped>, Failure> {
     let asked = kassets_script::Asked {
         breaks: true,
         ..run_with.clone()
@@ -656,6 +671,7 @@ fn count_pieces(
     let all = breaks_of(script.given(), folder, (model, &made.made_of), changes)?;
     // The first part of each break, with what is said of it.
     let mut known: Vec<Option<(String, PiecesFacts)>> = vec![None; all.breaks.len()];
+    let (mut together, mut stopped) = (Together::default(), None);
     for (before, asked) in all.parts.into_iter().enumerate() {
         let now = became.map_or(Some(before), |became| became[before]);
         let (Some(now), Some(asked)) = (now, asked) else {
@@ -667,30 +683,41 @@ fn count_pieces(
                 why: Some(why),
                 ..PiecesFacts::default()
             },
-            Ok(at) => match &known[at] {
+            Ok(own) => match &known[own.at] {
                 Some((first, said)) => PiecesFacts {
                     same_as: said.count.map(|_| first.clone()),
                     ..said.clone()
                 },
+                None if stopped.is_some() => PiecesFacts::default(),
                 None => {
-                    let said = match all.breaks[at].pieces() {
+                    let said = match together.pieces(&all.breaks[own.at], &|| true) {
                         Ok(broken) => PiecesFacts {
                             count: Some(broken.pieces.len()),
                             mean: Some((broken.mean_size() * 1e6).round() / 1e6),
                             ..PiecesFacts::default()
                         },
-                        Err(why) => PiecesFacts {
+                        Err(Unbroken::Alone(why)) => PiecesFacts {
                             why: Some(why.to_string()),
                             ..PiecesFacts::default()
                         },
+                        Err(Unbroken::Together(why)) => {
+                            stopped = Some(PiecesStopped {
+                                at: part.path.clone(),
+                                why: format!("the parts are too much, all together: {why}"),
+                            });
+                            PiecesFacts::default()
+                        }
+                        Err(Unbroken::Stopped) => unreachable!("nobody stops it"),
                     };
-                    known[at] = Some((part.path.clone(), said.clone()));
+                    if stopped.is_none() {
+                        known[own.at] = Some((part.path.clone(), said.clone()));
+                    }
                     said
                 }
             },
         });
     }
-    Ok(())
+    Ok(stopped)
 }
 
 /// Refuses a file that is meant to be a model and is not named so: nothing reads it as the model it was
@@ -825,10 +852,15 @@ fn text(inspection: &Inspection) -> String {
     if broken.peek().is_some() {
         let once = broken.filter(|pieces| pieces.same_as.is_none());
         let count: usize = once.filter_map(|pieces| pieces.count).sum();
-        lines.push(format!(
-            "pieces     {}, each part once",
-            grouped(count as u64)
-        ));
+        let count = grouped(count as u64);
+        lines.push(match &inspection.pieces_stopped {
+            None => format!("pieces     {count}, each part once"),
+            Some(PiecesStopped { at, why }) => format!(
+                "pieces     more than {count}: they are not counted from {} on, as {}",
+                shown(at),
+                shown(why)
+            ),
+        });
     }
 
     // Without a line in the project, a warning says it.
@@ -1279,14 +1311,17 @@ fn broken_as(part: &PartFacts) -> Option<&str> {
     Some(pieces.same_as.as_deref().unwrap_or(&part.path))
 }
 
-/// How many pieces a part gives and their mean size, or why it is not broken. `times` is how many parts have
-/// those of each first one.
+/// How many pieces a part gives and their mean size, why it is not broken, or that it was not counted. `times` is
+/// how many parts have those of each first one.
 fn pieces(part: &PartFacts, times: &HashMap<&str, usize>) -> String {
     let Some(pieces) = &part.pieces else {
         return String::new();
     };
     if let Some(why) = &pieces.why {
         return format!("not broken: {}", shown(why));
+    }
+    if pieces.count.is_none() {
+        return "not counted".to_owned();
     }
     let (Some(count), Some(mean), None) = (pieces.count, pieces.mean, &pieces.same_as) else {
         return "the same".to_owned();

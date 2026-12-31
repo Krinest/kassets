@@ -142,6 +142,13 @@ pieces.
 triangles and 1 GiB, counted as the work is done, what is let go included. That is some hundred walls as the one above, by
 estimate. The part that goes past it stops the build, before the next one is broken, and the sentence names it: a larger
 size makes fewer pieces, and a part that is a model of its own is another output, with a limit of its own.
-`ka inspect --pieces` counts each part alone, and does not tell it.
+
+**A part that goes past it alone is one that cannot be broken**: it is said as the others are, takes nothing from them, and
+the build is made. That is so of eight parts of an output. Another one stops the build: to find that one is too heavy takes
+as long as to break all that may be.
+
+`ka inspect --pieces` and `ka render --broken` have the same limit, once for all the parts of the model, whatever output they
+are in: they may stop at a model that is built. The first counts what comes before, and
+[says where it stopped](cli.md#inspect). The second draws nothing.
 
 A build that is stopped while it breaks a part ends within a second, and writes nothing.

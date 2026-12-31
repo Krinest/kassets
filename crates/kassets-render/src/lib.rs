@@ -64,7 +64,7 @@ pub mod thumbnails;
 mod wardrobe;
 mod wearing;
 
-pub use broken::{InPieces, Shattered};
+pub use broken::{InPieces, Shattered, Unshattered};
 pub use camera::{Camera, FIELD_OF_VIEW, View};
 pub use company::{Company, Cut};
 pub use draft::Draft;

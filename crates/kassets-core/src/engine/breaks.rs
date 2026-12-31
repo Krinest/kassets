@@ -74,6 +74,79 @@ impl Break {
     }
 }
 
+/// Why a part gives no pieces, among those that are broken together.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Unbroken {
+    /// It cannot be broken, whatever is broken with it.
+    Alone(Refusal),
+    /// It is too much with those that were broken before it: nothing says which of them to leave out.
+    Together(Refusal),
+    /// Whoever asked for it stopped it.
+    Stopped,
+}
+
+/// What is left for the parts that are broken together, those of an output or those that a command breaks: if
+/// each had a whole budget, many of them would take any time and any memory.
+#[derive(Clone, Debug)]
+pub struct Together {
+    whole: Budget,
+    left: Budget,
+    /// How many parts were too much alone.
+    heavy: u32,
+}
+
+impl Default for Together {
+    fn default() -> Self {
+        Self::new(Budget::default())
+    }
+}
+
+impl Together {
+    /// The parts that are too much alone, at most. What they took is given back to the others, and looking at one
+    /// takes as long as all that may be broken.
+    const MOST_HEAVY: u32 = 8;
+
+    pub fn new(whole: Budget) -> Self {
+        Self {
+            left: whole.clone(),
+            whole,
+            heavy: 0,
+        }
+    }
+
+    /// Breaks one more, which may take seconds. `go_on` is as in [`Solid::broken_while`].
+    pub fn pieces(&mut self, own: &Break, go_on: &dyn Fn() -> bool) -> Result<Broken, Unbroken> {
+        Ok(self.drawn(own, go_on)?.0)
+    }
+
+    /// The same with what the pieces draw.
+    pub(super) fn drawn(
+        &mut self,
+        own: &Break,
+        go_on: &dyn Fn() -> bool,
+    ) -> Result<(Broken, Drawn), Unbroken> {
+        let before = self.left.clone();
+        let why = match own.drawn(&mut self.left, go_on) {
+            Ok(made) => return Ok(made),
+            Err(_) if !go_on() => return Err(Unbroken::Stopped),
+            Err(why) if !why.over_budget => return Err(Unbroken::Alone(why)),
+            Err(why) if self.heavy == Self::MOST_HEAVY => return Err(Unbroken::Together(why)),
+            Err(why) => why,
+        };
+        let alone = match before == self.whole {
+            true => why,
+            false => match own.drawn(&mut self.whole.clone(), go_on) {
+                Ok(_) => return Err(Unbroken::Together(why)),
+                Err(_) if !go_on() => return Err(Unbroken::Stopped),
+                Err(alone) => alone,
+            },
+        };
+        self.heavy += 1;
+        self.left = before;
+        Err(Unbroken::Alone(alone))
+    }
+}
+
 /// How a part is broken, or why it is not. None when nothing asks for it. `id` is its identity in its output,
 /// `is_changed` what [`is_changed`] says, and `is_folded` whether the output is in a mirror that is itself.
 pub(super) fn broken_as(
@@ -119,6 +192,18 @@ pub(super) fn is_changed(
     })
 }
 
+/// Whether a part that has faces shows none, as a variant hides each of the materials that it wears: it is not
+/// there, and nothing is to be said of it.
+pub(super) fn is_gone(
+    looks: &Looks,
+    part: usize,
+    materials: impl Iterator<Item = Option<usize>>,
+) -> bool {
+    let mut materials = materials.peekable();
+    materials.peek().is_some()
+        && materials.all(|material| looks.of(Piece { part, material }).hidden)
+}
+
 /// Whether nothing tells an output from its mirror: neither its shapes, nor the places in it. `worn` are its
 /// materials, each with whether it wears a picture, and `is_so` says the same of what a part of it places.
 pub(super) fn is_symmetric(
@@ -135,11 +220,20 @@ pub(super) fn is_symmetric(
 /// What the parts of a model that a script made break into, as [a build](super) breaks them.
 #[derive(Clone, Debug)]
 pub struct Breaks {
-    /// For each part: the place of its own among the breaks, or why it is not broken. None when nothing asks
-    /// for it, and for one that is hidden.
-    pub parts: Vec<Option<Result<usize, String>>>,
+    /// For each part: its break, or why it is not broken. None when nothing asks for it, and for one that is
+    /// hidden.
+    pub parts: Vec<Option<Result<OfPart, String>>>,
     /// Each once: the parts that share one have the same pieces to the last bit.
     pub breaks: Vec<Break>,
+}
+
+/// The break of a part.
+#[derive(Clone, Debug)]
+pub struct OfPart {
+    /// Its place among [`Breaks::breaks`].
+    pub at: usize,
+    /// What its own faces wear: a wall that is painted otherwise breaks alike.
+    pub breakable: Arc<Breakable>,
 }
 
 impl Breaks {
@@ -152,14 +246,7 @@ impl Breaks {
         folder: &Folder,
     ) -> Result<Self, EngineError> {
         let identities = identities_of(model, made_of)?;
-        let mut mirrors = Mirrors {
-            model,
-            made_of,
-            folder,
-            root: project::root_of(folder),
-            is_dressed: dressed(model),
-            known: HashMap::new(),
-        };
+        let mut mirrors = Mirrors::new(model, made_of, folder);
         let mut all = Self {
             parts: Vec::with_capacity(model.parts.len()),
             breaks: Vec::new(),
@@ -182,17 +269,26 @@ impl Breaks {
             let surfaces = part.mesh.map(|mesh| &model.meshes[mesh].surfaces);
             let surfaces = surfaces.into_iter().flatten();
             let surfaces = surfaces.filter(|surface| !surface.triangles.is_empty());
-            let is_changed = is_changed(looks, at, surfaces.map(|surface| surface.material));
+            let materials = surfaces.map(|surface| surface.material);
+            if is_gone(looks, at, materials.clone()) {
+                all.parts.push(None);
+                continue;
+            }
+            let is_changed = is_changed(looks, at, materials);
             let own = broken_as(made_of, at, id, is_changed, || mirrors.is_folded(root));
             all.parts.push(own.map(|own| {
                 let own = own?;
                 let next = all.breaks.len();
                 let key = (own.from, own.shape.looks_from());
                 let place = *known.entry(key).or_insert(next);
+                let breakable = Arc::clone(&own.breakable);
                 if place == next {
                     all.breaks.push(own);
                 }
-                Ok(place)
+                Ok(OfPart {
+                    at: place,
+                    breakable,
+                })
             }));
         }
         Ok(all)
@@ -210,15 +306,47 @@ struct Mirrors<'a> {
     is_dressed: Vec<bool>,
     /// Whether an occurrence is its own mirror, by its number.
     known: HashMap<String, bool>,
+    /// The same, by its root: all the parts that it holds ask.
+    by_root: HashMap<usize, bool>,
+    /// How many occurrences were looked at.
+    #[cfg(test)]
+    looked_at: usize,
 }
 
-impl Mirrors<'_> {
+impl<'a> Mirrors<'a> {
+    fn new(model: &'a Model, made_of: &'a MadeOf, folder: &'a Folder) -> Self {
+        Self {
+            model,
+            made_of,
+            folder,
+            root: project::root_of(folder),
+            is_dressed: dressed(model),
+            known: HashMap::new(),
+            by_root: HashMap::new(),
+            #[cfg(test)]
+            looked_at: 0,
+        }
+    }
+
     /// Whether the output of an occurrence is the plain one, though it is placed in a mirror.
     fn is_folded(&mut self, at: usize) -> bool {
         self.made_of.is_in_a_mirror(at) && self.is_symmetric(at)
     }
 
     fn is_symmetric(&mut self, at: usize) -> bool {
+        if let Some(&known) = self.by_root.get(&at) {
+            return known;
+        }
+        #[cfg(test)]
+        {
+            self.looked_at += 1;
+        }
+        let is_symmetric = self.looked_at_once(at);
+        self.by_root.insert(at, is_symmetric);
+        is_symmetric
+    }
+
+    fn looked_at_once(&mut self, at: usize) -> bool {
         let number = (!self.is_dressed[at]).then(|| number_of(self.model, self.made_of, at));
         if let Some(&known) = number.as_ref().and_then(|number| self.known.get(number)) {
             return known;
@@ -261,5 +389,101 @@ impl Mirrors<'_> {
             let placed = whole[part];
             placed == at || !is_occurrence(model, made_of, placed) || self.is_symmetric(placed)
         }))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use glam::Mat4;
+
+    use super::*;
+    use crate::model::Part;
+    use crate::solids::{Detail, cuboid};
+
+    /// A cube of a metre, in pieces of this size.
+    fn cube(size: f64) -> Break {
+        let shape = cuboid([1.0; 3], 0.0, Detail::Fine, &mut Budget::default()).unwrap();
+        Break {
+            breakable: Arc::new(Breakable {
+                shape: shape.clone(),
+                faces: Vec::new(),
+                paint: None,
+                inside: None,
+            }),
+            from: shape.broken_from(size, 1),
+            shape,
+            size,
+            seed: 1,
+        }
+    }
+
+    /// As much as so many of these take.
+    fn enough_for(count: u64, own: &Break) -> Budget {
+        let (whole, mut left) = (Budget::default(), Budget::default());
+        own.drawn(&mut left, &|| true).unwrap();
+        Budget {
+            triangles: (whole.triangles - left.triangles) * count,
+            bytes: (whole.bytes - left.bytes) * count,
+        }
+    }
+
+    #[test]
+    fn a_part_that_is_too_much_alone_takes_nothing_from_the_others() {
+        let (light, heavy) = (cube(0.5), cube(0.2));
+        let whole = enough_for(2, &light);
+        let go_on = || true;
+        let is_alone = |found: Result<Broken, Unbroken>| matches!(found, Err(Unbroken::Alone(why)) if why.over_budget);
+        let mut together = Together::new(whole.clone());
+        // The first, and after another one: it is the same part.
+        assert!(is_alone(together.pieces(&heavy, &go_on)));
+        assert!(together.pieces(&light, &go_on).is_ok());
+        assert!(is_alone(together.pieces(&heavy, &go_on)));
+        assert!(together.pieces(&light, &go_on).is_ok());
+        // This one is as light as those before it: it is all of them that are too much.
+        let third = together.pieces(&light, &go_on);
+        assert!(matches!(third, Err(Unbroken::Together(_))));
+
+        // They are not looked at for ever.
+        let mut together = Together::new(whole);
+        for _ in 0..Together::MOST_HEAVY {
+            assert!(is_alone(together.pieces(&heavy, &go_on)));
+        }
+        let last = together.pieces(&heavy, &go_on);
+        assert!(matches!(last, Err(Unbroken::Together(_))));
+    }
+
+    #[test]
+    fn what_is_broken_together_can_be_stopped() {
+        let stopped = Together::default().pieces(&cube(0.5), &|| false);
+        assert!(matches!(stopped, Err(Unbroken::Stopped)));
+    }
+
+    #[test]
+    fn an_occurrence_in_a_mirror_is_looked_at_once() {
+        let home = tempfile::tempdir().unwrap();
+        let folder = Folder::open(home.path()).unwrap();
+        let model = Model {
+            parts: vec![Part {
+                name: "gate".to_owned(),
+                rank: 1,
+                parent: None,
+                local: Mat4::IDENTITY,
+                world: Mat4::IDENTITY,
+                mesh: None,
+                volume: None,
+            }],
+            ..Model::default()
+        };
+        let made_of = MadeOf {
+            mirrored: vec![true],
+            made_mirrored: vec![false],
+            ..MadeOf::default()
+        };
+        let mut mirrors = Mirrors::new(&model, &made_of, &folder);
+        // As each of the parts that it holds does.
+        for _ in 0..3 {
+            assert!(!mirrors.is_folded(0));
+        }
+        assert_eq!(mirrors.looked_at, 1);
     }
 }

@@ -52,7 +52,7 @@ This is how concrete breaks. The long splinters of wood, the rays of glass and t
 |---|---|
 | A shape that is not closed | Nothing says what is inside it |
 | More than 2,000 cells | Known before anything is made. 300 are usual. A cell in several bits counts once |
-| More triangles or memory than [what is left for the shapes](scripts.md#the-shapes) | As soon as it is known, while the outside is shared out, then before the pieces are filled. [A build](pieces.md#what-is-not-broken) has one such limit for all the parts of an output |
+| More triangles or memory than [what is left for the shapes](scripts.md#the-shapes) | As soon as it is known, while the outside is shared out, then before the pieces are filled. [A build](pieces.md#what-is-not-broken) has one such limit for all the parts of an output, and a command one for all those of a model |
 | A size under 1 mm | Points that are 0.01 mm apart become one |
 | An outline of more than 1,000 points, its holes included, or a face whose outlines have more than 10,000 | As for [a cut](scripts.md#a-cut): those on a line are left out of the first count, and not of the second |
 | A piece whose envelope has more than 255 corners | The most that an engine usually takes |

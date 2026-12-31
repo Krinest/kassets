@@ -139,6 +139,8 @@ pub struct OfModel {
     /// constant of the blending says which mark.
     pub marked: ByCull,
     pub marked_seen: ByCull,
+    /// The numbers of the pieces in a pixel.
+    pub number: ByCull,
 }
 
 /// What draws a model in its pieces, made for the first one.
@@ -158,8 +160,7 @@ pub struct Pipelines {
     pub hidden: RenderPipeline,
     pub ground: RenderPipeline,
     pub tone: RenderPipeline,
-    /// The numbers of the pieces in a pixel, and what hides them that is none.
-    pub number: ByCull,
+    /// What hides the pieces in a pixel, and has no number.
     pub nobody: RenderPipeline,
     /// What is taken for a zone so far, over the light of the pieces.
     pub draft: RenderPipeline,
@@ -399,6 +400,33 @@ fn shader(device: &wgpu::Device, label: &str, source: &'static str) -> wgpu::Sha
     })
 }
 
+/// What says which piece is in a pixel. The shader, what it starts with and the fragment are named.
+fn numbered(
+    device: &wgpu::Device,
+    layouts: &Layouts,
+    shader: &wgpu::ShaderModule,
+    [label, vertex, fragment]: [&str; 3],
+    reads: Reads,
+    cull: Option<wgpu::Face>,
+) -> RenderPipeline {
+    pipeline(
+        device,
+        Recipe {
+            label,
+            groups: &[&layouts.lights, &layouts.material, &layouts.frame],
+            shader,
+            vertex,
+            fragment: Some(fragment),
+            reads,
+            cull,
+            depth: Some(depth(wgpu::CompareFunction::Greater, true)),
+            samples: 1,
+            target: Some(plain(NUMBER_FORMAT)),
+            constants: &[],
+        },
+    )
+}
+
 fn plain(format: TextureFormat) -> wgpu::ColorTargetState {
     wgpu::ColorTargetState {
         format,
@@ -530,6 +558,7 @@ struct Way<'a> {
     parts: &'a wgpu::ShaderModule,
     map: &'a wgpu::ShaderModule,
     vertex: &'a str,
+    pointed: &'a str,
     from_light: &'a str,
     /// As in [`Lit::new`].
     lit: [&'a str; 4],
@@ -617,6 +646,10 @@ impl OfModel {
             map_with_holes: map_pipeline("depth map with holes", Some("holes")),
             marked: marked("marks", Always),
             marked_seen: marked("marks of what is seen", GreaterEqual),
+            number: ByCull::new(|cull| {
+                let names = ["number of a piece", way.pointed, "number_of"];
+                numbered(device, layouts, way.parts, names, way.reads, cull)
+            }),
         }
     }
 }
@@ -629,6 +662,7 @@ impl Broken {
             parts: &broken,
             map: &shader(device, "depth map", DEPTH_SHADER),
             vertex: "broken",
+            pointed: "broken_pointed",
             from_light: "broken_from_light",
             lit: [
                 "broken_solid",
@@ -693,24 +727,6 @@ impl Pipelines {
                 },
             )
         };
-        let number = |label, fragment, cull| {
-            pipeline(
-                device,
-                Recipe {
-                    label,
-                    groups: &of_model,
-                    shader: &parts,
-                    vertex: "pointed",
-                    fragment: Some(fragment),
-                    reads: Reads::Model,
-                    cull,
-                    depth: Some(depth(Greater, true)),
-                    samples: 1,
-                    target: Some(plain(NUMBER_FORMAT)),
-                    constants: &[],
-                },
-            )
-        };
         let whole = |label, groups, shader, fragment, format, constants| {
             pipeline(
                 device,
@@ -739,6 +755,7 @@ impl Pipelines {
                     parts: &parts,
                     map: &map,
                     vertex: "model",
+                    pointed: "pointed",
                     from_light: "from_light",
                     lit: ["solid", "cutout", "dimmed", "added"],
                     reads: Reads::Model,
@@ -800,8 +817,14 @@ impl Pipelines {
                 target,
                 &[("encodes", encodes)],
             ),
-            number: ByCull::new(|cull| number("number of a piece", "number_of", cull)),
-            nobody: number("no piece", "nobody", Some(wgpu::Face::Back)),
+            nobody: numbered(
+                device,
+                layouts,
+                &parts,
+                ["no piece", "pointed", "nobody"],
+                Reads::Model,
+                Some(wgpu::Face::Back),
+            ),
             draft: pipeline(
                 device,
                 Recipe {

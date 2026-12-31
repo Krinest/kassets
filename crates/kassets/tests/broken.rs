@@ -1171,6 +1171,125 @@ fn the_parts_of_an_output_have_one_limit_for_all() {
     assert!(!workshop.at("kassets").exists());
 }
 
+/// A column that takes more than all that there is, by its sides that each go through all of its pieces, and a wall
+/// after it.
+const HEAVY: &str = "\
+local stone = ka.matter('stone', { pieces = 1 })
+return ka.model({ version = 1, make = function()
+	return ka.part('yard', {
+		ka.part('column', { ka.extruded(ka.ring(0.3, 0.3, 0, { sides = 900 }), 1500) }),
+		ka.part('wall', { ka.box(3, 2, 0.2) }):move(5, 0, 0),
+	}, { matter = stone })
+end })
+";
+
+#[test]
+fn a_part_that_is_too_heavy_alone_is_said_and_the_others_are_broken() {
+    let workshop = Workshop::with_yard(HEAVY);
+    let why = "in pieces so small, it would make more than";
+    let said = workshop.builds("yard.kasset");
+    let lost = sentences(&said["lost"]);
+    let is_it = |it: &&str| it.contains("\"yard/column\"") && it.contains(why);
+    assert!(lost.iter().any(is_it), "{lost:?}");
+    let described = workshop.json("outputs/yard.json");
+    assert_eq!(described["not_broken"], json!(["column"]));
+    let file = workshop.pieces("outputs/yard.json");
+    let ids: Vec<&str> = file.parts.iter().map(|part| part.id.as_str()).collect();
+    assert_eq!(ids, ["wall"]);
+
+    // The two commands say the same.
+    let found = workshop.says(&["inspect", "yard.kasset", "--pieces", "--json"]);
+    let of = |path: &str| part(&found, path)["pieces"].clone();
+    assert!(of("yard/column")["why"].as_str().unwrap().contains(why));
+    assert_eq!(of("yard/wall")["count"], file.pieces.len());
+    assert_eq!(found["pieces_stopped"], Value::Null);
+    let (_, said) = workshop.draws(&["--broken", "0.5"]);
+    assert_eq!(said["broken"]["pieces"], file.pieces.len());
+    let whole = drawn_findings(&said, "cannot_break");
+    let [column] = &whole[..] else {
+        panic!("{whole:?}");
+    };
+    assert_eq!(column["object"], "yard/column");
+    assert!(column["message"].as_str().unwrap().contains(why));
+}
+
+#[test]
+fn what_a_command_breaks_has_one_limit_for_all() {
+    let workshop = Workshop::with_yard(BLOCKS);
+    let found = workshop.says(&["inspect", "yard.kasset", "--pieces", "--json"]);
+    let stopped = &found["pieces_stopped"];
+    let why = stopped["why"].as_str().unwrap();
+    assert!(why.contains("all together"), "{why}");
+    let blocks: Vec<String> = (1..=20).map(|at| format!("yard/block_{at}")).collect();
+    let at = blocks
+        .iter()
+        .position(|path| stopped["at"] == path.as_str());
+    let at = at.expect("it is one of them");
+    // Not the first one: it is what those before it took.
+    assert!(at > 0);
+    for (index, path) in blocks.iter().enumerate() {
+        let pieces = &part(&found, path)["pieces"];
+        assert_eq!(pieces["count"].is_null(), index >= at, "{path}: {pieces}");
+        assert_eq!(pieces["why"], Value::Null);
+    }
+    let said = text(&workshop.run(&["inspect", "yard.kasset", "--pieces"]).stdout);
+    let line = said.lines().find(|line| line.starts_with("pieces "));
+    let line = line.unwrap_or_else(|| panic!("{said}"));
+    let from = format!("not counted from {} on", blocks[at]);
+    assert!(
+        line.contains("more than ") && line.contains(&from),
+        "{line}"
+    );
+    assert!(row(&said, "block_20").ends_with("not counted"), "{said}");
+
+    workshop.refuses("yard.kasset", &["--broken", "0"], 1, "all together");
+}
+
+#[test]
+fn what_is_only_inside_a_part_that_is_refused_is_not_in_the_build() {
+    let workshop = Workshop::new(ON);
+    let grit = "pieces = 0.01, inside = ka.material('grit', { tint = '#202020' })";
+    workshop.put("yard.kasset", YARD.replace("pieces = 0.01", grit));
+    workshop.builds("yard.kasset");
+    let described = workshop.json("outputs/yard.json");
+    assert_eq!(described["not_broken"], json!(["steps", "slab"]));
+    let index = workshop.json("index.json");
+    let materials = each(&index["materials"], "id");
+    // That of the wall is there.
+    assert!(materials.contains(&"raw"), "{materials:?}");
+    assert!(!materials.contains(&"grit"), "{materials:?}");
+}
+
+#[test]
+fn a_file_in_a_part_with_a_matter_is_said_as_not_broken() {
+    let yard = "\
+local concrete = require('./concrete.luau')
+local chair = ka.file('./chair_simple.glb')
+return ka.model({ version = 1, make = function()
+	return ka.part('yard', {
+		ka.part('wall', { ka.box(1, 1, 0.2) }),
+		chair:make():named('chair'):move(3, 0, 0),
+	}, { matter = concrete })
+end })
+";
+    let workshop = Workshop::with_yard(yard);
+    let chair = fs::read(common::demo().join("chair_simple.glb")).unwrap();
+    workshop.put("chair_simple.glb", chair);
+    let said = workshop.builds("yard.kasset");
+    let lost = sentences(&said["lost"]);
+    let is_it = |it: &&str| it.contains("\"yard/chair\"") && it.contains("a file gives it");
+    assert_eq!(lost.into_iter().filter(is_it).count(), 1);
+    let described = workshop.json("outputs/yard.json");
+    assert_eq!(described["not_broken"], json!(["chair"]));
+
+    let found = workshop.says(&["inspect", "yard.kasset", "--pieces", "--json"]);
+    let pieces = &part(&found, "yard/chair")["pieces"];
+    assert_eq!(pieces["count"], Value::Null);
+    let why = pieces["why"].as_str().unwrap();
+    assert!(why.contains("a file gives it"), "{why}");
+    assert!(part(&found, "yard/wall")["pieces"]["count"].as_u64() > Some(1));
+}
+
 /// What a script adds to a build, while `go_on` says so.
 fn added(
     workshop: &Workshop,
@@ -1404,6 +1523,57 @@ fn a_part_that_a_variant_changes_is_counted_as_it_is_seen() {
     }
 }
 
+#[test]
+fn a_part_whose_materials_are_all_hidden_is_not_there() {
+    let workshop = Workshop::with_yard(LIT);
+    let bare = |model: &str| {
+        format!(
+            "version = 1\nname = \"Bare\"\nmodel = \"{model}\"\n\n\
+             [[change]]\non = {{ material = \"plaster\" }}\nhidden = true\n"
+        )
+    };
+    workshop.put("kassets/variants/bare-9f8e.toml", bare("yard.kasset"));
+    let more = ["--broken", "0.5", "--variant", "Bare"];
+    let wanted = "no part that is seen has a shape to break";
+    workshop.refuses("yard.kasset", &more, 1, wanted);
+
+    // One that holds another is still there, and shows nothing: neither the build nor the count says it.
+    let post = "\
+local concrete = require('../concrete.luau')
+local plaster = ka.material('plaster', { tint = '#b0b0b0' })
+local oak = ka.material('oak', { tint = '#806040' })
+return ka.model({ version = 1, make = function()
+	return ka.part('post', {
+		ka.box(1, 1, 0.2):paint(plaster),
+		ka.part('cap', { ka.box(1, 0.4, 0.4):paint(oak) }):move(0, 0.7, 0),
+	}, { matter = concrete })
+end })
+";
+    workshop.put("parts/post.kasset", post);
+    workshop.put("kassets/variants/bare.toml", bare("parts/post.kasset"));
+    let yard = "\
+local post = require('./parts/post.kasset')
+return ka.model({ version = 1, make = function()
+	return ka.part('yard', { post:make({}, { variant = 'bare' }):named('post') })
+end })
+";
+    workshop.put("other.kasset", yard);
+    let said = workshop.builds("other.kasset");
+    assert_eq!(said["lost"], json!([]));
+    let index = workshop.json("index.json");
+    let outputs = index["outputs"].as_array().unwrap();
+    let post = outputs.iter().find(|it| it["id"] == "parts/post~bare");
+    let post = post.unwrap_or_else(|| panic!("{index:#}"));
+    let file = post["file"].as_str().unwrap();
+    assert_eq!(workshop.json(file)["not_broken"], Value::Null);
+    let ids = workshop.pieces(file).parts.into_iter().map(|part| part.id);
+    assert_eq!(ids.collect::<Vec<_>>(), ["cap"]);
+    let found = workshop.says(&["inspect", "other.kasset", "--pieces", "--json"]);
+    assert_eq!(part(&found, "yard/post")["pieces"], Value::Null);
+    let cap = &part(&found, "yard/post/cap")["pieces"];
+    assert!(cap["count"].as_u64() > Some(1), "{cap}");
+}
+
 // --------------------------------------------------------- what is drawn
 
 /// A grey wall, red inside, and a green lamp that nothing breaks.
@@ -1558,13 +1728,15 @@ fn a_sign_laid_with_a_material_is_the_same_on_the_pieces() {
     );
 }
 
+/// A layer on all of a yard.
+const DUSTY: &str = "version = 1\nname = \"Dusty\"\nmodel = \"yard.kasset\"\n\n\
+     [[change]]\non = \"model\"\n\n[[change.layer]]\nid = 1\nname = \"Dust\"\nstrength = 0.5\n\
+     tint = \"#ffffff\"\n";
+
 #[test]
 fn layers_that_pieces_do_not_show_are_said() {
     let workshop = Workshop::with_yard(LIT);
-    let dusty = "version = 1\nname = \"Dusty\"\nmodel = \"yard.kasset\"\n\n\
-         [[change]]\non = \"model\"\n\n[[change.layer]]\nid = 1\nname = \"Dust\"\nstrength = 0.5\n\
-         tint = \"#ffffff\"\n";
-    workshop.put("kassets/variants/dusty-9f8e.toml", dusty);
+    workshop.put("kassets/variants/dusty-9f8e.toml", DUSTY);
     let zone = "zone.Stain={ object = \"yard/wall\", steps = [{ region = [0, 0.75, 0.1] }], \
          tint = \"#3f6a8c\" }";
     let said = |more: &[&str]| {
@@ -1582,6 +1754,101 @@ fn layers_that_pieces_do_not_show_are_said() {
         let wanted =
             "the layers and the zones of a part are not drawn on its pieces: \"yard/wall\"";
         assert_eq!(said, [wanted]);
+    }
+    // Beside the colours of the pieces, what is whole loses them too.
+    let coloured = ["--broken", "0.5", "--piece-colours", "--variant", "Dusty"];
+    let said = said(&coloured);
+    assert_eq!(said.len(), 2, "{said:?}");
+    let wanted = "the layers and the zones of what is whole are not drawn beside the colours of the \
+                  pieces: \"yard/lamp\"";
+    assert_eq!(said[1], wanted);
+}
+
+/// A wall in one colour, then in another one: they are one shape.
+const PAINTED: &str = "\
+local raw = ka.material('raw', { tint = '#c01010', roughness = 1 })
+local concrete = ka.matter('concrete', { pieces = 0.5, inside = raw })
+local tints = { grey = '#b0b0b0', blue = '#2040c0' }
+local wall = ka.model({
+	id = 'wall',
+	version = 1,
+	settings = { ka.choice('colour', 'grey', { 'grey', 'blue' }) },
+	make = function(s)
+		local paint = ka.material(s.colour, { tint = tints[s.colour], roughness = 1 })
+		return ka.part('wall', { ka.box(1, 1.5, 0.2):move(0, 0.75, 0):paint(paint) }, { matter = concrete })
+	end,
+})
+return ka.model({ version = 1, make = function()
+	return ka.part('yard', {
+		wall:make():move(-0.7, 0, 0):named('one'),
+		wall:make({ colour = 'blue' }):move(0.7, 0, 0):named('other'),
+	})
+end })
+";
+
+fn is_blue([r, _, b, a]: [u8; 4]) -> bool {
+    a == 255 && b > r.saturating_add(40)
+}
+
+#[test]
+fn a_wall_that_is_painted_otherwise_keeps_its_colour() {
+    let workshop = Workshop::with_yard(PAINTED);
+    let (whole, said) = workshop.draws(&["--view", "front"]);
+    let camera = said["camera"].to_string();
+    let (pieces, _) = workshop.draws(&["--broken", "0", "--camera", &camera]);
+    let [blue, still] = [&whole, &pieces].map(|it| count(it, is_blue));
+    assert!(blue > 1000, "{blue}");
+    // The cracks go over it.
+    assert!(still * 10 > blue * 8, "{still} of {blue}");
+    let cracks = difference(&whole, &pieces);
+    assert!(cracks < 0.1, "{cracks}");
+    // They break alike all the same.
+    let found = workshop.says(&["inspect", "yard.kasset", "--pieces", "--json"]);
+    let pieces = &part(&found, "yard/other")["pieces"];
+    assert_eq!(pieces["same_as"], "yard/one");
+}
+
+#[test]
+fn a_variant_is_not_on_the_inside_that_a_matter_says() {
+    let workshop = Workshop::with_yard(LIT);
+    let variant = "version = 1\nname = \"Blue\"\nmodel = \"yard.kasset\"\n\n\
+         [[change]]\non = { object = \"yard/wall\" }\ntint = \"#0000aa\"\n";
+    workshop.put("kassets/variants/blue-9f8e.toml", variant);
+    let (plain, _) = workshop.draws(&["--broken", "0.5"]);
+    let (blue, _) = workshop.draws(&["--broken", "0.5", "--variant", "Blue"]);
+    assert_eq!(count(&plain, is_blue), 0);
+    assert!(count(&blue, is_blue) > 200);
+    // But for the edges, which have some of the outside.
+    let [plain, blue] = [plain, blue].map(|it| count(&it, is_red));
+    assert!(plain > 200 && blue * 10 > plain * 8, "{blue} of {plain}");
+}
+
+#[test]
+fn what_is_over_a_whole_part_is_drawn_beside_the_pieces() {
+    let workshop = Workshop::with_yard(LIT);
+    workshop.put("kassets/variants/dusty-9f8e.toml", DUSTY);
+    let zone = "zone.Stain={ object = \"yard/lamp\", steps = [{ region = [1.5, 0.3, 0.45] }], \
+         tint = \"#3f6a8c\" }";
+    let (plain, said) = workshop.draws(&[]);
+    let camera = said["camera"].to_string();
+    // The share of the lamp that is not the same in two pictures.
+    let on_the_lamp = |one: &image::RgbaImage, other: &image::RgbaImage| {
+        let pixels = plain.pixels().zip(one.pixels().zip(other.pixels()));
+        let lamp = pixels.filter(|(plain, _)| is_green(plain.0));
+        let lamp: Vec<bool> = lamp
+            .map(|(_, (a, b))| a.0.iter().zip(&b.0).any(|(a, b)| a.abs_diff(*b) > 24))
+            .collect();
+        assert!(lamp.len() > 20, "{}", lamp.len());
+        lamp.iter().filter(|it| **it).count() as f64 / lamp.len() as f64
+    };
+    for more in [["--set", zone], ["--variant", "Dusty"]] {
+        let (whole, _) = workshop.draws(&[&more[..], &["--camera", &camera]].concat());
+        let broken = ["--broken", "0", "--camera", &camera];
+        let (pieces, _) = workshop.draws(&[&more[..], &broken].concat());
+        let seen = on_the_lamp(&plain, &whole);
+        assert!(seen > 0.1, "{more:?}: {seen}");
+        let apart = on_the_lamp(&whole, &pieces);
+        assert!(apart < 0.05, "{more:?}: {apart}");
     }
 }
 
