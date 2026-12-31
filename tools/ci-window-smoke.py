@@ -4625,7 +4625,7 @@ def piling(binary, folder, home, environment, mouse, theme=""):
     def bright(picture, x, rows):
         """How many pixels are nearly white around a column."""
         wide, pixels = picture
-        all_of = (pixels[3 * (y * wide + at) :][:3] for y in rows for at in range(x - 4, x + 5))
+        all_of = (pixels[3 * (y * wide + at) :][:3] for y in rows for at in range(x - 12, x + 13))
         return sum(min(one) > 225 for one in all_of)
 
     mouse.move(WIDTH - 1, HEIGHT - 1)
@@ -4653,8 +4653,9 @@ def piling(binary, folder, home, environment, mouse, theme=""):
         red, blue = middle(before, 0), middle(before, 2)
         metre = (blue[0] - red[0]) / 3.2
         print(f"the red crate is at {red}, the blue one at {blue}, a metre is {metre:.0f} pixels")
-        # Beside the box that stands on it, to a place in front of the blue one, some pixels aside.
-        start = (red[0] - 0.3 * metre, red[1])
+        # By a corner, as the box that stands on it is nearer to the eye than it, to a place in front of
+        # the blue one, some pixels aside.
+        start = (red[0] - 0.3 * metre, red[1] + 0.32 * metre)
         end = (start[0] + blue[0] - red[0] + 1, start[1] + blue[1] - red[1] + 1.4 * metre)
         carry(mouse, start, end)
         held = window.now(f"piling-lined-up{theme}")
