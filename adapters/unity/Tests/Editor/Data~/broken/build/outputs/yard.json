@@ -4,7 +4,7 @@
   "name": "yard",
   "source": {"script":"yard","variant":null,"settings":{},"detail":"fine"},
   "model": "models/yard.fbx",
-  "pieces": {"file":"pieces/yard.pieces","content":"69b436088953872cf7377ff70989592e08e35e740cfe9cda9486f442d4dde5cc"},
+  "pieces": {"file":"pieces/yard.pieces","content":"fb16537ea760f8a84bd3bfa8d4ac5e8957716ba4141b1c7e99021396b457f952"},
   "nodes": [
     {"id":"","parent":null,"name":"yard","label":null,"kind":"part","position":[0,0,0],"rotation":[0,0,0,1],"scale":[1,1,1]},
     {"id":"floor","parent":"","name":"floor","label":null,"kind":"part","position":[0,0,0],"rotation":[0,0,0,1],"scale":[1,1,1],"mesh":{"node":"yard/floor","materials":["stone"],"bounds":[-4,-0.2,-2,4,0,2]}},
