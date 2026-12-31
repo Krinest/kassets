@@ -2,6 +2,10 @@
 //! on each of its variants, with its picture and its name, the picture of reference that is not kept, and
 //! the texts that are not saved. All of it is kept, left where it is, or thrown away, and `Undo` brings
 //! the tab back with it. Closing the window asks nothing.
+//!
+//! [Several tabs](all) have a question of their own.
+
+mod all;
 
 use std::collections::{HashMap, HashSet};
 use std::mem;
@@ -18,6 +22,8 @@ use kassets_core::variants::{
     LONGEST_NAME, VARIANTS, Variant, VariantError, Variants, folded, name_of, next_name,
 };
 
+pub(super) use self::all::ClosedTogether;
+use self::all::Together;
 use super::Library;
 use super::filing::DONE;
 use super::references::{self, Step as Referred};
@@ -48,6 +54,7 @@ pub struct Closing {
     is_answered: bool,
     /// The name under which something could not be kept: it is not to be typed again.
     proposed: SharedString,
+    together: Together,
 }
 
 struct Leaving {
@@ -156,7 +163,7 @@ impl Closing {
 
     /// The window waits for an answer: its own keys do nothing.
     pub fn is_asked(&self) -> bool {
-        self.is_asked
+        self.is_asked || self.together.is_asked()
     }
 
     #[cfg(test)]
@@ -286,13 +293,7 @@ impl Library {
         if self.closing.is_answered {
             return;
         }
-        // A hand that is still on a control, or on the keys, has done what it did.
-        self.view.update(cx, |view, cx| {
-            view.trials.finish();
-            view.take_all_typed(cx);
-        });
-        self.keep_trials(cx);
-        self.keep_texts(cx);
+        self.hands_are_done(cx);
         let row = self.tabs.row(id).cloned();
         let Some(row) = row.filter(|row| self.kept.unkept(&row.place.path).is_some()) else {
             return self.close_tab(id, window, cx);
@@ -321,7 +322,7 @@ impl Library {
             let (written, came, waiting, lost) = read.await;
             // The window may be closed.
             let _ = library.update_in(cx, |library, window, cx| {
-                let is_there = library.tabs.row(id).is_some() && !library.closing.is_asked;
+                let is_there = library.tabs.row(id).is_some() && !library.closing.is_asked();
                 if library.kept.round() != round || library.closing.number != number || !is_there {
                     return;
                 }
@@ -343,6 +344,16 @@ impl Library {
             });
         })
         .detach();
+    }
+
+    /// A hand that is still on a control, or on the keys, has done what it did.
+    fn hands_are_done(&mut self, cx: &mut Context<Self>) {
+        self.view.update(cx, |view, cx| {
+            view.trials.finish();
+            view.take_all_typed(cx);
+        });
+        self.keep_trials(cx);
+        self.keep_texts(cx);
     }
 
     /// The picture of reference of a model, if it is not kept as it is, and what would keep it.
@@ -863,18 +874,35 @@ impl Library {
         };
         self.throw_texts(&model, window, cx);
         if let Some(file) = pictured {
-            answer.unlaid = self.view.update(cx, |view, cx| {
-                cx.notify();
-                view.placing.take_off(&file)
-            });
+            answer.unlaid = self.take_picture_off(&file, cx);
         }
+        self.throw_trials(&model, trials, &mut answer, cx);
+        self.closed(answer, window, cx);
+    }
+
+    fn take_picture_off(&mut self, file: &str, cx: &mut Context<Self>) -> Option<Laying> {
+        self.view.update(cx, |view, cx| {
+            cx.notify();
+            view.placing.take_off(file)
+        })
+    }
+
+    /// The model and its variants are as they were kept. `answer` holds what it takes to try the same
+    /// again.
+    fn throw_trials(
+        &mut self,
+        model: &Path,
+        trials: Vec<Unkept>,
+        answer: &mut Answer,
+        cx: &mut Context<Self>,
+    ) {
         for trial in trials {
             if let Some(gone) = trial.waits().cloned() {
-                self.waits_as(&model, &gone, Changes::default(), cx);
+                self.waits_as(model, &gone, Changes::default(), cx);
                 answer.waited.push((gone, trial.changes));
                 continue;
             }
-            let Some(place) = self.place_of(&model, &trial.of, cx) else {
+            let Some(place) = self.place_of(model, &trial.of, cx) else {
                 continue;
             };
             let thrown = self.view.update(cx, |view, cx| {
@@ -885,7 +913,6 @@ impl Library {
             answer.thrown.extend(thrown.map(|thrown| (thrown, variant)));
             self.throw_trial(place, cx);
         }
-        self.closed(answer, window, cx);
     }
 
     fn throw_trial(&mut self, place: Place, cx: &mut Context<Self>) {
@@ -1018,13 +1045,8 @@ impl Library {
     }
 
     fn reopen_in(&mut self, mut last: Box<Closed>, window: &mut Window, cx: &mut Context<Self>) {
-        self.view.update(cx, |view, cx| {
-            view.trials.finish();
-            view.take_all_typed(cx);
-        });
-        self.keep_trials(cx);
-        self.keep_texts(cx);
-        if let Some(why) = self.stays_closed(&last, cx) {
+        self.hands_are_done(cx);
+        if let Some(why) = self.stays_closed(&last.row, &last.file, &last.answer, cx) {
             toast(Toast::notice("Nothing was undone").detail(why), cx);
             self.varying.steps.push(Done::Closed(last));
             return self.say_last(cx);
@@ -1073,7 +1095,7 @@ impl Library {
     }
 
     /// Why what was closed cannot come back: something else is there since.
-    fn stays_closed(&self, last: &Closed, cx: &App) -> Option<String> {
+    fn stays_closed(&self, row: &Row, file: &str, answer: &Answer, cx: &App) -> Option<String> {
         let view = self.view.read(cx);
         let trials = &view.trials;
         let Answer {
@@ -1081,17 +1103,17 @@ impl Library {
             thrown,
             typed,
             ..
-        } = &last.answer;
+        } = answer;
         let is_tried = kept.iter().any(|step| !trials.can_take_back(step))
             || thrown
                 .iter()
                 .any(|(thrown, _)| trials.is_unkept(&thrown.of));
         // Another picture was put on it.
-        let had_one = last.answer.pictured.is_some() || last.answer.unlaid.is_some();
-        let now = view.placing.on(&last.file);
+        let had_one = answer.pictured.is_some() || answer.unlaid.is_some();
+        let now = view.placing.on(file);
         let is_laid = had_one && now.is_some_and(Laying::is_unkept);
         if is_tried || is_laid {
-            let name = &last.row.name;
+            let name = &row.name;
             return Some(format!(
                 "Something else is tried on {name} since. Take it back first."
             ));
@@ -1117,7 +1139,7 @@ impl Library {
             file,
             gone,
             was_shown,
-            answer,
+            mut answer,
             ..
         } = *last;
         let model = row.place.path.clone();
@@ -1126,7 +1148,7 @@ impl Library {
             Some(tab) => tab,
             None => self.tabs.bring_back(gone),
         };
-        for (step, done) in answer.kept.into_iter().rev().zip(done) {
+        for (step, done) in mem::take(&mut answer.kept).into_iter().rev().zip(done) {
             match done {
                 Ok(()) => {
                     self.give_back(&model, step, cx);
@@ -1134,23 +1156,10 @@ impl Library {
                 Err(why) => self.stays_kept(&model, step, &why, cx),
             }
         }
-        for (thrown, variant) in answer.thrown {
-            self.bring_trial(&model, thrown, variant, cx);
-        }
-        for (gone, changes) in answer.waited {
-            self.waits_as(&model, &gone, changes, cx);
-        }
-        self.view.update(cx, |view, cx| {
-            for (script, draft) in answer.typed {
-                view.type_again(&script, draft, window, cx);
-            }
-            if let Some(laying) = answer.unlaid {
-                view.lay_again(file.clone(), laying, cx);
-            }
-            cx.notify();
-        });
-        if !answer.saved.is_empty() {
-            self.unsave(answer.saved, cx);
+        let saved = mem::take(&mut answer.saved);
+        self.give_thrown_back(&model, &file, answer, window, cx);
+        if !saved.is_empty() {
+            self.unsave(saved, cx);
         }
         self.keep_trials(cx);
         self.list_variants(cx);
@@ -1161,6 +1170,32 @@ impl Library {
             self.go(tab, window, cx);
         }
         cx.notify();
+    }
+
+    /// What was thrown away of a model is there again.
+    fn give_thrown_back(
+        &mut self,
+        model: &Path,
+        file: &SharedString,
+        answer: Answer,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        for (thrown, variant) in answer.thrown {
+            self.bring_trial(model, thrown, variant, cx);
+        }
+        for (gone, changes) in answer.waited {
+            self.waits_as(model, &gone, changes, cx);
+        }
+        self.view.update(cx, |view, cx| {
+            for (script, draft) in answer.typed {
+                view.type_again(&script, draft, window, cx);
+            }
+            if let Some(laying) = answer.unlaid {
+                view.lay_again(file.clone(), laying, cx);
+            }
+            cx.notify();
+        });
     }
 
     fn stays_kept(&mut self, model: &Path, step: Step, why: &VariantError, cx: &mut App) {

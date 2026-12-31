@@ -30,7 +30,7 @@ use kassets_core::variants::{Summary, Variant, VariantError, Variants};
 use kassets_render::Filter;
 
 use super::acting::{Acted, Naming, On};
-use super::closing::Closed;
+use super::closing::{Closed, ClosedTogether};
 use super::exports::Gone;
 use super::filing::DONE;
 use super::giving::Gave;
@@ -153,6 +153,8 @@ pub(super) enum Done {
     GivenUp(Box<GivenUp>),
     /// A tab was closed, with what was not kept.
     Closed(Box<Closed>),
+    /// Several tabs were closed at once, or all that is tried was thrown away.
+    Together(Box<ClosedTogether>),
 }
 
 /// A variant that something else took away.
@@ -407,7 +409,7 @@ impl Varying {
     }
 
     /// Whether a variant was renamed, copied, deleted or given, something was done to a view, a look, a
-    /// reference, to how textures look, to the size of a model or to the limits, or a tab was closed with
+    /// reference, to how textures look, to the size of a model or to the limits, or tabs were closed with
     /// what was not kept, and nothing was tried since.
     pub fn is_last(&self) -> bool {
         let after = match self.steps.last() {
@@ -420,6 +422,7 @@ impl Varying {
             Some(Done::Pixels(last)) => last.after,
             Some(Done::Sized(last)) => last.after,
             Some(Done::Closed(last)) => last.after,
+            Some(Done::Together(last)) => last.after,
             _ => return false,
         };
         after == self.tries
@@ -947,7 +950,7 @@ impl Library {
 
     /// Takes back the last thing that was done: a variant, a view or a reference that was kept, what was
     /// given to another part or model, files that were exported, a script that was started, a text that
-    /// was given up, a tab that was closed, or a change of the categories.
+    /// was given up, tabs that were closed, or a change of the categories.
     pub(super) fn undo(&mut self, cx: &mut Context<Self>) {
         if self.varying.is_busy || self.kept.is_saving {
             return;
@@ -967,6 +970,7 @@ impl Library {
             Some(Done::Sized(last)) => self.take_size_back(last, cx),
             Some(Done::GivenUp(last)) => self.bring_back(*last, cx),
             Some(Done::Closed(last)) => self.reopen(last, cx),
+            Some(Done::Together(last)) => self.reopen_together(last, cx),
             // Asked for without one too: some are not known yet.
             Some(Done::Filed) | None => self.unfile(cx),
         }

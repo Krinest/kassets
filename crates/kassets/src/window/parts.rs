@@ -63,7 +63,7 @@ pub struct Tree {
 }
 
 /// How many of each: `2 parts, 1 setting`. What is not there is not said.
-fn of_each(counts: &[(usize, &str)]) -> String {
+pub fn of_each(counts: &[(usize, &str)]) -> String {
     let there = counts.iter().filter(|(count, _)| *count > 0);
     let said = there.map(|(count, what)| match count {
         1 => format!("1 {what}"),

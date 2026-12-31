@@ -789,14 +789,16 @@ model is opened. The list slides away, and the model stays as it was, seen from 
 | Another tab | Click | Ctrl Tab, Ctrl Shift Tab, Ctrl Page Down, Ctrl Page Up |
 | The same, once the row of the tabs has the keyboard | | ← → ↑ ↓, Home, End |
 | Close a tab | The cross, the middle button | Ctrl W, or Delete on the row of the tabs |
+| Close a tab, the others, or all of them | Right click on it | Menu or Shift F10 on the row of the tabs, for the one that is shown |
+| Close all of them | | Ctrl Shift W, wherever the keyboard is |
 
 A model has one tab: opened again, that one is shown. Closing the tab that is shown goes back to the
 one shown before it. The keyboard goes with it, to the list or to the picture, and stays on the row
 of the tabs when it is there.
 
 A model gets a tab by its first change too, and its tab then has a dot: see
-[what is tried is not lost](#what-is-tried-is-not-lost). Closing such a tab [asks](#closing-a-tab), and
-`Undo` brings it back at its place.
+[what is tried is not lost](#what-is-tried-is-not-lost). Closing such a tab [asks](#closing-a-tab), once for
+[several of them](#closing-several-tabs), and `Undo` brings it back at its place.
 
 Each tab keeps its camera, its light, its sizes and its eye level. The three numbers of the eyes are
 of the tab too: they are where its camera is, which nothing done in another tab moves. A new tab
@@ -1684,6 +1686,28 @@ from where it was, with all that was not kept, whatever was answered. It does no
 the model.
 
 Closing the window asks nothing.
+
+### Closing several tabs
+
+`Close the others` and `Close all` close at once when nothing waits on the models. Else **one question is for all of
+them**: how many tabs, how many with something tried, and on which models. No tab goes before the answer.
+
+| | What it does |
+|---|---|
+| `Keep the trials`, or Enter | The tabs go, and what is tried stays with its models, as `Leave it` does |
+| `Throw the trials away` | The tabs go, and the models and their variants are as they were kept |
+| `Cancel`, or Escape | All the tabs stay |
+
+**What is not a trial stays as it is**, whatever is answered: a script that is not saved and a picture of reference
+have lines of their own, and go only when these are ticked. Nothing is written in the project from there: a tab
+closed alone asks for the names.
+
+**`Throw away all that is tried`** closes no tab. It is offered by a click on `Not kept`, at the foot of the panel, and
+asks first: it says on how many models, those without a tab included.
+
+**One `Undo`**, in the message or by `Ctrl Z`, brings back all of it: the tabs in their order, the one that was in
+front, each seen from where it was, and what was thrown away. It does nothing once something else is tried on one of
+these models.
 
 ## Eye level
 

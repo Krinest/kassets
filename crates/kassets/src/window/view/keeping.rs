@@ -8,10 +8,11 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use gpui_design_system::motion::HOVER;
-use gpui_design_system::{AskedName, Button, Type, fade, palette, space};
+use gpui_design_system::{AskedName, Button, Icon, Menu, Type, fade, palette, space, with_menu};
 use gpui_kit::{
-    AnyElement, App, Context, Div, EventEmitter, InteractiveElement, IntoElement, ParentElement,
-    Role, SharedString, StatefulInteractiveElement, Styled, TestSupportExt, Window, div, px,
+    AnyElement, App, AppContext, ClickEvent, Context, Div, Entity, EventEmitter,
+    InteractiveElement, IntoElement, ParentElement, Role, SharedString, StatefulInteractiveElement,
+    Styled, TestSupportExt, Window, div, px,
 };
 use kassets_core::variants::{LONGEST_NAME, folded, name_of};
 
@@ -38,6 +39,11 @@ pub struct TakeBack;
 
 impl EventEmitter<TakeBack> for ModelView {}
 
+/// What is tried is to be thrown away, on every model.
+pub struct ThrowAll;
+
+impl EventEmitter<ThrowAll> for ModelView {}
+
 /// The name that is asked.
 #[derive(Default)]
 pub struct Keeping {
@@ -53,6 +59,8 @@ pub struct Keeping {
     /// The name and the file of the variant that something else has changed, still said while that goes
     /// away.
     moved: (SharedString, SharedString),
+    /// What the words that say it offer. Made once they are there.
+    menu: Option<Entity<Menu>>,
 }
 
 impl Keeping {
@@ -252,6 +260,19 @@ impl ModelView {
         if there <= 0.0 {
             return None;
         }
+        let menu = self.keeping.menu.get_or_insert_with(|| {
+            let view = cx.weak_entity();
+            let throw = move |_: &mut Window, cx: &mut App| {
+                // The window may be closed.
+                let _ = view.update(cx, |_, cx| cx.emit(ThrowAll));
+            };
+            let (what, glyph) = ("Throw away all that is tried", Some(Icon::Trash));
+            cx.new(|cx| {
+                let menu = Menu::new("part-unkept-more", NOT_KEPT, cx).context();
+                menu.entry("part-throw-all", what, glyph, throw)
+            })
+        });
+        let menu = menu.clone();
         let unkept = &self.keeping.said;
         // What waits for a part that is not there is changed on none.
         let count = unkept.counted();
@@ -286,7 +307,16 @@ impl ModelView {
                     .text_color(palette(cx).mute)
                     .child(count)
             }))
+            .cursor_pointer()
             .test_support();
+        let (label, lit) = with_menu(label, &menu, window, cx);
+        let label = label
+            .rounded(px(4.0))
+            .bg(palette(cx).hover.opacity(lit))
+            .on_click(move |event: &ClickEvent, window, cx| {
+                let at = Some(event.position());
+                menu.update(cx, |menu, cx| menu.open_at(at, window, cx));
+            });
         Some(label.into_any_element())
     }
 
