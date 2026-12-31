@@ -45,6 +45,9 @@ pub struct Error {
     /// Of a script.
     line: Option<u32>,
     message: String,
+    /// Whether each line of the message is a refusal of its own, said on its own line.
+    #[serde(skip)]
+    is_lines: bool,
 }
 
 impl Error {
@@ -93,7 +96,14 @@ impl Error {
     /// Says it on the error output.
     pub fn say(&self) {
         let (file, place) = (self.file_and_line(), self.place.as_deref());
-        message_line("error", file.as_deref(), place, &self.message);
+        let lines = match self.is_lines {
+            true => self.message.split('\n').collect(),
+            // A line of a message that a file gave is not one of Kassets.
+            false => vec![self.message.as_str()],
+        };
+        for line in lines {
+            message_line("error", file.as_deref(), place, line);
+        }
     }
 }
 
@@ -150,6 +160,13 @@ impl Failure {
         Self::new(code, kind.into(), file, message.into())
     }
 
+    /// A failure of several refusals, each on its line. In JSON they are one message, a line each.
+    pub fn of_lines(code: Code, kind: &str, lines: &[String]) -> Self {
+        let mut failure = Self::new(code, kind.into(), None, lines.join("\n"));
+        failure.error.is_lines = true;
+        failure
+    }
+
     fn new(code: Code, kind: Value, file: Option<String>, message: String) -> Self {
         let error = Error {
             kind,
@@ -157,6 +174,7 @@ impl Failure {
             place: None,
             line: None,
             message,
+            is_lines: false,
         };
         Self {
             code,

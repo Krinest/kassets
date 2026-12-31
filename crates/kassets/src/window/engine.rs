@@ -10,7 +10,7 @@ use std::sync::mpsc::{self, Receiver, TryRecvError};
 use std::thread;
 
 use gpui_kit::SharedString;
-use kassets_core::engine::plan::{self, Needer, Plan, Planned, State, Wanted, Why};
+use kassets_core::engine::plan::{self, Needer, Plan, Planned, State, Stopped, Wanted, Why};
 use kassets_core::scripts::is_script;
 use kassets_core::solids::grouped;
 use kassets_core::{Folder, project, refusal};
@@ -476,15 +476,38 @@ fn name_of(plan: &Plan, id: &str) -> SharedString {
 
 /// What stops the build, then the outputs that part or become one, and what the build does not say.
 pub fn notes(plan: &Plan) -> Vec<Note> {
-    let stops = plan.stopped.iter().map(|it| {
-        let name = text(&it.name);
-        let needers = names_to_read(&it.needed_by);
-        let (needers, need) = match needers.len() {
-            1 => (list(&needers), "needs"),
-            _ => (list(&needers), "need"),
+    // The word is for the whole model: its configurations are one note.
+    let mut models: Vec<(On, Vec<&Stopped>)> = Vec::new();
+    for it in &plan.stopped {
+        let on = On::of(&it.source, it.variant.as_ref());
+        match models.iter_mut().find(|(its, _)| *its == on) {
+            Some((_, all)) => all.push(it),
+            None => models.push((on, vec![it])),
+        }
+    }
+    let stops = models.into_iter().map(|(on, all)| {
+        let names: Vec<String> = all.iter().map(|it| it.name.clone()).collect();
+        let mut needed_by: Vec<&Needer> = Vec::new();
+        for needer in all.iter().flat_map(|it| &it.needed_by) {
+            if !needed_by.iter().any(|it| it.id == needer.id) {
+                needed_by.push(needer);
+            }
+        }
+        let needers: Vec<String> = needed_by.iter().map(|it| it.name.clone()).collect();
+        let needers = list(&needers);
+        let need = if needed_by.len() == 1 { "needs" } else { "need" };
+        let (is, it_or_them) = match all.len() {
+            1 => ("is", "it"),
+            _ => ("are", "them"),
+        };
+        let name = match all.as_slice() {
+            [one] => text(&one.name),
+            // The name of the model, without its settings.
+            _ => text(last_step(whole_of(&all[0].id))),
         };
         Note {
-            title: format!("{name} is never made, and {needers} {need} it").into(),
+            title: format!("{} {is} never made, and {needers} {need} {it_or_them}", list(&names))
+                .into(),
             text: Some(
                 format!(
                     "Nothing is written until one of the two changes: let {name} be made when it is \
@@ -495,8 +518,8 @@ pub fn notes(plan: &Plan) -> Vec<Note> {
             rows: Vec::new(),
             stop: Some(Stop {
                 name,
-                on: On::of(&it.source, it.variant.as_ref()),
-                needer: (it.needed_by.first()).map(|it| (text(&it.name), it.source.clone())),
+                on,
+                needer: (needed_by.first()).map(|it| (text(&it.name), it.source.clone())),
             }),
         }
     });

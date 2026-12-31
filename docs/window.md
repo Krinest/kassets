@@ -277,7 +277,8 @@ and of the picture. The window shows it and adds nothing to it.
 - **The number in the column is how many outputs wait to be written**, or `!` when something stops them. It is there
   once the plan was made, and goes away when a file changes, until the page is seen again.
 - **A model that is never made and that something needs stops everything.** The message names both and has the two ways
-  out, and `Export` is off. Outputs that part, or that become one, are said the same way, with who goes where; they stop
+  out, and `Export` is off. A model with several configurations has one message and one `Make … on demand`: the word
+  is for the whole model. Outputs that part, or that become one, are said the same way, with who goes where; they stop
   nothing.
 - **The first time, nobody asks for a model**: the page offers those that place others and that nothing places, two at
   most, once the small pictures have told what each one places. `Choose among all the models` lists them all. None is
