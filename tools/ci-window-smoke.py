@@ -1455,11 +1455,10 @@ def parts(binary, folder, home, environment, mouse, theme=""):
             def typed(*keys):
                 subprocess.check_call(["wtype", "-s", "500", *keys, "-s", "500"], env=environment)
 
-            def search():
-                click(mouse, WIDTH - PANEL + 200, TABS + LINE + HEAD // 2)
-                typed(words)
-
-            window.comes(f"{name}-search{theme}", search)
+            # The arrow of the mouse is another picture too: only what is typed counts.
+            click(mouse, WIDTH - PANEL + 200, TABS + LINE + HEAD // 2)
+            window.is_drawn()
+            window.comes(f"{name}-search{theme}", lambda: typed(words))
             typed("-k", "Down")
             window.shot(f"{name}-hidden{theme}")
             typed("zz")
@@ -3500,13 +3499,19 @@ def eyes(binary, folder, home, environment, mouse, theme=""):
         window.key("1")
         window.is_drawn()
         named("From the counter", f"eyes-name-again{theme}", 2)
+        # Its message too: one that goes would be taken for the list that comes.
+        time.sleep(6)
 
         # Another model, from the view of the first one.
         window.key("Down")
-        window.shot(f"eyes-other{theme}")
+        other = window.shot(f"eyes-other{theme}")
         listed(f"eyes-list{theme}")
         typed("-k", "Home", "-k", "Down", "-k", "Return")
-        window.shot(f"eyes-worn{theme}")
+        worn = window.shot(f"eyes-worn{theme}")
+        changed = difference(other, worn, COLUMN + 1)
+        print(f"the view of the other model: {changed:.1%} of the picture changed")
+        if changed < 0.05:
+            fail("the view that is chosen in the list is not taken")
         # The name has no room, then the numbers have none.
         for wide in [1100, 900]:
             screen(environment, wide, 700, 1)
@@ -5642,8 +5647,9 @@ class Kassets:
 
     def is_idle(self):
         # What was just done may still have an image to draw. What moves for ever is there twice.
+        self.is_drawn()
         for _ in range(2):
-            idle = self.used(3)
+            idle = self.used(5)
             print(f"nothing moves: {idle:.2%} of a processor")
             if idle <= 0.01:
                 return

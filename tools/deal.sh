@@ -24,4 +24,4 @@ LC_ALL=C sort -u | awk '
     if (others++ % count == 0) split("", taken)
     share = least(); taken[share] = 1
   }
-  share == at { print $2 }'
+  share == at { sub(/^[^ ]+ /, ""); print }'
