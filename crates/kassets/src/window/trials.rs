@@ -334,11 +334,6 @@ impl TakenOut {
 }
 
 impl Step {
-    /// What was tried then.
-    pub fn changes(&self) -> &Changes {
-        self.trial.changes()
-    }
-
     /// What was kept, which is worn since.
     pub fn to(&self) -> Of {
         Of::on(&self.from.file, &self.kept)
@@ -1301,16 +1296,19 @@ impl Trials {
     }
 
     /// The same of a setting of one piece, by its key: `given` is what it is made with when none of its
-    /// settings is tried.
+    /// settings is tried, and `is_known` whether it is so now: otherwise the value stays, whatever it is.
     pub fn choose_placed(
         &mut self,
-        (key, given): (&SharedString, &MadeWith),
+        (key, given, is_known): (&SharedString, &MadeWith, bool),
         name: &str,
         value: Value,
         is_done: bool,
     ) {
         self.choose_in(Some(key), name, is_done, |trial| {
-            kassets_script::choose_placed(trial, key, given, name, value);
+            match is_known {
+                true => kassets_script::choose_placed(trial, key, given, name, value),
+                false => kassets_script::put_placed(trial, key, &given.settings, name, value),
+            };
         });
     }
 

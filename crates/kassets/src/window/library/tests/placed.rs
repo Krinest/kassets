@@ -5,7 +5,9 @@
 use gpui_kit::{Modifiers, MouseButton};
 use kassets_core::changes::{Changes, Choices, Given, TriedVariant};
 use kassets_core::variants::{Variant, Variants};
+use kassets_core::watch;
 
+use super::again::saved;
 use super::keeping::{path_of, the_only, variants};
 use super::scripts::{scripts, trusted};
 use super::*;
@@ -832,6 +834,37 @@ fn a_piece_that_changed_since_a_keep_comes_back_as_it_is(cx: &mut TestAppContext
 }
 
 #[gpui_kit::test]
+fn a_piece_tried_since_a_keep_waits_with_the_rest_when_its_variant_is_gone(
+    cx: &mut TestAppContext,
+) {
+    let (mut bench, folder) = yard(cx);
+    let file = folder.join("yard.kasset");
+    let blue = bench.keeps_blue(&file);
+    bench.choose_named("lamp_2");
+    bench.drags_the_piece(&[0.5]);
+    bench.click_row(0);
+    bench.drags("high", &[0.3]);
+    bench.keeps("part-as-new", "Tall");
+    bench.rests();
+    fs::remove_file(path_of(&file, &blue)).unwrap();
+    bench.variants_changed();
+    bench.rests();
+    bench.choose_named("lamp_3");
+    bench.drags_the_piece(&[0.7]);
+    let tried = bench.tried();
+    assert_eq!(tried.placed().len(), 2);
+
+    // What was tried on Blue goes back there, as it is now: it waits, as Blue is not there.
+    bench.takes_back();
+    assert!(variants(&file).is_empty());
+    bench.rest();
+    let disk = bench.read(|library| library.back.disk());
+    let disk = disk.expect("the trials are kept");
+    let waits = disk.waits(&Folder::open(&folder).unwrap(), &file);
+    assert_eq!(waits, [(blue.file, tried)]);
+}
+
+#[gpui_kit::test]
 fn a_variant_that_is_taken_keeps_its_pieces_and_is_not_asked_again(cx: &mut TestAppContext) {
     let (mut bench, folder) = yard(cx);
     let file = folder.join("yard.kasset");
@@ -1146,6 +1179,102 @@ fn a_variant_that_is_gone_is_said_and_stays_tried_on_the_piece(cx: &mut TestAppC
     bench.click("unmet-forget-yard/lamp_2");
     bench.rests();
     assert!(bench.tried().is_empty() && !bench.sees("unmet"));
+}
+
+#[gpui_kit::test]
+fn a_value_that_mends_the_variant_of_a_piece_is_not_dropped(cx: &mut TestAppContext) {
+    // The variant takes the arm away, and the lamp is not made without it.
+    let stands = "if s.high > 5 then error('too high to stand') end";
+    let lamp = LAMP.replace(stands, "if not s.arm then error('it has no arm') end");
+    let yard = YARD.replace("one:named('lamp_2')", "lamp:make():named('lamp_2')");
+    let files = [
+        ("yard.kasset", &*yard),
+        ("lamp.kasset", &*lamp),
+        (WORN_FILE, WORN),
+    ];
+    let (mut bench, _) = yard_of(&files, cx);
+    bench.wears_on_the_piece(1);
+    assert!(bench.wrong().is_some() && bench.dressed().is_empty());
+
+    // The last model is there, and its lamp has the arm of its script. The arrow gives nothing in its place.
+    bench.click("placed-arm-value");
+    bench.rests();
+    assert_eq!(bench.on_lamp().get("arm"), Some(&Given::Switch(false)));
+    bench.click("placed-arm-back");
+    bench.rests();
+    assert!(bench.on_lamp().is_empty());
+
+    // The value of the script is the one that mends it.
+    bench.click("placed-arm-value");
+    bench.rests();
+    bench.click("placed-arm-value");
+    bench.rests();
+    assert_eq!(bench.on_lamp().get("arm"), Some(&Given::Switch(true)));
+    assert_eq!(bench.wrong(), None);
+    assert_eq!(bench.dressed(), [KEY]);
+    assert_eq!(bench.highs(), [3.0, 4.0, 3.0]);
+}
+
+#[gpui_kit::test]
+fn a_variant_that_changes_on_the_disk_is_seen_on_the_piece(cx: &mut TestAppContext) {
+    let text = YARD.replace("one:named('lamp_2')", "lamp:make():named('lamp_2')");
+    let (mut bench, folder) = yard_with_worn(&text, cx);
+    bench.wears_on_the_piece(1);
+    let tried = bench.tried();
+    assert_eq!(bench.highs(), [3.0, 4.0, 3.0]);
+
+    let file = folder.join(WORN_FILE);
+    let first = bench.reading();
+    fs::write(&file, WORN.replace("high = 4", "high = 4.5")).unwrap();
+    bench.changed(&watch::Changes {
+        variants: true,
+        ..saved(&file)
+    });
+    bench.wait_for_another(first);
+    bench.rests();
+    assert_eq!(bench.highs(), [3.0, 4.5, 3.0]);
+    assert_eq!(bench.tried(), tried);
+
+    let first = bench.reading();
+    fs::remove_file(&file).unwrap();
+    bench.changed(&watch::Changes {
+        removed: [file].into(),
+        variants: true,
+        ..watch::Changes::default()
+    });
+    bench.wait_for_another(first);
+    bench.rests();
+    assert_eq!(bench.highs(), [3.0, 2.5, 3.0]);
+    assert!(bench.sees("unmet"), "nothing says that the variant is gone");
+    assert_eq!(bench.tried(), tried);
+}
+
+#[gpui_kit::test]
+fn a_variant_that_makes_the_script_fail_is_taken_back_after_a_start(cx: &mut TestAppContext) {
+    let yard = YARD.replace("one:named('lamp_2')", "lamp:make():named('lamp_2')");
+    let worn_too_high = WORN.replace("high = 4", "high = 5.5");
+    let files = [
+        ("yard.kasset", &*yard),
+        ("lamp.kasset", LAMP),
+        (WORN_FILE, &*worn_too_high),
+    ];
+    let (mut bench, folder) = yard_of(&files, cx);
+    bench.wears_on_the_piece(1);
+    assert!(bench.wrong().is_some());
+    let tried = bench.tried();
+    bench.rest();
+
+    let mut bench = Bench::starts_scripts(bench.close(), &folder, cx);
+    bench.wait("the yard", |bench| bench.shown().as_deref() == Some("yard"));
+    bench.wait("what is wrong", |bench| bench.wrong().is_some());
+    bench.resize(1500.0, 1200.0);
+    bench.rests();
+    assert_eq!(bench.tried(), tried);
+    bench.click("wrong-as-placed");
+    bench.rests();
+    assert_eq!(bench.wrong(), None);
+    assert!(bench.tried().is_empty());
+    assert_eq!(bench.highs(), [3.0, 2.5, 3.0]);
 }
 
 #[gpui_kit::test]

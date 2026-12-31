@@ -543,7 +543,7 @@ impl Library {
         };
         self.rows.set_variants((*index).clone(), now);
         self.view
-            .update(cx, |view, cx| view.knows_variants(index.clone(), cx));
+            .update(cx, |view, cx| view.knows_variants((*index).clone(), cx));
         self.varying.on = self.rows.chosen().cloned();
         let is_gone = self.varying.naming.as_ref().is_some_and(|naming| {
             let (on, varying) = (&naming.on, &self.varying);
@@ -1044,7 +1044,7 @@ impl Library {
     pub(super) fn give_back(&mut self, model: &Path, step: Step, cx: &mut Context<Self>) -> bool {
         self.varying.writes += 1;
         let (kept, to) = (step.kept.clone(), step.to());
-        let (from, changes) = (step.from.clone(), step.changes().clone());
+        let from = step.from.clone();
         if step.before.is_none() {
             self.varying.has_no_more(&kept);
             // Nothing is tried on it any more.
@@ -1059,10 +1059,14 @@ impl Library {
             view.trials.worn().is_some_and(|worn| worn.file == to.file)
         });
         if let Some(gone) = self.gone_variant(&from, cx) {
-            // What it was tried on is not there any more: it waits in its file, as it did.
-            self.view
-                .update(cx, |view, _| view.trials.forget_all_of(&from));
-            self.waits_as(model, &gone, changes, cx);
+            // What it was tried on is not there any more: it waits in its file, as it did, with what was done
+            // since.
+            let changes = self.view.update(cx, |view, _| {
+                let changes = view.trials.of(&from).cloned();
+                view.trials.forget_all_of(&from);
+                changes
+            });
+            self.waits_as(model, &gone, changes.unwrap_or_default(), cx);
         }
         self.write_trials_soon(cx);
         is_shown

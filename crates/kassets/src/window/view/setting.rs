@@ -261,7 +261,13 @@ impl ModelView {
                 if !self.has_room_on(key, is_done, cx) {
                     return;
                 }
-                self.trials.choose_placed((key, &given), name, to, is_done);
+                // Until the model is made with the variant that is tried, and it may never be, the value may
+                // be that of the variant of before: a hand that gives it changes something.
+                let made = settings.with.placed.get(&**key);
+                let made = made.map(|it| it.variant.clone()).unwrap_or_default();
+                let is_known = made == self.trials.placed_on(key).variant;
+                let given = (key, &given, is_known);
+                self.trials.choose_placed(given, name, to, is_done);
             }
         }
         // The outline of a part would hide what it changes.

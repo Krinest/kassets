@@ -6,7 +6,6 @@
 
 use std::collections::HashMap;
 use std::path::PathBuf;
-use std::sync::Arc;
 
 use gpui_design_system::motion::{HOVER, PANEL};
 use gpui_design_system::{
@@ -66,8 +65,9 @@ pub struct OfPiece {
     lists: HashMap<String, FocusHandle>,
     /// That of the variants.
     variant: FocusHandle,
-    /// Those of all the models of the folder: a piece is of another one than the model that is shown.
-    all: Arc<AllVariants>,
+    /// Those of all the models of the folder, by their names: a piece is of another one than the model that is
+    /// shown.
+    all: AllVariants,
     /// How many settings are tried, and the line to write: said while they go away.
     count: usize,
     line: Option<ToWrite>,
@@ -107,7 +107,7 @@ impl OfPiece {
             menu,
             lists: HashMap::new(),
             variant: cx.focus_handle().tab_stop(true),
-            all: Arc::default(),
+            all: AllVariants::default(),
             count: 0,
             line: None,
         }
@@ -120,7 +120,10 @@ impl OfPiece {
 
 impl ModelView {
     /// These are the variants of the models of the folder now.
-    pub fn knows_variants(&mut self, all: Arc<AllVariants>, cx: &mut Context<Self>) {
+    pub fn knows_variants(&mut self, mut all: AllVariants, cx: &mut Context<Self>) {
+        for of_model in all.values_mut() {
+            of_model.sort_by_cached_key(|it| (in_order(&it.name), it.file.clone()));
+        }
         self.deciding.piece.all = all;
         cx.notify();
     }
@@ -191,9 +194,8 @@ impl ModelView {
         if given.is_some() || *tried == TriedVariant::Without {
             offered.push((TriedVariant::Without, "No variant".into()));
         }
-        let mut others: Vec<&Named> = all.iter().filter(|it| Some(&it.file) != given).collect();
-        others.sort_by_cached_key(|it| (in_order(&it.name), it.file.clone()));
-        offered.extend(others.into_iter().map(|it| {
+        let others = all.iter().filter(|it| Some(&it.file) != given);
+        offered.extend(others.map(|it| {
             let variant = TriedVariant::Named(it.file.to_string());
             (variant, shown(&it.name).into())
         }));
@@ -223,6 +225,16 @@ impl ModelView {
             return;
         }
         self.trials.wear_placed(key, variant);
+        // The outline of a part would hide what it changes.
+        self.changing.is_judged = true;
+        cx.notify();
+    }
+
+    /// A setting of a piece is not tried any more: what it is then is not known before the model is there.
+    fn leave_setting(&mut self, key: &str, name: &str, cx: &mut Context<Self>) {
+        self.stop_playing(cx);
+        self.stop_motion(cx);
+        self.trials.forget_placed(key, name);
         // The outline of a part would hide what it changes.
         self.changing.is_judged = true;
         cx.notify();
@@ -445,10 +457,8 @@ impl ModelView {
         let control = self.setting_control(&whose, setting, (of_control, tried), list, cx);
         let tip = setting::tip(setting, &words, is_read);
         let back = {
-            let (name, given) = (name.clone(), setting.written.clone());
-            move |view: &mut Self, cx: &mut Context<Self>| {
-                view.choose_setting(&whose, (name.as_str(), given.clone()), true, cx);
-            }
+            let (key, name) = (key.clone(), name.clone());
+            move |view: &mut Self, cx: &mut Context<Self>| view.leave_setting(&key, &name, cx)
         };
         let slot = self.piece_slot(
             (&name, &words),

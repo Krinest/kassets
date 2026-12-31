@@ -213,12 +213,15 @@ impl Line {
     }
 
     /// A part that is there, and that `:make` does not give any more: it has no setting.
-    fn of_no_piece(key: &str) -> Self {
+    fn of_no_piece(key: &str, tried: &PieceTried) -> Self {
+        let mut changes = Changes::default();
+        changes.put_placed(key, tried.clone());
+        let what = settings(&changes);
         Self {
             part: Target::Object(key.to_owned()),
             places: Vec::new(),
             name: last_step(key).to_owned().into(),
-            settings: "its settings: it is no model of a script any more".into(),
+            settings: format!("{what}: it is no model of a script any more").into(),
             pieces: vec![key.to_owned()],
             likely: Likely::None,
         }
@@ -380,7 +383,8 @@ impl ModelView {
             matches!(came, Err(Untried::NotGiven | Untried::Itself))
         };
         let of_run = of_run.filter(|(key, came)| is_gone(came) && tried.contains_key(*key));
-        let of_run: Vec<Line> = of_run.map(|(key, _)| Line::of_no_piece(key)).collect();
+        let of_run = of_run.map(|(key, _)| Line::of_no_piece(key, &tried[key]));
+        let of_run: Vec<Line> = of_run.collect();
         let now = match (now, file.filter(|_| !of_run.is_empty())) {
             (now, None) => now,
             (now, Some(file)) => {
