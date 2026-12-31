@@ -278,7 +278,7 @@ pub fn run(options: &Options, json: bool) -> Result<Code, Failure> {
     let is_unchanged = after == before && line.is_none();
     let read = by_hand::read(&after).ok();
     let pieces = read.as_ref().map_or(0, |read| read.pieces.len());
-    let of_piece = read.iter().flat_map(|read| &read.pieces);
+    let mut of_piece = read.iter().flat_map(|read| &read.pieces);
     let of_piece = of_piece.find(|it| it.key == planned.key);
     let meant = of_piece.map(|it| it.meant.to_vec()).unwrap_or_default();
 
