@@ -132,7 +132,7 @@ namespace Kassets
                 journal.Run(() =>
                 {
                     // A file that the package did not make stays as it is: it is to be moved out of the folder.
-                    foreach (var path in export.Own().Where(export.Made)) disk.Stamp(path);
+                    disk.Step(() => disk.Stamps(export.Own().Where(export.Made)));
                 });
             }
             catch
@@ -218,9 +218,11 @@ namespace Kassets
             var result = new Result { Written = disk.Written, Outputs = build.Outputs.Count };
             Debug.Log(Trial + ": " + result.Outputs + " outputs read in " + folders.Build + ". "
                 + (result.Written.Count == 0 ? "Nothing to write." : result.Written.Count + " files written:\n" + string.Join("\n", result.Written)));
-            var shaped = build.Outputs.Sum(o => o.Nodes.Count(n => n.Shaped));
-            if (shaped > 0)
-                Debug.LogWarning(Trial + ": " + (shaped == 1 ? "1 volume has a shape" : shaped + " volumes have a shape") + ", a box or a mesh, which the package does not make yet: each is an empty object");
+            var unknown = build.Outputs.SelectMany(o => o.Nodes).Where(n => n.Role != null && !Exporter.Shaped(n))
+                .GroupBy(n => n.Role).OrderBy(g => g.Key, StringComparer.Ordinal).ToList();
+            if (unknown.Count > 0)
+                Debug.LogWarning(Trial + ": a role that the package does not know, or that is not for a point, does nothing, and its object is empty: "
+                    + string.Join(", ", unknown.Select(g => "\"" + g.Key + "\" on " + g.Count() + (g.Count() == 1 ? " point or volume" : " points or volumes"))));
             return result;
         }
     }
@@ -250,6 +252,9 @@ namespace Kassets
             this.disk = disk;
             pictureOf = build.Pictures.ToDictionary(p => p.Id);
         }
+
+        // A build may be of some scripts: what is not in it may only not be asked for this time.
+        const string BuildAll = "If the build was made of some scripts only, build all with ka export --all --engine. ";
 
         string Bases => folders.Generated + "/Bases";
 
@@ -349,9 +354,13 @@ namespace Kassets
             foreach (var pair in records.Where(p => !asked.Contains(p.Value.Output)).OrderBy(p => p.Key, StringComparer.Ordinal))
             {
                 var variantPath = pair.Value.Variant == null ? "" : AssetDatabase.GUIDToAssetPath(pair.Value.Variant);
-                found.Said.Add(pair.Key + ": nobody asks for the output \"" + pair.Value.Output + "\" any more. It stays" + (variantPath.Length == 0 ? "" : ", and so does its variant " + variantPath)
-                    + ": take them away by hand once nothing needs them");
+                found.Said.Add(pair.Key + ": the output \"" + pair.Value.Output + "\" is not in this build. It stays" + (variantPath.Length == 0 ? "" : ", and so does its variant " + variantPath)
+                    + ", and does not follow the script. " + BuildAll + "Otherwise nobody asks for it any more");
             }
+            foreach (var path in Own().Where(p => (p.StartsWith(folders.Generated + "/Materials/", StringComparison.Ordinal) || p.StartsWith(folders.Generated + "/Pictures/", StringComparison.Ordinal))
+                && Made(p) && !Derived().Contains(AssetDatabase.AssetPathToGUID(p))))
+                found.Said.Add(path + ": it is not in this build. It stays, and what refers to it does not follow the script. " + BuildAll
+                    + "Otherwise its script takes it away, or gives it another identity: put the new one where the project uses it");
             Fingerprints(found);
             Pieces(found);
         }
@@ -364,9 +373,19 @@ namespace Kassets
             disk.Folder(folders.Variants, Ids.Guid("folder", folders.Variants));
             // The orm picture is read by neither shader: one is made for each material that has it.
             var read = new HashSet<string>(build.Materials.SelectMany(m => new[] { m.ColorMap, m.NormalMap, m.EmissiveMap }).Where(id => id != null));
-            foreach (var picture in build.Pictures.Where(p => read.Contains(p.Id))) MakePicture(picture);
-            foreach (var material in build.Materials) MakeMaterial(material);
-            foreach (var output in build.Outputs) MakeOutput(output);
+            // A step of the journal for each of them: a flush of the disk costs more than a small file.
+            disk.Step(() => MakePictures(build.Pictures.Where(p => read.Contains(p.Id)).ToList()));
+            foreach (var material in build.Materials) disk.Step(() => MakeMaterial(material));
+            // The names are given in the order of the outputs, as their bases are made.
+            var names = build.Outputs.ToDictionary(o => o.Id, Name);
+            var models = new Dictionary<string, string>();
+            disk.Step(() => MakeModels(names, models));
+            foreach (var output in build.Outputs)
+                disk.Step(() =>
+                {
+                    models.TryGetValue(output.Id, out var model);
+                    MakeOutput(output, names[output.Id], model);
+                });
         }
 
         // The path of a file the package made, found by its guid, which is derived from its identity: a
@@ -404,21 +423,29 @@ namespace Kassets
             return free;
         }
 
-        void MakePicture(Picture picture)
+        void MakePictures(List<Picture> read)
         {
-            var guid = Ids.Guid("picture", picture.Id);
-            var path = Existing(guid) ?? NewPath(folders.Generated + "/Pictures", picture.Id, Path.GetExtension(picture.File).ToLowerInvariant());
-            disk.File(path, File.ReadAllBytes(Path.Combine(build.Folder, picture.File)), guid);
-            var importer = (TextureImporter)AssetImporter.GetAtPath(path);
-            var type = picture.Holds == "normal" ? TextureImporterType.NormalMap : TextureImporterType.Default;
-            var srgb = picture.Holds == "color";
-            if (importer.textureType != type || importer.sRGBTexture != srgb)
-                disk.Importer(importer, i =>
+            var files = new List<Disk.Copied>();
+            foreach (var picture in read)
+            {
+                var guid = Ids.Guid("picture", picture.Id);
+                var type = picture.Holds == "normal" ? TextureImporterType.NormalMap : TextureImporterType.Default;
+                var srgb = picture.Holds == "color";
+                files.Add(new Disk.Copied
                 {
-                    i.textureType = type;
-                    i.sRGBTexture = srgb;
+                    Path = Existing(guid) ?? NewPath(folders.Generated + "/Pictures", picture.Id, Path.GetExtension(picture.File).ToLowerInvariant()),
+                    Guid = guid,
+                    From = Path.Combine(build.Folder, picture.File),
+                    Wrong = i => ((TextureImporter)i).textureType != type || ((TextureImporter)i).sRGBTexture != srgb,
+                    Set = i =>
+                    {
+                        ((TextureImporter)i).textureType = type;
+                        ((TextureImporter)i).sRGBTexture = srgb;
+                    },
                 });
-            pictures[picture.Id] = AssetDatabase.LoadAssetAtPath<Texture2D>(path);
+            }
+            disk.Files(files);
+            for (var k = 0; k < read.Count; k++) pictures[read[k].Id] = AssetDatabase.LoadAssetAtPath<Texture2D>(files[k].Path);
         }
 
         static bool Urp => UnityEngine.Rendering.GraphicsSettings.currentRenderPipeline != null;
@@ -526,30 +553,78 @@ namespace Kassets
             }
         }
 
-        void MakeOutput(Output output)
+        // The name of the files of an output: that of its base, or a new one.
+        string Name(Output output) =>
+            bases.TryGetValue(output.Id, out var basePath) ? Path.GetFileName(basePath).Replace(".base.prefab", "") : NewName(output.Name, variants.ContainsKey(output.Id));
+
+        void MakeOutput(Output output, string name, string model)
         {
-            string model = null;
-            bases.TryGetValue(output.Id, out var basePath);
-            var hasVariant = variants.ContainsKey(output.Id);
-            var name = basePath != null ? Path.GetFileName(basePath).Replace(".base.prefab", "")
-                : NewName(output.Name, hasVariant);
-            if (output.Model != null) model = MakeModel(output, name);
-            if (basePath == null) New(output, name, model);
-            else Change(output, basePath, model);
+            if (bases.TryGetValue(output.Id, out var basePath)) Change(output, basePath, model);
+            else New(output, name, model);
         }
 
-        string MakeModel(Output output, string name)
+        // The model of each output that has one.
+        void MakeModels(Dictionary<string, string> names, Dictionary<string, string> models)
         {
-            var guid = Ids.Guid("model", output.Id);
-            var path = Existing(guid) ?? NewPath(folders.Generated + "/Models", name, ".fbx");
-            var made = !File.Exists(path);
-            disk.File(path, File.ReadAllBytes(Path.Combine(build.Folder, output.Model)), guid);
-            var importer = (ModelImporter)AssetImporter.GetAtPath(path);
-            if (made || importer.materialImportMode != ModelImporterMaterialImportMode.None)
-                // The materials are the package's, made from the description.
-                disk.Importer(importer, i => i.materialImportMode = ModelImporterMaterialImportMode.None);
-            return path;
+            var outputs = build.Outputs.Where(o => o.Model != null).ToList();
+            var files = new List<Disk.Copied>();
+            foreach (var output in outputs)
+            {
+                var guid = Ids.Guid("model", output.Id);
+                var path = Existing(guid) ?? NewPath(folders.Generated + "/Models", names[output.Id], ".fbx");
+                var made = !File.Exists(path);
+                files.Add(new Disk.Copied
+                {
+                    Path = path,
+                    Guid = guid,
+                    From = Path.Combine(build.Folder, output.Model),
+                    Wrong = i => made || !Imported((ModelImporter)i),
+                    Set = i =>
+                    {
+                        var m = (ModelImporter)i;
+                        // The materials are the package's, made from the description.
+                        m.materialImportMode = ModelImporterMaterialImportMode.None;
+                        // A clip plays the keys of the file, straight lines between them, as Kassets chose them: no
+                        // key is taken away, none is made at 30 images a second, and a size that stays is played.
+                        m.animationType = ModelImporterAnimationType.Generic;
+                        m.importAnimation = true;
+                        m.resampleCurves = false;
+                        m.animationCompression = ModelImporterAnimationCompression.Off;
+                        m.removeConstantScaleCurves = false;
+                    },
+                });
+            }
+            disk.Files(files);
+            for (var k = 0; k < outputs.Count; k++)
+            {
+                var output = outputs[k];
+                var path = files[k].Path;
+                if (!Imported((ModelImporter)AssetImporter.GetAtPath(path)))
+                    Debug.LogWarning(Export.Trial + ": " + path + ": something of the project changes how this model is imported, as an OnPreprocessModel does. Its clips may not be played as they are written, "
+                        + "and each export writes its .meta again. Leave the generated folder out of it");
+                var clips = new HashSet<string>(AssetDatabase.LoadAllAssetsAtPath(path).OfType<AnimationClip>().Select(c => c.name));
+                foreach (var movement in output.Movements)
+                    if (!clips.Contains(movement.Clip))
+                        throw new Build.Error(path + ": the movement \"" + movement.Name + "\" is played by the clip \"" + movement.Clip + "\", which is not in the model");
+                models[output.Id] = path;
+            }
         }
+
+        static bool Imported(ModelImporter i) =>
+            i.materialImportMode == ModelImporterMaterialImportMode.None && i.animationType == ModelImporterAnimationType.Generic && i.importAnimation
+            && !i.resampleCurves && i.animationCompression == ModelImporterAnimationCompression.Off && !i.removeConstantScaleCurves;
+
+        // The role of a volume that has a collider. Kassets reads no meaning in a role: this package reads this one.
+        internal const string Collision = "collision";
+
+        // Whether a node has a collider: a volume for collisions, whose shape is a box or a mesh.
+        internal static bool Shaped(Node node) => node.Kind == "volume" && node.Role == Collision;
+
+        // Whether a collider is the one of the shape of a volume for collisions.
+        static bool Collides(Node node, Collider collider) =>
+            Shaped(node) && (collider is BoxCollider && node.Box != null || collider is MeshCollider && node.ShapeNode != null);
+
+        static Vector3 SizeOf(Node node) => new Vector3((float)node.Box[0], (float)node.Box[1], (float)node.Box[2]);
 
         // A first export of this output: its base, then its variant, empty. When the base alone was lost,
         // it is made again with the same ids, and the variant is left as it is.
@@ -558,6 +633,11 @@ namespace Kassets
             var path = Bases + "/" + name + ".base.prefab";
             var owner = "base\n" + output.Id;
             Dictionary<string, string> identities;
+            var made = variants.ContainsKey(output.Id) ? new[] { path } : new[] { path, folders.Variants + "/" + name + ".prefab" };
+            // The names were given before the models were imported.
+            var taken = made.FirstOrDefault(File.Exists);
+            if (taken != null) throw new Build.Error(taken + " was made by something else while the export ran, and is not written over. Export again: another name is then taken");
+            disk.Will(made);
             var root = new GameObject(name);
             try
             {
@@ -678,7 +758,7 @@ namespace Kassets
             var importer = AssetImporter.GetAtPath(path);
             var text = Fingerprint.Keep(importer.userData, record.Write());
             if (importer.userData == text) return;
-            disk.Importer(importer, i => i.userData = text);
+            disk.ImporterLater(importer, i => i.userData = text);
         }
 
         // The objects that this save made get the ids of their identities, before anything refers to
@@ -841,7 +921,11 @@ namespace Kassets
                         if (go.name != node.Name) { go.name = node.Name; changed = true; }
                     }
                     Put(go.transform, node);
-                    if (node.Kind != "occurrence") Draw(go, node);
+                    if (node.Kind != "occurrence")
+                    {
+                        Draw(go, node);
+                        Collide(go, node);
+                    }
                 }
                 foreach (var gone in found.Where(p => !keep.Contains(p.Key)).ToList())
                 {
@@ -905,6 +989,28 @@ namespace Kassets
                 if (filter.sharedMesh != mesh) { filter.sharedMesh = mesh; changed = true; }
                 var wanted = node.Materials.Select(exporter.MaterialOf).ToArray();
                 if (!renderer.sharedMaterials.SequenceEqual(wanted)) { renderer.sharedMaterials = wanted; changed = true; }
+            }
+
+            // A volume for collisions has the collider of its shape, which follows it. The rest of the collider, as
+            // whether it is convex, is the project's to set on its variant.
+            void Collide(GameObject go, Node node)
+            {
+                foreach (var c in go.GetComponents<Collider>())
+                    if (!Collides(node, c)) { UnityEngine.Object.DestroyImmediate(c); changed = true; }
+                if (!Shaped(node)) return;
+                if (node.Box != null)
+                {
+                    if (!go.TryGetComponent<BoxCollider>(out var box)) { box = go.AddComponent<BoxCollider>(); changed = true; }
+                    var size = SizeOf(node);
+                    if (!Same(box.size, size)) { box.size = size; changed = true; }
+                    if (!Same(box.center, Vector3.zero)) { box.center = Vector3.zero; changed = true; }
+                }
+                else if (node.ShapeNode != null)
+                {
+                    var mesh = MeshIn(model, node.ShapeNode);
+                    if (!go.TryGetComponent<MeshCollider>(out var collider)) { collider = go.AddComponent<MeshCollider>(); changed = true; }
+                    if (collider.sharedMesh != mesh) { collider.sharedMesh = mesh; changed = true; }
+                }
             }
 
             static Mesh MeshIn(string model, string node) =>

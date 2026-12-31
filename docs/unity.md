@@ -3,8 +3,8 @@
 **A trial.** The package for Unity reads a build of Kassets and makes native files of it. **Nothing is written when
 something would be lost**: [the check](#the-check-before-anything-is-written) comes first, and the generated folder
 [is closed](#the-generated-folder-is-closed) to the editor. An export that is stopped
-[is put back](#an-export-that-is-stopped). The movements, the roles of the points and the shapes of the volumes are not
-there yet (#584): until the whole is tried on real models, export on a project that Git holds, and look at the diff.
+[is put back](#an-export-that-is-stopped). Until the whole is tried on real models, export on a project that Git holds,
+and look at the diff.
 
 It follows [the contract of #394](https://github.com/Krinest/kassets/issues/394): **Kassets computes the shapes and
 the places, the package makes the files of the engine, and what is built holds nothing of Kassets.**
@@ -15,11 +15,11 @@ In Unity 6000.7 or later: **Window › Package Manager › + › Install package
 `https://github.com/Krinest/kassets.git?path=adapters/unity`. It is for the editor only, under
 [MIT](licence.md#the-adapters-for-engines), and never starts Kassets.
 
-1. A build is what [#579](https://github.com/Krinest/kassets/issues/579) describes, by default in `kassets/build` in
-   the project of Kassets. **`ka export` does not write it yet**: until it does, the only one is that of the tests.
+1. **`ka export --all --engine`**, in the project of Kassets, writes [the build](engine.md), by default in its
+   `kassets/build`. Git does not keep it: each clone makes its own.
 2. **Edit › Project Settings › Kassets** says where it is, from the root of the project of Unity (`kassets/build` by
-   default, when both projects are one folder), where the generated files go (`Assets/Kassets`) and where new variants
-   go (`Assets/Prefabs`). The settings are in `ProjectSettings/KassetsSettings.asset`, in Git with the project.
+   default, when [both projects are one folder](#the-two-projects)), where the generated files go (`Assets/Kassets`) and
+   where new variants go (`Assets/Prefabs`). The settings are in `ProjectSettings/KassetsSettings.asset`, in Git with the project.
 3. **Tools › Kassets › Export the build**. The Console says what was written, or why nothing was exported.
    **Tools › Kassets › Check the build** says what the export would find, and writes nothing.
 4. Without a window, the same code:
@@ -42,6 +42,13 @@ In Unity 6000.7 or later: **Window › Package Manager › + › Install package
    From a script of the editor: `Kassets.Export.Run(Kassets.Settings.instance.Folders)`, and
    `Kassets.Export.Check(…)`, whose `Stops`, `Said` and `Asked` are the lines.
 
+### The two projects
+
+**The project of Kassets is better in a folder of its own**, beside that of Unity or in it, outside `Assets`, with a
+[`kassets.toml`](kassets-toml.md), which makes it [a root](variants.md#the-root-of-the-project): `models/` in the project of
+Unity, and `models/kassets/build` in the settings. When both are one folder, Kassets lists the models that the package made
+in the generated folder as others of the project: each output is there twice, its script and its FBX.
+
 **One build for each project of Unity.** The ids say nothing of the project of Kassets they come from: two builds that
 both have a `lamp` or a `steel` would change each other's files, even with two generated folders.
 
@@ -54,7 +61,7 @@ For each output of the build, one model, one base and one variant:
 
 | File | Whose | At each export |
 |---|---|---|
-| `<generated>/Models/<name>.fbx` | Kassets | Copied when its bytes change. The importer makes no material of it |
+| `<generated>/Models/<name>.fbx` | Kassets | Copied when its bytes change. The importer makes no material of it, and [plays its clips as they are written](#movements-points-and-volumes) |
 | `<generated>/Pictures/<id>.png` | Kassets | Copied when its bytes change: the same file, the same `guid`. Only those that a material reads as its colour, normal or emission |
 | `<generated>/Pictures/<material> metal.png` | Kassets | [Made by Unity](#the-metal-the-roughness-and-the-occlusion) for a material that has an `orm` picture, again only when what it is made from changes |
 | `<generated>/Materials/<name>.mat` | Kassets | Made from the description, changed only where it changed |
@@ -67,10 +74,14 @@ its `.meta`.
 
 - **The base is a native prefab**, not a variant of the model: its objects refer to the meshes of the FBX and to the
   materials of the package. A part is an object with its mesh, a point or a volume an empty object, each with its name
-  and its place. No component of the package is on any object.
+  and its place, and [a volume for collisions](#movements-points-and-volumes) has a collider. No component of the
+  package is on any object.
 - **An assembly places variants.** The base of a yard holds an instance of the variant of the lamp for each lamp, at
   its place, in the order of the build; a place holds the variants of its yards, which hold their lamps. What the
-  project puts on the variant of the lamp is on every lamp, in every yard.
+  project puts on the variant of the lamp is on every lamp, in every yard, but [in a mirror](engine.md#in-a-mirror).
+- **A lamp that is placed in a mirror is another output**, `parts/lamp~mirrored`, unless nothing tells the two apart. So it
+  has a variant of its own: a light that the project puts on the variant of the lamp is not on it, and nothing says so.
+  Put what both need in a prefab of the project, and that prefab on each of the two variants.
 - **The variant is the project's.** Components, children, other values go there, or in a variant of it, or in a scene.
   It can be moved and renamed: it is found by its `guid`.
 - **A name taken by another output** gives the next one a suffix, `lamp 2`, which stays: every file is found again by
@@ -140,6 +151,11 @@ Unity first reads again what changed on the disk, by Git or by another program.
 | A piece that the build takes away, or makes again, and that carries something added, is changed on a variant or in a scene, or is referred to by any asset, a `ScriptableObject` too | **Stops**, and names where. A piece that the project took away there as well stops nothing, nor what is left there of the changes it made to it before |
 | A part that has no mesh any more | **Stops** what refers to its `MeshFilter` or its `MeshRenderer`, which go, as for a piece that goes. What refers to its object stays |
 | A mesh of a model that changes, that no node of the build reaches any more: renamed, or gone | **Stops** what refers to it, a `MeshCollider` too. Unity derives the id of a mesh from its name: one that keeps its name keeps its id, whatever its shape |
+| A clip of a model that changes, whose movement the build no longer has: renamed, or gone | **Stops** what refers to it, an Animator Controller too. Its id is derived from its name, as that of a mesh |
+| A collider of a volume that is no longer for collisions, or whose shape is now of the other kind | **Stops** what refers to it, or changes it on a variant, as for a piece that goes. So does a variant that took it away, when the shape is of the other kind: it would have one again. What refers to its object stays |
+| An output that draws nothing any more, and has no model | **Stops** what refers to a mesh or a clip of its old model, as for one that goes. That model is said to stay, until it is taken away by hand |
+| A material that a variant or a scene puts on a part, when the script changes what is at its rank in the list of the materials | Said: Unity keeps it by its rank, which may be another surface now, or none. One more at the end of the list moves nothing |
+| A volume for collisions whose box the script changes while a variant gives it a size or a centre of its own, or that gets its collider while the project had put one on it | Said, and the export goes on |
 | A base that is not there while its variant is | **Stops** what its variant, or any file, holds of an object that the build no longer has: the base is made again without it. Such an object is told by the `guid` of the base and a `fileID` that no identity of the build gives |
 | A file of the generated folder, or its `.meta`, that is [not as Kassets wrote it](#the-fingerprints) | **Stops** |
 | A file of the generated folder that Kassets did not make | **Stops**: move it out of the folder, with its `.meta`. Accept leaves it as it is |
@@ -147,7 +163,8 @@ Unity first reads again what changed on the disk, by Git or by another program.
 | A scene or a prefab open in the editor, or an asset of `Assets/`, whose changes are not saved, when a piece goes | **Stops**: what is in memory is not on the disk, where the check looks. Save it, or let the changes go. A scene that has no file yet is not looked at |
 | A place that a variant or a scene changes, when the script moves that piece | Said: that move is not seen there |
 | A collider added on the variant, on a piece whose model changes | Said: it keeps its size. Only the variant is looked at. A `MeshCollider` of a mesh of the model follows it, and is not said |
-| A base whose output nobody asks for any more | Said. It stays, with its variant: take them away by hand once nothing needs them |
+| A base whose output is not in the build | Said. It stays, with its variant. The build may be of some scripts only: `ka export --all --engine` builds all |
+| A material or a picture of the package that is not in the build | Said. Its file stays, and what refers to it does not follow the script: put the new one there. A material whose script gives it [the `id` it had](assemblies.md#the-identity) keeps its file when it is renamed |
 | A piece that places another output now, because two configurations parted or became one | **Asked, once**: both variants are named, with what the project added on the one of before, which is not on the new one. **The variant of before stays**, and is not written |
 
 - **A piece is known by its identity**, which is the path of its identities in the build: two pieces of one name under
@@ -157,8 +174,8 @@ Unity first reads again what changed on the disk, by Git or by another program.
 - What is only known once a model is imported, a mesh that is not in it, is said during the export, which is
   [put back](#an-export-that-is-stopped).
 
-**What refers to a piece is looked for only when a piece goes or moves, or a base is not there**, in one reading of every
-file of `Assets/` that Unity keeps as text: the prefabs that hold the base, as deep as they go, then every scene, prefab
+**What refers to a piece is looked for only when a piece goes, moves or changes, or a base is not there**, in one
+reading of every file of `Assets/` that Unity keeps as text: the prefabs that hold the base, as deep as they go, then every scene, prefab
 and asset that names one of them. For a base that is not there, only the files that name it are read: what holds its
 variant is not seen. With a window, a bar says how far it is, and the search can be stopped: nothing is then written. It does
 not see:
@@ -205,7 +222,10 @@ export left them: the package is not there before.
 
 **Before each file is touched**, `Kassets/Recovery`, at the root of the project of Unity, has a copy of it and a line in
 its journal: its path, the SHA-256 of its bytes or that it was not there, and the time. After, another line says what
-the export left. The last line says that the export went to its end: from there on, nothing is put back, even when
+the export left. The files are told by steps: the pictures, the models, each output, the fingerprints. Each file is
+told once in its step, the lines that are told at once go to the disk together, and the end of the step is said once
+every file of it is on the disk. A write that comes more than ten seconds after the last line of its step ends that
+step first, and begins another. The last line says that the export went to its end: from there on, nothing is put back, even when
 another program holds the journal, which the next export then takes away. The folder is beside `Assets` and not in `Library`, which may be taken away. It holds a `.gitignore`,
 so Git keeps nothing of it, and it is taken away when the export ends well. Only what the package made in it is ever
 taken away: `journal`, the copies, `1.before` and those that follow, and that `.gitignore`. What somebody put there
@@ -215,7 +235,7 @@ stays, and the folder with it.
 |---|---|
 | As it was before | Leaves it |
 | As the export left it | Puts it back, or takes it away when it was not there. **A file that Git put there since with the very bytes of the export is the same**: take `Kassets/Recovery` away before such a checkout |
-| Another, and the export was stopped in the middle of it | Puts it back **when it was written between its line of the journal and a minute after the last one**. At another time, somebody may have written it: as below. A new `.meta` goes with its new file, whatever its time: Unity makes it when it starts |
+| Another, and the export was stopped in the middle of its step | Puts it back **when it was written between its line of the journal and a minute after the last one**. At another time, somebody may have written it: as below. A new `.meta` goes with its new file, whatever its time: Unity makes it when it starts |
 | Another | **Does not touch it, names it, and stops there**: Git, or somebody, changed it since. A new folder that holds something else is the same |
 
 When it cannot put everything back, **no export starts**: the Console names the files, and without a window the code is
@@ -230,8 +250,15 @@ export, or as soon as Unity loads the scripts again, in the middle of the work t
 again in the same way. A journal that a later version wrote is left as it is, and named.
 
 **What it costs**: a copy of each file that is about to change with its `.meta`, once, never of the whole folder; each
-copy, each line and each file that is written is flushed to the disk, and each file that is written is read again. An
-export that changes nothing makes no journal.
+copy and each file that is written is flushed to the disk, once in each step, the lines of one call at once, and each
+file that is written is read again. An export that changes nothing makes no journal.
+
+The models and the pictures that are copied from the build are written together, then imported together, 100 or 64 MB at
+a time, so that none waits for a minute without a line in the journal: a new one
+first with the `.meta` that Unity makes, then once more with its `guid` and the settings of the package in it. The
+fingerprints are written in the `.meta` of every file, then imported together. The bases and the variants are saved
+one after the other: each save is read by the next, Unity's ids by the text that is rewritten, a base by its variant,
+a variant by what places it.
 
 What it does not do:
 
@@ -253,11 +280,11 @@ What it does not do:
 
 The build of [#579](https://github.com/Krinest/kassets/issues/579), version 1: `index.json`, then a file for each
 output, in the order of `index.json`, each after what it places. A version that is not known is refused, a field that
-is not known is passed over, and a build without its `index.json`, or whose index says `"unfinished": true`, is
-said to have been stopped: export it again from Kassets.
+is not known is passed over. A build whose index says `"unfinished": true` was stopped: export it again from Kassets.
+Without an `index.json`, no build was made there, or not on this computer: run `ka export --all --engine`.
 
-What is wrong in it is told before anything is written, but for a mesh that is not in its model or that has other parts:
-only the import tells that, and an `orm` picture that Unity cannot read, which stops the export, names the picture and its
+What is wrong in it is told before anything is written, but for a mesh or a clip that is not in its model, or a mesh that
+has other parts: only the import tells that, and the export is then put back; and an `orm` picture that Unity cannot read, which stops the export, names the picture and its
 material, and is put back. A file of the build is inside its folder, without a link on its way, and of the kind that is
 expected: `.json`, `.fbx`, and `.png`, `.jpg` or `.jpeg` for a picture. A WebP is refused, Unity does not import it. The
 `content` of a file is not compared with it.
@@ -269,6 +296,8 @@ expected: `.json`, `.fbx`, and `.png`, `.jpg` or `.jpeg` for a picture. A WebP i
 | A size | `localScale`, the same |
 | `mesh.node`, `lamp/post` | The mesh of that node in the model that Unity makes of the FBX, whose root is the file: `lamp` alone is that root |
 | `mesh.materials` | The materials of the object, in the order of the FBX, one for each part of the mesh |
+| `movements[].clip` | [A clip of the model](#movements-points-and-volumes), under its name. One that is not in the model stops the export, which is put back |
+| `role`, of a volume | `collision`: [a collider](#movements-points-and-volumes) of its `box` or its `mesh`. Another role, of a point or a volume, is said in the Console, and does nothing |
 | A material | URP `Lit` when the project has URP, `Standard` otherwise: the colour, which is linear in the build and sRGB in Unity, `metallic`, which `Standard` takes as sRGB too in a linear project, a smoothness of `1 - roughness`, or the picture made of its `orm` one, the emission, the maps of colour, normal and emission, `mask` and `blend` |
 | A picture | Its `holds`: `color` in sRGB, `normal` as a normal map, `data` in linear |
 
@@ -302,10 +331,45 @@ values are rounded in one way on every processor. Its `guid` is derived from the
 It has the size of the `orm` picture, which may be in 16 bits or in grey: it is made in 8 bits. `metallic` and
 `roughness` are from 0 to 1: a build with others is refused.
 
+## Movements, points and volumes
+
+**A movement is a clip of the model**, which Unity makes of each animation of the FBX, under its name: the package
+makes no file of it, and no player. An `Animator` that the project puts on the variant, with a controller of its own,
+plays it on the objects of the base. Measured in 6000.7.1f1, a clip of the FBX already names them as the base does: by
+the names from the root, which the model and the base share, the root being the object that plays it. So:
+
+- **What the project refers to keeps its `guid` and its `fileID`**: the `guid` is the model's, derived from its output, and
+  Unity derives the `fileID` of a clip from its name, which is the name of the movement. A part that is renamed is renamed in
+  the model and in the base: the clip moves it under its new name.
+- What a movement does to the root, or inside what an assembly places, is not in the build, and so not in the clip.
+- **The importer plays the keys of the file**: the package sets `Generic`, no resampling, no compression, and keeps the
+  curves of a size that does not change. Measured on a hinge, a quarter turn in a second, as Unity imports it by default:
+  0.02° off between two keys. On a lid that turns around two axes at once, against its script: 0.12°, 2 mm at 1 m,
+  by default; 0.05°, 0.8 mm at 1 m, with the keys of the file, straight lines between them as Kassets chose them, which
+  is what Kassets allows its noting of a movement. Resampled at 30 images a second, without compression, it is as close,
+  on 31 keys where the file has 77.
+
+**A point is an empty object.** So is a volume, which **has a collider when its role is `collision`**:
+
+| Its shape | Its collider |
+|---|---|
+| `box` | A `BoxCollider` of its sides, around the place of the volume |
+| `mesh` | A `MeshCollider` of the mesh of the model, not convex: the shape as the script made it. Unity makes a convex form of 255 triangles at most around a shape, which would no longer be the one of the script. A script that wants a convex one says `convex = true`, and the project ticks **Convex** on its variant for a `Rigidbody` that is not kinematic |
+
+- **It follows the shape at each export**, and keeps its `fileID`, derived from its identity. What the variant sets on
+  it, as **Is Trigger** or a material, stays.
+- A volume whose role is `collision` no more loses its collider, and the check looks first at what refers to it.
+- **A role that the package does not know**, `collision` on a point, and a volume without a role do nothing: the object is
+  empty. Each export says in the Console which roles did nothing, and on how many points and volumes.
+
+**Nothing of Kassets is in what is built**: the package is for the editor only, and puts no component on any object.
+A player of a scene that holds the variants is built by the tests: none of its files holds the word `kassets`, nor any
+script or file of the package. What Unity keeps beside it and says not to ship, `…_ButDontShipItWithYourGame`, is passed
+over.
+
 ## Not there yet
 
-- Movements, the role of a point, the collider of a volume (#584). A volume that has a shape, its `box` or its `mesh`,
-  is an empty object, as a point: each export says in the Console how many there are.
+- Two objects of one name under one holder: a clip moves the first that Unity finds, by its name. Not measured.
 - Two sides in `Standard`, which draws one only.
 - A material that has no `orm` picture any more leaves the one that was made for it in the generated folder.
 - An object that goes from a part to an occurrence is made again: the check stops when something refers to it.
@@ -360,8 +424,9 @@ From the trials of the first package, in Unity 6000.5 and 6000.7, with the built
 - **In CI, without Unity**: `tools/adapters.sh` reads the builds, derives the ids, rewrites a prefab, and stops an
   export made for the tests after each write to put it back, with the dotnet of the runner (`adapters/unity/Tests~`).
 - **In Unity, by hand**: the EditMode tests of the package (`adapters/unity/Tests/Editor`), one for each scenario of
-  #581 and #582, and those of #583 that need the editor, on builds written by hand in `Tests/Editor/Data~` from a lamp, a yard,
-  a place and a gate. Their models are made by `Data~/make.sh`. They ran in 6000.7.1f1, with the built-in pipeline and
-  with URP 17.7. The start of an editor that
+  #581, #582 and #584, and those of #583 and #606 that need the editor, on builds written by hand in `Tests/Editor/Data~` from a lamp, a yard,
+  a place and a gate that opens, with its volumes, then the same gate with a leaf renamed. Their models are made by
+  `Data~/make.sh`. They ran in 6000.7.1f1, with the built-in pipeline and with URP 17.7; the player is built for the
+  system of the editor, Linux with Mono there, and the test is passed over without its build support. The start of an editor that
   was killed during an export was not run, nor anything on Windows or macOS. No test covers a root that draws, but for the choice of its path: the
   models of `Data~` have none yet.
