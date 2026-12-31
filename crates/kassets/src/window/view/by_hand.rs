@@ -21,6 +21,7 @@ use std::time::Instant;
 
 use gpui_design_system::motion::{Motion, PANEL};
 use gpui_kit::{AppContext, Context, FocusHandle, Pixels, Point, SharedString, Task, Window};
+use kassets_core::by_hand::carrying::around;
 use kassets_core::by_hand::sliding::{Trees, Under};
 use kassets_core::by_hand::standing::{NotPut, Placer, Puts};
 use kassets_core::by_hand::{Does, ENDING, MOST_BYTES, Moved, Piece, is_by_hand, read};
@@ -315,14 +316,6 @@ fn stood(placer: &Placer, pieces: &[Piece], key: &str) -> Option<Stood> {
     is_there.then(|| (at, turn_said(does)))
 }
 
-/// A turn from -180 to 180 degrees, to a tenth, as it is written.
-fn turned(degrees: f64) -> f64 {
-    let around = degrees - 360.0 * ((degrees + 180.0) / 360.0).floor();
-    let around = if around == -180.0 { 180.0 } else { around };
-    // Without the sign of a zero.
-    (around * 10.0).round() / 10.0 + 0.0
-}
-
 impl Glide {
     fn at(&mut self, to: &Arc<[Piece]>, now: Instant) -> Arc<[Piece]> {
         if let Some((_, last)) = self.last.as_ref().filter(|(at, _)| *at == now) {
@@ -336,7 +329,7 @@ impl Glide {
                 *at += (to - *at) * share;
             }
             // By the shorter way around.
-            let turn = from.1 + turned(to.1 - from.1) * share;
+            let turn = from.1 + around(to.1 - from.1) * share;
             pieces = with_piece(pieces, key, (at, turn));
         }
         let pieces: Arc<[Piece]> = pieces.into();
@@ -895,18 +888,5 @@ impl ModelView {
         let id = self.shown.as_ref()?.read_id();
         let trees = self.by_hand.trees.as_ref().filter(|(of, _)| *of == id);
         trees.map(|(_, trees)| trees.clone())
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_turn_is_written_the_shorter_way_around() {
-        let all = [0.0, 15.0, 180.0, -180.0, 195.0, -195.0, 360.0, 12.34, -0.0];
-        let expected = [0.0, 15.0, 180.0, 180.0, -165.0, 165.0, 0.0, 12.3, 0.0];
-        assert_eq!(all.map(turned), expected);
-        assert!(turned(-0.0).is_sign_positive());
     }
 }

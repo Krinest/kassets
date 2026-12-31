@@ -478,6 +478,36 @@ impl Seen {
         }
         (first < last).then(|| [from + along * first, from + along * last])
     }
+
+    /// The part of a flat shape without hollows that is in the picture. Its corners stay in their order.
+    pub fn shape(&self, corners: &[Vec3]) -> Vec<Vec2> {
+        let near = self.near * 1.01;
+        let mut left = cut(corners, |at| self.depth(at) - near);
+        // Before they are in pixels: what is beside the eye is too far from the picture to be counted there.
+        for (axis, way) in [self.axes[0], -self.axes[1]].into_iter().enumerate() {
+            let aside = |at: Vec3| (at - self.eye).dot(way) * self.scale;
+            let (one, other) = (self.middle[axis], self.picture[axis] - self.middle[axis]);
+            left = cut(&left, |at| one * self.depth(at) + aside(at));
+            left = cut(&left, |at| other * self.depth(at) - aside(at));
+        }
+        left.into_iter().filter_map(|at| self.at(at)).collect()
+    }
+}
+
+/// What is left of a shape without hollows where `inside` is not under zero.
+fn cut(corners: &[Vec3], inside: impl Fn(Vec3) -> f32) -> Vec<Vec3> {
+    let mut left = Vec::with_capacity(corners.len() + 1);
+    for (at, &corner) in corners.iter().enumerate() {
+        let next = corners[(at + 1) % corners.len()];
+        let (here, there) = (inside(corner), inside(next));
+        if here >= 0.0 {
+            left.push(corner);
+        }
+        if (here >= 0.0) != (there >= 0.0) {
+            left.push(corner.lerp(next, here / (here - there)));
+        }
+    }
+    left
 }
 
 #[cfg(test)]
@@ -588,6 +618,37 @@ mod tests {
             }
             assert!(whole > 2000, "{size:?}: three lines in {whole} of 4000");
         }
+    }
+
+    #[test]
+    fn a_shape_is_cut_by_the_picture() {
+        // Two metres over the ground, which goes on behind the eye.
+        let camera = Camera {
+            target: Vec3::Y,
+            yaw: 0.0,
+            pitch: 20.0,
+            distance: 3.0,
+            field_of_view: 40.0,
+        };
+        let seen = Seen::new(&framing(camera));
+        let ground = |half: f32| {
+            let corners = [[-1.0, -1.0], [1.0, -1.0], [1.0, 1.0], [-1.0, 1.0]];
+            corners.map(|[x, z]| Vec3::new(x, 0.0, z) * half)
+        };
+        // One that is whole in the picture stays so.
+        let small = ground(0.1);
+        let whole: Vec<Vec2> = small.iter().filter_map(|at| seen.at(*at)).collect();
+        assert_eq!(seen.shape(&small), whole);
+        let wide = seen.shape(&ground(100.0));
+        assert!(wide.len() > 2, "{wide:?}");
+        for at in &wide {
+            let is_in = at.cmpge(Vec2::splat(-0.1)).all() && at.cmple(PICTURE + 0.1).all();
+            assert!(is_in, "{wide:?}");
+        }
+        // Its foot is all ground.
+        assert!(wide.iter().any(|at| at.distance(PICTURE) < 0.1), "{wide:?}");
+        let behind = ground(0.1).map(|at| at + camera.eye() * 3.0);
+        assert!(seen.shape(&behind).is_empty());
     }
 
     #[test]

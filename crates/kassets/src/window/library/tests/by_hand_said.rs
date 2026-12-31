@@ -3,10 +3,12 @@
 
 use kassets_core::FindingKind;
 use kassets_core::changes::Tint;
+use kassets_core::glam::Vec2;
 use kassets_core::limits::ModelLimits;
-use kassets_render::PieceKey;
+use kassets_render::{Noting, PieceKey};
 
 use super::more::{drags_low, piles, placing_in};
+use super::several::picks_all;
 use super::*;
 use crate::script::Script;
 use crate::tries;
@@ -468,6 +470,8 @@ end,
             (view.is_looking_at_pieces(), view.has_asked_for_moves())
         });
         assert_eq!(asked, (false, false));
+        // Nor do the scripts that ran for the model before go on.
+        assert!(!of_view(&bench, ModelView::has_moves_of_before));
         // Nor is what was found before said of it.
         assert!(met(&bench).is_empty());
     }
@@ -479,24 +483,31 @@ end,
 #[gpui_kit::test]
 fn the_way_of_a_door_is_drawn_while_the_line_speaks_of_it(cx: &mut TestAppContext) {
     let (mut bench, _) = gated(None, cx);
-    let way = |bench: &Bench| of_view(bench, |view| view.swept_by_hand().to_vec());
-    assert!(way(&bench).is_empty());
+    let covers =
+        |bench: &Bench, x: f32, z: f32| of_view(bench, |view| view.sweeps_over(Vec2::new(x, z)));
+    assert_eq!(covers(&bench, -1.4, -0.9), None);
     drags_second(&mut bench, BY_THE_GATE);
     says(&mut bench, 1);
     bench.settle();
-    // From the leaf that is closed, along X, to the one that is open, along Z.
-    let boxes = way(&bench);
-    let ends = [&boxes[0], &boxes[boxes.len() - 1]].map(|corners| corners[7]);
-    assert!(ends[0].distance(Vec3::new(-0.8, 1.1, -1.47)) < 0.01);
-    assert!(ends[1].distance(Vec3::new(-2.03, 1.1, -0.3)) < 0.01);
+    // From the leaf that is closed, along X, to the one that is open, along Z, by where the crate is. Not past
+    // its end, nor behind it.
+    for (x, z, is_covered) in [
+        (-0.9, -1.5, true),
+        (-1.4, -0.9, true),
+        (-2.0, -0.4, true),
+        (-0.9, -0.4, false),
+        (-2.5, -1.5, false),
+    ] {
+        assert_eq!(covers(&bench, x, z), Some(is_covered), "{x}, {z}");
+    }
     // What goes through a shed is on the way of nothing.
     bench.press("ctrl-z");
     says(&mut bench, 0);
     bench.settle();
-    assert!(way(&bench).is_empty());
+    assert_eq!(covers(&bench, -1.4, -0.9), None);
     drags_second(&mut bench, IN_THE_SHED);
     says(&mut bench, 1);
-    assert!(way(&bench).is_empty());
+    assert_eq!(covers(&bench, -1.4, -0.9), None);
 }
 
 #[gpui_kit::test]
@@ -576,15 +587,7 @@ fn the_messages_over_the_picture_are_one_under_the_other(cx: &mut TestAppContext
     drags_second(&mut bench, BY_THE_GATE);
     says(&mut bench, 1);
     // The slab is chosen in the list, and a key does not move it: that is said in two lines.
-    let slab = Target::Object("yard/slab".to_owned());
-    bench.library.update(&mut bench.cx, |library, cx| {
-        library.view.update(cx, |view, cx| {
-            let row = view.parts.tree().places()[&slab];
-            view.parts.choose_all(&[row]);
-            cx.notify();
-        });
-    });
-    bench.settle();
+    picks_all(&mut bench, &["yard/slab"]);
     bench.press("right");
     let [told, line] = ["place-told", "met"].map(|id| bench.bounds(id));
     assert!(told.bottom() <= line.top(), "{told:?} over {line:?}");
@@ -729,4 +732,315 @@ fn a_pile_that_is_dragged_into_a_crate_is_said_once(cx: &mut TestAppContext) {
     assert!(said[0].starts_with("low goes through \"yard/other\" by "));
     assert_eq!(colour(&bench, "low"), Some(RED));
     assert_eq!(colour(&bench, "middle"), None);
+}
+
+/// Waits until this movement of the assembly itself is noted, or refused.
+fn waits_for(bench: &mut Bench, motion: &str) {
+    bench.wait("the movement", |bench| {
+        let noting = of_view(bench, |view| view.noting(motion));
+        !matches!(noting, Some(Noting::Waits | Noting::Coming))
+    });
+    bench.settle();
+}
+
+#[gpui_kit::test]
+fn the_moment_is_seen_though_a_run_failed(cx: &mut TestAppContext) {
+    let (mut bench, folder) = gated(None, cx);
+    drags_second(&mut bench, BY_THE_GATE);
+    says(&mut bench, 1);
+    let closed = shown_at(&bench, "leaf");
+    chooses(&mut bench, "crate_3");
+    fs::write(folder.join("yard_crate.kasset"), "return ka.nothing(").unwrap();
+    bench.press("ctrl-d");
+    bench.wait("the error", |bench| {
+        of_view(bench, |view| view.wrong().is_some())
+    });
+    bench.settle();
+
+    bench.click("met-see");
+    bench.settle();
+    assert!(shown_at(&bench, "leaf").1);
+    assert_eq!(bench.label("met-see"), "Back at rest");
+    // The places that wait for the script are not tried at each image.
+    let before = of_view(&bench, ModelView::tries_to_look);
+    for _ in 0..3 {
+        (bench.library).update(&mut bench.cx, |library, cx| {
+            library.view.update(cx, |_, cx| cx.notify());
+        });
+        bench.settle();
+    }
+    assert_eq!(of_view(&bench, ModelView::tries_to_look), before);
+    bench.click("met-see");
+    assert_eq!(shown_at(&bench, "leaf"), closed);
+}
+
+#[gpui_kit::test]
+fn the_moment_stays_when_another_movement_is_known(cx: &mut TestAppContext) {
+    // The second movement takes all the time that a script has, and the third is noted after it.
+    let yard = "\
+local crate = require('./yard_crate.kasset')
+return ka.model({
+version = 1,
+placed = './yard.placed.toml',
+settings = {
+ka.angle('open', 0, { min = 0, max = 90 }),
+ka.length('stuck', 0, { min = 0, max = 1 }),
+ka.length('far', 0, { min = 0, max = 1 }),
+},
+motions = {
+ka.motion('open', 'open', 0, 90, { seconds = 1 }),
+ka.motion('stuck', 'stuck', 0, 1, { seconds = 1 }),
+ka.motion('slide', 'far', 0, 1, { seconds = 1 }),
+},
+make = function(s)
+while s.stuck > 0 do end
+local leaf = ka.part('leaf', { ka.box(1.2, 1, 0.06):move(0.6, 0.6, 0) })
+return ka.part('yard', {
+ka.part('slab', { ka.box(10, 0.1, 6):move(0, -0.05, 0) }),
+leaf:turn('y', -s.open):move(-2, 0, -1.5),
+crate:make():named('crate_2'),
+crate:make():move(2 + s.far, 0, 1):named('crate_3'),
+})
+end,
+})
+";
+    let places = "version = 1\n\n[[placed]]\nkey = \"yard/crate_2\"\nat = [-1.4, 0, -0.9]\n";
+    let files = [
+        ("yard.kasset", yard),
+        ("yard_crate.kasset", CRATE),
+        ("yard.placed.toml", places),
+    ];
+    let (mut bench, _) = placing_in(&files, cx);
+    waits_for(&mut bench, "open");
+    assert!(met(&bench)[0].starts_with("crate_2 is in the way of \"yard/leaf\", from "));
+    bench.click("met-see");
+    let open = shown_at(&bench, "leaf");
+    assert!(open.1);
+    waits_for(&mut bench, "slide");
+    says(&mut bench, 2);
+    assert_eq!(shown_at(&bench, "leaf"), open);
+    assert_eq!(bench.label("met-see"), "Back at rest");
+}
+
+#[gpui_kit::test]
+fn a_gate_that_the_line_leaves_is_closed(cx: &mut TestAppContext) {
+    let places = "\
+version = 1
+
+[[placed]]
+key = \"yard/crate_2\"
+at = [-1.4, 0, -0.9]
+
+[[placed]]
+key = \"yard/crate_3\"
+at = [0.5, 0.3, 1]
+";
+    let (mut bench, _) = gated(Some(places), cx);
+    says(&mut bench, 2);
+    let closed = shown_at(&bench, "leaf");
+    bench.click("met-see");
+    assert!(shown_at(&bench, "leaf").1);
+    // In the list, which is no gesture on a piece.
+    picks_all(&mut bench, &["yard/crate_3"]);
+    assert!(bench.label("met").starts_with("crate_3 touches nothing: "));
+    assert!(!bench.sees("met-see"));
+    assert_eq!(shown_at(&bench, "leaf"), closed);
+    // With both, the worst of the two is on the line, and it can be seen.
+    picks_all(&mut bench, &["yard/crate_3", "yard/crate_2"]);
+    assert!(bench.label("met").starts_with("crate_2 is in the way of "));
+    assert_eq!(bench.label("met-see"), "See it");
+}
+
+#[gpui_kit::test]
+fn two_fast_clicks_open_the_gate_once(cx: &mut TestAppContext) {
+    let (mut bench, _) = gated(None, cx);
+    drags_second(&mut bench, BY_THE_GATE);
+    says(&mut bench, 1);
+    let see = bench.bounds("met-see").center();
+    bench.double_clicks(see);
+    bench.settle();
+    assert!(shown_at(&bench, "leaf").1);
+    assert_eq!(bench.label("met-see"), "Back at rest");
+}
+
+#[gpui_kit::test]
+fn a_movement_of_the_assembly_that_is_refused_is_said(cx: &mut TestAppContext) {
+    let yard = "\
+local crate = require('./yard_crate.kasset')
+return ka.model({
+version = 1,
+placed = './yard.placed.toml',
+settings = { ka.length('wide', 0, { min = 0, max = 1 }) },
+motions = { ka.motion('grow', 'wide', 0, 1, { seconds = 1 }) },
+make = function(s)
+return ka.part('yard', {
+ka.part('slab', { ka.box(10 + s.wide, 0.1, 6):move(0, -0.05, 0) }),
+crate:make():named('crate_1'),
+})
+end,
+})
+";
+    let places = "version = 1\n\n[[placed]]\nkey = \"yard/crate_1\"\nat = [0, 0, 1]\n";
+    let files = [
+        ("yard.kasset", yard),
+        ("yard_crate.kasset", CRATE),
+        ("yard.placed.toml", places),
+    ];
+    let (mut bench, _) = placing_in(&files, cx);
+    waits_for(&mut bench, "grow");
+    let said = says(&mut bench, 1);
+    let Some(Noting::Refused(why)) = of_view(&bench, |view| view.noting("grow")) else {
+        panic!("a movement that changes a shape is noted");
+    };
+    assert_eq!(said, [format!("the movement grow is not looked at: {why}")]);
+    assert_eq!(bench.label("met"), said[0]);
+    assert_eq!(colour(&bench, "crate_1"), None);
+}
+
+#[gpui_kit::test]
+fn movements_that_are_awaited_are_said_after_a_second(cx: &mut TestAppContext) {
+    // Each of them takes all the time that a script has.
+    let yard = "\
+local crate = require('./yard_crate.kasset')
+return ka.model({
+version = 1,
+placed = './yard.placed.toml',
+settings = {
+ka.length('one', 0, { min = 0, max = 1 }),
+ka.length('other', 0, { min = 0, max = 1 }),
+},
+motions = {
+ka.motion('open', 'one', 0, 1, { seconds = 1 }),
+ka.motion('shut', 'other', 0, 1, { seconds = 1 }),
+},
+make = function(s)
+while s.one + s.other > 0 do end
+return ka.part('yard', {
+ka.part('slab', { ka.box(10, 0.1, 6):move(0, -0.05, 0) }),
+crate:make():named('crate_1'),
+})
+end,
+})
+";
+    let places = "version = 1\n\n[[placed]]\nkey = \"yard/crate_1\"\nat = [0, 0, 1]\n";
+    let files = [
+        ("yard.kasset", yard),
+        ("yard_crate.kasset", CRATE),
+        ("yard.placed.toml", places),
+    ];
+    let (mut bench, _) = placing_in(&files, cx);
+    // The mode was entered less than a second ago.
+    assert!(!bench.sees("met"));
+    bench.settle();
+    let awaited = "The movements around it are still being looked at.";
+    assert_eq!(bench.label("met"), awaited);
+    assert!(met(&bench).is_empty());
+    assert!(!bench.sees("met-see") && !bench.sees("met-right"));
+    // It goes away by itself, for what became of them.
+    let said = says(&mut bench, 2);
+    assert!(said[0].starts_with("the movement open is not looked at: "));
+    let label = bench.label("met");
+    assert_eq!(label, format!("{}. 1 more to know.", said[0]));
+}
+
+#[gpui_kit::test]
+fn nothing_is_awaited_in_a_model_without_a_movement(cx: &mut TestAppContext) {
+    let (mut bench, _) = placing(cx);
+    drags_second(&mut bench, Vec3::new(-1.3, 0.0, 2.3));
+    says(&mut bench, 0);
+    bench.settle();
+    bench.settle();
+    assert!(!bench.sees("met"));
+}
+
+#[gpui_kit::test]
+fn those_of_a_group_that_hang_are_counted_in_one_sentence(cx: &mut TestAppContext) {
+    let (mut bench, _) = placing(cx);
+    picks_all(&mut bench, &["yard/crate_2", "yard/crate_3"]);
+    bench.press("pageup");
+    let said = says(&mut bench, 2);
+    assert_eq!(
+        said[0],
+        "crate_2 touches nothing: 100 mm over \"yard/slab\""
+    );
+    let how = "Drag it, and it rests on what is under it. The 2 that are chosen hang over nothing.";
+    assert_eq!(bench.label("met"), format!("{}. {how}", said[0]));
+    bench.press("ctrl-z");
+    says(&mut bench, 0);
+    assert!(!bench.sees("met"));
+}
+
+/// One crate in the shed, and two over nothing.
+const THREE: &str = "\
+version = 1
+
+[[placed]]
+key = \"yard/crate_2\"
+at = [3, 0, -0.6]
+
+[[placed]]
+key = \"yard/crate_3\"
+at = [0.5, 0.3, 1]
+
+[[placed]]
+key = \"yard/crate_4\"
+at = [2, 0.3, 1]
+";
+
+#[gpui_kit::test]
+fn the_line_is_about_the_worst_of_those_that_are_chosen(cx: &mut TestAppContext) {
+    let (mut bench, _) = yard_with(Some(THREE), cx);
+    enters(&mut bench);
+    let said = says(&mut bench, 3);
+    let (stays, drag) = (
+        "It stays where it was put.",
+        "Drag it, and it rests on what is under it.",
+    );
+    let [one, two, three, four] = [1, 2, 3, 4].map(|rank| format!("yard/crate_{rank}"));
+    for (chosen, what, how) in [
+        (
+            vec![&three, &two, &four],
+            &said[0],
+            format!("{stays} 2 of the 3 that are chosen hang over nothing."),
+        ),
+        (
+            vec![&three, &two],
+            &said[0],
+            format!("{stays} 1 of the 2 that are chosen hangs over nothing. 1 more to know."),
+        ),
+        // What the line says of one alone is not said twice.
+        (
+            vec![&one, &three],
+            &said[1],
+            format!("{drag} 2 more to know."),
+        ),
+        // The others come after those that are chosen, whatever they meet.
+        (
+            vec![&three, &four],
+            &said[1],
+            format!("{drag} The 2 that are chosen hang over nothing. 1 more to know."),
+        ),
+    ] {
+        let chosen: Vec<&str> = chosen.into_iter().map(String::as_str).collect();
+        picks_all(&mut bench, &chosen);
+        assert_eq!(bench.label("met"), format!("{what}. {how}"), "{chosen:?}");
+    }
+}
+
+#[gpui_kit::test]
+fn what_is_right_is_for_the_piece_that_the_line_names(cx: &mut TestAppContext) {
+    let (mut bench, folder) = yard_with(Some(THREE), cx);
+    enters(&mut bench);
+    says(&mut bench, 3);
+    assert_eq!(bench.label("met-right"), "It is right so");
+    picks_all(&mut bench, &["yard/crate_3", "yard/crate_4"]);
+    assert_eq!(bench.label("met-right"), "crate_3 is right so");
+    bench.click("met-right");
+    let text = unsaved(&bench, &folder).unwrap();
+    let pieces = read(&text).unwrap().pieces;
+    let meant = pieces.iter().map(|piece| piece.meant.len());
+    assert_eq!(meant.collect::<Vec<_>>(), [0, 1, 0], "{text}");
+    says(&mut bench, 2);
+    assert!(bench.label("met").starts_with("crate_4 touches nothing: "));
+    assert_eq!(bench.label("met-right"), "crate_4 is right so");
 }

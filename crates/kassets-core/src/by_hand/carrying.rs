@@ -392,8 +392,8 @@ impl Load {
     }
 }
 
-/// A turn as it is written, the shorter way around: over -180 degrees, up to 180.
-fn around(degrees: f64) -> f64 {
+/// A turn as it is written, to a tenth, the shorter way around: over -180 degrees, up to 180.
+pub fn around(degrees: f64) -> f64 {
     let degrees = to_tenth(degrees);
     to_tenth(degrees - 360.0 * ((degrees - 180.0) / 360.0).ceil())
 }
