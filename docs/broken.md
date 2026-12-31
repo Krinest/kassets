@@ -6,7 +6,7 @@ before there is a build, `ka render --broken` [draws them](cli.md#a-model-in-its
 [shows them](window.md#what-a-model-breaks-into), drawn apart by hand. In Rust, it is `Solid::broken`, in `kassets-core`.
 
 A closed shape is broken into pieces before a game runs: a wall, a size for the pieces, a number of chance. The same
-three give the same pieces, to the last bit, in the same order.
+three give the same pieces, to the last bit, in the same order. They are lumps, or [splinters](#in-splinters).
 
 ## What a piece is
 
@@ -57,7 +57,22 @@ neighbours. The largest contact is where a bit stands out the least.
 The pieces are in the order of the squares, along X, then Y, then Z: one that bits went with keeps its place. The contacts
 are in that of their pieces.
 
-This is how concrete breaks. The long splinters of wood, the rays of glass and the bars in the concrete are not made.
+This is how concrete breaks. The rays of glass and the bars in the concrete are not made.
+
+### In splinters
+
+A matter that says [`into = "splinters"`](scripts.md#what-a-part-is-made-of) breaks as wood does. **It is all of the
+above, with a length that counts 8 times less along the grain**: a square is 8 times as long that way, and so is the
+distance that says which point is the nearest. Across it, a square is of the size that is asked for.
+
+- **The grain is the longest side of the box of the shape as it was made**, before it was moved or turned. Sides that
+  are shorter by less than a hundredth are as long: X is taken before Y, before Z.
+- The ends are aslant by themselves: two points that follow each other are never quite in one line along the grain, and
+  the plane between them leans the more for it.
+- Everything else holds: closed pieces, flat contacts, the same points on both sides, the limits below. In Rust, it is
+  `Pieces { size, into }` in place of the size.
+
+[Why so, and what each thing done to a shape makes of its grain](ways-of-breaking.md#the-grain-is-of-the-shape).
 
 ## What is refused
 

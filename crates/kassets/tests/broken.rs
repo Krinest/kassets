@@ -1262,7 +1262,8 @@ fn one_wall_breaks_in_several_ways_in_a_street() {
     // One line too for whoever looks at the street, with each way to break it.
     let found = workshop.says(&["inspect", "street.kasset", "--pieces", "--json"]);
     let breaks = [(0.3, 0), (0.3, 1), (0.5, 0)];
-    let breaks = breaks.map(|(size, seed)| json!({ "pieces": size, "inside": null, "seed": seed }));
+    let breaks = breaks
+        .map(|(size, seed)| json!({ "pieces": size, "into": null, "inside": null, "seed": seed }));
     let matters = json!([{ "name": "concrete", "id": "concrete", "breaks": breaks }]);
     assert_eq!(found["matters"], matters);
     for name in ["a", "b", "c"] {
@@ -2228,4 +2229,110 @@ fn the_other_model_of_a_picture_stays_whole() {
     };
     let (left, right) = (half(0), half(128));
     assert!(left > 50 && right == 0, "{left} {right}");
+}
+
+/// An open crate, each board a part, of one timber.
+const CRATE: &str = "\
+local raw = ka.material('pine_raw', { tint = '#d8b98a', roughness = 1 })
+local timber = ka.matter('timber', { pieces = 0.04, into = 'splinters', inside = raw })
+local function board(name, long, wide)
+	return ka.part(name, { ka.box(long, 0.02, wide) })
+end
+return ka.model({ version = 1, make = function()
+	return ka.part('crate', {
+		board('floor', 0.90, 0.56):move(0, -0.01, 0),
+		board('front', 0.90, 0.12):turn('x', 90):move(0, 0.06, 0.27),
+		board('back', 0.90, 0.12):turn('x', 90):move(0, 0.06, -0.27),
+		board('left', 0.52, 0.12):turn('x', 90):turn('y', 90):move(-0.44, 0.06, 0),
+		board('right', 0.52, 0.12):turn('x', 90):turn('y', 90):move(0.44, 0.06, 0),
+	}, { matter = timber })
+end })
+";
+
+#[test]
+fn splinters_are_read_by_the_reader_of_today() {
+    let workshop = Workshop::new(ON);
+    workshop.put("crate.kasset", CRATE);
+    workshop.builds("crate.kasset");
+    // The reader refuses another version than 1, and a table that is not as it was.
+    let file = workshop.pieces("outputs/crate.json");
+    for (id, long, wide, count) in [
+        ("floor", 0.90, 0.56, 42),
+        ("front", 0.90, 0.12, 9),
+        ("back", 0.90, 0.12, 9),
+        ("left", 0.52, 0.12, 6),
+        ("right", 0.52, 0.12, 6),
+    ] {
+        let part = file.part(id);
+        assert_eq!(part.pieces.len(), count, "{id}");
+        assert!(!part.contacts.is_empty(), "{id}");
+        let pieces = &file.pieces[part.pieces.clone()];
+        let whole: f64 = pieces.iter().map(|it| f64::from(it.volume)).sum();
+        near(whole, long * 0.02 * wide, 1e-6);
+        for piece in pieces {
+            let faces: Vec<[Vec3; 3]> = piece.runs.iter().flat_map(Run::faces).collect();
+            assert_eq!(open_sides(&faces), 0, "{id}");
+            near(volume(&faces).0, piece.volume.into(), 1e-6);
+            assert_eq!(open_sides(&piece.envelope), 0, "{id}");
+            // Along X in the space of its part, wherever the board is turned to.
+            let points = || piece.envelope.iter().flatten().copied();
+            let low = points().reduce(Vec3::min).unwrap();
+            let size = points().reduce(Vec3::max).unwrap() - low;
+            assert!(size.x > 2.0 * size.y.max(size.z), "{id}: {size}");
+            let of_contacts = piece.runs.iter().filter(|run| run.contact < THIN);
+            assert!(of_contacts.clone().count() > 0, "{id}");
+            for run in of_contacts {
+                assert_eq!(run.material, "pine_raw");
+            }
+        }
+        for contact in &file.contacts[part.contacts.clone()] {
+            assert!(contact.pieces.iter().all(|it| part.pieces.contains(it)));
+            assert!(contact.area > 0.0, "{id}");
+            near(contact.way.length().into(), 1.0, 1e-5);
+        }
+    }
+
+    let found = workshop.says(&["inspect", "crate.kasset", "--pieces", "--json"]);
+    let breaks = json!([{ "pieces": 0.04, "into": "splinters", "inside": "pine_raw", "seed": 0 }]);
+    assert_eq!(found["matters"][0]["breaks"], breaks);
+    assert_eq!(part(&found, "crate/floor")["pieces"]["count"], 42);
+}
+
+#[test]
+fn splinters_too_large_leave_a_part_whole() {
+    let workshop = Workshop::new(ON);
+    let fence = "\
+return ka.model({ version = 1, make = function()
+	return ka.part('fence', {
+		ka.part('beam', { ka.box(2, 0.4, 0.03) }),
+		ka.part('east', { ka.box(2, 0.2, 0.03) }):move(0, 1, 0),
+		ka.part('west', { ka.box(2, 0.2, 0.03) }):move(0, 2, 0),
+		ka.part('cap', { ka.box(0.1, 0.1, 0.1) }, { matter = ka.matter('stone', { pieces = 0.2 }) }),
+	}, { matter = ka.matter('timber', { pieces = 0.2, into = 'splinters' }) })
+end })
+";
+    workshop.put("fence.kasset", fence);
+    // Nothing is broken for it. Splinters and lumps of one size are two sentences.
+    let checked = workshop.says(&["validate", "fence.kasset", "--json"]);
+    let findings = checked["models"][0]["findings"].as_array().unwrap();
+    let whole = findings.iter().filter(|it| it["kind"] == "cannot_break");
+    let whole: Vec<(&str, &Value)> = whole
+        .map(|it| (it["message"].as_str().unwrap(), &it["count"]))
+        .collect();
+    let [(wood, twice), (stone, once)] = whole[..] else {
+        panic!("{findings:#?}");
+    };
+    let why = "splinters of 0.2 m are too large for it, and leave it in one. Write a smaller size, as half of \
+               its width or less";
+    assert!(wood.contains(why), "{wood}");
+    assert_eq!((twice, once), (&json!(2), &json!(1)));
+    assert!(stone.contains("pieces of 0.2 m are too large"), "{stone}");
+
+    let said = workshop.builds("fence.kasset");
+    let lost = sentences(&said["lost"]);
+    assert_eq!(lost.len(), 2, "{lost:?}");
+    let described = workshop.json("outputs/fence.json");
+    assert_eq!(described["not_broken"], json!(["east", "west", "cap"]));
+    let parts = workshop.pieces("outputs/fence.json").parts.into_iter();
+    assert_eq!(parts.map(|it| it.id).collect::<Vec<_>>(), ["beam"]);
 }

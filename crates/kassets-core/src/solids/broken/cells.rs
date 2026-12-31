@@ -1,5 +1,5 @@
 //! Points at random in the box of a shape, and around each its cell: all that is nearer to it than to the
-//! others.
+//! others. Along a grain, a length counts for less, so the cells are long that way.
 //!
 //! What is made of the cells is found by several of them. So a point where things meet has a [`Name`],
 //! what meets there, and its place is computed from its name alone, always in the same order: whoever
@@ -9,6 +9,8 @@ use std::fmt::Write;
 
 use glam::DVec3;
 use sha2::{Digest, Sha256};
+
+use super::Pieces;
 
 /// The cells, at most. 300 are usual, and a wall of this many makes some 60,000 triangles.
 pub(super) const MOST: u32 = 2_000;
@@ -59,17 +61,21 @@ pub(super) struct Grid {
     low: DVec3,
     high: DVec3,
     counts: [u32; 3],
+    /// See [`Pieces::shares`].
+    shares: DVec3,
 }
 
 impl Grid {
     /// Over the box of a shape, each side of it cut in the number of pieces that makes them the nearest
-    /// to `size`.
-    pub fn new(low: DVec3, high: DVec3, size: f64) -> Self {
-        let counts = ((high - low) / size).round().max(DVec3::ONE);
+    /// to what is asked.
+    pub fn new(low: DVec3, high: DVec3, pieces: impl Into<Pieces>) -> Self {
+        let pieces = pieces.into();
+        let counts = pieces.squares(high - low).max(DVec3::ONE);
         Self {
             low,
             high,
             counts: counts.to_array().map(|count| count as u32),
+            shares: pieces.shares(high - low),
         }
     }
 
@@ -83,6 +89,8 @@ pub(super) struct Cells {
     counts: [u32; 3],
     /// The sides of a square.
     step: DVec3,
+    /// How much of a length counts along each axis: see [`Pieces::shares`].
+    shares: DVec3,
     /// The two corners of the box.
     within: [DVec3; 2],
     facets: Vec<Vec<Facet>>,
@@ -92,7 +100,12 @@ impl Cells {
     /// Those of a number of chance. Another `trial` gives other points. None when the cells do not fit,
     /// as where four planes meet almost at one point, and when `go_on`, asked before each cell, says false.
     pub fn new(grid: &Grid, seed: u64, trial: u32, go_on: &dyn Fn() -> bool) -> Option<Self> {
-        let Grid { low, high, counts } = *grid;
+        let Grid {
+            low,
+            high,
+            counts,
+            shares,
+        } = *grid;
         let [across, up, deep] = counts;
         let step = (high - low) / DVec3::from_array(counts.map(f64::from));
         let mut points = Vec::with_capacity(grid.count() as usize);
@@ -116,6 +129,7 @@ impl Cells {
             points,
             counts,
             step,
+            shares,
             within: [low - more, high + more],
             facets: Vec::new(),
         };
@@ -155,18 +169,25 @@ impl Cells {
         cell
     }
 
-    /// The plane half way between two cells, the lower first, from the point of the first.
+    /// The plane half way between two cells, the lower first, from the point of the first. Its way goes from
+    /// one point to the other only where a length counts the same along all axes.
     pub fn plane(&self, one: u32, other: u32) -> Plane {
         let from = self.point(one);
         let Some(side) = other.checked_sub(BOX) else {
-            let way = self.point(other) - from;
-            return (way, way.dot(way) / 2.0);
+            let step = self.point(other) - from;
+            let way = step * self.shares * self.shares;
+            return (way, way.dot(step) / 2.0);
         };
         let axis = side as usize / 2;
         let is_high = side % 2 == 1;
         let mut way = DVec3::ZERO;
         way[axis] = if is_high { 1.0 } else { -1.0 };
         (way, way.dot(self.within[usize::from(is_high)] - from))
+    }
+
+    /// How far a place is from another one, as the cells count it.
+    fn off(&self, place: DVec3, from: DVec3) -> f64 {
+        ((place - from) * self.shares).length()
     }
 
     /// Whether a place is on the side of a cell, of the plane between it and another one. Never on both.
@@ -214,12 +235,12 @@ impl Cells {
         let from = self.point(cell);
         let far = |facets: &[Facet]| {
             let corners = facets.iter().flat_map(|facet| &facet.corners);
-            let far = corners.map(|corner| corner.place.distance(from));
+            let far = corners.map(|corner| self.off(corner.place, from));
             2.0 * far.fold(0.0, f64::max)
         };
         let mut facets = self.whole(cell);
         let mut reach = far(&facets);
-        let sides = self.counts.iter().zip(self.step.to_array());
+        let sides = self.counts.iter().zip((self.step * self.shares).to_array());
         let least = sides
             .filter(|&(&count, _)| count > 1)
             .fold(f64::INFINITY, |least, (_, step)| least.min(step));
@@ -230,7 +251,7 @@ impl Cells {
             }
             let others = self.ring(cell, ring).into_iter();
             let mut others: Vec<(f64, u32)> = others
-                .map(|other| (self.point(other).distance(from), other))
+                .map(|other| (self.off(self.point(other), from), other))
                 .collect();
             others.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
             for (off, other) in others {

@@ -17,7 +17,7 @@ use crate::made_of::MadeOf;
 use crate::matters::{Breakable, NotBroken};
 use crate::model::Surface;
 use crate::report::quoted;
-use crate::solids::{Axis, Broken, Budget, Refusal, SIGNS, Solid, grouped, seed_of};
+use crate::solids::{Axis, Broken, Budget, Form, Pieces, Refusal, SIGNS, Solid, grouped, seed_of};
 use crate::{Limits, Model, project};
 
 /// The mark of the faces inside. No cut has one so high, and those of the signs come after it.
@@ -35,6 +35,8 @@ pub struct Break {
     /// Where it is in its part: not in a mirror when the output is not.
     pub shape: Solid,
     pub size: f64,
+    /// None for lumps.
+    pub into: Option<Form>,
     pub seed: u64,
     /// See [`Solid::broken_from`].
     pub from: [u8; 32],
@@ -62,11 +64,13 @@ impl Break {
         budget: &mut Budget,
         go_on: &dyn Fn() -> bool,
     ) -> Result<(Broken, Drawn), Refusal> {
-        let (size, seed) = (self.size, self.seed);
-        let broken = self.shape.broken_while(size, seed, INSIDE, budget, go_on)?;
+        let (size, into) = (self.size, self.into);
+        let pieces = Pieces { size, into };
+        let shape = &self.shape;
+        let broken = shape.broken_while(pieces, self.seed, INSIDE, budget, go_on)?;
         if broken.pieces.len() == 1 {
-            let why = match self.shape.stays_whole(size) {
-                true => NotBroken::Whole(size),
+            let why = match shape.stays_whole(pieces) {
+                true => NotBroken::too_large(pieces),
                 false => NotBroken::Joined(size),
             };
             return Err(Refusal {
@@ -256,7 +260,7 @@ pub(super) fn broken_as(
     }
     let breakable = made_of.breakable.get(part)?.as_ref()?;
     let matter = made_of.matter(part)?;
-    let size = matter.pieces?;
+    let pieces = matter.breaks_into()?;
     if let Some(changed) = changed {
         return Some(Err(changed));
     }
@@ -267,10 +271,11 @@ pub(super) fn broken_as(
     };
     let seed = seed_of(matter.seed.unwrap_or_default(), id);
     Some(Ok(Break {
-        from: shape.broken_from(size, seed),
+        from: shape.broken_from(pieces, seed),
         breakable: Arc::clone(breakable),
         shape,
-        size,
+        size: pieces.size,
+        into: pieces.into,
         seed,
     }))
 }
@@ -531,6 +536,7 @@ mod tests {
             from: shape.broken_from(size, 1),
             shape,
             size,
+            into: None,
             seed: 1,
         }
     }

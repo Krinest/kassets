@@ -74,7 +74,7 @@ fn inspect_says_the_matter_of_each_part() {
     assert_eq!(
         found["matters"],
         json!([
-            {"name": "concrete", "id": "concrete", "breaks": [{"pieces": 0.25, "inside": "raw", "seed": 0}]},
+            {"name": "concrete", "id": "concrete", "breaks": [{"pieces": 0.25, "into": null, "inside": "raw", "seed": 0}]},
             {"name": "tin", "id": "tin", "breaks": []},
         ])
     );

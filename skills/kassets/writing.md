@@ -87,6 +87,8 @@ return ka.model({
   `kassets.toml`: ask before writing that line. `ka api matter` has a wall. Once it is on, `ka inspect chest.kasset --pieces`
   says how many pieces each part gives, or why it is not broken, and `ka render` draws them
   away from each other with `--broken 0.3`. The window draws them apart by hand, under `Pieces`.
+- **Wood breaks in splinters**: `into = "splinters"` beside `pieces`, which is then their width. They go along the longest
+  side of each board as it was made, so make it along that side, then turn it.
 - **Names last.** A tint that is put on a part, and what a game attaches to it, are found by its name. Do not rename a
   part of a script that is used, and never give a name that was used to something else.
 - A number in a name is that of a place, not a count of what is left: with one less, the others keep theirs.

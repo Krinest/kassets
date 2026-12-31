@@ -530,6 +530,7 @@ fn to_break(size: f64) -> Break {
         breakable: wearing(PAINT),
         shape: wall(),
         size,
+        into: None,
         seed: 1,
         from: [0; 32],
     }

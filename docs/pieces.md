@@ -79,7 +79,9 @@ One for each part that is broken, in the order of the nodes. `id` is that of its
 the root. Its pieces and its contacts follow each other.
 
 **Made from** is a SHA-256 of what the pieces come from: the shape and where it is in its part, the size of the pieces,
-the number of chance, and how Kassets breaks a shape. While it is the same, so are the pieces and the contacts, in the
+the number of chance, and how Kassets breaks a shape. [What it breaks into](scripts.md#what-a-part-is-made-of) and the axis
+of the grain are of it only when a matter says `into`: the number of a part in lumps is what it was before there was
+such a word. While it is the same, so are the pieces and the contacts, in the
 same order. It goes to the last bit, as the pieces do: a width of `0.15` and one of `0.05 + 2 * 0.05` are two. It says nothing of the materials: a wall that is painted again keeps it. It is that of a script that says the
 same, on any machine.
 
@@ -145,7 +147,7 @@ of it is the points. The count goes with the square of the size of the pieces fo
 
 It is said, with the part and why, and the build is made without its pieces, with the part among
 [`not_broken`](engine.md#outputsnamejson): a part of several shapes, an open one, a file, one that holds only models
-that are placed, one that its pieces are too large for, which would be one piece, and what [cannot be
+that are placed, one that its pieces, or its splinters, are too large for, which would be one piece, and what [cannot be
 broken](broken.md#what-is-refused), as too many pieces. So is a part that a variant hides
 some of, or puts a texture on: the pieces would not look like it, and it is said which, on which material. A colour, a
 roughness and a metal of a variant are on the pieces.

@@ -327,9 +327,9 @@ impl Assembly<'_> {
             [] => None,
             [shape] if shape.solid.is_open() => Some(NotBroken::Open),
             [shape] => {
-                let size = matter.and_then(|at| self.matters[at].pieces)?;
-                let is_whole = shape.solid.stays_whole(size);
-                is_whole.then_some(NotBroken::Whole(size))
+                let pieces = matter.and_then(|at| self.matters[at].breaks_into())?;
+                let is_whole = shape.solid.stays_whole(pieces);
+                is_whole.then(|| NotBroken::too_large(pieces))
             }
             _ => Some(NotBroken::Shapes(shapes.len())),
         }

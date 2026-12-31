@@ -975,6 +975,12 @@ pub const FUNCTIONS: &[Function] = &[
                 "The size of the pieces that a part of it is broken into, where the project turns destruction on",
             ),
             or(
+                "into",
+                Kind::Word(&["splinters"]),
+                Without::Says("lumps, as concrete"),
+                "Splinters are long along the longest side of the shape as it was made, and as wide as pieces says: only with pieces",
+            ),
+            or(
                 "inside",
                 Kind::Material,
                 Without::Says("that of the shape"),
@@ -993,6 +999,10 @@ pub const FUNCTIONS: &[Function] = &[
             mistake(
                 "ka.matter(\"oak\", { pieces = 0 })",
                 "\"pieces\" of ka.matter is 0: from 0.01 to 1000000 metres",
+            ),
+            mistake(
+                "ka.matter(\"oak\", { pieces = 0.04, into = \"splinter\" })",
+                "\"into\" of ka.matter is \"splinter\": \"splinters\"?",
             ),
             mistake(
                 "ka.matter(\"oak\", { seed = 3 })",

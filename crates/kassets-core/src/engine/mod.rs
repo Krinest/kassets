@@ -49,6 +49,7 @@ use crate::motions::{Clip, Noted, Place as Placed, Track};
 use crate::own_file::refusal;
 use crate::report::quoted;
 use crate::scripts::is_script;
+use crate::solids::Form;
 use crate::{Limits, Model, fbx, project};
 
 /// What the identity of a configuration ends with when its shapes are those of a mirror. No other key has
@@ -1444,7 +1445,7 @@ fn to_break<'a>(
     let made_of = ran.made_of;
     let (mut breaking, mut refused) = (Vec::new(), Vec::new());
     // By the size of the pieces that are too large: the first of the parts that they leave whole, and how many.
-    let mut whole_ones: BTreeMap<u64, (String, usize)> = BTreeMap::new();
+    let mut whole_ones: BTreeMap<(Option<Form>, u64), (String, usize)> = BTreeMap::new();
     if !ran.destruction {
         return (breaking, refused);
     }
@@ -1478,12 +1479,12 @@ fn to_break<'a>(
             Some(Ok(made)) => made,
             Some(Err(said)) => {
                 refused.push(id);
-                match why {
-                    Some(NotBroken::Whole(size)) => {
-                        let first = whole_ones.entry(size.to_bits());
+                match why.and_then(NotBroken::same_size) {
+                    Some(same) => {
+                        let first = whole_ones.entry(same);
                         first.or_insert((not_broken(&path, &said), 0)).1 += 1;
                     }
-                    _ => shown.lost.push(not_broken(&path, &said)),
+                    None => shown.lost.push(not_broken(&path, &said)),
                 }
                 continue;
             }

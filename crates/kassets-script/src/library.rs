@@ -18,7 +18,7 @@ use kassets_core::matters::Matter;
 use kassets_core::model::Volume;
 use kassets_core::motions::Motion;
 use kassets_core::report::FindingKind;
-use kassets_core::solids::{self, Axis, Bar, Detail, Open, Outline, Place};
+use kassets_core::solids::{self, Axis, Bar, Detail, Form, Open, Outline, Place};
 use kassets_core::{Folder, Role, is_texture, pictures, unsaved};
 use mlua::{Lua, Result, Table, Value};
 
@@ -830,9 +830,17 @@ pub fn matter(lua: &Lua, desk: &Desk, call: Call) -> Answer {
     let name = call.text("name").unwrap_or_default();
     desk.bench.keep(ONE)?;
     let pieces = call.maybe("pieces");
+    let into = match call.text("into") {
+        Some("splinters") => Some(Form::Splinters),
+        _ => None,
+    };
     let inside = held::<Paint>(&call.value("inside"));
     let seed = call.maybe("seed");
-    let alone = [("inside", inside.is_some()), ("seed", seed.is_some())];
+    let alone = [
+        ("into", into.is_some()),
+        ("inside", inside.is_some()),
+        ("seed", seed.is_some()),
+    ];
     let alone = alone.into_iter().find(|(_, is_said)| *is_said);
     if let (None, Some((option, _))) = (pieces, alone) {
         return Err(Said::failed(format!(
@@ -844,6 +852,7 @@ pub fn matter(lua: &Lua, desk: &Desk, call: Call) -> Answer {
         name: name.to_owned(),
         id: call.text("id").unwrap_or(name).to_owned(),
         pieces,
+        into,
         inside: inside.as_ref().map(|Paint(look)| {
             let id = look.said.id.as_ref();
             id.unwrap_or(&look.name).clone()
