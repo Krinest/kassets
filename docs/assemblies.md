@@ -388,9 +388,10 @@ before and knows nothing of them: a cable that it hung on a lamp stays where it 
   export](scripts.md#an-export-and-what-it-was-made-from), which is out of date when it changes, and it moves with its
   script.
 - [`ka place`](cli.md#place) writes it, one piece at a time with what stands on it, and so does [a hand on the
-  picture](window.md#placing-the-pieces-by-hand). Whoever types it does too: each keeps what the others wrote. It puts the
-  tables in the order of their keys. Two branches that move two pieces merge without a conflict when each piece has a table,
-  or when another table is between the two that are new; two new ones side by side conflict, and both are kept.
+  picture](window.md#placing-the-pieces-by-hand), for several at once too. Whoever types it does too: each keeps what the
+  others wrote. It puts the tables in the order of their keys. Two branches that move two pieces merge without a conflict
+  when each piece has a table, or when another table is between the two that are new; two new ones side by side conflict,
+  and both are kept.
 
 **What does not go is a warning**, one for each, with its line, `yard.placed.toml:3`, and the rest is put on. The first 100
 of a text are said, then how many more there are: `and 50 more: only the first 100 are said`. When a run makes the model

@@ -1344,18 +1344,22 @@ it. The script is not touched, but for the line that asks for that text, the fir
   text. `Take away`, `As the script says` and `Repeat` are for what is chosen alone, and the picture says what is left
   over nothing.
 - **Several pieces that are chosen move as one**, with what stands on any of them, once. The one that is dragged leads:
-  it rests on what is under it, and the others keep their place beside it, in height too, over nothing if need be. For
-  the keys, the ring and the panel, the last one that was chosen leads: the numbers are its own, `crate_7 and 3 others.`,
-  and one that is written moves them all by as much. With Ctrl, what stands on them stays.
-- They turn around the middle of the box that is around them all, and line up by the sides and the middle of that box.
-  `Take away`, `As the script says` and `Repeat` are for them all, in one step: `Repeat` puts down whole groups, and the
-  last one is then chosen.
+  it rests on what is under it, and the others keep their place beside it, in height too: over nothing, or under the
+  ground, if need be. For the keys, the ring and the panel, the last one that was chosen leads: the numbers are its own,
+  `crate_7 and 3 others.`, and one that is written moves them all by as much. With Ctrl, what stands on them stays.
+- They turn around the middle of the box that is around them all, the same way whoever leads, and line up by the sides and
+  the middle of that box. When the one that leads is in a group that leans, they turn around the axis of that group, and
+  one that is upright may not keep its place beside the others.
+- **Turns that follow each other count from the first**: turned, then turned back, all is where it was. Each is a step.
+- `Take away`, `As the script says` and `Repeat` are for them all, in one step. `Repeat` puts down whole groups, and the
+  last one is then chosen. When one of them cannot be repeated, none is, and it says why.
+- One that was taken away, and is chosen with others, is neither moved nor counted. `As the script says` brings it back.
 - A press on one of them that moves nothing chooses that one alone, and a drag of any other piece takes that one alone.
 - What cannot be moved is left where it is and said, with how many others are, and the rest moves.
 - **A piece that is dragged lines up** with the sides and the middle of what is less than 3 m away, when they are within 8
   pixels, however far the camera is. A line goes to the other piece, with how far it is.
-- With Ctrl, a click on a piece, by any of its parts, chooses it with the others, or no longer. Beside the pieces, a drag with Ctrl turns the light, as
-  out of the mode.
+- With Ctrl, a click on a piece chooses it with the others, or no longer: by any of its parts, once the pieces are made
+  ready. Beside the pieces, a drag with Ctrl turns the light, as out of the mode.
 - **`Put down` lists the models of the folder**, those that were looked at last first: 60 at most. The one that is chosen
   is made away from the window, then follows the pointer as a piece that is dragged, until a click. Escape gives it up.
   The model is put down as it is written.
@@ -1403,7 +1407,8 @@ What does not move says why, where the hand is:
 | `door is in shed.kasset: open it to move it there` | A part inside a piece, for a key. A drag on it takes the whole piece |
 | `yard.kasset does not run: its pieces can be moved once it does` | The last model is shown, over an error |
 | `middle and high stood on it, and now hang over nothing` | A piece is taken away, or given back to its script, under others |
-| `there is too much to look at to know what stands on it: nothing else is moved` | A model of very many triangles |
+| `there is too much to look at to know what stands on it: nothing else is moved` | A model of very many triangles. Of several: `what stands on them: only what is chosen is moved` |
+| `crate_2 is not placed by yard.kasset any more: none of the 3 was moved` | The script ran while they were dragged, and the one that leads is gone. When it is another one, the rest moves |
 | `crate.kasset places nothing yet: what is put down makes it an assembly` | The first piece that is put down in it |
 | `crate is being made. Escape gives it up.` | A model was chosen, and is not under the pointer yet |
 | `yard.kasset has a text that is not saved, and needs one line more: save it first` | The first piece that is put down or repeated, while something is typed in the script |

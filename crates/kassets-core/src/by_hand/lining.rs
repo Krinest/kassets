@@ -3,7 +3,8 @@
 //!
 //! Two that are turned alike are lined up by their own axes, and any others by the boxes around them, along
 //! those of the model. A side goes with a side and a middle with a middle. What is under the piece holds it:
-//! it is not what it lines up with. Several that are chosen line up as one, by the box around them all.
+//! it is not what it lines up with. Several that are chosen line up as one, by the box around them all, and
+//! what is under the one that leads holds them.
 
 use std::sync::Arc;
 
@@ -45,6 +46,8 @@ pub struct Near {
     /// go along them. No axes when they are those of the model, or when it leans.
     bounds: [DVec3; 2],
     own: Option<([DVec3; 2], Sides)>,
+    /// The middle of the foot of the piece alone: what is under that holds it.
+    foot: DVec3,
     others: Vec<Other>,
 }
 
@@ -117,6 +120,7 @@ impl Near {
         let (piece, at) = placer.at(key, pieces)?;
         let back = placer.way_back(piece)?;
         let held = things.iter().find(|it| it.part == piece)?;
+        let [min, max] = held.bounds;
         let turn = turn_of(held.world);
         let axes = turn.filter(|turn| *turn != 0.0).map(|turn| {
             let turn = DMat3::from_rotation_y(turn.to_radians());
@@ -153,6 +157,7 @@ impl Near {
             forth: back.inverse(),
             bounds: load.around()?,
             own: axes.map(|axes| (axes, sides(&chosen, axes))),
+            foot: ((min + max) / 2.0).with_y(min.y),
             others: others.collect(),
         })
     }
@@ -163,7 +168,7 @@ impl Near {
     pub fn line_up(&self, at: [f64; 3], within: f64) -> LinedUp {
         let by = self.forth * (DVec3::from_array(at) - DVec3::from_array(self.at));
         let bounds = self.bounds.map(|corner| corner + by);
-        let foot = ((bounds[0] + bounds[1]) / 2.0).with_y(bounds[0].y);
+        let foot = self.foot + by;
         let whole = Frame {
             axes: [DVec3::X, DVec3::Z],
             is_own: false,
@@ -217,7 +222,7 @@ impl Near {
             sides: moved(frame.sides, ways),
             ..frame
         };
-        let line = |axis: usize| Some(self.line(&frame, axis, best[axis]?, foot.y));
+        let line = |axis: usize| Some(self.line(&frame, axis, best[axis]?, bounds[0].y));
         LinedUp {
             at: to_millimetre((DVec3::from_array(at) + self.back * way).to_array()),
             lines: [line(0), line(1)],

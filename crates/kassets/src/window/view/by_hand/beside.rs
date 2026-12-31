@@ -204,7 +204,11 @@ impl ModelView {
             text,
             from: &from,
         };
-        repeated_all(&assembly, &group, more)
+        // One of several that cannot be repeated leaves them all.
+        repeated_all(&assembly, &group, more).map_err(|why| match group.len() {
+            1 => why,
+            _ => format!("{why}. Nothing is repeated"),
+        })
     }
 }
 

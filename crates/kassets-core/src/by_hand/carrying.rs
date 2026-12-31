@@ -185,7 +185,7 @@ impl Rider {
 impl Load {
     /// Finds what stands on what is taken, on what stands on it, and so on. `placer` is of the model of the
     /// trees, and `worlds` are where all is with `pieces`. None for what is no piece that a hand can move.
-    /// Nothing else goes with it when the model takes too long, and [it is said](Self::is_cut).
+    /// Only what is taken goes when the model takes too long, and [it is said](Self::is_cut).
     pub fn new<'a>(
         trees: &Trees,
         placer: &Placer,
@@ -227,17 +227,17 @@ impl Load {
             known: HashMap::new(),
             work: Work::of(looks),
         };
-        let riding = contacts.riding(&chosen, *ground);
-        let mut is_cut = riding.is_err();
-        let riding = riding.unwrap_or_default();
-        // One alone stands on nothing that goes with it.
-        let mut foot = None;
-        if !others.is_empty() {
+        let found = contacts.riding(&chosen, *ground).and_then(|riding| {
+            // One alone stands on nothing that goes with it.
+            if others.is_empty() {
+                return Ok((riding, None));
+            }
             let all: Vec<usize> = chosen.iter().chain(&riding).copied().collect();
-            let lowest = contacts.lowest_under(piece, &all);
-            is_cut |= lowest.is_err();
-            foot = lowest.unwrap_or_default();
-        }
+            let foot = contacts.lowest_under(piece, &all)?;
+            Ok((riding, foot))
+        });
+        let is_cut = found.is_err();
+        let (riding, foot) = found.unwrap_or_default();
         let riders = riding.into_iter();
         let riders = riders
             .filter_map(|part| Rider::of(placer, pieces, trees.model().part_path(part)))
@@ -485,45 +485,47 @@ impl Contacts<'_> {
     }
 
     fn stands(&mut self, on: usize, under: usize) -> Result<bool, Cut> {
+        let (one, other) = (&self.things[on], &self.things[under]);
+        // Nearly all the pairs of a large group are far apart: they are neither counted nor kept.
+        if !is_near(one.bounds, other.bounds) {
+            return Ok(false);
+        }
         if let Some(known) = self.known.get(&[on, under]) {
             return Ok(*known);
         }
         self.work.look()?;
-        let (one, other) = (&self.things[on], &self.things[under]);
         let mut stands = false;
-        if is_near(one.bounds, other.bounds) {
-            // What is flat has no face for each side.
-            let is_flat = [one, other].map(Thing::is_flat);
-            // Of two flat ones, each is as near to the other: the higher one stands.
-            let [low, high] = other.bounds.map(|it| it.y);
-            let least = match is_flat[1] {
-                true => (low + high) / 2.0 - SAME,
-                false => f64::NEG_INFINITY,
-            };
-            let drawn_in = drawn_in(one.bounds);
-            'pairs: for part in &one.shown {
-                let part = (part.mesh, drawn_in * part.world);
-                for holder in &other.shown {
-                    let holder = (holder.mesh, holder.world);
-                    if touch(self.trees, [part, holder], (is_flat, least), &mut self.work)? {
-                        stands = true;
-                        break 'pairs;
-                    }
+        // What is flat has no face for each side.
+        let is_flat = [one, other].map(Thing::is_flat);
+        // Of two flat ones, each is as near to the other: the higher one stands.
+        let [low, high] = other.bounds.map(|it| it.y);
+        let least = match is_flat[1] {
+            true => (low + high) / 2.0 - SAME,
+            false => f64::NEG_INFINITY,
+        };
+        let drawn_in = drawn_in(one.bounds);
+        'pairs: for part in &one.shown {
+            let part = (part.mesh, drawn_in * part.world);
+            for holder in &other.shown {
+                let holder = (holder.mesh, holder.world);
+                if touch(self.trees, [part, holder], (is_flat, least), &mut self.work)? {
+                    stands = true;
+                    break 'pairs;
                 }
             }
-            let [low, high] = one.bounds;
-            let foot = ((low + high) / 2.0).with_y(low.y);
-            let [low, high] = other.bounds;
-            if !stands && low.cmple(foot).all() && high.cmpge(foot).all() {
-                for holder in &other.shown {
-                    if self.trees.is_inside(holder, foot, &mut self.work)? {
-                        stands = true;
-                        break;
-                    }
-                }
-            }
-            self.known.insert([on, under], stands);
         }
+        let [low, high] = one.bounds;
+        let foot = ((low + high) / 2.0).with_y(low.y);
+        let [low, high] = other.bounds;
+        if !stands && low.cmple(foot).all() && high.cmpge(foot).all() {
+            for holder in &other.shown {
+                if self.trees.is_inside(holder, foot, &mut self.work)? {
+                    stands = true;
+                    break;
+                }
+            }
+        }
+        self.known.insert([on, under], stands);
         Ok(stands)
     }
 }

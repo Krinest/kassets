@@ -40,9 +40,16 @@ const AWAY: f32 = 1.0;
 /// While the shapes of the model are looked at, or the places are read.
 pub(super) const COMING: &str = "The pieces are being made ready.";
 
-/// The words of `ka place`.
-const TOO_MUCH: &str =
-    "there is too much to look at to know what stands on it: nothing else is moved";
+/// What is said when what goes with a piece, or with several, was not all looked at. For one, in the words of
+/// `ka place`.
+fn too_much(load: Option<&Load>, is_many: bool) -> Option<String> {
+    let what = match is_many {
+        true => "them: only what is chosen is moved",
+        false => "it: nothing else is moved",
+    };
+    let is_cut = load.is_some_and(Load::is_cut);
+    is_cut.then(|| format!("there is too much to look at to know what stands on {what}"))
+}
 
 /// A piece under the hand.
 pub struct Held {
@@ -63,6 +70,8 @@ pub struct Held {
     is_alone: bool,
     /// It is one of several that are chosen.
     is_of_several: bool,
+    /// How many of them move, with it.
+    count: usize,
     /// What it is lined up with, as long as it is dragged.
     pub(super) lines: [Option<Line>; 2],
     /// All the pieces before it was taken, and with it where it is now.
@@ -131,8 +140,12 @@ impl Held {
 }
 
 /// Where a gesture that is written at once starts: what a key does as long as it is held, or a number that is
-/// stepped through, is counted from there.
+/// stepped through, is counted from there. So is each turn of a row of them: the box around several is another
+/// one once they are turned, and each place is rounded.
 pub struct Going {
+    /// The number of the reading that it started in.
+    read: u64,
+    is_turn: bool,
     key: String,
     /// The others that are chosen, and whether what stands on them all stays.
     others: Vec<String>,
@@ -287,13 +300,13 @@ impl ModelView {
             return true;
         };
         held.is_of_several = is_of_several;
-        let is_cut = held.load.as_ref().is_some_and(Load::is_cut);
+        let too_much = too_much(held.load.as_ref(), held.count > 1);
         let stays = if is_of_several {
             self.why_stays()
         } else {
             None
         };
-        self.say_these([is_cut.then(|| TOO_MUCH.to_owned()), stays], Some(at), cx);
+        self.say_these([too_much, stays], Some(at), cx);
         self.by_hand.glide = None;
         self.by_hand.held = Some(held);
         true
@@ -337,6 +350,7 @@ impl ModelView {
             load,
             is_alone,
             is_of_several: false,
+            count: others.len() + 1,
             lines: [None, None],
             pieces: before.clone(),
             before,
@@ -381,6 +395,7 @@ impl ModelView {
             load: None,
             is_alone: false,
             is_of_several: false,
+            count: 1,
             lines: [None, None],
             pieces: with_piece(before.to_vec(), key, start).into(),
             before,
@@ -458,7 +473,9 @@ impl ModelView {
             return false;
         };
         cx.notify();
-        if held.is_alone && !held.is_far {
+        // On the ring, it is a turn that was given up.
+        let is_ring = matches!(held.by, By::Ring { .. });
+        if held.is_alone && !held.is_far && !is_ring {
             self.choose_piece_also(&held.key, cx);
             return true;
         }
@@ -472,20 +489,24 @@ impl ModelView {
             Some((placer, (part, _))) => {
                 let ways = (held.start, held.now);
                 let piece = (part, &*held.key);
-                let done = gestures(&placer, piece, ways, &held.before, held.load.as_ref());
+                let mut done = gestures(&placer, piece, ways, &held.before, held.load.as_ref());
+                done.retain(|(key, _)| placer.at(key, &held.before).is_some());
                 if !done.is_empty() {
                     self.write_gestures(&done, None, false, cx);
                 }
             }
             None if held.now != held.start => {
                 let (name, script) = (last_step(&held.key), self.script_name());
-                let why = format!("{name} is not placed by {script} any more: it was not moved");
+                let what = match held.count {
+                    1 => "it was not moved".to_owned(),
+                    many => format!("none of the {many} was moved"),
+                };
+                let why = format!("{name} is not placed by {script} any more: {what}");
                 self.say_by_hand(why, None, cx);
             }
             None => {}
         }
         // Several stay chosen once they moved. A press alone is for the one that is under it.
-        let is_ring = matches!(held.by, By::Ring { .. });
         if !held.is_of_several {
             self.choose_piece(&held.key, cx);
         } else if !held.is_far && !is_ring {
@@ -718,6 +739,7 @@ impl ModelView {
             "delete" => self.take_chosen_away(cx),
             "r" => {
                 let by = if held.alt { -TURN } else { TURN };
+                let by = if self.turns_back(part) { -by } else { by };
                 let to = (None, Some(around(turn + by)));
                 self.place_piece((part, &piece), to, (event.is_held, false), cx);
             }
@@ -769,23 +791,38 @@ impl ModelView {
         Some(to_millimetre([x + by.x, y + by.y, z + by.z]))
     }
 
-    /// Where a gesture that is written at once starts. One that `goes_on` keeps the start it had, unless
-    /// something else was done meanwhile. The others that are chosen go with the piece. None while it cannot be
-    /// moved, which is said.
+    /// Whether the text of a piece turns it the other way than the model does, for several: they turn the same
+    /// way whoever leads. One alone turns as its text says.
+    fn turns_back(&mut self, part: usize) -> bool {
+        let chosen = self.chosen_to_place();
+        let is_many = chosen.is_some_and(|chosen| chosen.pieces.len() > 1);
+        let back = self.placer().and_then(|placer| placer.way_back(part));
+        is_many && back.is_some_and(|back| back.determinant() < 0.0)
+    }
+
+    /// Where a gesture that is written at once starts. One that `goes_on` keeps the start it had, and so does a
+    /// turn after another one, unless something else was done meanwhile. The others that are chosen go with the
+    /// piece. None while it cannot be moved, which is said.
     fn starts(
         &mut self,
         key: &str,
         from: Arc<str>,
-        (goes_on, is_alone): (bool, bool),
+        (goes_on, is_alone, is_turn): (bool, bool, bool),
         cx: &mut Context<Self>,
     ) -> Option<Going> {
+        let read = self.shown.as_ref()?.read_id();
         let going = self.by_hand.going.take();
-        let going = going.filter(|it| goes_on && it.key == key && it.to == from);
+        let going = going.filter(|it| it.read == read && it.key == key && it.to == from);
+        let going = going.filter(|it| it.is_turn == is_turn && (goes_on || is_turn));
         let chosen = self.chosen_to_place();
         let others = chosen.map(|chosen| chosen.beside(key)).unwrap_or_default();
         let going = going.filter(|it| it.is_alone == is_alone && it.others == others);
-        if going.is_some() {
-            return going;
+        if let Some(going) = going {
+            // A press hushed what was said at the one before.
+            if !goes_on {
+                self.say_left(going.load.as_ref(), !going.others.is_empty(), cx);
+            }
+            return Some(going);
         }
         let goes_alone = is_alone && others.is_empty();
         let load = match goes_alone {
@@ -809,10 +846,10 @@ impl ModelView {
             self.say_by_hand(why, None, cx);
             return None;
         };
-        let is_cut = load.as_ref().is_some_and(Load::is_cut);
-        let stays = self.why_stays();
-        self.say_these([is_cut.then(|| TOO_MUCH.to_owned()), stays], None, cx);
+        self.say_left(load.as_ref(), !others.is_empty(), cx);
         Some(Going {
+            read,
+            is_turn,
             key: key.to_owned(),
             others,
             is_alone,
@@ -822,6 +859,12 @@ impl ModelView {
             to: from.clone(),
             from,
         })
+    }
+
+    /// Says what a key or a number leaves where it is.
+    fn say_left(&mut self, load: Option<&Load>, is_many: bool, cx: &mut Context<Self>) {
+        let stays = self.why_stays();
+        self.say_these([too_much(load, is_many), stays], None, cx);
     }
 
     /// What goes with what is taken now. None while the trees are made, or while the script runs for its places.
@@ -856,7 +899,8 @@ impl ModelView {
         let Some((_, from)) = self.text_to_write(cx) else {
             return;
         };
-        let Some(mut going) = self.starts(key, from, (goes_on, is_alone), cx) else {
+        let how = (goes_on, is_alone, turn.is_some());
+        let Some(mut going) = self.starts(key, from, how, cx) else {
             return;
         };
         let Some(placer) = self.placer() else { return };

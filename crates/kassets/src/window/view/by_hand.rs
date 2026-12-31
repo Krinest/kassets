@@ -14,7 +14,7 @@ mod side;
 mod swept;
 
 use std::cell::RefCell;
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Instant;
@@ -282,9 +282,15 @@ fn turn_said(does: Option<&Does>) -> f64 {
 }
 
 /// The same pieces, but for this one, which is there.
-fn with_piece(mut pieces: Vec<Piece>, key: &str, (at, turn): Stood) -> Vec<Piece> {
-    let own = pieces.iter_mut().find(|it| it.key == key);
-    match own {
+fn with_piece(mut pieces: Vec<Piece>, key: &str, stood: Stood) -> Vec<Piece> {
+    let rank = pieces.iter().position(|it| it.key == key);
+    put_at(&mut pieces, rank, key, stood);
+    pieces
+}
+
+/// Puts a piece there. `rank` is its place among them, when they have it.
+fn put_at(pieces: &mut Vec<Piece>, rank: Option<usize>, key: &str, (at, turn): Stood) {
+    match rank.map(|rank| &mut pieces[rank]) {
         Some(Piece {
             does: Does::Adds(added),
             ..
@@ -306,7 +312,6 @@ fn with_piece(mut pieces: Vec<Piece>, key: &str, (at, turn): Stood) -> Vec<Piece
             }
         }
     }
-    pieces
 }
 
 /// Where a piece is with these places. None when it is not there.
@@ -328,6 +333,8 @@ impl Glide {
         }
         let share = f64::from(self.share.value(now));
         let mut pieces = to.to_vec();
+        let ranks = to.iter().enumerate();
+        let ranks: HashMap<&str, usize> = ranks.map(|(rank, it)| (&*it.key, rank)).collect();
         for (key, from, to) in &self.legs {
             let mut at = from.0;
             for (at, to) in at.iter_mut().zip(to.0) {
@@ -335,7 +342,7 @@ impl Glide {
             }
             // By the shorter way around.
             let turn = from.1 + around(to.1 - from.1) * share;
-            pieces = with_piece(pieces, key, (at, turn));
+            put_at(&mut pieces, ranks.get(&**key).copied(), key, (at, turn));
         }
         let pieces: Arc<[Piece]> = pieces.into();
         self.last = Some((now, pieces.clone()));
