@@ -420,7 +420,7 @@ namespace Kassets.Tests
             Assert.That(floor.GetComponent<MeshFilter>().sharedMesh, Is.Not.Null, "the mesh of the floor");
             var stone = AssetDatabase.LoadAssetAtPath<Material>(Root + "/Kassets/Materials/stone.mat");
             Assert.That(floor.GetComponent<MeshRenderer>().sharedMaterial, Is.EqualTo(stone));
-            Assert.That(stone.mainTexture, Is.Not.Null, "its picture");
+            Assert.That(AssetDatabase.GetAssetPath(stone.mainTexture), Is.EqualTo(Root + "/Kassets/Pictures/textures_stone_color.png"), "its picture, whose id is a path, with one extension");
             var placed = new Dictionary<string, string> { ["lamp_west"] = "lamp", ["lamp_east"] = "lamp, mirrored", ["gate"] = "gate", ["crate_red"] = "crate, red" };
             foreach (var pair in placed)
                 Assert.That(PrefabUtility.GetCorrespondingObjectFromSource(yard.transform.Find(pair.Key).gameObject), Is.EqualTo(Load(Variant(pair.Value))), pair.Key);

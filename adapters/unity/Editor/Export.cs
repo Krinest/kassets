@@ -431,9 +431,12 @@ namespace Kassets
                 var guid = Ids.Guid("picture", picture.Id);
                 var type = picture.Holds == "normal" ? TextureImporterType.NormalMap : TextureImporterType.Default;
                 var srgb = picture.Holds == "color";
+                // The id of a picture that is a file is its path, which has the extension already.
+                var extension = Path.GetExtension(picture.File).ToLowerInvariant();
+                var name = picture.Id.EndsWith(extension, StringComparison.OrdinalIgnoreCase) ? picture.Id[..^extension.Length] : picture.Id;
                 files.Add(new Disk.Copied
                 {
-                    Path = Existing(guid) ?? NewPath(folders.Generated + "/Pictures", picture.Id, Path.GetExtension(picture.File).ToLowerInvariant()),
+                    Path = Existing(guid) ?? NewPath(folders.Generated + "/Pictures", name, extension),
                     Guid = guid,
                     From = Path.Combine(build.Folder, picture.File),
                     Wrong = i => ((TextureImporter)i).textureType != type || ((TextureImporter)i).sRGBTexture != srgb,
