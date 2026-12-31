@@ -36,12 +36,13 @@ if [ "$line" != beta ]; then
   exit 0
 fi
 
+# A merge into main speaks for what it brings: it is how a next/X.Y gets there.
 # The newest Release-As wins, whatever the older ones say.
 wanted= wanted_by=
 while IFS= read -r -d '' record; do
   found=$(sed -n 's/^Release-As:[[:space:]]*//p' <<<"${record#*$'\n'}" | tail -n 1 | sed 's/[[:space:]]*$//')
   if [ -n "$found" ]; then wanted=$found wanted_by=${record%%$'\n'*}; break; fi
-done < <(git log -z --topo-order --first-parent --no-merges --format=%H%n%B "$range")
+done < <(git log -z --topo-order --first-parent --format=%H%n%B "$range")
 
 if [ -n "$wanted" ]; then
   [[ $wanted =~ ^$NUMBER\.$NUMBER\.$NUMBER$ ]] || die "commit $wanted_by says Release-As: '$wanted', which is not X.Y.Z"
@@ -52,8 +53,8 @@ elif [ -z "$base" ]; then
 else
   # feat bumps the minor, a breaking change the major (the minor while the major is 0), anything
   # else the patch.
-  subjects=$(git log --first-parent --no-merges --format=%s "$range")
-  bodies=$(git log --first-parent --no-merges --format=%B "$range")
+  subjects=$(git log --first-parent --format=%s "$range")
+  bodies=$(git log --first-parent --format=%B "$range")
   IFS=. read -r major minor patch <<<"${base#v}"
   if grep -qE '^[a-z]+(\([a-z0-9-]+\))?!: ' <<<"$subjects" || grep -qE '^BREAKING[ -]CHANGE: ' <<<"$bodies"; then
     if [ "$major" -eq 0 ]; then next="0.$((minor + 1)).0"; else next="$((major + 1)).0.0"; fi

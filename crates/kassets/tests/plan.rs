@@ -198,10 +198,7 @@ fn on_demand_is_made_when_something_places_it() {
     let command = command_in(&text(&refused.stderr));
     assert_eq!(plan["settle"], json!(command));
     workshop.types_from("", &command);
-    assert_eq!(each(&workshop.plan(0)["outputs"], "id"), ["parts/crate"]);
-    workshop.says("parts/crate.kasset", "on-demand");
 
-    workshop.says("yard.kasset", "always");
     let built = workshop.builds();
     assert_eq!(each(&built["outputs"], "id"), ["parts/lamp", "yard"]);
     assert_eq!(each(&built["outputs"], "asked"), ["needed", "always"]);
@@ -1165,4 +1162,114 @@ end })
         assert_eq!(lines.len(), all, "{said}");
     }
     assert_eq!(workshop.plan(0)["outputs"].as_array().unwrap().len(), 2);
+}
+
+#[test]
+fn the_command_that_is_offered_is_of_what_places_others() {
+    // The gate is first by its name, and places the lamp: the yard places it in its turn.
+    let workshop = Workshop::with(&[
+        (
+            "gate.kasset",
+            &placing("gate", &[("lamp", "parts/lamp.kasset", "")]),
+        ),
+        ("parts/crate.kasset", &part("crate", "wide", "1")),
+        ("parts/lamp.kasset", &part("lamp", "high", "3")),
+        (
+            "yard.kasset",
+            &placing(
+                "yard",
+                &[
+                    ("gate", "gate.kasset", ""),
+                    ("crate", "parts/crate.kasset", ""),
+                ],
+            ),
+        ),
+    ]);
+    let command = workshop.plan(0)["settle"].as_str().unwrap().to_owned();
+    assert!(command.ends_with(" yard.kasset always"), "{command}");
+    let refused = workshop.run(&["export", "--all", "--engine"]);
+    ended(&refused, 2);
+    assert_eq!(command_in(&text(&refused.stderr)), command);
+    workshop.types_from("", &command);
+    let outputs = workshop.plan(0)["outputs"].clone();
+    assert_eq!(outputs.as_array().unwrap().len(), 4);
+    assert_eq!(of(&outputs, "yard")["asked"], "always");
+
+    // When none places another, the first is offered.
+    let workshop = Workshop::with(&[
+        ("b.kasset", &part("b", "wide", "1")),
+        ("a.kasset", &part("a", "wide", "1")),
+    ]);
+    let command = workshop.plan(0)["settle"].as_str().unwrap().to_owned();
+    assert!(command.ends_with(" a.kasset always"), "{command}");
+}
+
+#[test]
+fn each_refusal_of_a_build_has_its_line() {
+    let workshop = Workshop::with(&[
+        (
+            "yard.kasset",
+            &placing(
+                "yard",
+                &[
+                    ("lamp", "parts/lamp.kasset", ""),
+                    ("crate", "parts/crate.kasset", ""),
+                ],
+            ),
+        ),
+        ("parts/lamp.kasset", &part("lamp", "high", "3")),
+        ("parts/crate.kasset", &part("crate", "wide", "1")),
+    ]);
+    workshop.says("yard.kasset", "always");
+    workshop.says("parts/lamp.kasset", "never");
+    workshop.says("parts/crate.kasset", "never");
+    let stopped = workshop.plan(1)["stopped"].clone();
+    let commands = each(&stopped, "settle");
+    assert_eq!(commands.len(), 2);
+
+    let refused = workshop.run(&["export", "--all", "--engine"]);
+    ended(&refused, 1);
+    let said = text(&refused.stderr);
+    let lines: Vec<&str> = said
+        .lines()
+        .filter(|it| it.starts_with("error: "))
+        .collect();
+    assert_eq!(lines.len(), 2, "{said}");
+    for (line, command) in lines.iter().zip(&commands) {
+        assert!(
+            line.contains("is never made") && line.contains(command),
+            "{said}"
+        );
+    }
+    // In JSON, the message is one text, a refusal on each of its lines.
+    let refused = workshop.run(&["export", "--all", "--engine", "--json"]);
+    ended(&refused, 1);
+    let message = document(&refused)["error"]["message"].clone();
+    let message = message.as_str().unwrap();
+    assert_eq!(message.lines().count(), 2, "{message}");
+    for (line, command) in message.lines().zip(&commands) {
+        assert!(line.contains(command), "{message}");
+    }
+}
+
+#[test]
+fn a_foreign_folder_is_refused_before_a_script_runs() {
+    let workshop = Workshop::with(&[
+        ("yard.kasset", "error('the script ran')"),
+        ("kassets/build/mine.txt", "mine"),
+    ]);
+    workshop.says("yard.kasset", "always");
+    let before = workshop.files();
+    for args in [
+        &["export", "--all", "--engine"][..],
+        &["export", "--all", "--plan"],
+        &["export", "yard.kasset", "--engine"],
+    ] {
+        let refused = workshop.run(args);
+        ended(&refused, 2);
+        let said = text(&refused.stderr);
+        assert!(said.contains("holds no build of Kassets"), "{said}");
+        assert!(!said.contains("the script ran"), "{said}");
+    }
+    assert!(workshop.files() == before);
 }

@@ -1,14 +1,15 @@
 //! `ka engine`: what an engine gets of a model, or of a variant of it, and the command that settles what a
 //! build refuses.
 
+use std::collections::{BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
 use std::{env, fs, io};
 
 use clap::{Args, Subcommand, ValueEnum};
 use kassets_core::Folder;
-use kassets_core::engine::plan::{self, ChoiceError, Plan, Stopped, Wanted};
+use kassets_core::engine::plan::{self, ChoiceError, Left, Plan, Stopped, Wanted};
 use kassets_core::project::{self, Done};
-use kassets_core::scripts::is_script;
+use kassets_core::scripts::{self, is_script};
 use kassets_core::variants::{VARIANTS, VariantError};
 use serde::Serialize;
 
@@ -248,12 +249,40 @@ pub fn settling(root: &Path, stopped: &Stopped) -> String {
     command(root, &stopped.source, variant, Wanted::OnDemand)
 }
 
-/// The command that asks for a first model. None when no script may be.
+/// The command that asks for a first model: one that places others and that none places, as the window
+/// offers it, or else the first. None when no script may be.
 pub fn asking(root: &Path, plan: &Plan) -> Option<String> {
-    let first = plan.left.iter().find(|it| {
+    let free = plan.left.iter().filter(|it| {
         it.wanted == Wanted::OnDemand && it.variant.is_none() && is_script(Path::new(&it.source))
-    })?;
+    });
+    let free: Vec<&Left> = free.collect();
+    let first = placing(root, plan, &free).or_else(|| free.first().copied())?;
     Some(command(root, &first.source, None, Wanted::Always))
+}
+
+/// The first of `free` that places others and that none places. Nothing has run when nothing is asked
+/// for: what a script places is read in its text, by the scripts it `require`s, and in theirs.
+fn placing<'a>(root: &Path, plan: &Plan, free: &[&'a Left]) -> Option<&'a Left> {
+    let folder = Folder::open(root).ok()?;
+    let mut sources: Vec<&str> = plan.left.iter().map(|it| it.source.as_str()).collect();
+    sources.sort_unstable();
+    sources.dedup();
+    let mut places: HashMap<&str, BTreeSet<String>> = HashMap::new();
+    for source in sources.into_iter().filter(|it| is_script(Path::new(it))) {
+        let texts = scripts::texts(&folder, &folder.root().join(source), &[], true);
+        let placed = texts.iter().skip(1).filter(|it| is_script(&it.path));
+        let placed = placed.filter_map(|it| it.path.strip_prefix(folder.root()).ok());
+        let placed = placed.map(|it| it.to_string_lossy().replace('\\', "/"));
+        places.insert(source, placed.filter(|it| it != source).collect());
+    }
+    let is_placed = |source: &str| places.values().any(|placed| placed.contains(source));
+    let first = free.iter().find(|it| {
+        let places_others = places
+            .get(it.source.as_str())
+            .is_some_and(|it| !it.is_empty());
+        places_others && !is_placed(&it.source)
+    });
+    first.copied()
 }
 
 /// What is said when nothing is asked for.
