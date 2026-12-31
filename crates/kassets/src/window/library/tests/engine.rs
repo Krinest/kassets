@@ -5,7 +5,7 @@ use super::scripts::{a_box, scripts, trusted};
 use super::*;
 use crate::window::engine::tests::{many, plan_of, stopped, yards};
 use crate::window::engine::{Told, written};
-use kassets_core::engine::plan::Plan;
+use kassets_core::engine::plan::{Plan, Stopped};
 
 const ENTRY: &str = "column-engine";
 const SAID: &str = "engine-said";
@@ -171,6 +171,26 @@ fn a_never_that_something_needs_holds_the_export_back(cx: &mut TestAppContext) {
     // Nothing of it stays with a plan that is right.
     bench.plans(yards());
     assert!(!bench.sees("engine-note-0"));
+}
+
+#[gpui_kit::test]
+fn a_model_with_three_configurations_has_one_button(cx: &mut TestAppContext) {
+    let mut plan = stopped();
+    let leaf = plan.stopped.pop().unwrap();
+    plan.stopped = (1..=3)
+        .map(|wide| Stopped {
+            id: format!("gates/leaf#wide={wide}"),
+            name: format!("leaf {wide}.00 m"),
+            ..leaf.clone()
+        })
+        .collect();
+    let mut bench = on(plan, cx);
+    let title =
+        "leaf 1.00 m, leaf 2.00 m and leaf 3.00 m are never made, and gate 3.00 m needs them";
+    assert_eq!(bench.label("engine-note-0"), title);
+    // The word is for the whole model.
+    assert_eq!(bench.label("engine-on-demand-0"), "Make leaf on demand");
+    assert!(!bench.sees("engine-note-1") && !bench.sees("engine-on-demand-1"));
 }
 
 #[gpui_kit::test]

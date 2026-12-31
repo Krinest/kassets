@@ -81,6 +81,11 @@ pub(super) fn models(text: &str) -> Result<Own, ProjectError> {
     Ok(content(text)?.rules)
 }
 
+/// The text without what it says that an engine gets of each model.
+pub(super) fn without_models(text: &str) -> Result<String, ProjectError> {
+    Ok(content(text)?.with(text, &Own::new()))
+}
+
 /// The text once it says what an engine gets of a model, None when it is the same.
 pub(super) fn changed(
     text: &str,

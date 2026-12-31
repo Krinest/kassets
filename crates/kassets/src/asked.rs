@@ -433,6 +433,16 @@ impl Asked<'_> {
 
     /// The same for the script that `model` names, when it is known already.
     pub fn open_script(&self, script: &Script) -> Result<Opened, Failure> {
+        let (opened, unmet) = self.open_script_unsaid(script)?;
+        for unmet in &unmet {
+            self.warn(unmet);
+        }
+        Ok(opened)
+    }
+
+    /// The same, with what a variant says and the script does not take, which is not said yet: see
+    /// [`Self::warn`].
+    pub fn open_script_unsaid(&self, script: &Script) -> Result<(Opened, Vec<String>), Failure> {
         self.making.check(self.model)?;
         let (folder, real) = (script.folder().clone(), script.path().to_owned());
         let (variant, mut changes) = self.changes(&folder, &real)?;
@@ -449,16 +459,13 @@ impl Asked<'_> {
         let made = script.run(&asked);
         let (made, files) = made.map_err(|error| script.failure(error))?;
         let run_with = Some(asked);
+        let mut unmet = Vec::new();
         let mut tried = BTreeMap::new();
         for (key, came) in made.tried {
             match came {
                 Ok(again) => {
-                    for unmet in &again.unmet {
-                        self.warn(&format!("{key}: {unmet}"));
-                    }
-                    if let Some(why) = &again.unworn {
-                        self.warn(&format!("{key}: {why}"));
-                    }
+                    unmet.extend(again.unmet.iter().map(|it| format!("{key}: {it}")));
+                    unmet.extend(again.unworn.iter().map(|why| format!("{key}: {why}")));
                     tried.insert(key, again);
                 }
                 Err(why) => {
@@ -467,16 +474,14 @@ impl Asked<'_> {
                         return Err(Failure::usage_of(self.model, what));
                     }
                     // A trial stays as it is when the script changes.
-                    self.warn(&format!("{what}. What is tried on it waits"));
+                    unmet.push(format!("{what}. What is tried on it waits"));
                 }
             }
         }
-        for unmet in &made.unmet {
-            self.warn(&unmet.to_string());
-        }
+        unmet.extend(made.unmet.iter().map(ToString::to_string));
         let places = Places::of(&made.reading.model);
         let known = script.known(&mut Sleeping::default(), &places, &changes);
-        Ok(Opened {
+        let opened = Opened {
             folder,
             real,
             reading: made.reading,
@@ -500,7 +505,8 @@ impl Asked<'_> {
             run_with,
             signs: made.signs,
             tried,
-        })
+        };
+        Ok((opened, unmet))
     }
 
     /// Of the variant, of the trial, or of the trial of the variant.

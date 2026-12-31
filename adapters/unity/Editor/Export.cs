@@ -30,6 +30,9 @@ namespace Kassets
 
             // Of the check without a window: 0 nothing to say, 1 stopped, 3 something is said (2 is an error).
             public int Code => Stops.Count > 0 ? 1 : Said.Count + Asked.Count > 0 ? 3 : 0;
+
+            // Before a first export, what it would make: it has nothing of before to lose. Null after one.
+            public string First;
         }
 
         [MenuItem("Tools/Kassets/Export the build")]
@@ -86,6 +89,7 @@ namespace Kassets
         static void Tell(Findings found)
         {
             if (found.Stops.Count > 0) Debug.LogError(Trial + ": " + Stopped(found));
+            else if (found.First != null) Debug.Log(Trial + ": " + found.First + ".");
             else if (found.Code == 0) Debug.Log(Trial + ": the check has nothing to say.");
             if (found.Said.Count > 0) Debug.LogWarning(Trial + ": " + Lines("said, and the export goes on:", found.Said));
             if (found.Asked.Count > 0) Debug.LogWarning(Trial + ": " + Lines("the export asks first, and without a window it stops, unless " + YesOption + " is given:", found.Asked));
@@ -365,11 +369,34 @@ namespace Kassets
             }
             foreach (var path in Own().Where(p => (p.StartsWith(folders.Generated + "/Materials/", StringComparison.Ordinal) || p.StartsWith(folders.Generated + "/Pictures/", StringComparison.Ordinal))
                 && Made(p) && !Derived().Contains(AssetDatabase.AssetPathToGUID(p))))
-                found.Said.Add(path + ": it is not in this build. It stays, and what refers to it does not follow the script. " + BuildAll
-                    + "Otherwise its script takes it away, or gives it another identity: put the new one where the project uses it");
+            {
+                var users = Users(path);
+                found.Said.Add(users.Count == 0
+                    ? path + ": it is not in this build, and nothing refers to it. Take it away by hand, with its .meta"
+                    : path + ": it is not in this build, and stays: " + FewOf(users) + (users.Count == 1 ? " refers" : " refer") + " to it. " + BuildAll
+                        + "Otherwise put there the one that its script gives now, then take this one away by hand, with its .meta");
+            }
             Fingerprints(found);
             Pieces(found);
+            if (records.Count == 0 && Own().Count == 0)
+                found.First = "a first export makes " + Counted(build.Outputs.Count, "output") + ", each a base and its variant, with "
+                    + Counted(build.Materials.Count, "material") + " and " + Counted(build.Pictures.Count, "picture");
         }
+
+        static string Counted(int count, string what) => count + " " + what + (count == 1 ? "" : "s");
+
+        // The files of the project that refer to one of the package, by their text: those that the export
+        // writes again are not, nor the file itself.
+        List<string> Users(string path)
+        {
+            var guid = AssetDatabase.AssetPathToGUID(path);
+            if (!Indexed().TryGetValue(guid, out var files)) return new List<string>();
+            return files.Where(f => f != path && !Derived().Contains(AssetDatabase.AssetPathToGUID(f))).OrderBy(f => f, StringComparer.Ordinal).ToList();
+        }
+
+        // The first three, and how many more.
+        static string FewOf(List<string> all) =>
+            all.Count <= 3 ? string.Join(", ", all) : string.Join(", ", all.Take(3)) + " and " + (all.Count - 3) + " more";
 
         public void Write()
         {

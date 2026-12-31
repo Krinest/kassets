@@ -45,6 +45,8 @@ pub struct Script {
     /// Beside a window: the turns that its scripts take, and what stops this one. None for a command,
     /// where it is alone.
     beside: Option<(Scripts, Stop)>,
+    /// What stops it when it runs alone.
+    alone: Stop,
     /// What it used, over all its runs.
     used: RefCell<Files>,
     /// How long it waited for its turns.
@@ -66,6 +68,7 @@ impl Script {
             runnable,
             given: given.to_owned(),
             beside: None,
+            alone: Stop::default(),
             used: RefCell::default(),
             waited: Cell::default(),
         }
@@ -75,6 +78,14 @@ impl Script {
     pub fn beside(self, scripts: Scripts, stop: Stop) -> Self {
         Self {
             beside: Some((scripts, stop)),
+            ..self
+        }
+    }
+
+    /// It runs alone until `stop` is asked.
+    pub fn stopped_by(self, stop: Stop) -> Self {
+        Self {
+            alone: stop,
             ..self
         }
     }
@@ -98,7 +109,7 @@ impl Script {
 
     fn in_turn<T>(&self, mut work: impl FnMut(&Stop) -> T) -> T {
         let Some((scripts, stop)) = &self.beside else {
-            return work(&Stop::default());
+            return work(&self.alone);
         };
         let start = Instant::now();
         let mut began = start;

@@ -277,7 +277,8 @@ and of the picture. The window shows it and adds nothing to it.
 - **The number in the column is how many outputs wait to be written**, or `!` when something stops them. It is there
   once the plan was made, and goes away when a file changes, until the page is seen again.
 - **A model that is never made and that something needs stops everything.** The message names both and has the two ways
-  out, and `Export` is off. Outputs that part, or that become one, are said the same way, with who goes where; they stop
+  out, and `Export` is off. A model with several configurations has one message and one `Make … on demand`: the word
+  is for the whole model. Outputs that part, or that become one, are said the same way, with who goes where; they stop
   nothing.
 - **The first time, nobody asks for a model**: the page offers those that place others and that nothing places, two at
   most, once the small pictures have told what each one places. `Choose among all the models` lists them all. None is
@@ -296,6 +297,12 @@ is seen, and again when a file of the project changes while it is; otherwise it 
 stays meanwhile, and nothing is exported from it. One plan is made at a time: what changes while it is made is taken by
 the next one. Leaving the page, or going to another folder, waits for nothing; a build that is being written goes on to
 its end.
+
+**What did not change is not made again.** The page keeps what each model that is asked for gave the plan, and takes it
+back while each file that its script read holds the same, and `kassets.toml` says the same but for what an engine gets:
+a word that is said runs the script of what it adds alone, and `Export` writes what was planned. A word said while a plan
+is made stops that plan, and the next one begins. What is kept goes with the page, with the folder, and past 1 GiB. What
+is not right in a model is not looked for there: [`ka export --all --plan`](engine.md#the-plan) says it.
 
 A project whose scripts nobody allowed has no plan: `Run them` is the yes for the
 [whole project](scripts.md#when-it-runs), as anywhere else. When the plan cannot be made, the page says why, with the
