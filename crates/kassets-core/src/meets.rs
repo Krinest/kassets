@@ -603,6 +603,8 @@ struct Body {
     is_added: bool,
     /// Whether it is elsewhere than where its script puts it.
     is_moved: bool,
+    /// How far from there the point of it that went the farthest is, in metres.
+    shift: f64,
     /// Which model it is, among those that are placed. The same number is the same one.
     model: Option<usize>,
     /// For each [`When`]. Made when it is asked for, and only the first one when it was not moved.
@@ -618,6 +620,7 @@ impl Body {
             rank,
             is_added: false,
             is_moved: false,
+            shift: 0.0,
             model: None,
             shapes: [None, None],
         }
@@ -700,6 +703,9 @@ impl<'a> Space<'a> {
             body.is_moved |= home.is_some();
             let mesh = part.mesh.map(|mesh| &model.meshes[mesh]);
             let there = home.and_then(|home| mesh?.bounds_at(home));
+            if let Some((home, mesh)) = home.zip(mesh) {
+                body.shift = body.shift.max(shift_of(mesh, [home, &part.world]));
+            }
             let both = [bounds, there.unwrap_or(bounds)];
             for (known, own) in body.bounds.iter_mut().zip(both) {
                 *known = Some(known.map_or(own, |known| known.and(own)));
@@ -729,6 +735,12 @@ impl<'a> Space<'a> {
             let is_left = |at: &usize| !self.bodies[*at].is_moved && !self.bodies[*at].is_added;
             // It is not measured: the script has both there.
             if tells_new && pair.iter().all(is_left) {
+                it.is_new = false;
+                continue;
+            }
+            // Nor is it when neither went farther than what is let through: it cannot be deeper by more. The depth
+            // of a piece of many triangles may be too long to look at.
+            if tells_new && self.is_barely_moved(pair)? {
                 it.is_new = false;
                 continue;
             }
@@ -798,6 +810,15 @@ impl<'a> Space<'a> {
         } else {
             way
         })
+    }
+
+    /// Whether two that go through each other did so where their script puts them, and are nearly there.
+    fn is_barely_moved(&mut self, [piece, other]: [usize; 2]) -> Result<bool, Cut> {
+        let both = [piece, other].map(|at| &self.bodies[at]);
+        if both.iter().any(|it| it.is_added) || both.iter().map(|it| it.shift).sum::<f64>() > LET {
+            return Ok(false);
+        }
+        Ok(self.through(piece, other, When::ByScript)?.is_some())
     }
 
     /// Whether the script has a piece as deep in a body. Of one more piece, whether it has so another one of
@@ -1627,6 +1648,23 @@ fn triangle(corners: [DVec3; 3]) -> Triangle {
     }
 }
 
+/// How far the corners of the box of a mesh are from one place to another, at most: none of its points goes farther.
+fn shift_of(mesh: &Mesh, [from, to]: [&Mat4; 2]) -> f64 {
+    let Some(own) = mesh.bounds_at(&Mat4::IDENTITY) else {
+        return 0.0;
+    };
+    let corners = (0..8).map(|corner| {
+        let of = |axis: usize| [own.min, own.max][(corner >> axis) & 1][axis];
+        Vec3::new(of(0), of(1), of(2))
+    });
+    let far = corners.map(|corner| {
+        let [from, to] =
+            [from, to].map(|world| world.as_dmat4().transform_point3(corner.as_dvec3()));
+        from.distance(to)
+    });
+    far.fold(0.0, f64::max)
+}
+
 /// Whether the skin of each face is closed, and a point of each skin. It is when each of its edges is
 /// gone along as many times each way.
 fn skins(points: usize, faces: &[[u32; 3]]) -> (Vec<bool>, Vec<u32>) {
@@ -1872,6 +1910,21 @@ mod tests {
         };
         assert!(deep(0).is_some());
         assert_eq!(deep(LOOKS_TO_MEASURE), None);
+
+        // What its script has in the slab already is not said of a lamp that a hand moved a little, and is once it
+        // went farther: nobody knows then how much deeper it is.
+        let is_said = |by: f32| {
+            let home = Mat4::from_translation(Vec3::new(0.0, -by, 0.0));
+            let from = (Some(Homes::from([(1, home)])), Ground::default());
+            let kept = (Work::of(LOOKS), Trees::new());
+            let mut space = Space::of(&reading.model, &facts, &[], from, kept);
+            space.measuring = LOOKS_TO_MEASURE;
+            let met = space.judge_by_hand(1).ok().expect("little to look at");
+            assert_eq!(met.through.len(), 1);
+            met.through[0].is_new
+        };
+        assert!(!is_said(0.002));
+        assert!(is_said(0.02));
         assert_eq!(
             goes_through("lamp", "yard/slab", None),
             "lamp goes through \"yard/slab\""

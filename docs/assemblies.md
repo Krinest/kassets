@@ -453,7 +453,8 @@ go. These are warnings, never errors: the piece stays where it was put.
   each other are how most models are made.
 - **A piece is only told of what its new place adds**: what its script has it go through as deep, leaves as high over
   nothing, or puts in the way of a movement is not said. So a crate that its script sinks in the floor by 10 mm is turned, or
-  pushed along a wall, without a word, and is said once it is more than 5 mm deeper. Both of the two that meet are compared
+  pushed along a wall, without a word, and is said once it is more than 5 mm deeper. A piece of so many triangles that
+  its depth would take too long is said without its depth, once a point of it went farther than 5 mm. Both of the two that meet are compared
   where the script puts them: a crate that stays while the table under it goes is said to hang. Of one more piece, what
   another one of the same model, with the same settings, does by the script in the same thing is not said either, but it is
   told that it touches nothing. What was taken away is not looked at: what it left over nothing is said by
