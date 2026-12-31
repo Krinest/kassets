@@ -10,7 +10,7 @@ namespace Kassets.Tests
     public static class FixingsTests
     {
         const string Yard = "outputs/yard.json";
-        const string WallMadeFrom = "3fdc84cd9b82f86d4957dc748ff5e6df1f98d9341c99dfa2ee55411b40d41c8d";
+        const string WallMadeFrom = "7cbda2cd1216bf1bc63b83214bafdb1e5b9ed44cec9000453730d740b3d7dd2c";
 
         // What is done with a copy of that build, where one text of one file is another.
         static void With(string file, string from, string to, Action<string> does) => Over("broken", "held", folder =>
@@ -76,13 +76,13 @@ namespace Kassets.Tests
             var yard = build.Outputs.Single(o => o.Id == "yard");
             Check.Equal("post/foot,bolt_column,bolt_wall,bolt_mirrored", string.Join(",", yard.Fixings.Select(f => f.Id)), "in the order of the build");
             Check.Equal(string.Join("\n",
-                "post/column | yard | post/column | post/column | 0.1 0 0 0 0 0 1 | 0 | b9cc",
+                "post/column | yard | post/column | post/column | 0.1 0 0 0 0 0 1 | 0 | bc87",
                 "floor | yard | floor | floor | -3.1 0 1.05 0 0 0 1 | -1 | -",
-                "post/column | yard | post/column | post/column | -0.1 0 0.05 0 0 0 1 | 0 | b9cc",
+                "post/column | yard | post/column | post/column | -0.1 0 0.05 0 0 0 1 | 0 | bc87",
                 "floor | yard | floor | floor | -1 0 -0.95 0 0 0.707 0.707 | -1 | -",
-                "wall,body | parts/wall | body | wall/body | 0.5 0 0.05 0 0 0.707 0.707 | 2 | 3fdc",
+                "wall,body | parts/wall | body | wall/body | 0.5 0 0.05 0 0 0.707 0.707 | 2 | 7cbd",
                 "floor | yard | floor | floor | 1 0 -0.95 0 0.707 0 0.707 | -1 | -",
-                "wall_mirrored,body | parts/wall~mirrored | body | wall_mirrored/body | -0.5 0 0.05 0 0.707 0 0.707 | 2 | 70b6"),
+                "wall_mirrored,body | parts/wall~mirrored | body | wall_mirrored/body | -0.5 0 0.05 0 0.707 0 0.707 | 2 | 198a"),
                 string.Join("\n", yard.Fixings.SelectMany(f => f.Ends.Select(e => Line(build, yard, f, e)))), "the ends");
             Check.Equal("hook", string.Join(",", yard.FixingsLeftOut.Keys), "what does not hold");
             Check.That(yard.FixingsLeftOut["hook"].Contains("0.4 m from the part \"floor\""), yard.FixingsLeftOut["hook"]);
