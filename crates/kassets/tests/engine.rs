@@ -693,6 +693,12 @@ fn the_builds_of_the_tests_with_pieces_are_those_that_kassets_makes() {
     is_the_one_of_the_tests("broken", &["project", "second/project"], "second/build");
 }
 
+/// The same of the ropes: the package for Unity reads them from a build that nobody writes by hand.
+#[test]
+fn the_build_of_the_tests_with_ropes_is_the_one_that_kassets_makes() {
+    is_the_one_of_the_tests("tied", &["project"], "build");
+}
+
 /// `projects` are put one over the other. All are in a folder that `make.sh` knows by that name.
 fn is_the_one_of_the_tests(name: &str, projects: &[&str], build: &str) {
     let made = Path::new(env!("CARGO_MANIFEST_DIR"));

@@ -51,7 +51,7 @@ return ka.model({
 | `{ pieces = 0.25 }` | Lumps of 0.25 m, whatever its name |
 | `{ pieces = 3 }`, larger than each shape | Its shapes, whole. A small one, as a bolt or a thin slat on a beam, stays on what it touches: make it a part. Two that go deep into each other are one piece |
 | `{ pieces = 0.04, into = "splinters" }` | Splinters 0.04 m wide. For a pole or a leg, half of its width |
-| Nothing | It stays whole. So does glass: the game breaks it where it is hit |
+| Nothing | It stays whole. So does glass: the game breaks it where it is hit. It is in a build only with `destruction = true` in `kassets.toml` |
 
 - **Splinters go along the longest side of each shape as it was made**: make it along X, Y or Z, then turn it.
 - `inside` is the material that a break shows.

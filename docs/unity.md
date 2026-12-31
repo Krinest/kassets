@@ -478,7 +478,7 @@ public sealed class Window : MonoBehaviour
 - **An object that is not there takes the matter of the closest one above that is.** A point, a volume and a file that is placed have
   none in the build: from what was hit, go up through its parents until one is in `matters`.
 - **A model that is placed says its own**, in the file that its own `HasPieces` names: what places it cannot say what it is made of.
-- **With `destruction = false` there is none**: the build has no matter then.
+- **Without [`destruction = true`](kassets-toml.md) there is none**, and nothing says it: the build has no matter then.
 - **A matter that goes is asked for**, as [pieces that go](#the-pieces-of-what-is-broken), when its part is still in the build. One that is another now
   is written, and nothing is asked.
 

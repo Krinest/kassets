@@ -16,7 +16,7 @@ while IFS= read -r path; do
     '') ;;
     crates/*) echo all; exit ;;
     # A test of the crates makes the builds of these projects again.
-    'adapters/unity/Tests/Editor/Data~/'@(made|broken)/*) echo all; exit ;;
+    'adapters/unity/Tests/Editor/Data~/'@(made|broken|tied)/*) echo all; exit ;;
     # The adapters for engines are built apart, without the crates.
     adapters/*) scope=adapters ;;
     # The tests run them.
