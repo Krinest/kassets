@@ -369,7 +369,6 @@ over.
 
 ## Not there yet
 
-- Two objects of one name under one holder: a clip moves the first that Unity finds, by its name. Not measured.
 - Two sides in `Standard`, which draws one only.
 - A material that has no `orm` picture any more leaves the one that was made for it in the generated folder.
 - An object that goes from a part to an occurrence is made again: the check stops when something refers to it.
@@ -426,7 +425,8 @@ From the trials of the first package, in Unity 6000.5 and 6000.7, with the built
 - **In Unity, by hand**: the EditMode tests of the package (`adapters/unity/Tests/Editor`), one for each scenario of
   #581, #582 and #584, and those of #583 and #606 that need the editor, on builds written by hand in `Tests/Editor/Data~` from a lamp, a yard,
   a place and a gate that opens, with its volumes, then the same gate with a leaf renamed. Their models are made by
-  `Data~/make.sh`. They ran in 6000.7.1f1, with the built-in pipeline and with URP 17.7; the player is built for the
-  system of the editor, Linux with Mono there, and the test is passed over without its build support. The start of an editor that
-  was killed during an export was not run, nor anything on Windows or macOS. No test covers a root that draws, but for the choice of its path: the
-  models of `Data~` have none yet.
+  `Data~/make.sh`. Two are on `Data~/made/build`, which Kassets makes whole from `Data~/made/project`: a test of Kassets makes
+  it again and compares, and `tools/adapters.sh` reads it. They ran in 6000.7.1f1, with the built-in pipeline and with URP 17.7; the player is built for the
+  system of the editor, Linux with Mono there, and the test is passed over without its build support. The
+  editor was killed by hand on Linux at four moments of a first export of 520 outputs, and at four of a second one: each
+  time it started again, every file was as before, to the byte. Nothing was run on Windows or macOS, nor with a power cut.

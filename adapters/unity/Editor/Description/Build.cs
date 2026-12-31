@@ -176,7 +176,8 @@ namespace Kassets
                 {
                     Id = id,
                     Parent = OptionalText(e, "parent", at),
-                    Name = Text(e, "name", at),
+                    // A clip finds an object by the name of its node in the FBX.
+                    Name = OptionalText(e, "fbx_name", at) ?? Text(e, "name", at),
                     Kind = Text(e, "kind", at),
                     Role = OptionalText(e, "role", at),
                     Position = Numbers(e, "position", 3, at),

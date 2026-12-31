@@ -1,0 +1,3 @@
+# SPDX-License-Identifier: MIT
+[engine.models]
+"yard.kasset" = "always"

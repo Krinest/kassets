@@ -14,6 +14,8 @@ while IFS= read -r path; do
   case "$path" in
     '') ;;
     crates/*) echo all; exit ;;
+    # A test of the crates makes the build of that project again.
+    'adapters/unity/Tests/Editor/Data~/made/'*) echo all; exit ;;
     # The adapters for engines are built apart, without the crates.
     adapters/*) scope=adapters ;;
     # The tests run them.

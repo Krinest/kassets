@@ -1,0 +1,8 @@
+# SPDX-License-Identifier: MIT
+version = 1
+name = "Red"
+model = "parts/crate.kasset"
+
+[[change]]
+on = "model"
+tint = "#ff0000"

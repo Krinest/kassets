@@ -378,6 +378,73 @@ namespace Kassets.Tests
             Played(clip, "leaf_west", 0.25f, 1);
         }
 
+        // The build that Kassets made of Data~/made/project, in the place of the one written by hand.
+        void Made()
+        {
+            Directory.Delete(build, true);
+            Copy(Path.Combine(Data, "made", "build"), build);
+        }
+
+        [Test]
+        public void a_clip_moves_the_second_of_two_parts_of_one_name()
+        {
+            Made();
+            Export.Run(folders);
+
+            var gate = (GameObject)PrefabUtility.InstantiatePrefab(Load(Variant("gate")));
+            try
+            {
+                foreach (var t in new[] { 0.25f, 1 })
+                {
+                    Clip("open").SampleAnimation(gate, t);
+                    Assert.That(Between(gate.transform.GetChild(0).localRotation, Quaternion.identity), Is.LessThan(1e-3f), "the first leaf stays, at " + t);
+                    Assert.That(Between(gate.transform.GetChild(1).localRotation, Quaternion.Euler(0, -90 * t, 0)), Is.LessThan(1e-3f), "the second leaf opens, at " + t);
+                }
+            }
+            finally
+            {
+                Object.DestroyImmediate(gate);
+            }
+        }
+
+        [Test]
+        public void a_build_that_kassets_made_is_exported()
+        {
+            Made();
+            Export.Run(folders);
+
+            // An assembly that draws a floor of its own, whose name has a space and an accent, and places the variants.
+            var yard = Load(Base("yard"));
+            Assert.That(yard.transform.Cast<Transform>().Select(t => t.name), Is.EqualTo(new[] { "café floor", "lamp_west", "lamp_east", "gate", "crate_red" }));
+            var floor = yard.transform.Find("café floor");
+            Assert.That(floor.GetComponent<MeshFilter>().sharedMesh, Is.Not.Null, "the mesh of the floor");
+            var stone = AssetDatabase.LoadAssetAtPath<Material>(Root + "/Kassets/Materials/stone.mat");
+            Assert.That(floor.GetComponent<MeshRenderer>().sharedMaterial, Is.EqualTo(stone));
+            Assert.That(stone.mainTexture, Is.Not.Null, "its picture");
+            var placed = new Dictionary<string, string> { ["lamp_west"] = "lamp", ["lamp_east"] = "lamp, mirrored", ["gate"] = "gate", ["crate_red"] = "crate, red" };
+            foreach (var pair in placed)
+                Assert.That(PrefabUtility.GetCorrespondingObjectFromSource(yard.transform.Find(pair.Key).gameObject), Is.EqualTo(Load(Variant(pair.Value))), pair.Key);
+
+            // A point, and the mirror: X goes the other way in Unity.
+            Assert.That(Load(Base("lamp")).transform.Find("light").localPosition, Is.EqualTo(new Vector3(-0.3f, 3, 0)));
+            Assert.That(Load(Base("lamp, mirrored")).transform.Find("light").localPosition, Is.EqualTo(new Vector3(0.3f, 3, 0)));
+
+            // A variant, of a model of one part: its root draws.
+            var crate = Load(Base("crate, red"));
+            Assert.That(crate.GetComponent<MeshFilter>().sharedMesh, Is.Not.Null, "the mesh of the crate");
+            Assert.That(crate.GetComponent<MeshRenderer>().sharedMaterial, Is.EqualTo(AssetDatabase.LoadAssetAtPath<Material>(Root + "/Kassets/Materials/oak, red.mat")));
+
+            // A volume that is a box, and one that is not.
+            var gate = Load(Base("gate"));
+            Assert.That(gate.transform.Find("stop").GetComponent<BoxCollider>().size, Is.EqualTo(new Vector3(0.2f, 0.4f, 0.6f)));
+            Assert.That(gate.transform.Find("sweep").GetComponent<MeshCollider>().sharedMesh, Is.Not.Null, "the mesh of the sweep");
+
+            // A material with an orm picture.
+            var brass = AssetDatabase.LoadAssetAtPath<Material>(Root + "/Kassets/Materials/brass.mat");
+            Assert.That(brass.GetTexture("_MetallicGlossMap"), Is.EqualTo(AssetDatabase.LoadAssetAtPath<Texture>(Metal("brass"))));
+            HasPixels("brass", 1, 1);
+        }
+
         [Test]
         public void a_volume_for_collisions_has_a_collider_that_follows_its_shape()
         {

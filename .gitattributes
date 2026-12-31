@@ -1,3 +1,6 @@
 # A model is Luau under another name: GitHub colours it so.
 *.kasset linguist-language=Luau
 *.kasset text eol=lf
+
+# A test compares them byte for byte with what Kassets writes.
+adapters/unity/Tests/Editor/Data~/made/build/** -text
