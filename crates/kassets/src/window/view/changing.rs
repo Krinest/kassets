@@ -172,6 +172,7 @@ impl ModelView {
     /// The pointer is in the view again: what is chosen has its outline back.
     pub(super) fn look_again(&mut self, cx: &mut Context<Self>) {
         let was_pointed = self.changing.pointed.take().is_some();
+        let was_pointed = self.fixings.look_away() || was_pointed;
         if self.changing.is_judged || was_pointed {
             self.changing.is_judged = false;
             cx.notify();

@@ -682,7 +682,13 @@ fn fixings_of(
     }
     let (with_zones, _) = zones::on(model, changes);
     let looks = Places::of(&with_zones).looks(changes);
-    fixings::facts(model, made_of, &looks)
+    fixings::facts(model, made_of, &looks, || true)
+}
+
+/// That the pieces that carry so many fixings take too long to look for.
+pub(crate) fn no_carriers(count: usize) -> String {
+    let why = fixings::too_long(count);
+    format!("the pieces that carry the fixings are not looked for: {why}")
 }
 
 /// Breaks the parts of a script, and says of each what it gives. The script is run again with the shapes of
@@ -802,8 +808,7 @@ fn count_pieces(
         for end in fixings.iter_mut().flat_map(|fixing| &mut fixing.ends) {
             (end.piece, end.beside) = (None, None);
         }
-        let why = fixings::too_long(fixings.len());
-        let what = format!("the pieces that carry the fixings are not looked for: {why}");
+        let what = no_carriers(fixings.len());
         findings.push(Finding::new(FindingKind::NotRead, "", what));
     }
     Ok(stopped)

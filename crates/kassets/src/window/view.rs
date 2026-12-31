@@ -1015,18 +1015,18 @@ impl ModelView {
             return cx.stop_propagation();
         }
         let is_escape = event.keystroke.key == "escape" && !event.keystroke.modifiers.modified();
-        if is_escape
-            && !self.is_typed(window, cx)
-            && (self.let_go_of_piece(cx) || self.let_go_of_fixing(cx))
-        {
-            return cx.stop_propagation();
-        }
         if is_escape && self.giving.is_taking() && !self.is_typed(window, cx) {
             self.take_nothing(cx);
             return cx.stop_propagation();
         }
         if is_escape && self.moved_by().is_some() && !self.is_typed(window, cx) {
             self.stop_motion(cx);
+            return cx.stop_propagation();
+        }
+        if is_escape
+            && !self.is_typed(window, cx)
+            && (self.let_go_of_piece(cx) || self.let_go_of_fixing(cx))
+        {
             return cx.stop_propagation();
         }
         if self.shown.is_none() {

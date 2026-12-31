@@ -242,6 +242,22 @@ struct Laying {
     seen: Seen,
 }
 
+/// The same for the pieces that carry a fixing, with their lines.
+struct LaidCarriers {
+    pieces: Vec<Arc<Drawing>>,
+    apart: f32,
+    growth: Growth,
+    seen: Seen,
+    lines: Rc<Laid>,
+}
+
+impl LaidCarriers {
+    fn is_of(&self, pieces: &[Arc<Drawing>]) -> bool {
+        let mut both = self.pieces.iter().zip(pieces);
+        self.pieces.len() == pieces.len() && both.all(|(one, other)| Arc::ptr_eq(one, other))
+    }
+}
+
 /// See [`PieceLines`].
 type Laid = [Vec<[Vec2; 2]>; 3];
 
@@ -365,12 +381,16 @@ pub struct Breaking {
     piece_shown: [f32; 2],
     /// The lines that were laid last: they are the same as long as nothing moves.
     laid: Option<(Laying, Rc<Laid>)>,
+    laid_carriers: Option<LaidCarriers>,
     /// The part and the piece of the last click, or of the last choice by the keys.
     clicked: Option<(usize, u32)>,
     /// How many parts were looked at for the lines, those at rest and those that are heard of, and how many
     /// times the lines of a piece were laid.
     #[cfg(test)]
     pub counts: [usize; 3],
+    /// How many times those of the pieces that carry a fixing were.
+    #[cfg(test)]
+    times_carriers: usize,
 }
 
 impl Default for Breaking {
@@ -396,9 +416,12 @@ impl Default for Breaking {
             has_piece: false,
             piece_shown: [0.0; 2],
             laid: None,
+            laid_carriers: None,
             clicked: None,
             #[cfg(test)]
             counts: [0; 3],
+            #[cfg(test)]
+            times_carriers: 0,
         }
     }
 }
@@ -632,7 +655,7 @@ impl ModelView {
 
     /// The same for the pieces that carry the fixing that is lit.
     pub(super) fn lay_carriers(
-        &self,
+        &mut self,
         bounds: Bounds<Pixels>,
         window: &Window,
     ) -> Option<PieceLines> {
@@ -642,11 +665,34 @@ impl ModelView {
             return None;
         }
         let (seen, mask) = self.seen_over(bounds, window);
-        let at = (self.breaking.asked(self.now).apart, self.growth(self.now));
-        let lines = carriers.iter();
-        let lines = lines.flat_map(|piece| piece.laid(&piece.lines, at, &seen));
+        let (apart, growth) = (self.breaking.asked(self.now).apart, self.growth(self.now));
+        let known = self.breaking.laid_carriers.as_ref().filter(|known| {
+            let is_there = known.apart == apart && known.growth == growth && known.seen == seen;
+            is_there && known.is_of(carriers)
+        });
+        let lines = match known.map(|known| known.lines.clone()) {
+            Some(lines) => lines,
+            None => {
+                let lines = carriers.iter();
+                let lines =
+                    lines.flat_map(|piece| piece.laid(&piece.lines, (apart, growth), &seen));
+                let lines: Rc<Laid> = Rc::new([lines.collect(), Vec::new(), Vec::new()]);
+                self.breaking.laid_carriers = Some(LaidCarriers {
+                    pieces: carriers.to_vec(),
+                    apart,
+                    growth,
+                    seen,
+                    lines: lines.clone(),
+                });
+                #[cfg(test)]
+                {
+                    self.breaking.times_carriers += 1;
+                }
+                lines
+            }
+        };
         Some(PieceLines {
-            lines: Rc::new([lines.collect(), Vec::new(), Vec::new()]),
+            lines,
             shown: [shown, 0.0, 0.0],
             mask,
         })
@@ -1596,6 +1642,15 @@ impl ModelView {
     pub fn piece_lines_drawn(&mut self, window: &Window) -> [usize; 3] {
         let laid = self.lay_piece(self.picture(), window);
         laid.map_or([0; 3], |laid| laid.lines.each_ref().map(Vec::len))
+    }
+
+    /// How many lines are over the picture of the pieces that carry the fixing that is lit, and how many times they
+    /// were laid.
+    #[cfg(test)]
+    pub fn carrier_lines_drawn(&mut self, window: &Window) -> (usize, usize) {
+        let laid = self.lay_carriers(self.picture(), window);
+        let count = laid.map_or(0, |laid| laid.lines[0].len());
+        (count, self.breaking.times_carriers)
     }
 
     /// See [`Breaking::counts`].

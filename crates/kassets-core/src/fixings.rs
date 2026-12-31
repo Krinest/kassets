@@ -694,8 +694,13 @@ pub struct EndFacts {
 }
 
 /// The fixings of a model that `looks` dresses, without their pieces, in the order of [`MadeOf::fixings`]. An error is
-/// why they are not looked at, for [`not_looked_at`].
-pub fn facts(model: &Model, made_of: &MadeOf, looks: &Looks) -> Result<Vec<FixingFacts>, String> {
+/// why they are not looked at, for [`not_looked_at`]. Once `go_on` says no, there is one too, for nobody.
+pub fn facts(
+    model: &Model,
+    made_of: &MadeOf,
+    looks: &Looks,
+    go_on: impl Fn() -> bool + 'static,
+) -> Result<Vec<FixingFacts>, String> {
     let all = &made_of.fixings;
     if all.is_empty() {
         return Ok(Vec::new());
@@ -703,6 +708,7 @@ pub fn facts(model: &Model, made_of: &MadeOf, looks: &Looks) -> Result<Vec<Fixin
     let of = (model, made_of);
     let identities = identities_of(model, made_of);
     let mut judge = Judge::new(of, Some(looks), &identities, all.iter());
+    judge.work = judge.work.asking(go_on);
     let left = &mut { MOST_NAMES };
     let mut facts = Vec::with_capacity(all.len());
     for fixing in all {
@@ -957,7 +963,7 @@ mod tests {
 
     fn facts_of((model, made_of): &(Model, MadeOf)) -> Result<Vec<FixingFacts>, String> {
         let looks = Places::of(model).looks(&Changes::default());
-        facts(model, made_of, &looks)
+        facts(model, made_of, &looks, || true)
     }
 
     #[test]
@@ -993,6 +999,16 @@ mod tests {
         assert!(Near::new(cube(0, 0.0), false, &mut Work::of_most(11)).is_err());
         let whole = whole(cube(0, 0.0));
         assert!(whole.far(at(0.5), &mut Work::of_most(3)).is_err());
+    }
+
+    #[test]
+    fn looks_that_nobody_waits_for_are_given_up() {
+        let near = whole(cube(0, 0.0));
+        let is_ended = |goes_on: bool| {
+            let work = &mut Work::endless().asking(move || goes_on);
+            (0..10_000).all(|_| near.far(at(0.5), work).is_ok())
+        };
+        assert!(is_ended(true) && !is_ended(false));
     }
 
     #[test]

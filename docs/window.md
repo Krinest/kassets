@@ -611,7 +611,8 @@ They are drawn in place of the model: with its cracks, then away from each other
   triangles together, are counted and not outlined. A click on the same piece again goes to what holds the part, as it
   does on a whole model.
 - **A piece is a place, and no identity**: it is let go of with the look, with its part, and once the pieces are made
-  again. Escape lets go of it before anything else, then does what it does without one.
+  again. Escape first gives up [what waits for a click](#a-part-that-is-gone) and stops a movement, then lets go of the
+  piece, then of [a fixing](#what-holds-two-parts-together), then does what it does without them.
 - **Nothing is broken before somebody asks to see it.** Which parts there are to break, and why some cannot be, is known
   without it. The script then runs once more, away from the window, and the section says how far the breaking is. It
   stops once nobody waits for it, inside a shape too: when they are let go of, a hand takes a setting, or another model
@@ -643,19 +644,26 @@ those that it is in, and for a point its own.
 | Let go of it | Choose something else | Escape |
 
 - **One that holds nothing comes first, with why**, in the words of [`ka validate`](fixings.md#what-is-checked): it is too
-  far from a part. So does one that is left out as a variant, or a trial, hides its part.
+  far from a part. So does one that is left out as a variant, or a trial, hides its part: the title counts it apart. So
+  does one that [a hair ties to a piece](fixings.md#which-piece-carries-it) and not to its neighbour, once the pieces are
+  seen.
 - **The line under the pointer lights both its parts**, with the outline of what is pointed at. The one that is chosen
   stays lit, and no part is chosen by it.
 - **As long as the section is open, each of them has a mark at its point**: a square frame, with its name. It needs no
-  [`Points`](#points-and-pivots); with them, the dot of the point is in its frame. That of the line that is lit is
-  filled. With more than 12, only the name of the one under the pointer and of the one that is lit are read. A mark
-  goes as that of a point does: with a part that is hidden, and while the pieces are apart.
+  [`Points`](#points-and-pivots); with them, the dot of the point is in its frame. That of the line that is lit has the
+  colour of what is chosen, and is over the others. With more than 12, only the name of the one under the pointer and of
+  the one that is lit are read. A mark goes as that of a point does: with a part that is hidden, and while the pieces are
+  apart.
 - **Once [the parts are broken](#what-a-model-breaks-into), the piece that carries each end is lit** in the place of its
   part, and the line has its number, as `ka inspect --pieces` says it. Until the pieces are made, it has the parts alone.
-- **With `destruction = false`, they are listed all the same**, and one line says that a build leaves them out. Where
-  `kassets.toml` says nothing of it, the lines to write are there, as for the pieces.
-- **With more than 12, the section comes folded.** How far each is from its parts is measured away from the window, and
-  only while the section is open, once a hand rests. A model without any has no section.
+- **With `destruction = false`, they are listed all the same**, with those that hold nothing, of which `ka validate` then
+  says nothing, and one line says that a build leaves them out. Where `kassets.toml` says nothing of it, the lines to
+  write are there, as for the pieces.
+- **With more than 12, the section comes folded.** It is decided once for a model: nothing folds under a hand that gives
+  it more of them. A model without any has no section.
+- **Their names and their ends are there at once.** How far each is from its parts, and the pieces, are looked for away
+  from the window, only while the section is open and once a hand rests: a ring in the title says it. When they take [too
+  long to look at](hostile-files.md#what-bounds-a-reading), one sentence over the lines says so, as `ka validate` does.
 - It is looked at: nothing here writes. The script says what holds.
 
 ### The script beside its model

@@ -469,6 +469,9 @@ pub(crate) fn measure(model: &Model, facts: &Facts) -> Apart {
     }
 }
 
+/// The looks between two times that somebody is asked whether the work goes on.
+const ASKED_EVERY: usize = 4096;
+
 /// The work is over: the model is not looked at.
 #[derive(Debug)]
 pub struct Cut;
@@ -477,6 +480,8 @@ pub struct Cut;
 pub struct Work {
     looks: usize,
     end: usize,
+    /// Asked now and then: the work is over once it says no.
+    go_on: Option<Box<dyn Fn() -> bool>>,
 }
 
 impl Work {
@@ -486,7 +491,19 @@ impl Work {
     }
 
     pub(crate) fn of_most(end: usize) -> Self {
-        Self { looks: 0, end }
+        Self {
+            looks: 0,
+            end,
+            go_on: None,
+        }
+    }
+
+    /// The same, for somebody who may not wait for it to the end.
+    pub fn asking(self, go_on: impl Fn() -> bool + 'static) -> Self {
+        Self {
+            go_on: Some(Box::new(go_on)),
+            ..self
+        }
     }
 
     /// For what is looked at whatever it takes.
@@ -496,7 +513,9 @@ impl Work {
 
     pub(crate) fn look(&mut self) -> Result<(), Cut> {
         self.looks += 1;
-        if self.looks > self.end {
+        let is_asked = self.looks.is_multiple_of(ASKED_EVERY);
+        let is_left = is_asked && self.go_on.as_ref().is_some_and(|go_on| !go_on());
+        if self.looks > self.end || is_left {
             return Err(Cut);
         }
         Ok(())

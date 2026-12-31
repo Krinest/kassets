@@ -3,7 +3,7 @@
 //! top while that is scrolled through. A click on a title goes there, or folds what is under it.
 
 use std::cell::RefCell;
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::rc::Rc;
 
 use gpui_design_system::motion::{HOVER, Motion, PANEL};
@@ -116,8 +116,8 @@ pub struct Sections {
     laid: Rc<RefCell<Laid>>,
     /// Folded or unfolded by hand, for the whole model or for a part, as long as the model is there.
     by_hand: HashMap<(Section, bool), bool>,
-    /// Those that hold too much to come unfolded, in the same way.
-    long: HashSet<(Section, bool)>,
+    /// Whether each holds too much to come unfolded, in the same way, with the path of the part that it was said of.
+    long: HashMap<(Section, bool), (String, bool)>,
     /// Those of the titles that are not those of the settings.
     titles: HashMap<Section, FocusHandle>,
     /// The scroll on its way to a title.
@@ -132,7 +132,7 @@ impl Sections {
             scroll: ScrollHandle::new(),
             laid: Rc::default(),
             by_hand: HashMap::new(),
-            long: HashSet::new(),
+            long: HashMap::new(),
             titles: HashMap::new(),
             glide: None,
             of: None,
@@ -142,6 +142,7 @@ impl Sections {
     /// Another model is there: nothing was folded by hand in it.
     pub fn let_go(&mut self) {
         self.by_hand.clear();
+        self.long.clear();
         self.glide = None;
         self.of = None;
     }
@@ -156,16 +157,18 @@ impl Sections {
 
     pub fn is_open(&self, section: Section, is_whole: bool) -> bool {
         let by_hand = self.by_hand.get(&(section, is_whole)).copied();
-        let is_long = self.long.contains(&(section, is_whole));
+        let long = self.long.get(&(section, is_whole));
+        let is_long = long.is_some_and(|(_, is_long)| *is_long);
         by_hand.unwrap_or(!is_long && section.is_open_at_first(is_whole))
     }
 
-    /// Says whether a section holds too much to come unfolded.
-    pub fn holds_many(&mut self, section: Section, is_whole: bool, is_long: bool) {
-        match is_long {
-            true => self.long.insert((section, is_whole)),
-            false => self.long.remove(&(section, is_whole)),
-        };
+    /// Says whether a section holds too much to come unfolded. Only the first time for a part, by its path, or for
+    /// the whole model: a setting under a hand may give more, and nothing folds then.
+    pub fn holds_many(&mut self, of: (Section, bool), path: &str, is_long: bool) {
+        let said = self.long.get(&of);
+        if said.is_none_or(|(known, _)| known != path) {
+            self.long.insert(of, (path.to_owned(), is_long));
+        }
     }
 
     /// Unfolds a section, as a hand would.

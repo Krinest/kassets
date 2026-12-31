@@ -2931,7 +2931,11 @@ def fixings(binary, folder, home, environment, mouse, theme=""):
         mouse.move(WIDTH - 1, HEIGHT - 1)
         near = seen("the camera near the hinge", "fixings-near", rest, 0.05)
         window.key("b", "shift")
-        seen("the pieces that carry the hinge", "fixings-broken", near, 0.001)
+        seen("the cracks of the gate", "fixings-cracks", near, 0.001)
+        # The same model in its pieces, with the line that is chosen, then without. The mark alone changes less.
+        carried = window.shot(f"fixings-broken{theme}")
+        window.key("Escape")
+        seen("the pieces that carry the hinge, let go of", "fixings-let-go", carried, 0.002)
         if {path.name: path.read_bytes() for path in opened.iterdir()} != before:
             fail("something is written for what is looked at")
     # What is in the panel is for the eye to judge.

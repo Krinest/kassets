@@ -1,8 +1,10 @@
 //! What holds two parts together, in the window: `Fixings` in the panel, its marks, and what it lights. The
 //! script runs for real.
 
-use kassets_core::fixings::Near;
-use kassets_render::Told;
+use gpui_kit::{ScrollDelta, ScrollEvent};
+use kassets_core::fixings::{Near, work_on};
+use kassets_core::watch::Changes;
+use kassets_render::{Noting, Told};
 
 use super::scripts::trusted;
 use super::*;
@@ -35,21 +37,35 @@ const TOP: usize = 3;
 const FOOT: usize = 5;
 const LAMP: usize = 6;
 
+/// The lines of the list.
+const TOP_LINE: &str = "fixing-gate/hinge_top";
+const FOOT_LINE: &str = "fixing-gate/foot";
+
 /// A model in its tab, in a window that has room for all of its panel. `modules` is what the project says.
 fn gate(text: &str, modules: &str, cx: &mut TestAppContext) -> Bench {
-    let (mut bench, _) = trusted(&[("gate.kasset", text), ("kassets.toml", modules)], cx);
+    gate_in(text, modules, cx).0
+}
+
+/// The same, with the folder that it is in.
+fn gate_in(text: &str, modules: &str, cx: &mut TestAppContext) -> (Bench, PathBuf) {
+    let (mut bench, folder) = trusted(&[("gate.kasset", text), ("kassets.toml", modules)], cx);
     bench.wait("the model", |bench| bench.draws() > 0);
     bench.settle();
     bench.press("enter");
     bench.resize(1500.0, 1200.0);
-    bench
+    (bench, folder)
 }
 
 /// One hinge more than a section comes open with.
 fn with_hinges() -> String {
+    with_more(11)
+}
+
+/// So many hinges more, one over the other.
+fn with_more(count: u32) -> String {
     let hinge = "hinge:move(0.0625, 1.1, 0):named('hinge_top'),";
-    let more = (0..11).map(|at| {
-        let height = 0.35 + 0.05 * f64::from(at);
+    let more = (0..count).map(|at| {
+        let height = 0.35 + 0.7 * f64::from(at) / f64::from(count);
         format!("hinge:move(0.0625, {height}, 0):named('hinge_{at}'),\n")
     });
     GATE.replace(hinge, &format!("{hinge}\n{}", more.collect::<String>()))
@@ -67,13 +83,65 @@ impl Bench {
         points.into_iter().filter(|point| point.is_held).collect()
     }
 
+    /// Nothing more is found until what this gives is dropped.
+    fn holds_fixings(&mut self) -> async_channel::Sender<()> {
+        let (held, gate) = async_channel::unbounded();
+        self.gates(Some(gate));
+        held
+    }
+
+    fn gates(&mut self, gate: Option<async_channel::Receiver<()>>) {
+        self.library.update(&mut self.cx, |library, cx| {
+            library.view.update(cx, |view, _| view.hold_fixings(gate));
+        });
+    }
+
+    /// What the line at this place of the list says.
+    fn fixing_said(&mut self, at: usize) -> String {
+        let listed = self.of_fixings(ModelView::fixings_listed);
+        let path = listed.get(at).cloned().unwrap_or_default();
+        self.label(&format!("fixing-{path}"))
+    }
+
+    /// The script is saved with another text, which gives the model that is there from now on.
+    fn reads_again(&mut self, folder: &Path, text: &str) {
+        let before = self.reading();
+        self.save(&folder.join("gate.kasset"), text);
+        self.wait_for_another(before);
+    }
+
+    /// The pieces are made, and in the picture.
+    fn sees_pieces(&mut self) {
+        self.wait("its pieces", |bench| {
+            bench.of_fixings(|view| view.pieces_drawn().is_some())
+        });
+        self.settle();
+    }
+
+    /// The lines of the pieces that carry what is lit, and how many times they were laid.
+    fn fixings_drawn(&mut self) -> (usize, usize) {
+        let library = self.library.clone();
+        self.cx.update(|window, cx| {
+            let view = library.read(cx).view.clone();
+            view.update(cx, |view, _| view.carrier_lines_drawn(window))
+        })
+    }
+
+    fn clicks_mark(&mut self, row: usize) {
+        let marks = self.fixings_marked();
+        let mark = marks.iter().find(|it| it.row == row).expect("its mark");
+        self.cx.simulate_click(mark.at, Modifiers::none());
+        self.settle();
+    }
+
     /// The parts that are lit, and how many pieces are.
     fn fixing_lit(&self) -> (Vec<usize>, usize) {
         self.of_fixings(ModelView::fixing_lit)
     }
 
     /// The pointer goes there, and nothing is pressed.
-    fn goes_over(&mut self, id: &'static str) {
+    fn goes_over(&mut self, id: &str) {
+        let id = SharedString::from(id.to_owned());
         let bounds = |window: &mut Window, _: &mut App| window.find(id).bounds();
         let at = self.cx.update(bounds).center();
         self.cx.simulate_mouse_move(at, None, Modifiers::none());
@@ -90,16 +158,16 @@ impl Bench {
 fn the_fixings_of_a_model_are_listed(cx: &mut TestAppContext) {
     let mut bench = gate(GATE, ON, cx);
     assert_eq!(bench.label("fixings"), "Fixings, 3");
-    assert_eq!(bench.label("fixing-0"), "hinge_top, hinge, post, leaf");
-    assert_eq!(bench.label("fixing-1"), "hinge_low, hinge, post, leaf");
-    assert_eq!(bench.label("fixing-2"), "foot, footing, post, outside");
-    assert!(!bench.sees("fixing-3") && !bench.sees("fixings-off"));
+    assert_eq!(bench.fixing_said(0), "hinge_top, hinge, post, leaf");
+    assert_eq!(bench.fixing_said(1), "hinge_low, hinge, post, leaf");
+    assert_eq!(bench.fixing_said(2), "foot, footing, post, outside");
+    assert!(!bench.sees("fixings-off"));
     // Of a part, those that it is in. Of a point, its own.
     bench.click_row(LEAF);
     assert_eq!(bench.label("fixings"), "Fixings, 2");
     bench.click_row(FOOT);
-    assert_eq!(bench.label("fixing-0"), "foot, footing, post, outside");
-    assert!(!bench.sees("fixing-1"));
+    assert_eq!(bench.fixing_said(0), "foot, footing, post, outside");
+    assert!(!bench.sees(TOP_LINE));
     bench.click_row(LAMP);
     assert!(!bench.sees("section-fixings"));
 }
@@ -112,17 +180,17 @@ fn a_fixing_that_holds_nothing_is_said_first(cx: &mut TestAppContext) {
     let why = "The fixing \"hinge_low\" is 0.04 m from the part \"post\": 0.01 m at most. Move the point, \
                or name the part that it is on.";
     let said = format!("hinge_low, hinge, post, leaf, {why}");
-    assert_eq!(bench.label("fixing-0"), said);
-    assert_eq!(bench.label("fixing-1"), "hinge_top, hinge, post, leaf");
+    assert_eq!(bench.fixing_said(0), said);
+    assert_eq!(bench.fixing_said(1), "hinge_top, hinge, post, leaf");
 
     // A part that is hidden takes its fixings away, and says it.
     bench.click_row(LEAF);
     bench.press("h");
     bench.press("escape");
-    assert_eq!(bench.label("fixings"), "Fixings, 3, 2 hold nothing");
+    assert_eq!(bench.label("fixings"), "Fixings, 3, 2 left out");
     let why = "The fixing \"hinge_top\" is left out: a variant hides the part \"leaf\".";
     let said = format!("hinge_top, hinge, post, leaf, {why}");
-    assert_eq!(bench.label("fixing-0"), said);
+    assert_eq!(bench.fixing_said(0), said);
 }
 
 #[gpui_kit::test]
@@ -130,16 +198,16 @@ fn a_line_lights_both_its_parts_and_is_gone_to(cx: &mut TestAppContext) {
     let mut bench = gate(GATE, ON, cx);
     bench.goes_away();
     assert!(bench.fixing_lit().0.is_empty());
-    bench.goes_over("fixing-0");
+    bench.goes_over(TOP_LINE);
     assert_eq!(bench.fixing_lit(), (vec![POST, LEAF], 0));
-    bench.goes_over("fixing-2");
+    bench.goes_over(FOOT_LINE);
     assert_eq!(bench.fixing_lit(), (vec![POST], 0));
     bench.goes_away();
     assert!(bench.fixing_lit().0.is_empty());
 
     // A click goes near what it holds, and chooses no part.
     let before = bench.looks().0;
-    bench.click("fixing-0");
+    bench.click(TOP_LINE);
     assert!(bench.looks().0.distance < before.distance);
     bench.goes_away();
     assert_eq!(bench.fixing_lit(), (vec![POST, LEAF], 0));
@@ -193,7 +261,7 @@ fn a_mark_chooses_the_line_of_its_fixing(cx: &mut TestAppContext) {
 fn the_pieces_that_carry_a_fixing_are_lit_with_it(cx: &mut TestAppContext) {
     let mut bench = gate(GATE, ON, cx);
     // Before they are made, the parts are said alone.
-    assert_eq!(bench.label("fixing-0"), "hinge_top, hinge, post, leaf");
+    assert_eq!(bench.fixing_said(0), "hinge_top, hinge, post, leaf");
     bench.press("shift-b");
     bench.wait("its pieces", |bench| {
         bench.of_fixings(|view| view.pieces_drawn().is_some())
@@ -208,7 +276,7 @@ fn the_pieces_that_carry_a_fixing_are_lit_with_it(cx: &mut TestAppContext) {
         read.expect("it was read").script.made_of.clone()
     });
     // As the pieces of `ka inspect` are found.
-    let pieces: Vec<u32> = made_of.fixings[0]
+    let pieces: Vec<(u32, usize)> = made_of.fixings[0]
         .ends
         .all()
         .iter()
@@ -216,58 +284,86 @@ fn the_pieces_that_carry_a_fixing_are_lit_with_it(cx: &mut TestAppContext) {
             let at = *told.parts[end.part].as_ref().unwrap().as_ref().unwrap();
             let own = told.breaks[at].as_ref().unwrap().as_ref().unwrap();
             let near = Near::of_broken(&own.broken).unwrap();
-            near.carrier(end).expect("a piece").piece
+            let mut work = work_on([&near].into_iter());
+            let carrier = near.carrier(end, &mut work).expect("it is short");
+            let piece = carrier.expect("a piece").piece;
+            let outline = own.broken.pieces[piece as usize].outline(own.inside);
+            (piece, outline.len())
         })
         .collect();
     let said = format!(
         "hinge_top, hinge, post, piece {}, leaf, piece {}",
-        pieces[0], pieces[1]
+        pieces[0].0, pieces[1].0
     );
-    assert_eq!(bench.label("fixing-0"), said);
+    assert_eq!(bench.fixing_said(0), said);
     // The pieces, in the place of their parts.
-    bench.goes_over("fixing-0");
+    bench.goes_over(TOP_LINE);
     assert_eq!(bench.fixing_lit(), (Vec::new(), 2));
-    bench.goes_over("fixing-2");
+    // All of their lines, laid once while nothing moves.
+    let (lines, times) = bench.fixings_drawn();
+    assert_eq!(lines, pieces[0].1 + pieces[1].1);
+    bench.settle();
+    assert_eq!(bench.fixings_drawn(), (lines, times));
+    // A click goes near them: they are elsewhere in the picture.
+    bench.click(TOP_LINE);
+    assert!(bench.fixings_drawn().1 > times);
+    bench.press("escape");
+    bench.goes_over(FOOT_LINE);
     assert_eq!(bench.fixing_lit(), (Vec::new(), 1));
 
     // Let go of, the parts again.
     bench.press("shift-b");
-    assert_eq!(bench.label("fixing-0"), "hinge_top, hinge, post, leaf");
-    bench.goes_over("fixing-0");
+    assert_eq!(bench.fixing_said(0), "hinge_top, hinge, post, leaf");
+    bench.goes_over(TOP_LINE);
     assert_eq!(bench.fixing_lit(), (vec![POST, LEAF], 0));
 }
 
 #[gpui_kit::test]
 fn without_destruction_what_a_build_leaves_out_is_said(cx: &mut TestAppContext) {
-    let mut bench = gate(GATE, OFF, cx);
+    let (mut bench, folder) = gate_in(GATE, OFF, cx);
     let off =
         "3 fixings, \"hinge_top\" first, are left out, as kassets.toml says destruction = false.";
     assert_eq!(bench.label("fixings-off"), off);
-    assert_eq!(bench.label("fixing-0"), "hinge_top, hinge, post, leaf");
+    assert_eq!(bench.fixing_said(0), "hinge_top, hinge, post, leaf");
     assert!(!bench.sees("section-pieces"));
     bench.click_row(FOOT);
     let off = "The anchor \"foot\" is left out, as kassets.toml says destruction = false.";
     assert_eq!(bench.label("fixings-off"), off);
 
+    // Turned on, it is said no more.
+    fs::write(folder.join("kassets.toml"), ON).unwrap();
+    bench.changed(&Changes {
+        rules: true,
+        ..Changes::default()
+    });
+    bench.wait("the module", |bench| {
+        bench.of_fixings(|view| {
+            let read = view.shown().and_then(|shown| shown.read.as_ref());
+            read.is_some_and(|read| read.modules().as_ref().unwrap().destruction == Some(true))
+        })
+    });
+    bench.settle();
+    assert!(!bench.sees("fixings-off") && bench.sees(FOOT_LINE));
+
     // Where the project says nothing, the lines to write are there once.
     let whole = GATE.replace(", { matter = timber }", "");
     let mut bench = gate(&whole, "", cx);
     assert!(!bench.sees("section-pieces"));
-    assert!(bench.sees("pieces-unsaid") && bench.sees("fixing-0"));
+    assert!(bench.sees("pieces-unsaid") && bench.sees(TOP_LINE));
 }
 
 #[gpui_kit::test]
 fn nothing_is_sought_before_the_section_is_open(cx: &mut TestAppContext) {
     let mut bench = gate(&with_hinges(), ON, cx);
     assert_eq!(bench.label("fixings"), "Fixings, 14");
-    assert!(!bench.sees("fixing-0") && bench.fixings_marked().is_empty());
+    assert!(!bench.sees(TOP_LINE) && bench.fixings_marked().is_empty());
     assert!(!bench.of_fixings(ModelView::has_sought_fixings));
     bench.click("fixings");
     assert!(bench.of_fixings(ModelView::has_sought_fixings));
-    assert!(bench.sees("fixing-0"));
+    assert!(bench.sees(TOP_LINE));
     // More than there is room for names, but for the one that is lit.
     assert_eq!(bench.fixings_marked().len(), 14);
-    bench.goes_over("fixing-0");
+    bench.goes_over(TOP_LINE);
     let marks = bench.fixings_marked().into_iter();
     let names: Vec<String> = marks.filter_map(|mark| mark.name).collect();
     assert_eq!(names, ["hinge_top"]);
@@ -284,8 +380,341 @@ fn nothing_is_sought_before_the_section_is_open(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 fn the_line_of_a_fixing_in_the_script_is_gone_to(cx: &mut TestAppContext) {
     let mut bench = gate(GATE, ON, cx);
-    bench.click("fixing-2-line");
+    bench.click("fixing-gate/foot~line");
     bench.settle();
     let line = GATE.lines().position(|line| line.contains(":anchors"));
     assert_eq!(Some(bench.place().0), line.map(|line| line + 1));
+}
+
+/// The gate with a sill that comes before its other parts: each has one place more.
+fn with_sill() -> String {
+    let sill =
+        "ka.part('sill', { ka.box(1, 0.1, 0.2):move(0.5, -0.05, 0) }),\npost:move(0, 0.7, 0),";
+    GATE.replace("post:move(0, 0.7, 0),", sill)
+}
+
+#[gpui_kit::test]
+fn a_line_that_is_chosen_lights_the_parts_of_the_model_that_is_there(cx: &mut TestAppContext) {
+    let (mut bench, folder) = gate_in(GATE, ON, cx);
+    bench.click(TOP_LINE);
+    bench.goes_away();
+    assert_eq!(bench.fixing_lit(), (vec![POST, LEAF], 0));
+    // As many fixings, whose parts have other places. How far they are is not known yet.
+    let _held = bench.holds_fixings();
+    bench.reads_again(&folder, &with_sill());
+    assert_eq!(bench.fixing_lit(), (vec![POST + 1, LEAF + 1], 0));
+    assert_eq!(bench.fixing_said(0), "hinge_top, hinge, post, leaf");
+    // Another number of them: the line is still there.
+    let low = "hinge:move(0.0625, 0.3, 0):named('hinge_low'),";
+    let text = with_sill().replace(low, "");
+    bench.reads_again(&folder, &text);
+    assert_eq!(bench.label("fixings"), "Fixings, 2");
+    assert!(bench.sees(TOP_LINE));
+    assert_eq!(bench.fixing_lit(), (vec![POST + 1, LEAF + 1], 0));
+    // Its line in the script is that of now.
+    bench.click("fixing-gate/foot~line");
+    bench.settle();
+    let line = text.lines().position(|line| line.contains(":anchors"));
+    assert_eq!(Some(bench.place().0), line.map(|line| line + 1));
+}
+
+#[gpui_kit::test]
+fn a_mark_chooses_its_own_line_when_the_order_is_another(cx: &mut TestAppContext) {
+    let (mut bench, folder) = gate_in(GATE, ON, cx);
+    let _held = bench.holds_fixings();
+    let foot = "ka.point('foot', { role = 'footing' }):anchors('post'),\n";
+    let first = format!("leaf:move(0.065, 0.7, 0),\n{foot}");
+    let text = GATE.replace(foot, "");
+    let text = text.replace("leaf:move(0.065, 0.7, 0),\n", &first);
+    bench.reads_again(&folder, &text);
+    // It has the row that the hinge at the top had. Nothing was found of it yet.
+    bench.clicks_mark(TOP);
+    bench.goes_away();
+    assert_eq!(bench.fixing_lit(), (vec![POST], 0));
+    assert!(bench.chosen_pieces().is_empty());
+}
+
+#[gpui_kit::test]
+fn a_line_that_goes_from_under_the_pointer_is_not_lit_any_more(cx: &mut TestAppContext) {
+    let (mut bench, folder) = gate_in(GATE, ON, cx);
+    bench.goes_over(TOP_LINE);
+    assert_eq!(bench.fixing_lit().0, [POST, LEAF]);
+    // The other hinge holds nothing any more, and takes its place.
+    let away = GATE.replace("hinge:move(0.0625, 0.3, 0)", "hinge:move(0.1, 0.3, 0)");
+    bench.reads_again(&folder, &away);
+    let listed = bench.of_fixings(ModelView::fixings_listed);
+    assert_eq!(listed[0], "gate/hinge_low");
+    bench.goes_away();
+    assert!(bench.fixing_lit().0.is_empty());
+}
+
+/// The names of the marks that are read: with many of them, those of what is lit alone.
+fn names_read(bench: &Bench) -> Vec<String> {
+    let marks = bench.fixings_marked().into_iter();
+    marks.filter_map(|mark| mark.name).collect()
+}
+
+/// The wheel, on this line, to the last of what the panel says.
+fn scrolls_from(bench: &mut Bench, id: &'static str) {
+    let at = |window: &mut Window, _: &mut App| window.find(id).bounds();
+    let position = bench.cx.update(at).center();
+    bench.cx.simulate_event(ScrollEvent {
+        position,
+        delta: ScrollDelta::Pixels(point(px(0.0), px(-10_000.0))),
+        ..ScrollEvent::default()
+    });
+    bench.settle();
+}
+
+#[gpui_kit::test]
+fn a_line_that_is_scrolled_away_from_the_pointer_is_not_lit(cx: &mut TestAppContext) {
+    let mut bench = gate(&with_more(60), ON, cx);
+    bench.click("fixings");
+    bench.goes_over(TOP_LINE);
+    assert_eq!(names_read(&bench), ["hinge_top"]);
+    scrolls_from(&mut bench, TOP_LINE);
+    // Another line may be under the pointer.
+    assert_ne!(names_read(&bench), ["hinge_top"]);
+}
+
+#[gpui_kit::test]
+fn a_line_that_is_scrolled_away_keeps_the_keyboard(cx: &mut TestAppContext) {
+    let mut bench = gate(&with_more(60), ON, cx);
+    bench.click("fixings");
+    bench.click(TOP_LINE);
+    scrolls_from(&mut bench, TOP_LINE);
+    bench.goes_away();
+    assert_eq!(names_read(&bench), ["hinge_top"]);
+    bench.press("escape");
+    assert!(names_read(&bench).is_empty());
+}
+
+#[gpui_kit::test]
+fn a_setting_that_gives_more_fixings_folds_nothing(cx: &mut TestAppContext) {
+    let text = GATE
+        .replace(
+            "make = function()",
+            "settings = { ka.switch('more', false) }, make = function(s)",
+        )
+        .replace("return ka.part('gate', {", "local all = {")
+        .replace(
+            "move(5, 0.25, 0) }) })\n",
+            "move(5, 0.25, 0) }) }\nif s.more then\nfor at = 1, 11 do\n\
+             table.insert(all, hinge:move(0.0625, 0.3 + at * 0.05, 0):named('hinge_' .. at))\n\
+             end\nend\nreturn ka.part('gate', all)\n",
+        );
+    let mut bench = gate(&text, ON, cx);
+    assert_eq!(bench.label("fixings"), "Fixings, 3");
+    bench.click("setting-more");
+    bench.rests();
+    assert_eq!(bench.label("fixings"), "Fixings, 14");
+    assert!(bench.sees(TOP_LINE) && bench.fixings_marked().len() == 14);
+}
+
+#[gpui_kit::test]
+fn what_is_not_found_yet_is_named_and_said_to_be_looked_for(cx: &mut TestAppContext) {
+    let (mut bench, folder) = gate_in(&with_hinges(), ON, cx);
+    let held = bench.holds_fixings();
+    bench.click("fixings");
+    assert!(bench.sees("fixings-sought"));
+    assert_eq!(bench.fixing_said(0), "hinge_top, hinge, post, leaf");
+    assert_eq!(bench.fixings_marked().len(), 14);
+
+    // Another model does not wait for the one that was left.
+    let away = GATE.replace("hinge:move(0.0625, 0.3, 0)", "hinge:move(0.1, 0.3, 0)");
+    bench.gates(None);
+    bench.reads_again(&folder, &away);
+    assert!(!bench.sees("fixings-sought"));
+    assert_eq!(bench.label("fixings"), "Fixings, 3, 1 holds nothing");
+    assert_eq!(bench.of_fixings(ModelView::fixings_found)[0], 1);
+    // What was held gives nothing to this one.
+    drop(held);
+    bench.settle();
+    assert_eq!(bench.of_fixings(ModelView::fixings_found)[0], 1);
+}
+
+#[gpui_kit::test]
+fn fixings_that_take_too_long_are_listed_and_it_is_said(cx: &mut TestAppContext) {
+    // Each point is in a thousand boxes, one in the other: no tree spares a ray any of them.
+    let text = "\
+return ka.model({ version = 1, make = function()
+local boxes = {}
+for i = 1, 1000 do
+local side = 1 + i / 500
+boxes[i] = ka.box(side, side, side)
+end
+local things = { ka.part('stack', boxes) }
+for i = 1, 4000 do
+table.insert(things, ka.point('pin_' .. i):anchors('stack'))
+end
+return ka.part('yard', things)
+end })
+";
+    let mut bench = gate(text, ON, cx);
+    assert_eq!(bench.label("fixings"), "Fixings, 4000");
+    bench.click("fixings");
+    let why = "The fixings are not looked at: its 4,000 fixings take too long to look at: hold parts of \
+               fewer triangles, or say fewer fixings on them.";
+    assert_eq!(bench.label("fixings-unseen"), why);
+    assert_eq!(bench.fixing_said(0), "pin_1, stack, outside");
+}
+
+#[gpui_kit::test]
+fn the_mark_that_is_lit_is_painted_last(cx: &mut TestAppContext) {
+    let mut bench = gate(GATE, ON, cx);
+    // The first one of the script.
+    bench.goes_over(TOP_LINE);
+    let frames = bench.of_fixings(|view| view.marks().frames.clone());
+    assert_eq!(frames, [false, false, true]);
+}
+
+#[gpui_kit::test]
+fn escape_stops_a_movement_before_a_fixing_is_let_go_of(cx: &mut TestAppContext) {
+    let text = GATE
+        .replace(
+            "make = function()",
+            "settings = { ka.length('high', 0, { min = 0, max = 1 }) },\n\
+             motions = { ka.motion('rise', 'high', 0, 1, { seconds = 1 }) },\n\
+             make = function(s)",
+        )
+        .replace(
+            "move(5, 0.25, 0) }) })",
+            "move(5, 0.25, 0) }):move(0, s.high, 0) })",
+        );
+    let mut bench = gate(&text, ON, cx);
+    bench.pass(1000);
+    bench.wait("its movement noted", |bench| {
+        let noting = bench.of_fixings(|view| view.noting("rise"));
+        matches!(noting, Some(Noting::Noted(_)))
+    });
+    bench.settle();
+    bench.click(TOP_LINE);
+    bench.calm(false);
+    bench.click("motion-rise-play");
+    let is_moved = |bench: &Bench| bench.of_fixings(|view| view.moved_by().is_some());
+    bench.goes_away();
+    assert!(is_moved(&bench));
+    bench.press("escape");
+    assert!(!is_moved(&bench));
+    assert_eq!(bench.fixing_lit().0, [POST, LEAF]);
+    bench.press("escape");
+    assert!(bench.fixing_lit().0.is_empty());
+}
+
+#[gpui_kit::test]
+fn escape_gives_up_a_place_before_a_fixing_is_let_go_of(cx: &mut TestAppContext) {
+    let (mut bench, folder) = gate_in(GATE, ON, cx);
+    bench.tries("gate/lamp", 0.5);
+    bench.reads_again(&folder, &GATE.replace("'lamp'", "'light'"));
+    bench.click(TOP_LINE);
+    bench.click("waits");
+    // The target waits for a part.
+    bench.click("waits-aim-0");
+    bench.goes_away();
+    bench.press("escape");
+    assert_eq!(bench.fixing_lit().0, [POST, LEAF]);
+    bench.press("escape");
+    assert!(bench.fixing_lit().0.is_empty());
+}
+
+#[gpui_kit::test]
+fn escape_lets_go_of_a_piece_before_a_fixing(cx: &mut TestAppContext) {
+    let mut bench = gate(GATE, ON, cx);
+    bench.click_row(POST);
+    bench.press("shift-b");
+    bench.sees_pieces();
+    bench.click("piece");
+    bench.press("down");
+    let has_piece = |bench: &Bench| bench.of_fixings(|view| view.piece_chosen().is_some());
+    bench.click(FOOT_LINE);
+    bench.goes_away();
+    assert!(has_piece(&bench));
+    bench.press("escape");
+    assert!(!has_piece(&bench));
+    assert_eq!(bench.fixing_lit(), (Vec::new(), 1));
+    bench.press("escape");
+    assert_eq!(bench.fixing_lit(), (Vec::new(), 0));
+}
+
+#[gpui_kit::test]
+fn a_piece_that_a_hair_decides_is_said_on_its_line(cx: &mut TestAppContext) {
+    let (mut bench, folder) = gate_in(GATE, ON, cx);
+    bench.press("shift-b");
+    bench.sees_pieces();
+    let told = bench.of_fixings(ModelView::shards).expect("asked").told();
+    let at = *told.parts[POST].as_ref().unwrap().as_ref().unwrap();
+    let post = told.breaks[at].as_ref().unwrap().as_ref().unwrap();
+    // The middle of the longest crack is a point of both its pieces, and far from a third one.
+    let contacts = post.broken.contacts.iter();
+    let cracks = contacts.flat_map(|it| it.cracks.iter().map(move |ends| (it.pieces, *ends)));
+    let long = |[from, to]: [Vec3; 2]| from.distance(to);
+    let longest = cracks.max_by(|a, b| long(a.1).total_cmp(&long(b.1)));
+    let ([one, other], [from, to]) = longest.expect("a crack");
+    let [from, to] = [from, to].map(|end| end.to_array().map(f64::from));
+    let [x, y, z] = [0, 1, 2].map(|axis| (from[axis] + to[axis]) / 2.0);
+    let y = y + 0.7;
+    let foot = format!(":anchors('post'):move({x:?}, {y:?}, {z:?}),");
+    bench.reads_again(&folder, &GATE.replace(":anchors('post'),", &foot));
+    bench.sees_pieces();
+    let what = format!(
+        "The anchor \"foot\" is between the pieces {one} and {other} of the part \"post\", and goes with {one}: \
+         move the point, or give the matter another seed."
+    );
+    // It holds: the title says nothing of it.
+    assert_eq!(bench.label("fixings"), "Fixings, 3");
+    let said = format!("foot, footing, post, piece {one}, outside, {what}");
+    assert_eq!(bench.fixing_said(0), said);
+}
+
+#[gpui_kit::test]
+fn a_part_that_is_hidden_takes_the_pieces_of_its_fixings(cx: &mut TestAppContext) {
+    let mut bench = gate(GATE, ON, cx);
+    bench.press("shift-b");
+    bench.sees_pieces();
+    bench.click_row(LEAF);
+    bench.press("h");
+    bench.press("escape");
+    // They are made again without it: the foot alone has one.
+    bench.wait("the other pieces", |bench| {
+        bench.of_fixings(ModelView::fixings_found)[1] == 1
+    });
+    bench.settle();
+    assert_eq!(bench.label("fixings"), "Fixings, 3, 2 left out");
+    let said = bench.fixing_said(0);
+    assert!(
+        said.starts_with("hinge_top, hinge, post, leaf, The fixing"),
+        "{said}"
+    );
+    let said = bench.fixing_said(2);
+    assert!(said.starts_with("foot, footing, post, piece "), "{said}");
+}
+
+#[gpui_kit::test]
+fn a_look_that_hides_nothing_asks_for_nothing_again(cx: &mut TestAppContext) {
+    let mut bench = gate(GATE, ON, cx);
+    let heard = |bench: &Bench| bench.of_fixings(ModelView::fixings_found)[0];
+    let first = heard(&bench);
+    assert!(first > 0);
+    bench.tries("gate/post", 0.5);
+    bench.settle();
+    assert_eq!(heard(&bench), first);
+    // Nothing holds the lamp.
+    for (row, more) in [(LAMP, 0), (LEAF, 1)] {
+        bench.click_row(row);
+        bench.press("h");
+        bench.press("escape");
+        assert_eq!(heard(&bench), first + more);
+    }
+}
+
+#[gpui_kit::test]
+fn a_piece_that_carries_many_fixings_has_one_outline(cx: &mut TestAppContext) {
+    let mut bench = gate(&with_hinges(), ON, cx);
+    bench.click("fixings");
+    bench.press("shift-b");
+    bench.sees_pieces();
+    let [_, ends, outlines] = bench.of_fixings(ModelView::fixings_found);
+    assert_eq!(ends, 27);
+    // Fourteen are on the post, in pieces of about 0.2 m along 1.1 m.
+    assert!(outlines < ends, "{outlines}");
 }

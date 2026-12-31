@@ -121,6 +121,8 @@ pub struct Drawn {
     pub pivot: Option<Point<Pixels>>,
     /// The row of each volume that is outlined, with its edges that are in the picture, in the window.
     pub outlines: Vec<(usize, Vec<[Point<Pixels>; 2]>)>,
+    /// Whether each frame is that of what is lit, in the order they are painted.
+    pub frames: Vec<bool>,
 }
 
 #[cfg(test)]
@@ -378,7 +380,7 @@ impl ModelView {
         let looks = self.trials.looks();
         let (pivot, over) = (self.marking.pivot, self.marking.over);
         let is_few = tree.points().len() <= MOST_NAMED;
-        let (are_few_held, lit) = (self.fixings.count() <= MOST_NAMED, self.fixings.lit_point());
+        let (are_few_held, lit) = (self.fixings.count() <= MOST_NAMED, self.lit_point());
         let in_window = |at: Vec2| bounds.origin + point(px(at.x), px(at.y));
         let mut points: Vec<(Mark, usize, f32)> = Vec::new();
         let mut frames: Vec<(Vec2, bool)> = Vec::new();
@@ -435,6 +437,12 @@ impl ModelView {
                 frames.push((mark.at, is_lit));
             }
             points.push((mark, *row, named));
+        }
+        // The one that is lit is over the others.
+        frames.sort_by_key(|(_, is_lit)| *is_lit);
+        #[cfg(test)]
+        {
+            self.marking.drawn.frames = frames.iter().map(|(_, is_lit)| *is_lit).collect();
         }
         // The nearest one is over the others.
         points.sort_by(|one, other| other.0.depth.total_cmp(&one.0.depth));
@@ -729,6 +737,15 @@ fn axes(marks: &[Mark], shown: f32, from: Point<Pixels>, window: &mut Window) {
     }
 }
 
+/// What fills the frame of a point that holds something, and its line. The dot of the point hides most of the fill:
+/// the line has the colour of what is lit too.
+fn colours_of_frame(is_lit: bool, lit: Hsla) -> [Hsla; 2] {
+    match is_lit {
+        true => [lit, lit],
+        false => [transparent_black(), black()],
+    }
+}
+
 /// Around a point that holds something: square, where all that is around the others is round. It is filled for
 /// the one that is lit.
 fn frame(at: Point<Pixels>, is_lit: bool, shown: f32, window: &mut Window, cx: &App) {
@@ -742,12 +759,10 @@ fn frame(at: Point<Pixels>, is_lit: bool, shown: f32, window: &mut Window, cx: &
             BorderStyle::default(),
         ));
     };
-    let fill = match is_lit {
-        true => palette(cx).acc.opacity(shown),
-        false => transparent_black(),
-    };
+    let colours = colours_of_frame(is_lit, palette(cx).acc);
+    let [fill, line] = colours.map(|colour| colour.opacity(shown));
     square(FRAME + 3.0, 5.0, fill, white().opacity(0.9 * shown));
-    square(FRAME, 2.0, fill, black().opacity(shown));
+    square(FRAME, 2.0, fill, line);
 }
 
 fn disc(at: Point<Pixels>, wide: f32, color: Hsla, window: &mut Window) {
@@ -782,6 +797,14 @@ mod tests {
         let camera = Camera::named(View::Right, &bounds, 1.5);
         let picture = size(px(900.0), px(600.0));
         Seen::new(&Framing::new((camera, 0.0), picture, 0.0))
+    }
+
+    #[test]
+    fn the_frame_that_is_lit_is_told_by_its_line() {
+        let lit = Hsla::from(rgb(0x0026_5c96));
+        assert_eq!(colours_of_frame(true, lit), [lit, lit]);
+        let [fill, line] = colours_of_frame(false, lit);
+        assert!(fill.a == 0.0 && line != lit);
     }
 
     #[test]

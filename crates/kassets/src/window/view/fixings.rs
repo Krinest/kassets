@@ -6,32 +6,31 @@
 //! How far each is from its parts is measured away from the window, and only while somebody looks.
 
 use std::cell::Cell;
-use std::collections::{HashMap, HashSet};
-use std::mem;
-use std::path::Path;
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::rc::Rc;
 use std::sync::Arc;
+use std::{iter, mem};
 
 use gpui_design_system::motion::HOVER;
-use gpui_design_system::{Button, CutText, Icon, Tooltip, fade, hoverable, palette};
+use gpui_design_system::{Button, CutText, Icon, ProgressRing, Tooltip, fade, hoverable, palette};
 use gpui_kit::{
-    App, AppContext, Bounds, Context, Div, ElementId, InteractiveElement, IntoElement,
+    App, AppContext, Bounds, Context, Div, ElementId, FocusHandle, InteractiveElement, IntoElement,
     ParentElement, Pixels, Role, SharedString, StatefulInteractiveElement, Styled, TestSupportExt,
     Window, canvas, div, px,
 };
-use kassets_core::Model as Geometry;
 use kassets_core::changes::Looks;
-use kassets_core::fixings::{self, Near, Reason, turned_off};
-use kassets_core::made_of::End as Held;
+use kassets_core::fixings::{self, Cut, FixingFacts, Near, Reason, turned_off};
+use kassets_core::made_of::{Ends, Fixing};
 use kassets_core::project;
 use kassets_render::{Loaded, PieceKey, Prepared, Told};
 
 use super::breaking::{Drawing, says, to_write, wrong};
 use super::sections::{Drawn, Section};
 use super::{Model, ModelView, moment};
+use crate::inspect::no_carriers;
 use crate::output::shown;
-use crate::window::parts::Tree;
 use crate::window::said::sentence;
+use crate::window::zoned::{Way, Wish};
 
 /// At both ends of a line, as for the pieces.
 const SIDE: f32 = 14.0;
@@ -47,52 +46,55 @@ const AROUND: f32 = 4.0 * LINE;
 /// With more of them, the section comes folded.
 const MANY: usize = 12;
 
-/// A fixing, for the panel and for what it lights.
-struct Line {
-    /// The path of its point, which tells it from the others when the model is read again.
-    path: SharedString,
-    /// The same without the root of the model, for who reads.
-    name: SharedString,
-    /// What a build holds it by.
-    id: String,
-    /// Its point, among the parts of the model.
-    point: usize,
-    role: Option<SharedString>,
-    ends: Vec<End>,
-    is_anchor: bool,
-    /// Why it does not hold, and whether that is an error.
-    why: Option<(SharedString, bool)>,
-    /// The script and the line that said it.
-    from: Option<(Arc<Path>, u32)>,
-}
-
-struct End {
-    name: SharedString,
-    /// What is drawn of its part.
-    keys: Vec<PieceKey>,
-    /// The piece that carries it, by its number in the part, and its lines.
-    carrier: Option<(u32, Arc<Drawing>)>,
-}
-
-/// What is known of the fixings of a model, in the order of its script.
-struct Found {
-    /// The model, and what its parts looked like.
+/// What a search is asked for, and its answer is of.
+#[derive(Clone, PartialEq)]
+struct Wanted {
     model: u64,
-    looks: Arc<Looks>,
-    /// The model in its pieces that they were found on, by its number.
+    /// All that it takes from what the parts look like: see [`hidden_of`].
+    hidden: Arc<[bool]>,
+    /// The model in its pieces, by its number.
     pieces: Option<u64>,
-    lines: Vec<Line>,
 }
 
-/// Those that are listed: of a model, of a part or of all of it, and by what was known then.
-type Of = (u64, Option<usize>, usize);
+/// What was found, away from the window. It has no place among the parts: another model may be there since.
+struct Found {
+    of: Wanted,
+    /// By the path of each point, which tells a fixing from the others when the model is read again. One that is
+    /// not there has nothing to say.
+    judged: HashMap<String, Judged>,
+    /// Why they were not looked at, or their pieces.
+    unseen: Option<String>,
+}
+
+#[derive(Default)]
+struct Judged {
+    /// Why it does not hold.
+    left_out: Option<Reason>,
+    /// The sentence of that, or that a hair decides which piece carries it.
+    said: Option<SharedString>,
+    /// The piece that carries each of its ends, by its number in the part, and its lines.
+    carriers: Vec<Option<Carried>>,
+}
+
+type Carried = (u32, Arc<Drawing>);
+
+/// What the fixings that are listed are of, and by what was known then.
+#[derive(Clone, Copy, PartialEq)]
+struct Of {
+    model: u64,
+    part: Option<usize>,
+    heard: usize,
+    are_broken: bool,
+}
 
 #[derive(Clone)]
 struct Listed {
-    /// By their places among those of the model. Those that hold nothing come first.
+    /// By their places among those of the model. Those of which something is said come first.
     rows: Rc<[usize]>,
-    /// How many hold nothing.
+    said: usize,
+    /// How many hold nothing, and how many are left out as something is hidden.
     wrong: usize,
+    left_out: usize,
 }
 
 #[derive(Default)]
@@ -101,7 +103,10 @@ pub struct Fixings {
     found: Option<Found>,
     /// How many times something was found.
     heard: usize,
-    is_finding: bool,
+    /// What is looked for. Dropped, it is given up.
+    finding: Option<(Wanted, Way)>,
+    /// What is hidden of a model, by what its parts look like.
+    hidden: Option<(u64, Arc<Looks>, Arc<[bool]>)>,
     listed: Option<(Of, Listed)>,
     /// The section was drawn open for this image, and for the one before.
     is_drawn: bool,
@@ -109,20 +114,42 @@ pub struct Fixings {
     /// The line under the pointer, and the one that is chosen, by their paths.
     over: Option<SharedString>,
     chosen: Option<SharedString>,
+    /// Around each line that is laid out, by its path: whether it has the keyboard.
+    keys: HashMap<String, FocusHandle>,
     /// The height of what is said over the lines.
     head: Rc<Cell<f32>>,
     /// The pieces that carry the one that is lit, or was, with the model in its pieces that they are of.
     carriers: Option<(u64, Vec<Arc<Drawing>>)>,
     /// How much of their lines is there.
     carriers_shown: f32,
+    /// As long as a test holds the other end, nothing is found.
+    #[cfg(test)]
+    gate: Option<async_channel::Receiver<()>>,
+}
+
+impl Wanted {
+    /// Whether what is found for it says all that another one asks.
+    fn answers(&self, asked: &Self) -> bool {
+        // Without their pieces, there is nothing more to say.
+        let has_pieces = asked.pieces.is_none() || self.pieces == asked.pieces;
+        has_pieces && self.model == asked.model && self.hidden == asked.hidden
+    }
+}
+
+impl Judged {
+    /// What is said of it, when the numbers of the pieces are.
+    fn said(&self, are_broken: bool) -> Option<&SharedString> {
+        let is_said = are_broken || self.left_out.is_some();
+        self.said.as_ref().filter(|_| is_said)
+    }
 }
 
 impl Listed {
     /// Where a line is, from the first one: its top and its bottom.
     fn place(&self, at: usize) -> (f32, f32) {
-        let wrong = at.min(self.wrong);
-        let top = at as f32 * LINE + wrong as f32 * WHY;
-        let why = if at < self.wrong { WHY } else { 0.0 };
+        let said = at.min(self.said);
+        let top = at as f32 * LINE + said as f32 * WHY;
+        let why = if at < self.said { WHY } else { 0.0 };
         (top, top + LINE + why)
     }
 
@@ -135,6 +162,8 @@ impl Fixings {
     /// Another model is there, or none.
     pub fn leave(&mut self) {
         self.found = None;
+        self.finding = None;
+        self.hidden = None;
         self.listed = None;
         self.over = None;
         self.chosen = None;
@@ -146,26 +175,9 @@ impl Fixings {
         self.chosen.take().is_some()
     }
 
-    /// Those of this model, when what is known is of as many: from a pose to the next, the words are the same.
-    fn lines(&self, read: &Loaded) -> Option<&[Line]> {
-        let lines = &self.found.as_ref()?.lines;
-        (lines.len() == read.script.made_of.fixings.len()).then_some(lines)
-    }
-
-    fn at(&self, path: &SharedString) -> Option<&Line> {
-        let lines = &self.found.as_ref()?.lines;
-        lines.iter().find(|line| line.path == *path)
-    }
-
-    /// The one under the pointer in the list, or else the one that is chosen, while the section is open.
-    fn lit(&self) -> Option<&Line> {
-        let path = self.over.as_ref().or(self.chosen.as_ref());
-        self.at(path.filter(|_| self.is_open)?)
-    }
-
-    /// The point of the one that is lit.
-    pub fn lit_point(&self) -> Option<usize> {
-        self.lit().map(|line| line.point)
+    /// None is pointed at any more. Whether one was.
+    pub fn look_away(&mut self) -> bool {
+        self.over.take().is_some()
     }
 
     /// How many are listed.
@@ -200,15 +212,25 @@ impl ModelView {
         if count == 0 {
             return None;
         }
+        let of = part.and_then(|part| read.facts.parts.get(part));
+        let of = of.map_or("", |part| part.path.as_str());
         self.sections
-            .holds_many(Section::Fixings, is_whole, count > MANY);
+            .holds_many((Section::Fixings, is_whole), of, count > MANY);
         self.fixings.is_drawn = self.sections.is_open(Section::Fixings, is_whole);
-        let note = match listed.wrong {
-            0 => count.to_string(),
-            1 => format!("{count}, 1 holds nothing"),
-            many => format!("{count}, {many} hold nothing"),
-        };
-        let off = self.fixings_off(&read, &listed.rows, is_whole, cx);
+        let mut note = vec![count.to_string()];
+        match listed.wrong {
+            0 => {}
+            1 => note.push("1 holds nothing".to_owned()),
+            many => note.push(format!("{many} hold nothing")),
+        }
+        if listed.left_out > 0 {
+            note.push(format!("{} left out", listed.left_out));
+        }
+        let note = note.join(", ");
+        let off = fixings_off(&read, &listed.rows, is_whole, cx);
+        let unseen = self.fixings.found.as_ref();
+        let unseen = unseen.and_then(|found| found.unseen.as_ref());
+        let unseen = unseen.map(|why| wrong("fixings-unseen", why, cx));
         let lines = self.fixing_lines(&read, &listed, window, cx);
         let tall = self.fixings.head.clone();
         let measure = move |bounds: Bounds<Pixels>, window: &mut Window, _: &mut App| {
@@ -221,14 +243,24 @@ impl ModelView {
             .relative()
             .flex_none()
             .children(off)
+            .children(unseen)
             .child(canvas(measure, |_, (), _, _| {}).absolute().size_full());
         let body = div().flex().flex_col().pb(px(8.0)).child(head).child(lines);
+        let is_finding = self.fixings.finding.is_some();
+        let finding = fade("fixings-finding-there", is_finding, HOVER, window, cx);
+        let ring = (finding > 0.0).then(|| {
+            let ring = ProgressRing::unknown("fixings-finding")
+                .size(px(14.0))
+                .label("The fixings are being looked at");
+            let ring = div().flex_none().opacity(finding).child(ring);
+            ring.id("fixings-sought").test_support()
+        });
         Some(Drawn {
             section: Section::Fixings,
             label: Some(format!("Fixings, {note}").into()),
             note: Some((note.into(), 1.0)),
             dot: 0.0,
-            beside: None,
+            beside: ring.map(IntoElement::into_any_element),
             focus: self.sections.title(Section::Fixings, cx),
             body: body.into_any_element(),
         })
@@ -236,7 +268,12 @@ impl ModelView {
 
     /// Those that a part is in, or that its point is, or all of them: found once for the same ones.
     fn listed_fixings(&mut self, read: &Loaded, part: Option<usize>) -> Option<Listed> {
-        let of = (self.shown.as_ref()?.id(), part, self.fixings.heard);
+        let of = Of {
+            model: self.shown.as_ref()?.id(),
+            part,
+            heard: self.fixings.heard,
+            are_broken: self.fixings_carried().is_some(),
+        };
         if let Some((_, listed)) = self.fixings.listed.as_ref().filter(|(it, _)| *it == of) {
             return Some(listed.clone());
         }
@@ -246,56 +283,67 @@ impl ModelView {
             part.is_none_or(|part| fixing.point == part || ends.iter().any(|end| end.part == part))
         });
         let mut rows: Vec<usize> = own.map(|(at, _)| at).collect();
-        let mut wrong = 0;
-        if let Some(lines) = self.fixings.lines(read) {
-            rows.sort_by_key(|at| lines[*at].why.is_none());
-            wrong = rows.partition_point(|at| lines[*at].why.is_some());
-            // What is not listed any more is neither pointed at nor chosen.
-            let is_there = |path: &SharedString| rows.iter().any(|at| lines[*at].path == *path);
-            let [over, chosen] = [&self.fixings.over, &self.fixings.chosen]
-                .map(|path| path.clone().filter(|path| is_there(path)));
-            (self.fixings.over, self.fixings.chosen) = (over, chosen);
-        }
+        let judged = |at: usize| self.judged(path_of(read, at));
+        let is_said = |at: usize| judged(at).is_some_and(|it| it.said(of.are_broken).is_some());
+        rows.sort_by_cached_key(|at| !is_said(*at));
+        let count = |why: Reason| {
+            let own = rows.iter();
+            own.filter(|at| judged(**at).is_some_and(|it| it.left_out == Some(why)))
+                .count()
+        };
+        let (wrong, left_out) = (count(Reason::TooFar), count(Reason::Hidden));
+        let said = rows.partition_point(|at| is_said(*at));
+        // What is not listed any more is neither pointed at nor chosen.
+        let is_there = |path: &str| rows.iter().any(|at| path_of(read, *at) == path);
+        let [over, chosen] = [&self.fixings.over, &self.fixings.chosen]
+            .map(|path| path.clone().filter(|path| is_there(path)));
+        (self.fixings.over, self.fixings.chosen) = (over, chosen);
         let listed = Listed {
             rows: rows.into(),
+            said,
             wrong,
+            left_out,
         };
         self.fixings.listed = Some((of, listed.clone()));
         Some(listed)
     }
 
-    /// That a build leaves them out, when the project does not turn `destruction` on. Where it says nothing of
-    /// it, `Pieces` has the lines to write already when a part asks for some.
-    fn fixings_off(
-        &self,
-        read: &Loaded,
-        rows: &[usize],
-        is_whole: bool,
-        cx: &mut Context<Self>,
-    ) -> Option<Div> {
-        let is_said_here = is_whole && !read.script.asks_for_destruction;
-        match read.modules() {
-            Ok(modules) => match modules.destruction {
-                Some(true) => None,
-                Some(false) => {
-                    let first = *rows.iter().min()?;
-                    let fixing = read.script.made_of.fixings.get(first)?;
-                    let id = &self.fixings.lines(read)?[first].id;
-                    let what = turned_off(fixing, id, rows.len());
-                    Some(says("fixings-off", &what, cx))
-                }
-                None => is_said_here.then(|| to_write(cx)),
-            },
-            Err(why) => is_said_here.then(|| {
-                let why = format!("{}: {why}. No module is on", project::FILE);
-                wrong("fixings-module", &why, cx)
-            }),
-        }
+    /// What was found of a fixing, by its path. None when there is nothing to say, or not yet.
+    fn judged(&self, path: &str) -> Option<&Judged> {
+        self.fixings.found.as_ref()?.judged.get(path)
     }
 
-    /// The lines in sight. Before anything is known of them, there is only their place.
+    /// The pieces that carry the ends of a fixing, by its path. Nothing unless they are looked at.
+    fn carriers_of(&self, path: &str) -> &[Option<Carried>] {
+        let are_broken = self.fixings_carried().is_some();
+        let judged = self.judged(path).filter(|_| are_broken);
+        judged.map_or(&[], |judged| &judged.carriers[..])
+    }
+
+    /// The place of a fixing among those of the model that is shown, by its path.
+    fn fixing_at(&self, path: &str) -> Option<usize> {
+        let read = self.shown.as_ref()?.read.as_ref()?;
+        let count = read.script.made_of.fixings.len();
+        (0..count).find(|at| path_of(read, *at) == path)
+    }
+
+    /// The one under the pointer in the list, or else the one that is chosen, while the section is open: by its
+    /// place among those of the model that is shown.
+    fn lit_fixing(&self) -> Option<usize> {
+        let path = self.fixings.over.as_ref().or(self.fixings.chosen.as_ref());
+        self.fixing_at(path.filter(|_| self.fixings.is_open)?)
+    }
+
+    /// The point of the one that is lit.
+    pub(super) fn lit_point(&self) -> Option<usize> {
+        let at = self.lit_fixing()?;
+        let read = self.shown.as_ref()?.read.as_ref()?;
+        Some(read.script.made_of.fixings.get(at)?.point)
+    }
+
+    /// The lines in sight, and the one that has the keyboard: what is not laid out hears no key.
     fn fixing_lines(
-        &self,
+        &mut self,
         read: &Loaded,
         listed: &Listed,
         window: &mut Window,
@@ -306,48 +354,83 @@ impl ModelView {
         let (from, to) = seen.unwrap_or((0.0, 2000.0));
         let head = self.fixings.head.get();
         let (from, to) = (from - head - AROUND, to - head + AROUND);
-        let lines = self.fixings.lines(read).unwrap_or_default();
+        let mut before = mem::take(&mut self.fixings.keys);
+        let held = before
+            .iter()
+            .find(|(_, keys)| keys.contains_focused(window, cx))
+            .map(|(path, _)| path.clone());
         let mut rows = Vec::new();
         for (at, row) in listed.rows.iter().enumerate() {
             let (top, bottom) = listed.place(at);
-            if let Some(line) = lines.get(*row).filter(|_| bottom > from && top < to) {
-                let line = self.fixing_line(at, line, window, cx);
-                let line = line.absolute().top(px(top)).h(px(bottom - top));
-                rows.push(line.left_0().right_0());
+            let path = path_of(read, *row);
+            let is_seen = bottom > from && top < to;
+            if !is_seen && held.as_deref() != Some(path) {
+                continue;
             }
+            let keys = before.remove(path).unwrap_or_else(|| cx.focus_handle());
+            let line = self.fixing_line(read, *row, window, cx);
+            let line = line.track_focus(&keys).absolute();
+            rows.push(line.top(px(top)).h(px(bottom - top)).left_0().right_0());
+            self.fixings.keys.insert(path.to_owned(), keys);
         }
-        let all = div().relative().flex_none().h(px(listed.height()));
-        all.children(rows)
+        // Nothing says that the pointer left one that is not there any more.
+        let is_laid = |path: &str| self.fixings.keys.contains_key(path);
+        if !self.fixings.over.as_ref().is_some_and(|path| is_laid(path)) {
+            self.fixings.over = None;
+        }
+        let all = div()
+            .id("fixing-lines")
+            .role(Role::List)
+            .aria_label("Fixings")
+            .relative()
+            .flex_none()
+            .h(px(listed.height()))
+            .children(rows);
+        div().flex_none().child(all)
     }
 
+    /// A line. All that it holds between two images goes by its path, and not by its row: another one may come
+    /// there.
     fn fixing_line(
         &self,
+        read: &Loaded,
         at: usize,
-        line: &Line,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Div {
         let colors = palette(cx);
-        let id = |part: &str| ElementId::Name(format!("fixing-{at}{part}").into());
-        let words_of = |part: &str| SharedString::from(format!("fixing-{at}-{part}"));
+        let fixing = &read.script.made_of.fixings[at];
+        let path = SharedString::from(path_of(read, at).to_owned());
+        // No path has this sign before a letter.
+        let words_of = |part: &str| SharedString::from(format!("fixing-{path}~{part}"));
+        let id = |part: &str| ElementId::Name(words_of(part));
+        let name = under_root(read, fixing.point);
+        let role = read.facts.parts[fixing.point].role.as_deref();
+        let role = role.map(|role| SharedString::from(shown(role)));
         // The numbers are of the pieces that are looked at.
-        let are_broken = self.fixings_carried().is_some();
-        let ends = line.ends.iter().map(|end| match &end.carrier {
-            Some((piece, _)) if are_broken => format!("{}, piece {piece}", end.name),
-            _ => end.name.to_string(),
+        let carriers = self.carriers_of(&path);
+        let ends = fixing.ends.all().iter().enumerate().map(|(at, end)| {
+            let name = under_root(read, end.part);
+            match carriers.get(at) {
+                Some(Some((piece, _))) => format!("{name}, piece {piece}"),
+                _ => name.to_string(),
+            }
         });
         let mut ends: Vec<String> = ends.collect();
-        if line.is_anchor {
+        if matches!(fixing.ends, Ends::Anchored(_)) {
             ends.push("outside".to_owned());
         }
-        let mut words = vec![line.name.to_string()];
-        words.extend(line.role.as_ref().map(ToString::to_string));
+        let are_broken = self.fixings_carried().is_some();
+        let judged = self.judged(&path);
+        let is_error = judged.is_some_and(|it| it.left_out == Some(Reason::TooFar));
+        let why = judged.and_then(|judged| judged.said(are_broken)).cloned();
+        let mut words = vec![name.to_string()];
+        words.extend(role.as_ref().map(ToString::to_string));
         words.extend(ends.iter().cloned());
-        words.extend(line.why.as_ref().map(|(why, _)| why.to_string()));
-        let is_chosen = self.fixings.chosen.as_ref() == Some(&line.path);
-        let chosen = ElementId::Name(format!("fixing-on-{}", line.path).into());
-        let chosen = fade(chosen, is_chosen, HOVER, window, cx);
-        let name = CutText::new(words_of("name"), line.name.clone());
+        words.extend(why.as_ref().map(ToString::to_string));
+        let is_chosen = self.fixings.chosen.as_ref() == Some(&path);
+        let chosen = fade(id("on"), is_chosen, HOVER, window, cx);
+        let name = CutText::new(words_of("name"), name);
         let first = div()
             .flex()
             .items_center()
@@ -356,7 +439,7 @@ impl ModelView {
             .text_size(px(12.5))
             .text_color(colors.text)
             .child(div().flex_1().min_w_0().child(name))
-            .children(line.role.clone().map(|role| {
+            .children(role.map(|role| {
                 div()
                     .flex_none()
                     .max_w(px(96.0))
@@ -373,22 +456,22 @@ impl ModelView {
             .line_height(px(17.0))
             .text_color(colors.mute)
             .child(CutText::new(words_of("ends"), ends.join(" · ")));
-        let why = line.why.as_ref().map(|(why, is_error)| {
+        let why = why.map(|why| {
             let whole = why.clone();
             div()
-                .id(id("-why"))
+                .id(id("why"))
                 .text_size(px(11.5))
                 .line_height(px(WHY_ROW))
                 .line_clamp(WHY_ROWS)
                 .text_ellipsis()
-                .text_color(if *is_error { colors.fail } else { colors.wait })
+                .text_color(if is_error { colors.fail } else { colors.wait })
                 .tooltip(move |_, cx| Tooltip::view(whole.clone(), cx))
-                .child(why.clone())
+                .child(why)
         });
-        let path = line.path.clone();
+        let gone_to = path.clone();
         let own = div()
-            .id(id(""))
-            .role(Role::Button)
+            .id(ElementId::Name(format!("fixing-{path}").into()))
+            .role(Role::ListItem)
             .aria_label(words.join(", "))
             .aria_selected(is_chosen)
             .tab_index(0)
@@ -402,14 +485,15 @@ impl ModelView {
             .pr(px(6.0))
             .cursor_pointer()
             .focus_visible(|line| line.bg(colors.hover))
-            .on_click(cx.listener(move |view, _, _, cx| view.go_to_fixing(&path, cx)))
+            .on_click(cx.listener(move |view, _, _, cx| view.go_to_fixing(&gone_to, cx)))
             .child(first)
             .child(second)
             .children(why);
         let own = hoverable(own, move |line, hover| line.bg(colors.hover.opacity(hover)));
-        let from = line.from.clone().filter(|_| self.scripting.has_script());
+        let from = fixing.line.clone();
+        let from = from.filter(|_| self.scripting.has_script());
         let button = from.map(|(script, number)| {
-            let button = Button::icon(id("-line"), Icon::Lucide("code"), "Its line in the script");
+            let button = Button::icon(id("line"), Icon::Lucide("code"), "Its line in the script");
             let button = button.on_click(cx.listener(move |view, _, window, cx| {
                 view.scripting
                     .seek_line(script.to_path_buf(), number as usize);
@@ -418,9 +502,8 @@ impl ModelView {
             }));
             div().flex_none().pt(px(6.0)).pr(px(9.0)).child(button)
         });
-        let path = line.path.clone();
         let around = div()
-            .id(id("-around"))
+            .id(id("around"))
             .size_full()
             .flex()
             .items_start()
@@ -446,10 +529,12 @@ impl ModelView {
 
     /// A click on its line: the camera goes near what it holds, on the parts where the picture shows them.
     fn go_to_fixing(&mut self, path: &SharedString, cx: &mut Context<Self>) {
-        let Some(line) = self.fixings.at(path) else {
+        let read = self.shown.as_ref().and_then(|shown| shown.read.as_ref());
+        let Some((at, read)) = self.fixing_at(path).zip(read) else {
             return;
         };
-        let keys = line.ends.iter().flat_map(|end| end.keys.iter().copied());
+        let ends = read.script.made_of.fixings[at].ends.all().iter();
+        let keys = ends.flat_map(|end| pieces_of(read, end.part));
         let keys: HashSet<PieceKey> = keys.collect();
         let around = match self.pieces_framed() {
             Some((prepared, apart)) => prepared.bounds_apart_of(&keys, apart),
@@ -474,11 +559,10 @@ impl ModelView {
             return false;
         };
         let read = self.shown.as_ref().and_then(|shown| shown.read.as_ref());
-        let line = read.and_then(|read| self.fixings.lines(read)?.get(at));
-        let Some(path) = line.map(|line| line.path.clone()) else {
+        let Some(path) = read.map(|read| path_of(read, at).to_owned()) else {
             return false;
         };
-        self.fixings.chosen = Some(path);
+        self.fixings.chosen = Some(path.into());
         let place = self.fixings.listed.as_ref().and_then(|(_, listed)| {
             let at = listed.rows.iter().position(|row| *row == at)?;
             Some(listed.place(at))
@@ -494,24 +578,24 @@ impl ModelView {
 
     /// What a point of the model holds, by its place among the fixings, when that is listed.
     pub(super) fn fixing_marked(&self, point: usize) -> Option<usize> {
-        let read = self.shown.as_ref()?.read.as_ref()?;
-        let all = &read.script.made_of.fixings;
+        let shown = self.shown.as_ref()?;
+        let all = &shown.read.as_ref()?.script.made_of.fixings;
         // They are in the order of their points.
         let at = all.binary_search_by_key(&point, |it| it.point).ok()?;
-        let ((_, part, _), _) = self.fixings.listed.as_ref()?;
+        let (of, _) = self.fixings.listed.as_ref()?;
         let ends = all[at].ends.all();
-        let is_listed = part.is_none_or(|part| {
+        let is_listed = of.part.is_none_or(|part| {
             let mut ends = ends.iter();
             point == part || ends.any(|end| end.part == part)
         });
-        is_listed.then_some(at)
+        (is_listed && of.model == shown.id()).then_some(at)
     }
 
     /// The model in its pieces, by its number, when it is looked at and the pieces that carry the fixings are
     /// known.
     fn fixings_carried(&self) -> Option<u64> {
         let (prepared, _) = self.pieces_framed()?;
-        let known = self.fixings.found.as_ref()?.pieces;
+        let known = self.fixings.found.as_ref()?.of.pieces;
         known.filter(|id| *id == prepared.id)
     }
 
@@ -527,13 +611,20 @@ impl ModelView {
     /// Finds the parts that the one that is lit holds. A piece that carries it has its own lines. Whether
     /// there is one.
     pub(super) fn point_fixing(&mut self) -> bool {
-        let are_broken = self.fixings_carried().is_some();
-        let Some(line) = self.fixings.lit() else {
+        let read = self.shown.as_ref().and_then(|shown| shown.read.as_ref());
+        let Some((at, read)) = self.lit_fixing().zip(read) else {
             return false;
         };
-        let ends = line.ends.iter();
-        let whole = ends.filter(|end| !are_broken || end.carrier.is_none());
-        let keys: Vec<PieceKey> = whole.flat_map(|end| end.keys.iter().copied()).collect();
+        let carriers = self.carriers_of(path_of(read, at));
+        let ends = read.script.made_of.fixings[at].ends.all().iter();
+        let whole = ends.enumerate().filter(|(at, _)| {
+            let carrier = carriers.get(*at);
+            !carrier.is_some_and(Option::is_some)
+        });
+        let keys = whole.flat_map(|(_, end)| pieces_of(read, end.part));
+        let mut keys: Vec<PieceKey> = keys.collect();
+        keys.sort_unstable();
+        keys.dedup();
         if keys.is_empty() {
             return false;
         }
@@ -549,24 +640,23 @@ impl ModelView {
             // What is lit was looked for before.
             window.request_animation_frame();
         }
-        match is_open {
-            true => self.find_fixings(cx),
-            false => self.fixings.over = None,
+        if !is_open {
+            self.fixings.over = None;
         }
+        self.find_fixings(window, cx);
         let is_marked = is_open && self.can_be_marked(cx);
         self.marking.held = fade("fixings-marked", is_marked, HOVER, window, cx);
 
         // Nothing is around what is compared.
-        let pieces = self.fixings_carried().filter(|_| !self.comparing.is_on());
-        let carriers = pieces.zip(self.fixings.lit()).map(|(id, line)| {
-            let carriers = line.ends.iter().filter_map(|end| end.carrier.as_ref());
-            let carriers = carriers.map(|(_, drawing)| drawing.clone());
-            (id, carriers.collect::<Vec<_>>())
-        });
-        let carriers = carriers.filter(|(_, carriers)| !carriers.is_empty());
-        let has_carriers = carriers.is_some();
-        if has_carriers {
-            self.fixings.carriers = carriers;
+        let lit = self.lit_fixing().filter(|_| !self.comparing.is_on());
+        let read = self.shown.as_ref().and_then(|shown| shown.read.as_ref());
+        let carriers = lit.zip(read);
+        let carriers = carriers.map(|(at, read)| self.carriers_of(path_of(read, at)));
+        let carriers = carriers.unwrap_or_default().iter().flatten();
+        let carriers: Vec<Arc<Drawing>> = carriers.map(|(_, lines)| lines.clone()).collect();
+        let has_carriers = !carriers.is_empty();
+        if let Some(id) = self.fixings_carried().filter(|_| has_carriers) {
+            self.fixings.carriers = Some((id, carriers));
         }
         let shown = fade("fixing-carriers", has_carriers, HOVER, window, cx);
         self.fixings.carriers_shown = shown;
@@ -575,10 +665,15 @@ impl ModelView {
         }
     }
 
-    /// Asks for what is not known of the fixings, away from the window. One at a time, and none while a hand
-    /// changes something: each step of it would ask again.
-    fn find_fixings(&mut self, cx: &mut Context<Self>) {
-        if self.fixings.is_finding || self.trials.is_held() || self.is_setting_moved() {
+    /// Asks for what is not known of the fixings, away from the window, while the section is open. Nothing is asked
+    /// while a hand changes something: each step of it would ask again.
+    fn find_fixings(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let model = self.shown.as_ref().map(Model::id);
+        // Another model does not wait for the one before.
+        self.fixings
+            .finding
+            .take_if(|(of, _)| Some(of.model) != model);
+        if !self.fixings.is_open || self.trials.is_held() || self.is_setting_moved() {
             return;
         }
         let (Some(shown), Some(looks)) = (&self.shown, self.trials.looks().cloned()) else {
@@ -587,41 +682,55 @@ impl ModelView {
         let Some(read) = shown.read.clone() else {
             return;
         };
-        let (model, tree) = (shown.id(), shown.parts.clone());
+        let model = shown.id();
+        let known = self.fixings.hidden.as_ref();
+        let known = known.filter(|(of, known, _)| *of == model && Arc::ptr_eq(known, &looks));
+        let hidden = match known {
+            Some((.., hidden)) => hidden.clone(),
+            None => hidden_of(&read, &looks),
+        };
+        self.fixings.hidden = Some((model, looks.clone(), hidden.clone()));
         let prepared = self.pieces_framed().map(|(prepared, _)| prepared.clone());
-        let pieces = prepared.as_ref().map(|prepared| prepared.id);
-        let is_known = self.fixings.found.as_ref().is_some_and(|found| {
-            let is_so = found.model == model && Arc::ptr_eq(&found.looks, &looks);
-            // Without their pieces, there is nothing more to say.
-            is_so && (pieces.is_none() || found.pieces == pieces)
-        });
-        if is_known {
+        let wanted = Wanted {
+            model,
+            hidden,
+            pieces: prepared.as_ref().map(|prepared| prepared.id),
+        };
+        let found = self.fixings.found.as_ref().map(|found| &found.of);
+        let finding = self.fixings.finding.as_ref().map(|(of, _)| of);
+        let mut known = [found, finding].into_iter().flatten();
+        if known.any(|of| of.answers(&wanted)) {
             return;
         }
         let made = prepared.zip(self.shards().map(|shards| shards.told()));
-        self.fixings.is_finding = true;
-        let worn = looks.clone();
-        let found =
-            cx.background_spawn(async move { lines_of(&read, &worn, &tree, made.as_ref()) });
-        cx.spawn(async move |view, cx| {
-            let lines = found.await;
+        let is_wanted = Wish::default();
+        let still = is_wanted.clone();
+        #[cfg(test)]
+        let gate = self.fixings.gate.clone();
+        let found = cx.background_spawn(async move {
+            #[cfg(test)]
+            {
+                if let Some(gate) = gate {
+                    // An error is that the test let go of it.
+                    let _ = gate.recv().await;
+                }
+            }
+            look_at(&read, &looks, made.as_ref(), &still)
+        });
+        let of = wanted.clone();
+        let task = cx.spawn(async move |view, cx| {
+            let (judged, unseen) = found.await;
             // The view may be closed.
             let _ = view.update(cx, |view, cx| {
-                view.fixings.is_finding = false;
-                // Of another one, it is asked for again.
-                if view.shown.as_ref().map(Model::id) == Some(model) {
-                    view.fixings.heard += 1;
-                    view.fixings.found = Some(Found {
-                        model,
-                        looks,
-                        pieces,
-                        lines,
-                    });
-                }
+                view.fixings.finding = None;
+                view.fixings.heard += 1;
+                view.fixings.found = Some(Found { of, judged, unseen });
                 cx.notify();
             });
-        })
-        .detach();
+        });
+        self.fixings.finding = Some((wanted, Way::new(is_wanted, task)));
+        // The title says it.
+        window.request_animation_frame();
     }
 
     /// The parts of what is lit, and how many pieces that carry it have their lines.
@@ -639,75 +748,210 @@ impl ModelView {
     /// Whether something was looked for of the fixings.
     #[cfg(test)]
     pub fn has_sought_fixings(&self) -> bool {
-        self.fixings.is_finding || self.fixings.found.is_some()
+        self.fixings.finding.is_some() || self.fixings.found.is_some()
     }
+
+    /// The paths of those that are listed, in their order.
+    #[cfg(test)]
+    pub fn fixings_listed(&self) -> Vec<String> {
+        let read = self.shown.as_ref().and_then(|shown| shown.read.as_ref());
+        let listed = self.fixings.listed.as_ref();
+        let rows = read.zip(listed).map(|(read, (_, listed))| {
+            let rows = listed.rows.iter();
+            rows.map(|at| path_of(read, *at).to_owned()).collect()
+        });
+        rows.unwrap_or_default()
+    }
+
+    /// How many times something was found, how many ends have a piece, and how many outlines there are for them.
+    #[cfg(test)]
+    pub fn fixings_found(&self) -> [usize; 3] {
+        let judged = self
+            .fixings
+            .found
+            .iter()
+            .flat_map(|found| found.judged.values());
+        let carriers = judged.flat_map(|judged| judged.carriers.iter().flatten());
+        let outlines: Vec<_> = carriers.map(|(_, lines)| Arc::as_ptr(lines)).collect();
+        let apart: HashSet<_> = outlines.iter().collect();
+        [self.fixings.heard, outlines.len(), apart.len()]
+    }
+
+    /// The searches that begin from now on wait until the test lets go of the other end. None holds none.
+    #[cfg(test)]
+    pub fn hold_fixings(&mut self, gate: Option<async_channel::Receiver<()>>) {
+        self.fixings.gate = gate;
+    }
+}
+
+/// The path of the point of a fixing, by its place among those of a model: it tells it from the others when the model
+/// is read again.
+fn path_of(read: &Loaded, at: usize) -> &str {
+    let point = read.script.made_of.fixings[at].point;
+    &read.facts.parts[point].path
 }
 
 /// A part, or a point, under the root of its model: the name of the root says nothing there.
-fn under_root(model: &Geometry, part: usize) -> SharedString {
+fn under_root(read: &Loaded, part: usize) -> SharedString {
     let mut root = part;
-    while let Some(up) = model.parts[root].parent {
+    while let Some(up) = read.model.parts[root].parent {
         root = up;
     }
-    let (path, root) = (model.part_path(part), model.part_path(root));
-    let under = path.strip_prefix(&root);
+    let path = |part: usize| read.facts.parts[part].path.as_str();
+    let under = path(part).strip_prefix(path(root));
     let under = under.and_then(|under| under.strip_prefix('/'));
-    shown(under.unwrap_or(&path)).into()
+    shown(under.unwrap_or(path(part))).into()
 }
 
-/// Looks at the fixings of a model, with the pieces that carry them when it is `made` in its pieces. It takes
-/// the time to measure each to its parts.
-fn lines_of(
+/// What is drawn of a part.
+fn pieces_of(read: &Loaded, part: usize) -> impl Iterator<Item = PieceKey> {
+    let mesh = read.model.parts[part].mesh;
+    let surfaces = mesh.map_or(&[][..], |mesh| &read.model.meshes[mesh].surfaces);
+    surfaces.iter().map(move |surface| PieceKey {
+        part,
+        material: surface.material,
+    })
+}
+
+/// What is hidden of the points and of the parts that they hold, always in one order: a colour or a texture changes
+/// nothing of what is said of them.
+fn hidden_of(read: &Loaded, looks: &Looks) -> Arc<[bool]> {
+    let all = &read.script.made_of.fixings;
+    let points = all.iter().map(|fixing| looks.hides(fixing.point));
+    let parts = all.iter().flat_map(|fixing| fixing.ends.all());
+    let parts: BTreeSet<usize> = parts.map(|end| end.part).collect();
+    let parts = parts.into_iter().flat_map(|part| {
+        let pieces = pieces_of(read, part).map(move |piece| looks.of(piece).hidden);
+        iter::once(looks.hides(part)).chain(pieces)
+    });
+    points.chain(parts).collect()
+}
+
+/// That a project does not turn `destruction` on: a build then leaves them out. Where it says nothing of it, `Pieces`
+/// has the lines to write already when a part asks for some.
+fn fixings_off(
+    read: &Loaded,
+    rows: &[usize],
+    is_whole: bool,
+    cx: &mut Context<ModelView>,
+) -> Option<Div> {
+    let is_said_here = is_whole && !read.script.asks_for_destruction;
+    match read.modules() {
+        Ok(modules) => match modules.destruction {
+            Some(true) => None,
+            Some(false) => {
+                let first = *rows.iter().min()?;
+                let fixing = read.script.made_of.fixings.get(first)?;
+                let id = &read.facts.parts.get(fixing.point)?.id;
+                let what = turned_off(fixing, id, rows.len());
+                Some(says("fixings-off", &what, cx))
+            }
+            None => is_said_here.then(|| to_write(cx)),
+        },
+        Err(why) => is_said_here.then(|| {
+            let why = format!("{}: {why}. No module is on", project::FILE);
+            wrong("fixings-module", &why, cx)
+        }),
+    }
+}
+
+/// Looks at the fixings of a model, with the pieces that carry them when it is `made` in its pieces: what there is to
+/// say of each, by its path, and why they were not looked at, or their pieces. It takes the time to measure each to
+/// its parts, unless it is not wanted any more: what it gives is then for nobody.
+fn look_at(
     read: &Loaded,
     looks: &Looks,
-    tree: &Tree,
     made: Option<&(Arc<Prepared>, Told)>,
-) -> Vec<Line> {
+    is_wanted: &Wish,
+) -> (HashMap<String, Judged>, Option<String>) {
     let (model, made_of) = (&*read.model, &*read.script.made_of);
-    let facts = fixings::facts(model, made_of, looks);
-    let ends = made_of.fixings.iter().flat_map(|it| it.ends.all());
-    let mut keys: HashMap<usize, Vec<PieceKey>> = ends.map(|end| (end.part, Vec::new())).collect();
-    for key in tree.pieces(0) {
-        if let Some(own) = keys.get_mut(&key.part) {
-            own.push(key);
+    let still = is_wanted.clone();
+    let mut facts = match fixings::facts(model, made_of, looks, move || still.is_there()) {
+        Ok(facts) => facts,
+        Err(why) => return (HashMap::new(), Some(fixings::not_looked_at(&why).what)),
+    };
+    let carriers = made.map(|made| carry(&made_of.fixings, &mut facts, made, is_wanted));
+    let (carriers, unseen) = match carriers {
+        Some(Ok(carriers)) => (carriers, None),
+        Some(Err(Cut)) => {
+            // Which ones were found goes by their order alone.
+            for end in facts.iter_mut().flat_map(|facts| &mut facts.ends) {
+                (end.piece, end.beside) = (None, None);
+            }
+            (Vec::new(), Some(no_carriers(facts.len())))
+        }
+        None => (Vec::new(), None),
+    };
+    let mut carriers = carriers.into_iter();
+    let mut judged = HashMap::new();
+    for facts in facts {
+        // In the words of the commands.
+        let said = facts.findings().into_iter();
+        let said: Vec<String> = said.map(|finding| sentence(&finding.what)).collect();
+        let one = Judged {
+            left_out: facts.left_out,
+            said: (!said.is_empty()).then(|| said.join(" ").into()),
+            carriers: carriers.next().unwrap_or_default(),
+        };
+        if one.said.is_some() || one.carriers.iter().any(Option::is_some) {
+            judged.insert(facts.path, one);
         }
     }
+    (judged, unseen)
+}
+
+/// Finds the piece that carries each end of the fixings that hold, and puts it in their facts. Its lines are made once,
+/// however many ends it carries. What does not hold is carried by nothing.
+fn carry(
+    all: &[Fixing],
+    facts: &mut [FixingFacts],
+    (prepared, told): &(Arc<Prepared>, Told),
+    is_wanted: &Wish,
+) -> Result<Vec<Vec<Option<Carried>>>, Cut> {
+    let broken = |part: usize| {
+        let at = *told.parts.get(part)?.as_ref()?.as_ref().ok()?;
+        Some((at, told.breaks.get(at)?.as_ref()?.as_ref().ok()?))
+    };
     // Of each break that carries one.
     let mut near: HashMap<usize, Option<Near>> = HashMap::new();
-    let mut carrier = |end: &Held| -> Option<(u32, Arc<Drawing>)> {
-        let (prepared, told) = made?;
-        let at = *told.parts.get(end.part)?.as_ref()?.as_ref().ok()?;
-        let own = told.breaks.get(at)?.as_ref()?.as_ref().ok()?;
-        let near = near.entry(at);
-        let near = near.or_insert_with(|| Near::of_broken(&own.broken).ok());
-        let piece = near.as_ref()?.carrier(end)?.piece;
-        let of = own.broken.pieces.get(piece as usize)?;
-        let drawing = Drawing::of(prepared, end.part, of, own.inside);
-        Some((piece, Arc::new(drawing)))
-    };
-    let all = made_of.fixings.iter().zip(facts);
-    let lines = all.map(|(fixing, facts)| {
-        // What does not hold is carried by nothing.
-        let holds = facts.left_out.is_none();
-        let ends = fixing.ends.all().iter().map(|end| End {
-            name: under_root(model, end.part),
-            keys: keys.get(&end.part).cloned().unwrap_or_default(),
-            carrier: if holds { carrier(end) } else { None },
-        });
-        Line {
-            name: under_root(model, fixing.point),
-            point: fixing.point,
-            ends: ends.collect(),
-            is_anchor: facts.outside,
-            why: facts.left_out.zip(facts.what).map(|(reason, what)| {
-                let what = SharedString::from(sentence(&what));
-                (what, reason == Reason::TooFar)
-            }),
-            from: fixing.line.clone(),
-            path: facts.path.into(),
-            id: facts.id,
-            role: facts.role.map(|role| shown(&role).into()),
+    for (fixing, facts) in all.iter().zip(facts.iter()) {
+        let ends = fixing.ends.all().iter();
+        for end in ends.filter(|_| facts.left_out.is_none()) {
+            if !is_wanted.is_there() {
+                return Err(Cut);
+            }
+            if let Some((at, own)) = broken(end.part) {
+                let near = near.entry(at);
+                near.or_insert_with(|| Near::of_broken(&own.broken).ok());
+            }
         }
-    });
-    lines.collect()
+    }
+    let still = is_wanted.clone();
+    let work = fixings::work_on(near.values().flatten());
+    let mut work = work.asking(move || still.is_there());
+    let mut drawings: HashMap<(usize, u32), Arc<Drawing>> = HashMap::new();
+    let mut carriers = Vec::with_capacity(all.len());
+    for (fixing, facts) in all.iter().zip(facts) {
+        let holds = facts.left_out.is_none();
+        let mut own_carriers = Vec::new();
+        for (end, facts) in fixing.ends.all().iter().zip(&mut facts.ends) {
+            let own = broken(end.part).filter(|_| holds);
+            let own = own.and_then(|(at, own)| Some((near.get(&at)?.as_ref()?, own)));
+            let carrier = match own {
+                Some((near, own)) => near.carrier(end, &mut work)?.zip(Some(own)),
+                None => None,
+            };
+            own_carriers.push(carrier.and_then(|(carrier, own)| {
+                (facts.piece, facts.beside) = (Some(carrier.piece), carrier.beside);
+                let piece = own.broken.pieces.get(carrier.piece as usize)?;
+                let lines = drawings.entry((end.part, carrier.piece));
+                let lines = lines.or_insert_with(|| {
+                    Arc::new(Drawing::of(prepared, end.part, piece, own.inside))
+                });
+                Some((carrier.piece, lines.clone()))
+            }));
+        }
+        carriers.push(own_carriers);
+    }
+    Ok(carriers)
 }
