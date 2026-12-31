@@ -1075,6 +1075,222 @@ yard.kasset: placed = \"./yard.placed.toml\" is added to its ka.model
     assert_eq!(warned(&project), NONE);
 }
 
+/// The crate, whose height is a setting, with a variant.
+fn with_heights(project: &TempDir) {
+    let high = CRATE
+        .replace(
+            "\tmake = function()",
+            "\tsettings = { ka.length('high', 0.7, { min = 0.5, max = 2 }), ka.switch('lid', true) },\n\tmake = function(s)",
+        )
+        .replace("ka.box(1, 0.7, 1):move(0, 0.35, 0)", "ka.box(1, s.high, 1):move(0, s.high / 2, 0)");
+    write(project, "crate.kasset", &high);
+    write(project, "kassets.toml", "");
+    fs::create_dir_all(project.path().join("kassets/variants")).unwrap();
+    let tall = "version = 1\nname = \"Tall\"\nmodel = \"crate.kasset\"\n\n[settings]\nhigh = 2\n";
+    write(project, "kassets/variants/tall-2k4p.toml", tall);
+}
+
+/// How high the box of a crate is.
+#[track_caller]
+fn height(project: &TempDir, key: &str) -> f32 {
+    let [min, max] = box_of(&made(project, "yard.kasset").model, key);
+    max.y - min.y
+}
+
+#[test]
+fn the_script_gives_its_settings_back() {
+    let project = project();
+    with_heights(&project);
+    let said = done(&project, &["yard/crate_3", "--setting", "high=1.5"]);
+    let line = "yard.kasset: placed = \"./yard.placed.toml\" is added to its ka.model\n";
+    let made_with = "yard.placed.toml: yard/crate_3 made with";
+    assert_eq!(said, format!("{made_with} high = 1.5\n{line}"));
+    let table = "version = 1\n\n[[placed]]\nkey = \"yard/crate_3\"\nsettings = { high = 1.5 }\n";
+    assert_eq!(placed(&project).as_deref(), Some(table));
+    // It is no move, and the others stay as they are.
+    assert_pivots(&project, &[("yard/crate_3", Some([6.0, 0.0, 0.0]))]);
+    let heights = ["yard/crate_2", "yard/crate_3"].map(|key| height(&project, key));
+    assert_eq!(heights, [0.7, 1.5]);
+
+    // One more setting and a variant, with a place, in one gesture.
+    let more = [
+        "--at",
+        "6,0,1",
+        "--setting",
+        "lid=false",
+        "--variant",
+        "tall-2k4p.toml",
+    ];
+    let said = done(&project, &[&["yard/crate_3"][..], &more].concat());
+    let words =
+        "yard.placed.toml: yard/crate_3 moved 1000 mm, made with lid = false, variant tall-2k4p\n";
+    assert_eq!(said, words);
+    assert_pivots(&project, &[("yard/crate_3", Some([6.0, 0.0, 1.0]))]);
+    // What was kept goes over the variant.
+    assert_eq!(height(&project, "yard/crate_3"), 1.5);
+    let found = inspected(&project);
+    let of_crate = &found["placed"][0];
+    assert_eq!(of_crate["settings"], json!({ "high": 1.5, "lid": false }));
+    assert_eq!(of_crate["variant"], json!("tall-2k4p"));
+    let output = run(project.path(), &["inspect", "yard.kasset"]);
+    let report = text(&output.stdout);
+    assert!(
+        report.contains("high = 1.5, lid = false, variant tall-2k4p"),
+        "{report}"
+    );
+    assert!(report.contains("made with"), "{report}");
+
+    // The script has them all back.
+    let said = done(&project, &["yard/crate_3", "--as-script"]);
+    let words = "yard/crate_3 is where yard.kasset puts it, made as the script says\n";
+    assert!(
+        said.starts_with(&format!("yard.placed.toml: {words}")),
+        "{said}"
+    );
+    assert_eq!(placed(&project).as_deref(), Some("version = 1\n"));
+    assert_eq!(height(&project, "yard/crate_3"), 0.7);
+    assert_pivots(&project, &[("yard/crate_3", Some([6.0, 0.0, 0.0]))]);
+}
+
+#[test]
+fn a_piece_stays_where_it_is_as_its_settings_are_kept() {
+    let project = project();
+    with_heights(&project);
+    // Its root is at half its height, and its foot on the ground.
+    let half = read(&project, "crate.kasset").unwrap();
+    let half = half
+        .replace(
+            "ka.box(1, s.high, 1):move(0, s.high / 2, 0)",
+            "ka.box(1, s.high, 1)",
+        )
+        .replace("\t\t})\n\tend", "\t\t}):move(0, s.high / 2, 0)\n\tend");
+    write(&project, "crate.kasset", &half);
+    let foot = |key: &str| box_of(&made(&project, "yard.kasset").model, key)[0].y;
+    let is_on_the_ground = |key: &str| foot(key).abs() < 1e-4;
+    done(&project, &["yard/crate_3", "--at", "6,0.35,1"]);
+    assert!(is_on_the_ground("yard/crate_3"));
+
+    let said = done(&project, &["yard/crate_3", "--setting", "high=2"]);
+    assert_eq!(said, "yard.placed.toml: yard/crate_3 made with high = 2\n");
+    assert_eq!(height(&project, "yard/crate_3"), 2.0);
+    assert!(is_on_the_ground("yard/crate_3"));
+    let text = placed(&project).unwrap();
+    assert!(
+        text.contains("at = [6, 1, 1]\n") && text.contains("was = [6, 1, 0]\n"),
+        "{text}"
+    );
+    // So it does with a way that it goes, and not with a place that is asked.
+    let more = ["yard/crate_3", "--by", "0,0,1", "--setting", "high=1.5"];
+    let said = done(&project, &more);
+    assert!(
+        said.contains("moved 1000 mm, made with high = 1.5"),
+        "{said}"
+    );
+    assert_pivots(&project, &[("yard/crate_3", Some([6.0, 0.75, 2.0]))]);
+    let more = ["yard/crate_3", "--at", "6,1,2", "--setting", "high=1"];
+    done(&project, &more);
+    assert_pivots(&project, &[("yard/crate_3", Some([6.0, 1.0, 2.0]))]);
+
+    // One that nobody moved goes with its script, and has no place to say.
+    done(&project, &["yard/crate_2", "--setting", "high=2"]);
+    assert!(is_on_the_ground("yard/crate_2"));
+    let text = placed(&project).unwrap();
+    assert!(
+        text.contains("key = \"yard/crate_2\"\nsettings = { high = 2 }\n\n"),
+        "{text}"
+    );
+}
+
+#[test]
+fn a_variant_is_kept_by_its_name_too() {
+    let project = project();
+    with_heights(&project);
+    let said = done(&project, &["yard/crate_3", "--variant", "Tall"]);
+    assert!(said.contains("made with variant tall-2k4p\n"), "{said}");
+    let text = placed(&project).unwrap();
+    assert!(text.contains("variant = \"tall-2k4p\"\n"), "{text}");
+    assert_eq!(height(&project, "yard/crate_3"), 2.0);
+}
+
+#[test]
+fn what_was_kept_of_a_piece_is_said_as_it_goes_away() {
+    let project = project();
+    with_heights(&project);
+    done(&project, &["yard/crate_3", "--setting", "high=2"]);
+    let said = done(&project, &["yard/crate_3", "--away"]);
+    let words = "yard/crate_3 taken away, with what was kept of its settings\n";
+    assert!(
+        said.starts_with(&format!("yard.placed.toml: {words}")),
+        "{said}"
+    );
+    // Nothing was kept of this one.
+    let said = done(&project, &["yard/crate_2", "--away"]);
+    assert!(
+        said.starts_with("yard.placed.toml: yard/crate_2 taken away\n"),
+        "{said}"
+    );
+}
+
+#[test]
+fn a_setting_that_the_piece_does_not_take_is_not_written() {
+    let project = project();
+    with_heights(&project);
+    for (more, what) in [
+        (
+            ["--setting", "wide=2"],
+            "crate_3: there is no setting \"wide\"",
+        ),
+        (
+            ["--setting", "high=9"],
+            "crate_3: the setting \"high\" is 9: ",
+        ),
+        (
+            ["--setting", "lid=maybe"],
+            "crate_3: the setting \"lid\" is \"maybe\": ",
+        ),
+        (
+            ["--variant", "gone-1a2b"],
+            "yard/crate_3: crate.kasset has no variant \"gone-1a2b\"",
+        ),
+    ] {
+        let said = refused(&project, 2, &[&["yard/crate_3"][..], &more].concat());
+        assert!(said.contains(what), "{said}");
+    }
+    let said = refused(&project, 2, &["yard/slab", "--setting", "high=1"]);
+    assert!(
+        said.contains("slab is drawn by yard.kasset, not placed"),
+        "{said}"
+    );
+    done(&project, &["yard/crate_3", "--away"]);
+    let said = refused(&project, 2, &["yard/crate_3", "--setting", "high=1"]);
+    assert!(said.contains("crate_3 is taken away"), "{said}");
+}
+
+#[test]
+fn a_piece_that_a_hand_put_down_keeps_its_settings_in_its_table() {
+    let project = project();
+    with_heights(&project);
+    let more = ["--model", "crate.kasset", "--at", "0,0,1", "--json"];
+    let said: Value = serde_json::from_str(&done(&project, &more)).unwrap();
+    let key = said["part"].as_str().unwrap();
+    let kept = ["--setting", "high=1", "--variant", "tall-2k4p", "--json"];
+    let said: Value = serde_json::from_str(&done(&project, &[&[key][..], &kept].concat())).unwrap();
+    assert_eq!(
+        (&said["gesture"], &said["action"]),
+        (&json!("kept"), &json!("written"))
+    );
+    assert_eq!(said["settings"], json!({ "high": 1 }));
+    assert_eq!(said["variant"], json!("tall-2k4p"));
+    assert_eq!(height(&project, key), 1.0);
+    // Without its variant, nothing is said of one.
+    done(&project, &[key, "--variant", "none"]);
+    let text = placed(&project).unwrap();
+    assert!(
+        !text.contains("variant") && text.contains("{ high = 1 }"),
+        "{text}"
+    );
+}
+
 #[test]
 fn a_try_writes_nothing() {
     let project = project();
@@ -1175,6 +1391,7 @@ yard.placed.toml: yard/crate_5 moved 1000 mm
     for (asked, what) in [
         (&["--meant", "yard/slab"][..], "--meant"),
         (&["--by", "0,0,1", "--repeat", "2"], "--repeat"),
+        (&["--setting", "high=1"], "--setting"),
     ] {
         let said = refused(
             &project,
@@ -1301,6 +1518,8 @@ fn nothing_to_place_names_every_way() {
         "--at",
         "--by",
         "--turn",
+        "--setting",
+        "--variant",
         "--meant",
         "--not-meant",
         "--away",

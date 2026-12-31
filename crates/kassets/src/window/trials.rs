@@ -1659,6 +1659,15 @@ impl Trials {
         self.changed.extend(worn);
     }
 
+    /// What is tried on a piece is kept in that text, and is not tried any more: both are one step.
+    pub fn keep_placed(&mut self, key: &str, was: &Arc<str>, is: &Arc<str>) {
+        self.finish();
+        if let Some((trial, _)) = self.trial() {
+            trial.keep_placed(key, was, is);
+        }
+        self.look();
+    }
+
     /// The text that the next step this way gives to the places, once what is under way is ended.
     pub fn text_after(&self, way: Way) -> Option<Arc<str>> {
         let trial = self.by_worn.get(&self.worn()?)?;

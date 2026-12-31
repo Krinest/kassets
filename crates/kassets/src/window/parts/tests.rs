@@ -770,7 +770,7 @@ fn what_is_tried_on_pieces_is_counted_by_their_names() {
     assert_eq!(unkept.counted().as_deref(), Some("2 settings of lamp_2"));
     let listed: Vec<String> = unkept.listed().iter().map(ToString::to_string).collect();
     assert_eq!(listed, ["lamp_2: High, Lit"]);
-    let said = "lamp_2 is still tried: only yard.kasset can keep it.";
+    let said = "lamp_2 is still tried: only yard.kasset or its places can keep it.";
     assert_eq!(
         still_tried(&one, Some("yard.kasset")).as_deref(),
         Some(said)
@@ -778,7 +778,7 @@ fn what_is_tried_on_pieces_is_counted_by_their_names() {
     let (two, unkept) = tried(&["gate", "lamp_2"]);
     let said = "2 settings of gate, 2 settings of lamp_2";
     assert_eq!(unkept.counted().as_deref(), Some(said));
-    let said = "gate, lamp_2 are still tried: only the script that places them can keep them.";
+    let said = "gate, lamp_2 are still tried: only the script that places them or its places can keep them.";
     assert_eq!(still_tried(&two, None).as_deref(), Some(said));
     // The variant is one of what is tried.
     let mut changes = one.clone();

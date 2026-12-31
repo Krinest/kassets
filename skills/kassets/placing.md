@@ -26,7 +26,6 @@ the text. It changes the table of that piece, and leaves what a hand did to the 
   One that cannot be moved stops them all, and each is said. A plank on two crates goes only when both go.
 - `--by 1.5,0,0 --repeat 3` puts down three more, each 1.5 m farther, from pivot to pivot.
 - `ka place --help` has the rest: take one away, put one more down on another, give one back to its script.
-- One more that has settings says them in its table: `settings = { width = 0.90 }`.
 
 **Moved in the window, and not in the text? It is not saved.** Ask for `Save` before you write. **The script asks for a text
 that is not there**: Git may have it. Without it, take the line `placed` out of the script, and each piece is where the
@@ -45,9 +44,9 @@ It judges only the pieces that a hand put: what the script itself puts in front 
 
 ## Another setting, or a variant, of one
 
-`ka render meeting_place.kasset --set meeting_place/bench_3:width=0.9` tries it, and `ka inspect` with the same `--set` says
-the line to write in the script. In a loop, make that one beside the others: `(if i == 3 then wide else one)`.
-`--set-variant meeting_place/bench_3=worn` tries another variant. What the assembly computed from the width it gave stays.
+`ka render meeting_place.kasset --set meeting_place/bench_3:width=0.9` tries it, and `--set-variant meeting_place/bench_3=worn`
+another variant. To keep them, `ka place meeting_place.kasset meeting_place/bench_3 --setting width=0.9 --variant worn`: the
+script is not touched, and what it computed from its own width stays.
 
 A variant is kept with `Keep` in the window. When you are asked for one, it is a file, `kassets/variants/bench-no-back.toml`
 at the root of the project:

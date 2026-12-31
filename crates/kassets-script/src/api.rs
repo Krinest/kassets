@@ -559,7 +559,7 @@ pub const FUNCTIONS: &[Function] = &[
             may(
                 "placed",
                 Kind::Text,
-                "The places that a hand gave to the pieces that make places, in a text beside the script: \"./yard.placed.toml\". They are put on once make has given its part, which knows nothing of them",
+                "The places that a hand gave to the pieces that make places, in a text beside the script: \"./yard.placed.toml\". They are put on once make has given its part, which knows nothing of them, with the settings and the variant that the text says for a piece",
             ),
             may(
                 "picture",

@@ -554,7 +554,7 @@ fn piece(
 }
 
 /// None when it is not understood, as a name that no file can have.
-fn tried_variant(item: &Item) -> Option<TriedVariant> {
+pub(crate) fn tried_variant(item: &Item) -> Option<TriedVariant> {
     if item.as_bool() == Some(false) {
         return Some(TriedVariant::Without);
     }
@@ -568,7 +568,7 @@ fn tried_variant(item: &Item) -> Option<TriedVariant> {
 
 /// Puts the variant of a piece in what was read of it. As for the settings, what says the same already is
 /// not touched, nor is what is not understood when nothing takes its place.
-fn put_tried_variant(piece: &mut Table, variant: &TriedVariant) {
+pub(crate) fn put_tried_variant(piece: &mut Table, variant: &TriedVariant) {
     let read = piece.get(VARIANT).map(tried_variant);
     let is_unread = read == Some(None);
     if read.flatten().as_ref() == Some(variant) || (is_unread && *variant == TriedVariant::AsPlaced)
@@ -1013,7 +1013,7 @@ pub(crate) fn choices(settings: &dyn TableLike, wrong: &mut Vec<Wrong>) -> Choic
 
 /// Puts the settings of the script in what was read of them. What says the same already is not
 /// touched, nor is what is not understood.
-fn put_choices(document: &mut Table, choices: &Choices) {
+pub(crate) fn put_choices(document: &mut Table, choices: &Choices) {
     if !document.contains_key(SETTINGS) {
         if choices.is_empty() {
             return;

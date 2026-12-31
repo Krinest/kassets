@@ -4,28 +4,31 @@
 
 use std::cell::{Cell, RefCell};
 use std::collections::{BTreeMap, HashMap};
+use std::iter;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::Arc;
 
 use kassets_core::by_hand::standing::{Before, put_by_hand};
 use kassets_core::by_hand::{Added, Does, ENDING, MOST_BYTES, MOST_SAID, Piece, is_by_hand, read};
+use kassets_core::changes::{PieceTried, TriedVariant};
 use kassets_core::is_model;
 use kassets_core::model::{Ranks, key};
 use kassets_core::report::{Finding, FindingKind};
 use kassets_core::scripts::is_script;
-use kassets_core::solids::{Detail, Place};
+use kassets_core::solids::Detail;
 use mlua::Lua;
 
 use crate::check::Bench;
 use crate::error::{Said, ScriptErrorKind};
 use crate::fixed::Fixed;
+use crate::instead::{Instead, made as made_again};
 use crate::library::{DEEPEST, Desk, ONE, filed, identified_at, one_identity_each, part_of_model};
 use crate::library::{weighed, why_not};
 use crate::lines::Calls;
 use crate::settings::{Given, Setting, met};
 use crate::shelf::{Shelf, Told};
-use crate::things::{Content, DETAIL, Held, Home, Making, Model, Occurrence, Part, held};
+use crate::things::{Content, DETAIL, Held, Home, Making, Model, Occurrence, Part, held, word_of};
 use crate::words::quoted;
 
 /// What a text takes once it is read, for each of its bytes, by excess.
@@ -89,6 +92,8 @@ pub struct PutByHand {
     pub given: Option<[f64; 3]>,
     /// The model of one that a hand put down, by its path as it is written.
     pub model: Option<String>,
+    /// What it is made with that this text says, as its model takes it: what it lost is not there.
+    pub with: PieceTried,
     /// What it is right that it goes through: see [`Piece::meant`].
     pub meant: Arc<[String]>,
 }
@@ -104,7 +109,8 @@ struct Edits {
 }
 
 enum Edit {
-    Put(Place),
+    /// The whole part, which may be made again.
+    Put(Box<Part>),
     Gone,
 }
 
@@ -402,8 +408,9 @@ impl ByHand {
                     self.say(FindingKind::NotPlaced, piece.line, what, bench)?;
                     continue;
                 }
-                let new = self.added((piece, added), &mut made, bench)?;
+                let (new, with) = self.added((piece, added), &mut made, bench)?;
                 put.push(PutByHand {
+                    with,
                     at: Some(new.place.at()),
                     turn: added.turn,
                     given: None,
@@ -422,7 +429,13 @@ impl ByHand {
                 self.say(FindingKind::NotPlaced, piece.line, fixed.said(name), bench)?;
                 continue;
             }
-            let given = there.place.at();
+            let made = match &piece.does {
+                Does::Moves(moved) => Some(self.made_with(piece, there, &moved.with, bench)?),
+                Does::TakesAway { .. } | Does::Adds(_) => None,
+            };
+            // Its settings may have raised it, before or after a hand took it: that is not its script.
+            let raised = made.as_ref().map(|(new, _)| new.place.at());
+            let mut given = iter::once(there.place.at()).chain(raised);
             // A key may be that of another piece since, as in a loop that starts sooner.
             let (was, since) = match &piece.does {
                 Does::Moves(moved) if moved.at.is_some() => {
@@ -437,26 +450,35 @@ impl ByHand {
                 }
                 Does::Adds(_) => (None, ""),
             };
-            if is_as_written && was.is_some_and(|was| is_elsewhere(was, given)) {
+            if is_as_written && was.is_some_and(|was| given.all(|it| is_elsewhere(was, it))) {
                 let (script, name) = (&self.text.script, last(&piece.key));
                 let what = format!("{script} moved {name} {since}");
                 self.say(FindingKind::MovedSince, piece.line, what, bench)?;
             }
-            let edit = match &piece.does {
-                Does::Moves(moved) => {
-                    let place = put_by_hand(&there.place, moved.at, moved.turn);
+            let edit = match (&piece.does, made) {
+                (Does::Moves(moved), Some((new, with))) => {
+                    let given = new.place.at();
+                    let place = put_by_hand(&new.place, moved.at, moved.turn);
                     let place = place.map_err(|refusal| self.about(piece.line, refusal.into()))?;
                     put.push(PutByHand {
                         at: Some(place.at()),
                         turn: moved.turn,
                         given: Some(given),
+                        with,
                         ..PutByHand::of(piece, &self.file)
                     });
-                    Edit::Put(place)
+                    Edit::Put(Box::new(Part {
+                        place,
+                        before: Some(Rc::new(Before {
+                            place: new.place,
+                            is_added: false,
+                        })),
+                        ..new
+                    }))
                 }
                 _ => {
                     put.push(PutByHand {
-                        given: Some(given),
+                        given: Some(there.place.at()),
                         ..PutByHand::of(piece, &self.file)
                     });
                     Edit::Gone
@@ -487,13 +509,65 @@ impl ByHand {
         Some((last(&piece.key), home))
     }
 
-    /// One more piece, under the name that the last step of its key says.
+    /// A piece of the script with the settings and the variant that the text says, made again as a trial makes
+    /// it. What does not go is said, and is not in what is given back.
+    fn made_with(
+        &self,
+        piece: &Piece,
+        part: &Part,
+        with: &PieceTried,
+        bench: &Bench,
+    ) -> Result<(Part, PieceTried), Said> {
+        let was = given_by(part).filter(|_| !with.is_empty());
+        let Some(was) = was else {
+            return Ok((part.clone(), PieceTried::default()));
+        };
+        let instead = Instead::from(with);
+        let remade = made_again(part, (was, &instead), &self.shelf, bench);
+        let (remade, left) = remade.map_err(|said| match said.kind {
+            // Its model says one of its own lines, and is right for the others: the value is of the text.
+            ScriptErrorKind::Failed if said.at.is_some() => Said {
+                what: format!(
+                    "{} (with the settings of {}:{})",
+                    said.what, self.file, piece.line
+                ),
+                ..said
+            },
+            _ => self.about(piece.line, said),
+        })?;
+        let name = last(&piece.key);
+        let mut with = with.clone();
+        for unmet in left.unmet {
+            let what = format!("{name}: {unmet}");
+            self.say(FindingKind::SettingUnmet, piece.line, what, bench)?;
+            with.settings.put(&unmet.name, unmet.used, &[]);
+        }
+        if let Some(why) = left.unworn {
+            let what = format!("{name}: {why}");
+            self.say(FindingKind::SettingUnmet, piece.line, what, bench)?;
+            with.variant = TriedVariant::AsPlaced;
+        }
+        // No line calls the new one: those of the script led to the first.
+        let mut lines = part.named.as_deref().unwrap_or_default().to_vec();
+        for line in part.content.calls.iter() {
+            if !lines.contains(line) {
+                lines.push(*line);
+            }
+        }
+        let part = Part {
+            named: Some(lines.into()),
+            ..remade.part
+        };
+        Ok((part, with))
+    }
+
+    /// One more piece, under the name that the last step of its key says, and what it is made with.
     fn added(
         &self,
         (piece, added): (&Piece, &Added),
         made: &mut HashMap<String, Part>,
         bench: &Bench,
-    ) -> Result<Part, Said> {
+    ) -> Result<(Part, PieceTried), Said> {
         let Some(making) = self.models.get(&added.model) else {
             // What cannot be: each was asked for with the text.
             return Err(Said::failed("Kassets does not find what a hand put down"));
@@ -516,9 +590,18 @@ impl ByHand {
         }
         let settings: Vec<&Setting> = making.settings.iter().map(|it| &**it).collect();
         let (given, unmet) = met(&settings, &choices);
+        let mut with = PieceTried::from(choices);
         for unmet in unmet {
             let what = format!("{}: {unmet}", last(&piece.key));
             self.say(FindingKind::SettingUnmet, piece.line, what, bench)?;
+            with.settings.put(&unmet.name, unmet.used, &[]);
+        }
+        if let Some(detail) = detail {
+            let word = Given::Word(word_of(detail).to_owned());
+            with.settings.put(DETAIL, Some(word), &[]);
+        }
+        if let Some(file) = &added.variant {
+            with.variant = TriedVariant::Named(file.clone());
         }
         let same = format!("{:?} {given:?} {detail:?} {:?}", added.model, added.variant);
         let one = match made.get(&same) {
@@ -538,7 +621,7 @@ impl ByHand {
         let place = put_by_hand(&one.place, added.at, added.turn);
         let place = place.map_err(|refusal| self.about(piece.line, refusal.into()))?;
         bench.keep(ONE)?;
-        Ok(Part {
+        let part = Part {
             name: last(&piece.key).into(),
             place,
             before: Some(Rc::new(Before {
@@ -549,7 +632,8 @@ impl ByHand {
             label: added.label.as_deref().map(Arc::from),
             id: added.id.as_deref().map(Arc::from),
             ..one
-        })
+        };
+        Ok((part, with))
     }
 
     /// Says that a piece is in another model, which has places of its own.
@@ -621,6 +705,7 @@ impl PutByHand {
             turn: 0.0,
             given: None,
             model: None,
+            with: PieceTried::default(),
             meant: Arc::clone(&piece.meant),
         }
     }
@@ -664,14 +749,7 @@ fn edited(part: &Part, edits: Edits, bench: &Bench) -> Result<Part, Said> {
         };
         things[at] = match inside.itself {
             Some(Edit::Gone) => Held::Gone(was.clone()),
-            Some(Edit::Put(place)) => Held::Part(Part {
-                place,
-                before: Some(Rc::new(Before {
-                    place: was.place,
-                    is_added: false,
-                })),
-                ..was.clone()
-            }),
+            Some(Edit::Put(part)) => Held::Part(*part),
             None => Held::Part(edited(was, inside, bench)?),
         };
     }

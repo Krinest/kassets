@@ -289,7 +289,9 @@ window](window.md#trying-other-settings-on-one). It is a look at one piece in it
 - **The others stay as they are**, those of the same `:make` too, and still share their mesh. The one that is tried is
   another entry of [what it is made of](#what-it-is-made-of).
 - **Nothing keeps it but the trial** of the window, [with the rest that is tried](changes.md#where-a-trial-is-kept): no variant and no
-  export has it. The window and `ka inspect` say the line to write, `lamp:make({ high = 4 }, { variant = "worn-2k4p" })`, and where. The value is that of
+  export has it. `Keep beside its place` in the window, or [`ka place --setting`](cli.md#place), puts it [beside the place of the
+  piece](#its-settings-and-its-variant), which the script does not have to say. For who wants it in the script, the window and
+  `ka inspect` say the line to write, `lamp:make({ high = 4 }, { variant = "worn-2k4p" })`, and where. The value is that of
   the run: one that the assembly computes, as `s.high`, is to be put back by hand. So is the name before `:make`, which is
   that of the file, or of the part for a model that stays in its script. `ka export` refuses it, and says the line.
 - **An occurrence inside another one** has its key as any, and both may be tried: the inner one is then that of the new
@@ -348,6 +350,11 @@ gone = true
 key = "yard/crate_k7m2"
 model = "./crate.kasset"
 at = [-5.4, 0.85, 0]
+
+# Made with other settings, where the script puts it.
+[[placed]]
+key = "yard/lamp_2"
+settings = { high = 4 }
 ```
 
 **The places are put on once `make` has given its part**, by the [key](#the-key) of each piece. The script runs as
@@ -361,9 +368,9 @@ before and knows nothing of them: a cable that it hung on a lamp stays where it 
 | `at` | Where its pivot is, in metres, in what holds it: `[x, y, z]`, as `:xyz` says it. Without it, a piece stays where the script puts it, and one more is where its model leaves it |
 | `turn` | Degrees around the vertical of what holds it, the same way as `:turn("y", …)`, over the turn that the script gave: a crate that lies on its side stays on its side. Its pivot does not move |
 | `was` | Where the script put it when it was moved, turned or taken away. It changes nothing: it is there for Kassets to say when the script moves the piece afterwards, or gives its key to another one. Without it, nothing is said |
-| `gone` | `true`: the piece is not there. It goes with neither `at`, `turn` nor `model` |
+| `gone` | `true`: the piece is not there. It goes with neither `at`, `turn` nor `model`. `settings` and `variant` change nothing beside it |
 | `model` | One more piece: the path of its model from the folder of the script, with its extension. A `.kasset`, as `require` takes it, or a `.glb`, a `.gltf` or a `.fbx`, as `ka.file` does |
-| `settings`, `variant` | With `model` only: those of that model, written as for `:make`: `settings = { wide = 0.5 }`, `variant = "worn-2k4p"`. A setting that the model does not have, or a value that it does not take, is no error here as it is with `:make`: it is said, and the nearest value is used |
+| `settings`, `variant` | Those of its model, written as for `:make`: `settings = { wide = 0.5 }`, `variant = "worn-2k4p"`. Without `model`, they are for the piece that the script places: see [below](#its-settings-and-its-variant). A setting that the model does not have, or a value that it does not take, is no error here as it is with `:make`: it is said, and the nearest value is used |
 | `label`, `id` | With `model` only: those of `:named` |
 | `meant` | What it is right that the piece goes through or is in the way of, by the paths that the warnings say: `["yard/slab"]`, or `["yard/gate/leaf"]` for the leaf of a gate that opens. `["air"]` when it is right that it touches nothing. It changes nothing in the model, nor in the number of an export once the piece has its table: see [what a piece meets](#what-a-piece-put-by-hand-meets). `ka place --meant` writes it |
 
@@ -386,6 +393,8 @@ before and knows nothing of them: a cable that it hung on a lamp stays where it 
   file of the town cannot move them: they are of the yard, and are moved in the file of the yard.
 - **All the variants of a model have the same places**, and so have all its settings. A piece that a setting takes away takes
   its place with it, in silence, and both come back together.
+- **A model that is placed brings its own settings too**, those that its own file keeps: a town does not change the lamp of
+  its yard.
 - **It is a file of the script**: any name that ends with `.placed.toml`, in the project, 1 MiB and 10,000 pieces at
   most. A link leads to a file of such a name too. It is watched, it is among the `sources` of [an
   export](scripts.md#an-export-and-what-it-was-made-from), which is out of date when it changes, and it moves with its
@@ -416,7 +425,11 @@ several times, that is the most that one of them had.
 | `` `at` holds what is not a number, so this table changes nothing `` | So it is for a number farther than 1,000 km, for `gone` with a place, and for a second table of one key |
 | `"onto" is not known here, so it is kept and changes nothing` | A key that this version does not know. The rest of the table is put on |
 | `` `meant` is not a list of paths, as ["yard/slab"], so it changes nothing `` | So it is for an empty list. The rest of the table is put on. With `gone`, `meant` changes nothing and is not said: it is there for when the piece comes back |
-| `` `variant` goes with `model`: on a piece that the script places, it changes nothing `` | So it is for `settings`, `label` and `id`. The rest of the table is put on |
+| `` `settings` is for a piece that is there: with `gone`, it changes nothing `` | So it is for `variant`. The piece stays away |
+| `` `label` goes with `model`: on a piece that the script places, it changes nothing `` | So it is for `id`. The rest of the table is put on |
+| `lamp_2: the setting "high" is 9: from 2 to 6 is asked for. 6 is used` | A value that its model does not take. So it is for a setting that it does not have, `lamp_2: there is no setting "wide"`, which is left out |
+| `lamp_2: it has no variant, as in the assembly: …` | A variant that is not there, or that cannot be read, with why. When the script gives one, `its variant is the one of the assembly` |
+| `` `variant` is neither a name nor false, so it changes nothing `` | Without `model`. The rest of the table is put on |
 
 The same gesture again writes where the script puts the piece now, in `was`, and it is not said any more: `ka place
 yard.kasset yard/crate_9 --away`. When it is another piece, `--as-script` gives it back. `--at` and `--turn` of several that
@@ -429,11 +442,37 @@ project writes a path that leads to it.
 
 **It is an error**, as with `require`, when the file is not there or is not TOML (Git may have it; without the line `placed`,
 each piece is where the script puts it), when a model or a variant that it puts
-down is not there, when a model would hold itself, when two parts would have one [identity](#the-identity), and when one more
+down is not there, when a model fails with the settings that are kept, which are named after what it says,
+`too high to stand (with the settings of yard.placed.toml:3)`, when a model would hold itself, when two parts would have one [identity](#the-identity), and when one more
 piece has the key of a part of the script, with every setting as it writes it:
 `yard.placed.toml:14: "yard/crate_2" is given at yard.kasset:9 too: one of them needs another key`.
 
 `ka inspect` lists [what is placed by hand](cli.md#inspect), and where the script puts each.
+
+### Its settings and its variant
+
+`settings` and `variant` without `model` are for the piece that the script places under that key, with `at` and `turn` or
+without.
+
+- **What the script gives comes first, then what the text says**, one setting at a time, then what is
+  [tried](#other-settings-tried-on-one). All of them go over the variant, whichever of the three gave it: `variant = "tall-2k4p"`
+  changes no height where the script gives `high`. `variant` takes the place of that of the script, and `variant = false` is
+  none, as in [a trial](changes.md).
+- **`detail` is no setting there**: without `model`, the piece keeps the detail that the script gives it.
+- **The piece is made again as a trial makes it**, before the places are put on: by its own script, under the same key, label
+  and identity, and the others of the same `:make` stay as they are. Without `at`, it is where the script puts it.
+- **What the assembly computed from it does not follow**: a cable that the script hung at the height that it gave the lamp
+  stays there, and so does what stands on a crate that is made higher.
+- **What the model does not take is a warning**, and the rest is put on: a setting that it does not have any more, a value
+  that is out of its range or of another kind, whose nearest is used, and a variant that is not there, in whose place the
+  piece has that of the script. The other settings stay.
+- **They are in what an export and a build make**, as the places are.
+- A piece that has a table is judged by `ka validate` as one that a hand put, [where it is](#what-a-piece-put-by-hand-meets).
+
+`Keep beside its place`, in [the window](window.md#trying-other-settings-on-one), writes there what is tried, and so does
+`ka place yard.kasset yard/lamp_2 --setting high=4 --variant worn-2k4p`. The piece stays where it is seen: when a setting moves
+its root, `at` is written again with it. Typed by hand, `at` is where its pivot is, whatever the settings. `--as-script` takes
+the whole table back.
 
 ### What a piece put by hand meets
 

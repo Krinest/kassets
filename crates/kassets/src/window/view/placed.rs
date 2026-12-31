@@ -1,7 +1,7 @@
 //! The settings of the occurrences that are chosen, as they were placed. Those of one alone have the
-//! controls of a script, after its variant: what they say is tried on that piece, in its place, and nothing
-//! keeps it but the line to write in the script of the assembly, which is given. Those of several are
-//! read, not changed.
+//! controls of a script, after its variant: what they say is tried on that piece, in its place. It is kept
+//! beside its place, in the text of the places given by hand, or by the line to write in the script of the
+//! assembly, which is given. Those of several are read, not changed.
 //! Their script is opened with these values by `Open as placed`, tried as a hand would.
 
 use std::collections::HashMap;
@@ -17,7 +17,7 @@ use gpui_kit::{
     FocusHandle, Hsla, InteractiveElement, IntoElement, KeyDownEvent, ParentElement, Role,
     SharedString, Stateful, StatefulInteractiveElement, Styled, TestSupportExt, Window, div, px,
 };
-use kassets_core::changes::{Given, TriedVariant};
+use kassets_core::changes::{Given, PieceTried, TriedVariant};
 use kassets_core::declared::Setting;
 use kassets_core::made_of::{MadeWith, ValueFrom};
 use kassets_core::solids::grouped;
@@ -249,8 +249,8 @@ impl ModelView {
         cx.notify();
     }
 
-    /// Those of one piece: its variant, a control for each setting, then the line that the script of the
-    /// assembly needs.
+    /// Those of one piece: its variant, a control for each setting, then what keeps what is tried beside its
+    /// place, and the line that the script of the assembly needs.
     fn piece_section(
         &mut self,
         placed: &Placed,
@@ -275,8 +275,16 @@ impl ModelView {
             self.deciding.piece.count = count;
         }
         let there = fade("placed-changed-there", count > 0, HOVER, window, cx);
-        let words = SharedString::from(match count {
-            0 => note_of(placed),
+        let kept = self.kept_on(key);
+        let words = SharedString::from(match (count, &kept) {
+            (0, None) => note_of(placed),
+            (0, Some((with, places))) => {
+                format!(
+                    "{} kept in {places}, over what {} gives.",
+                    with.len(),
+                    placed.by
+                )
+            }
             _ => format!("Only here: {} does not follow.", placed.by),
         });
         let read = changed(&ElementId::from("placed-note-read"), &words, window, cx);
@@ -287,7 +295,7 @@ impl ModelView {
             .pb(px(8.0))
             .child(note(words, cx).opacity(read).test_support());
         if !variants.is_empty() {
-            let of = (&tried.variant, variant.is_some());
+            let of = (&tried.variant, variant.is_some(), kept.as_ref());
             body = body.child(self.variant_row((key, placed), of, variants, window, cx));
         }
         let mut group = None;
@@ -308,9 +316,16 @@ impl ModelView {
             };
             // What is read may be another thing with what is tried.
             let is_read = now.values.get(at).unwrap_or(made).is_read;
+            let its_text = kept.as_ref();
+            let its_text = its_text.filter(|(with, _)| with.settings.get(&setting.name).is_some());
             let row = self.piece_row(
                 (key, placed),
-                (&as_placed, made.from, is_read),
+                (
+                    &as_placed,
+                    made.from,
+                    is_read,
+                    its_text.map(|(_, places)| &**places),
+                ),
                 (tried.settings.get(&setting.name), &list),
                 window,
                 cx,
@@ -355,7 +370,7 @@ impl ModelView {
     fn variant_row(
         &self,
         (key, placed): (&SharedString, &Placed),
-        (tried, is_given): (&TriedVariant, bool),
+        (tried, is_given, kept): (&TriedVariant, bool, Option<&(PieceTried, String)>),
         offered: Vec<(TriedVariant, SharedString)>,
         window: &mut Window,
         cx: &mut Context<Self>,
@@ -366,13 +381,17 @@ impl ModelView {
         // The one that the assembly gives by now, when it is that one that was tried.
         let at = offered.iter().position(|(it, _)| it == tried);
         let at = at.unwrap_or_default();
-        let from = match is_given {
+        // The line of the script did not give one that is kept beside the place.
+        let kept = kept.filter(|(with, _)| with.variant != TriedVariant::AsPlaced);
+        let from = match is_given && kept.is_none() {
             true => ValueFrom::Given,
             false => ValueFrom::Script,
         };
         let mut label = format!("Variant, {}", offered[at].1);
         if is_tried {
             label.push_str(", tried");
+        } else if let Some((_, places)) = kept {
+            label.push_str(&format!(", kept in {places}"));
         } else if is_given {
             label.push_str(&format!(", given by {}", placed.by));
         }
@@ -414,7 +433,11 @@ impl ModelView {
         piece_line(
             VARIANT,
             label.into(),
-            (words.clone(), words, ink(is_tried || is_given, cx)),
+            (
+                words.clone(),
+                words,
+                ink(is_tried || is_given || kept.is_some(), cx),
+            ),
             (dotted, 1.0),
             (list.into_any_element(), slot),
             cx,
@@ -434,7 +457,7 @@ impl ModelView {
     fn piece_row(
         &self,
         (key, placed): (&SharedString, &Placed),
-        (setting, from, is_read): (&Setting, ValueFrom, bool),
+        (setting, from, is_read, kept): (&Setting, ValueFrom, bool, Option<&str>),
         (tried, list): (Option<&Given>, &FocusHandle),
         window: &mut Window,
         cx: &mut Context<Self>,
@@ -447,11 +470,12 @@ impl ModelView {
         let words = title(&name);
         let whose = Whose::Piece(key.clone());
         let mut label = format!("{words}, {}", said(setting, &value(setting, tried)));
-        label.push_str(&match from {
+        label.push_str(&match (from, kept) {
             _ if is_tried => ", tried".to_owned(),
-            ValueFrom::Given => format!(", given by {}", placed.by),
-            ValueFrom::Variant => format!(", from {}", variant_of(placed)),
-            ValueFrom::Script => ", as written".to_owned(),
+            (ValueFrom::Given, Some(places)) => format!(", kept in {places}"),
+            (ValueFrom::Given, None) => format!(", given by {}", placed.by),
+            (ValueFrom::Variant, _) => format!(", from {}", variant_of(placed)),
+            (ValueFrom::Script, _) => ", as written".to_owned(),
         });
         let mut of_control = words.clone();
         if !is_read {
@@ -464,10 +488,12 @@ impl ModelView {
             let (key, name) = (key.clone(), name.clone());
             move |view: &mut Self, cx: &mut Context<Self>| view.leave_setting(&key, &name, cx)
         };
+        // The line of the script did not give one that is kept beside the place.
+        let line = kept.map_or(from, |_| ValueFrom::Script);
         let slot = self.piece_slot(
             (&name, &words),
             placed,
-            (from, is_tried),
+            (line, is_tried),
             back.clone(),
             window,
             cx,
@@ -608,12 +634,27 @@ impl ModelView {
         scripts.all(is_first).then(|| first.clone())
     }
 
-    /// The line to write, or the last one while it goes away.
+    /// What keeps what is tried on a piece, and the line to write, or the last one while it goes away.
     fn line_to_write(&self, key: &SharedString, cx: &mut Context<Self>) -> Div {
         let Some(line) = &self.deciding.piece.line else {
             return div();
         };
         let colors = palette(cx);
+        let keep = self.can_keep_on(key).then(|| {
+            let places = self.places_file().and_then(|file| {
+                let name = file.file_name()?.to_string_lossy().into_owned();
+                Some(format!(", in {}", shown(&name)))
+            });
+            let places = places.unwrap_or_default();
+            let of = key.clone();
+            let keep = Button::secondary("placed-keep", "Keep beside its place")
+                .tooltip(format!(
+                    "With the places given by hand{places}. The script is not touched"
+                ))
+                .disabled(!line.is_now)
+                .on_click(cx.listener(move |view, _, _, cx| view.keep_on_piece(&of, cx)));
+            div().flex().pb(px(4.0)).child(keep)
+        });
         let of = key.clone();
         let copy = Button::icon("placed-copy", Icon::Lucide("clipboard"), "Copy the line")
             .disabled(!line.is_now)
@@ -659,6 +700,7 @@ impl ModelView {
             .gap(px(4.0))
             .px(px(SIDE))
             .pt(px(8.0))
+            .children(keep)
             .child(
                 div()
                     .flex()

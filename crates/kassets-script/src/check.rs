@@ -16,7 +16,7 @@ use mlua::{Lua, Table, Value};
 
 use crate::api::{Function, Kind, On, Unit};
 use crate::error::{Said, ScriptErrorKind};
-use crate::instead::Trying;
+use crate::instead::{Makings, Trying};
 use crate::lines::{self, Calls};
 use crate::remembered::Remembered;
 use crate::things::{Look, Part, Substance, held};
@@ -63,6 +63,8 @@ pub struct Bench {
     warnings: RefCell<Vec<(FindingKind, Said)>>,
     /// The signs laid so far.
     pub signs: Cell<usize>,
+    /// What was made, for a piece to be made again: a trial asks for it, and so do the places given by hand.
+    pub makings: Makings,
     /// None when nothing is tried on an occurrence: nothing is then noted for it.
     pub trying: Option<Trying>,
     /// The shapes of the runs before. None when all of them are to be made.
@@ -89,6 +91,7 @@ impl Bench {
             until: Cell::default(),
             warnings: RefCell::default(),
             signs: Cell::default(),
+            makings: Makings::default(),
             trying: None,
             remembered: None,
         }

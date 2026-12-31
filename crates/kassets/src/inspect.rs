@@ -36,7 +36,7 @@ use crate::export;
 use crate::named::Named;
 use crate::output::{self, Code, Failure, bytes, length, shown};
 use crate::script::{self, Row, Script, SettingFacts};
-use crate::tried::TriedFacts;
+use crate::tried::{KeptFacts, TriedFacts, kept_in_words};
 use crate::tries;
 use crate::variants::{self, Entry, Unread};
 
@@ -131,6 +131,12 @@ struct PlacedFacts {
     /// Where the script puts it.
     given: Option<[f64; 3]>,
     model: Option<String>,
+    /// What the text makes it with: that is not of the script.
+    #[serde(flatten)]
+    kept: KeptFacts,
+    /// The same, for the text.
+    #[serde(skip)]
+    made_with: String,
 }
 
 impl PlacedFacts {
@@ -142,6 +148,8 @@ impl PlacedFacts {
             turn: put.turn,
             given: put.given,
             model: put.model.clone(),
+            kept: KeptFacts::of(&put.with),
+            made_with: kept_in_words(&put.with),
         }
     }
 }
@@ -1305,14 +1313,18 @@ fn tried_said(lines: &mut Vec<String>, inspection: &Inspection) {
     lines.push(format!("  only there: {model} does not follow"));
 }
 
-/// Each piece that a hand placed, with where its script puts it. Nothing without any.
+/// Each piece that a hand placed, with where its script puts it, and what the text makes it with. Nothing without any.
 fn placed_said(lines: &mut Vec<String>, placed: &[PlacedFacts]) {
     if placed.is_empty() {
         return;
     }
     let place = |[x, y, z]: [f64; 3]| format!("{}, {}, {}", plain(x), plain(y), plain(z));
-    let titles = ["part", "at", "turn", "in place of"];
-    let mut rows = vec![titles.map(str::to_owned).to_vec()];
+    let titles = ["part", "at", "turn", "in place of", "made with"];
+    let mut titles = titles.map(str::to_owned).to_vec();
+    if placed.iter().all(|it| it.made_with.is_empty()) {
+        titles.pop();
+    }
+    let mut rows = vec![titles];
     rows.extend(placed.iter().take(MOST_ROWS).map(|it| {
         let turn = Some(it.turn).filter(|turn| *turn != 0.0);
         let before = match &it.model {
@@ -1325,6 +1337,7 @@ fn placed_said(lines: &mut Vec<String>, placed: &[PlacedFacts]) {
             at,
             turn.map(plain).unwrap_or_default(),
             before,
+            shown(&it.made_with),
         ]
     }));
     section(lines, "placed by hand", placed.len(), table(rows));

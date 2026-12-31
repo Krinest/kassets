@@ -1853,11 +1853,9 @@ pub fn part_of_model(
         values: Rc::clone(&values),
         motions: making.motions.len(),
         place: part.place,
-        calling: bench.trying.as_ref().map(|trying| {
-            trying.keep(making);
-            Box::new(Calling { at })
-        }),
+        calling: bench.trying.as_ref().map(|_| Box::new(Calling { at })),
     });
+    bench.makings.keep(making);
     // One that others gave back too, without an end, does not hold them all.
     let before = part.given_by.iter().flat_map(|all| all.iter().cloned());
     let given_by = iter::once(occurrence).chain(before).take(DEEPEST_MODELS);
