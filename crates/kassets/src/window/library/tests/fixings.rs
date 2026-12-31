@@ -890,7 +890,7 @@ fn the_panel_of_a_rope_says_its_length_and_what_holds_it(cx: &mut TestAppContext
     assert_eq!(bench.label("rope-length"), "Length: 6.10 m");
     let hangs = bench.label("rope-hangs");
     assert!(hangs.starts_with("Hangs: 0.42"), "{hangs}");
-    assert!(hangs.ends_with(" m under a straight line"), "{hangs}");
+    assert!(hangs.ends_with(" m from a straight line"), "{hangs}");
     let ties = [
         "Tied to post_left, at 0.00 m",
         "Tied to lamp, at 3.05 m",

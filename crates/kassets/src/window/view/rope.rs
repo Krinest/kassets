@@ -96,7 +96,7 @@ impl ModelView {
         self.fixings.is_rope_drawn = self.sections.is_open(Section::Rope, false);
 
         let hangs = (under >= LEAST).then(|| {
-            let under = format!("{} under a straight line", metres_read(under));
+            let under = format!("{} from a straight line", metres_read(under));
             pair("rope-hangs", "Hangs", under, cx)
         });
         let title = (!ties.is_empty()).then(|| {

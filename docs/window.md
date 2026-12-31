@@ -672,8 +672,9 @@ those that it is in, and for a point its own.
 ### What only pulls
 
 **A part that is [a rope](ropes.md) has a section `Rope`**, under its `Fixings`: how long it is, how wide, and how far it
-hangs under the straight line between its two ends, which is not there for one that is taut. Then what it is tied to, from
-its start to its end: at how many metres, and the part at the other end, or `outside`.
+hangs from the straight line between its two ends, across that line, or under its lower end where it goes deeper: a stay
+with 1 cm of slack, 10 m up and 1 m across, hangs 0.18 m. That is not there for one that is taut. Then what it is tied to,
+from its start to its end: at how many metres, and the part at the other end, or `outside`.
 
 | | Mouse | Keys |
 |---|---|---|

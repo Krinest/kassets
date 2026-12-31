@@ -341,6 +341,7 @@ where it bends the most on its way its radius is 12.7 m.
 | `an_end_that_is_held_near_it_is_not_free` | 5 mm from the end |
 | `a_rope_whose_fixings_are_not_looked_at_is_not_said_to_be_free` | Those of its model alone, or all of them |
 | `a_rope_hangs_under_the_straight_line_between_its_ends` | Level, steep, taut, straight down, and on its side |
+| `a_steep_rope_hangs_across_its_line_and_not_under_it` | Stays with a little slack, one that goes under its lower end, and a taut one to the side of its ends |
 | `the_panel_of_a_rope_says_its_length_and_what_holds_it` | In the order of the metres |
 | `a_free_end_is_said_and_is_no_fault` | With a tie, with one that is too far, and without any |
 | `an_end_is_not_said_to_be_free_before_it_is_known` | While the fixings are looked for |

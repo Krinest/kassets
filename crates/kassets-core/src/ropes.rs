@@ -81,8 +81,8 @@ pub fn along(rope: &Rope, point: [f64; 3]) -> Along {
     }
 }
 
-/// How far a rope hangs under the straight line between its two ends, in metres, where `world` puts its part. Nothing
-/// for one that is taut from the one to the other.
+/// How far a rope hangs from the straight line between its two ends, across that line, or under the lower end where
+/// it goes deeper, in metres, where `world` puts its part. Nothing for one that is taut from the one to the other.
 pub fn hangs(rope: &Rope, world: &Mat4) -> f64 {
     let world = world.as_dmat4();
     let at = |it: &[f64; 4]| world.transform_point3(DVec3::new(it[0], it[1], it[2]));
@@ -94,17 +94,19 @@ pub fn hangs(rope: &Rope, world: &Mat4) -> f64 {
         return 0.0;
     }
     let above = |way: DVec3| DVec2::new(way.x, way.z);
-    let across = above(to - from);
+    let (across, lower) = (above(to - from), from.y.min(to.y));
     let under = rope.line.iter().map(at).map(|it| {
-        let straight = match across.length() > OVER {
-            true => {
-                let share = above(it - from).dot(across) / across.length_squared();
-                from.y + (to.y - from.y) * share.clamp(0.0, 1.0)
-            }
-            // Under the lower one.
-            false => from.y.min(to.y),
-        };
-        straight - it.y
+        let below = lower - it.y;
+        if across.length() <= OVER {
+            return below;
+        }
+        let share = above(it - from).dot(across) / across.length_squared();
+        if !(0.0..=1.0).contains(&share) {
+            return below;
+        }
+        let gap = from.y + (to.y - from.y) * share - it.y;
+        // Across the line: a steep one is far over what is right beside it.
+        below.max(gap * across.length() / from.distance(to))
     });
     under.fold(0.0, f64::max)
 }
