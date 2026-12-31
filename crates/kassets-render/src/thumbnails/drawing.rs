@@ -76,6 +76,7 @@ impl Drawing {
             who: Who::Small,
             with: &with,
             is_stopped: &|| false,
+            breaks: false,
         };
         (self.scripts).read(folder, path, &self.limits, how, sources, go_on)
     }

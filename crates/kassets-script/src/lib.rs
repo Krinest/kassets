@@ -16,6 +16,7 @@ mod lines;
 mod maths;
 pub mod motions;
 mod points;
+mod remembered;
 mod scripts;
 mod settings;
 mod shared;
@@ -29,7 +30,7 @@ mod writing;
 
 use std::cell::OnceCell;
 use std::collections::BTreeMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
@@ -55,6 +56,7 @@ pub use files::Files;
 pub use fixed::Fixed;
 pub use instead::{Again, Instead, Untried};
 pub use lines::{Calls, Line, Lines, RanScript};
+pub use remembered::Remembered;
 pub use settings::{Chosen, Given, Setting, SettingKind, Unmet, choose, choose_placed, put_placed};
 pub use shared::{InPicture, Shared, Shown};
 pub use sleeping::Sleeping;
@@ -169,6 +171,10 @@ pub struct Asked {
     /// The variant that the model is made with, by the name of its file without `.toml`, as when another
     /// script places it: its changes are then in the model, and its settings come under all those above.
     pub placed_with: Option<String>,
+    /// To break what a project that turns `destruction` on breaks, in a build or to count it: the shapes of the
+    /// parts that are broken are kept in [`MadeOf::breakable`], and the materials that their matters have
+    /// inside are in the model, after the others.
+    pub breaks: bool,
     /// What is tried on some of its occurrences, by their keys, the paths of their parts. What the script
     /// computed from the settings it gave them stays. What came of each is told in [`Made::tried`]: one
     /// that is not there is no error.
@@ -185,6 +191,7 @@ impl Default for Asked {
             detail: Detail::Fine,
             on_grid: false,
             placed_with: None,
+            breaks: false,
             placed: BTreeMap::new(),
         }
     }
@@ -217,6 +224,9 @@ pub struct Made {
     /// What its materials are for the shader of an engine, by their keys: see
     /// [`Material::key`](kassets_core::model::Material::key). Those that say nothing are not there.
     pub numbers: BTreeMap<String, f32>,
+    /// The [number](kassets_core::model::Mesh::number) of each mesh of the model, in their order: two runs
+    /// that give the same one give the same mesh.
+    pub mesh_numbers: Vec<String>,
     /// The movements it declares, in their order, checked against its settings: they are noted only
     /// when it is asked, by [`motions::note`].
     pub motions: Vec<Motion>,
@@ -258,10 +268,35 @@ pub fn model(
     stop: &Stop,
     files: &mut Files,
 ) -> Result<Made, ScriptError> {
+    model_of(script, asked, (limits, stop), files, None)
+}
+
+/// The same model, sooner: the shapes that the runs before made from the same numbers are not made again,
+/// and those of this one are left for the next.
+pub fn model_after(
+    script: &Runnable,
+    asked: &Asked,
+    limits: &Limits,
+    stop: &Stop,
+    files: &mut Files,
+    remembered: &Remembered,
+) -> Result<Made, ScriptError> {
+    let remembered = Some(remembered.clone());
+    model_of(script, asked, (limits, stop), files, remembered)
+}
+
+fn model_of(
+    script: &Runnable,
+    asked: &Asked,
+    (limits, stop): (&Limits, &Stop),
+    files: &mut Files,
+    remembered: Option<Remembered>,
+) -> Result<Made, ScriptError> {
     let used = Used::default();
     let work = Work {
         on_grid: asked.on_grid,
         is_trying: !asked.placed.is_empty(),
+        remembered,
         ..Work::new(script, limits, asked.detail, used.clone())
     };
     let asked = asked.clone();
@@ -430,6 +465,7 @@ struct Work {
     on_grid: bool,
     /// Whether something is tried on an occurrence.
     is_trying: bool,
+    remembered: Option<Remembered>,
     used: Used,
     is_over: Arc<AtomicBool>,
 }
@@ -457,6 +493,7 @@ impl Work {
             detail,
             on_grid: false,
             is_trying: false,
+            remembered: None,
             used,
             is_over: Arc::default(),
         }
@@ -481,6 +518,7 @@ impl Work {
         bench.until.set(start.checked_add(self.time));
         bench.on_grid.set(self.on_grid);
         bench.trying = self.is_trying.then(Trying::default);
+        bench.remembered = self.remembered;
         let bench = Rc::new(bench);
         // The functions that it keeps go before the machine, whatever way this ends.
         let _emptied = self.is_trying.then(|| Emptied(Rc::clone(&bench)));
@@ -574,8 +612,8 @@ impl Ran<'_> {
         let is_trying = !asked.placed.is_empty();
         let mut tries =
             is_trying.then(|| Tries::new(Rc::clone(self.scripts), asked.placed, &part.content));
-        let (model, leads, noted, parts, numbers, signs, looks) =
-            assemble::model(&part, self.bench, tries.as_mut())?;
+        let (model, leads, noted, parts, numbers, signs, looks, matters, mesh_numbers) =
+            assemble::model(&part, self.bench, asked.breaks, tries.as_mut())?;
         if making.picture.is_some() {
             let refused = |what: String| Said {
                 at: making.home.at,
@@ -595,14 +633,18 @@ impl Ran<'_> {
         });
         let ran = self.scripts.ran();
         let mut made_of = sources::made_of(&noted, &ran, self.bench)?;
+        let line_of = |at: Option<(usize, u32)>| -> Option<(Arc<Path>, u32)> {
+            let (script, line) = at?;
+            Some((Arc::from(ran.get(script)?.path.as_path()), line))
+        };
+        for (matter, at) in matters {
+            made_of.matters.push(matter);
+            made_of.matter_lines.push(line_of(at));
+        }
         for look in looks {
-            let at = look.at;
-            let at = at.and_then(|(script, line)| Some((ran.get(script)?.path.as_path(), line)));
             made_of.materials.push(look.id);
             made_of.material_files.push(look.of_file);
-            made_of
-                .material_lines
-                .push(at.map(|(script, line)| (Arc::from(script), line)));
+            made_of.material_lines.push(line_of(look.at));
         }
         let tried = match tries {
             Some(tries) => tries.end(&model, &noted, &made_of, self.bench)?,
@@ -649,6 +691,7 @@ impl Ran<'_> {
             picture: making.picture,
             sharing: making.sharing.clone(),
             numbers,
+            mesh_numbers,
             motions: making.motions.clone(),
             clips: making.clips,
             signs,

@@ -5,8 +5,11 @@
 //! each configuration that it is made of: see [`Source::key`]. Nothing here knows of Luau, of a command
 //! nor of a window.
 
+pub mod breaks;
 mod cut;
 mod disk;
+pub mod parts;
+mod pieces;
 pub mod plan;
 mod same;
 mod text;
@@ -18,7 +21,7 @@ use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
-use std::{fmt, fs, io};
+use std::{fmt, fs, io, iter};
 
 use glam::{Mat4, Quat, Vec3};
 
@@ -26,7 +29,9 @@ pub(crate) use self::cut::{end_of, flipped};
 pub(crate) use self::disk::is_build;
 pub use self::disk::{BUILD, Place, Written};
 
-use self::cut::{Cut, cut, is_occurrence};
+use self::breaks::{Together, Unbroken, broken_as, changed_in, is_gone, is_symmetric, too_much};
+use self::cut::{Cut, cut, is_occurrence, with_textures};
+use self::pieces::{Breaking, Pieces};
 use self::same::{Worn, is_own_mirror, number_of};
 use self::text::{Field, Holds, Number, document, line, numbers};
 use self::worn::{Described, Laid, Picture, described};
@@ -39,12 +44,13 @@ use crate::glb::WriteError;
 use crate::glb::pictures::Images;
 use crate::layout::Signs;
 use crate::made_of::{MadeOf, PartKind, Source, encoded_path, own_identity, path_from};
+use crate::matters::NotBroken;
 use crate::model::{Material, Mesh, Part, Volume, Volumes};
 use crate::motions::{Clip, Noted, Place as Placed, Track};
 use crate::own_file::refusal;
 use crate::report::quoted;
 use crate::scripts::is_script;
-use crate::{Limits, Model, fbx};
+use crate::{Limits, Model, fbx, project};
 
 /// What the identity of a configuration ends with when its shapes are those of a mirror. No other key has
 /// it but that of a variant called so, which is then refused beside it.
@@ -76,6 +82,8 @@ pub enum EngineError {
     Folder(String),
     /// Something else than a build is in its folder.
     Foreign(String),
+    /// Whoever asked for it stopped: see [`Ran::go_on`].
+    Stopped,
     Io(PathBuf, io::Error),
 }
 
@@ -87,6 +95,7 @@ impl fmt::Display for EngineError {
                 f,
                 "{folder} is there already, and holds no build of Kassets: it is left. Take away what is in it, or name another folder with `to` in `[engine]`"
             ),
+            Self::Stopped => f.write_str("it was stopped"),
             Self::Io(path, error) => write!(f, "{}: {}", path.display(), refusal(error)),
         }
     }
@@ -110,10 +119,15 @@ pub struct Ran<'a> {
     pub folder: &'a Folder,
     pub model: &'a Model,
     pub made_of: &'a MadeOf,
+    /// Whether the project turns `destruction` on: the parts are then broken as their matters ask, those whose
+    /// shapes are in [`MadeOf::breakable`].
+    pub destruction: bool,
     /// The images that it lays with `:sign`, by their materials.
     pub signs: &'a Signs,
     /// The script and the line that placed a part, when they are known.
     pub line_of: &'a dyn Fn(usize) -> Option<(PathBuf, u32)>,
+    /// Asked while its parts are broken, which may take long: false stops it, and stays false from then on.
+    pub go_on: &'a dyn Fn() -> bool,
 }
 
 /// The movements of a model, noted on this model alone.
@@ -146,6 +160,8 @@ pub struct Output {
     pub file: String,
     /// Its FBX. None when it draws nothing itself.
     pub model: Option<String>,
+    /// The file of its pieces. None when it has none.
+    pub pieces: Option<String>,
     /// Whether it was asked for: otherwise others place it.
     pub is_asked: bool,
     /// Those that place it.
@@ -190,6 +206,11 @@ struct Made {
     name: String,
     text: String,
     fbx: Option<Vec<u8>>,
+    pieces: Option<Vec<u8>>,
+    /// Those that its parts are made of, by their identities, with their names.
+    matters: BTreeMap<String, String>,
+    /// Whether it has something to break, in a project that turns `destruction` off.
+    is_left_out: bool,
     /// Those that it places, each once.
     places: Vec<String>,
     /// The same, for each node that places one.
@@ -207,6 +228,14 @@ struct Made {
     from: String,
     /// What it does not say as its model does, a sentence each, once it is in the build.
     lost: Vec<String>,
+}
+
+impl Made {
+    /// What its files take.
+    fn bytes(&self) -> usize {
+        let files = [&self.fbx, &self.pieces].into_iter().flatten();
+        self.text.len() + files.map(Vec::len).sum::<usize>()
+    }
 }
 
 /// What making a piece did to its build, in its order: what is done again to another one.
@@ -278,7 +307,7 @@ impl Common {
     /// The bytes that are held.
     pub fn bytes(&self) -> u64 {
         let outputs = self.outputs.values().flatten();
-        let outputs = outputs.map(|made| made.text.len() + made.fbx.as_ref().map_or(0, Vec::len));
+        let outputs = outputs.map(|made| made.bytes());
         let pictures = self.pictures.values().flatten();
         let pictures = pictures.map(|picture| picture.bytes.len());
         outputs.chain(pictures).map(|bytes| bytes as u64).sum()
@@ -387,6 +416,8 @@ struct Shown {
     became: Vec<Option<usize>>,
     /// For each of its materials: its identity, and whether it wears a picture.
     worn: Vec<(String, bool)>,
+    /// For each of them, how its pictures lie.
+    laid: Vec<Option<Laid>>,
     lost: Vec<String>,
 }
 
@@ -460,7 +491,7 @@ impl<'a> Building<'a> {
                 return Ok(());
             }
         }
-        self.take(made.text.len() + made.fbx.as_ref().map_or(0, Vec::len))?;
+        self.take(made.bytes())?;
         for what in &made.lost {
             self.lose(what.clone());
         }
@@ -470,13 +501,7 @@ impl<'a> Building<'a> {
 
     /// Cuts the model of a piece. Gives the identity of its output.
     fn cut_asked(&mut self, ran: &Ran) -> Result<String, EngineError> {
-        let mut left = MOST_NAMES;
-        let identities = ran.made_of.identities(ran.model, &mut left);
-        let identities = identities.ok_or_else(|| {
-            EngineError::Model(format!(
-                "the identities of its parts take more than {MOST_NAMES} bytes"
-            ))
-        })?;
+        let identities = identities_of(ran.model, ran.made_of)?;
         let is_dressed = !ran.model.dressed.is_empty();
         let looks = is_dressed.then(|| Places::of(ran.model).looks(&Changes::default()));
         let mut cutting = Cutting {
@@ -521,25 +546,31 @@ impl<'a> Building<'a> {
             false => key.clone(),
         };
         let from = self.from(ran, at, source);
+        // Whoever asked for the model names it before what is refused.
+        let of = match at {
+            0 => String::new(),
+            _ => format!("{from}: "),
+        };
         // One in itself would never end: they are two models of one key.
         if let Some((_, other)) = cutting.around.iter().find(|(id, _)| *id == asked_as) {
             return Err(two_of(&asked_as, other, &from));
         }
 
-        let name = made_of.made_as.get(at).cloned().flatten();
-        let name = name.map_or_else(|| model.parts[at].name.clone(), |name| name.to_string());
+        let name = own_name(ran, at);
         let cut = cut(model, made_of, at, &name);
         if cut.model.parts[0].volume.is_some() {
-            let what = format!("{from}: its root is a volume: hold it in a part");
+            let what = format!("{of}its root is a volume: hold it in a part");
             return Err(EngineError::Model(what));
         }
         let looks = Places::of(&cut.model).looks(&Changes::default());
-        self.is_alone(cutting, &cut, &looks)?;
+        if is_changed(cutting, &cut, &looks) {
+            return Err(changed_from_above(cutting, at));
+        }
         let variants = ranks.iter().filter_map(|&rank| made_of.sources.get(rank));
         let variants: Vec<&str> = variants.filter_map(|it| it.variant.as_deref()).collect();
         let mut shown = self.shown(cutting, &cut, &looks, &variants, &from)?;
         if shown.model.parts.is_empty() {
-            let what = format!("{from}: its variant hides all of it");
+            let what = format!("{of}its variant hides all of it");
             return Err(EngineError::Model(what));
         }
 
@@ -565,8 +596,18 @@ impl<'a> Building<'a> {
         if is_mirrored && !is_folded {
             label.push_str(", mirrored");
         }
-        let nodes = nodes(made_of, &shown, &placed, identities, (model, name.as_str()))?;
-        let text = document(&[
+        let (breaking, mut not_broken) =
+            to_break(ran, &cut, &looks, &mut shown, identities, is_folded);
+        let is_left_out = !ran.destruction && leaves_out(ran, &cut, &mut shown);
+        let is_said = |part: usize| ran.destruction && placed[part].is_none();
+        let matters = shown.whole.iter().enumerate();
+        let matters = matters.filter(|(part, _)| is_said(*part));
+        let matters = matters.filter_map(|(_, &whole)| made_of.matter(whole));
+        let matters = matters.map(|it| (it.id.clone(), it.name.clone()));
+        let matters: BTreeMap<String, String> = matters.collect();
+        let whole = (model, name.as_str(), ran.destruction);
+        let nodes = nodes(made_of, &shown, &placed, identities, whole)?;
+        let mut fields = vec![
             ("version", Field::One(text::VERSION.to_string())),
             ("id", Field::One(line(&id)?)),
             ("name", Field::One(line(&label)?)),
@@ -574,9 +615,10 @@ impl<'a> Building<'a> {
             ("model", Field::One(line(&file)?)),
             ("nodes", Field::List(nodes)),
             ("movements", Field::List(movements)),
-        ]);
+        ];
+        let mut text = document(&fields);
         if text.len() > MOST_TEXT {
-            let what = format!("{from}: its description takes more than {MOST_TEXT} bytes");
+            let what = format!("{of}its description takes more than {MOST_TEXT} bytes");
             return Err(EngineError::Model(what));
         }
 
@@ -585,6 +627,11 @@ impl<'a> Building<'a> {
         let worn = worn_of(&shown.worn);
         for mesh in shapes(&shown.model) {
             own_number.add(number_of(mesh, &worn, false).as_bytes());
+        }
+        // What the pieces are made from tells them, and they are only made for an output that is not there.
+        for part in &breaking {
+            own_number.add(&part.made.from);
+            own_number.add(format!("{:?}", part.matter.inside).as_bytes());
         }
         let own_number = own_number.digits();
         if let Some(known) = self.outputs.get(&id) {
@@ -597,6 +644,29 @@ impl<'a> Building<'a> {
                 }
                 return Ok(id);
             }
+        }
+        let pieces = self.pieces(
+            ran,
+            &breaking,
+            (&mut shown, &mut not_broken),
+            (from.as_str(), of.as_str()),
+        )?;
+        if let Some(bytes) = &pieces {
+            let mut number = content::Number::default();
+            number.add(bytes);
+            let said = line(&text::PiecesLine {
+                file: &pieces_file(&id),
+                content: &number.digits(),
+            })?;
+            let after = fields.iter().position(|(field, _)| *field == "nodes");
+            let after = after.unwrap_or(fields.len());
+            fields.insert(after, ("pieces", Field::One(said)));
+        }
+        if !not_broken.is_empty() {
+            fields.push(("not_broken", Field::One(line(&not_broken)?)));
+        }
+        if pieces.is_some() || !not_broken.is_empty() {
+            text = document(&fields);
         }
         let fbx = if has_model {
             flatten(&mut shown.model);
@@ -625,6 +695,9 @@ impl<'a> Building<'a> {
             name: label,
             text,
             fbx,
+            pieces,
+            matters,
+            is_left_out,
             places,
             nodes,
             source: self.path_of(source),
@@ -680,41 +753,6 @@ impl<'a> Building<'a> {
         }
     }
 
-    /// Refuses an occurrence that a variant of what places it changes: an output is the same wherever it
-    /// is placed. `alone` is what its own variant makes of it.
-    fn is_alone(&self, cutting: &Cutting, cut: &Cut, alone: &Looks) -> Result<(), EngineError> {
-        let Some(looks) = &cutting.looks else {
-            return Ok(());
-        };
-        let ran = cutting.ran;
-        for (own, &whole) in cut.parts.iter().enumerate() {
-            if own > 0 && is_occurrence(ran.model, ran.made_of, whole) {
-                continue;
-            }
-            let mesh = cut.model.parts[own].mesh.map(|it| &cut.model.meshes[it]);
-            let mut worn = mesh.into_iter().flat_map(|mesh| &mesh.surfaces);
-            let is_same = looks.hides(whole) == alone.hides(own)
-                && worn.all(|surface| {
-                    let here = Piece {
-                        part: own,
-                        material: surface.material,
-                    };
-                    let there = Piece {
-                        part: whole,
-                        material: surface.material.map(|material| cut.materials[material]),
-                    };
-                    looks.of(there) == alone.of(here)
-                });
-            if !is_same {
-                let path = quoted(&ran.model.part_path(whole));
-                return Err(EngineError::Model(format!(
-                    "{path} is changed by a variant of what places it, and a model is one output for the whole project: place it with a variant of its own"
-                )));
-            }
-        }
-        Ok(())
-    }
-
     /// The model of an output as it is seen, with its materials and its pictures, which are noted for the
     /// project.
     fn shown(
@@ -760,12 +798,7 @@ impl<'a> Building<'a> {
                     name.push_str(&format!(", {part}"));
                 }
             }
-            let line = whole.and_then(|whole| ran.made_of.material_lines.get(whole)?.as_ref());
-            let place = match line {
-                Some((script, line)) => format!("{}:{line}", path_from(&self.root, script)),
-                None => from.to_owned(),
-            };
-            held.push((id, name, place));
+            held.push((id, name, self.line_of_material(ran, whole, from)));
         }
         for id in with_neutral(&mut model) {
             held.push((id.to_owned(), NO_MATERIAL.to_owned(), from.to_owned()));
@@ -805,19 +838,12 @@ impl<'a> Building<'a> {
             surface.tangents = Vec::new();
             is_coloured |= !surface.colours.is_empty();
             let own = surface.material.and_then(|at| laid[at]);
-            let Some(Laid {
-                set,
-                to_picture,
-                is_repeated,
-            }) = own
-            else {
+            let Some(own) = own else {
                 continue;
             };
-            let uvs = surface.uv_sets.get(set).cloned().unwrap_or_default();
-            let uvs = uvs.into_iter().map(|uv| to_picture.transform_point2(uv));
-            let uvs: Vec<_> = uvs.collect();
+            let uvs = own.on(surface);
             let is_out = |v: f32| !(-1e-3..=1.001).contains(&v);
-            is_cut_off |= !is_repeated && uvs.iter().any(|uv| is_out(uv.x) || is_out(uv.y));
+            is_cut_off |= !own.is_repeated && uvs.iter().any(|uv| is_out(uv.x) || is_out(uv.y));
             surface.uv_sets = match uvs.is_empty() {
                 true => Vec::new(),
                 false => vec![uvs],
@@ -844,8 +870,111 @@ impl<'a> Building<'a> {
             whole,
             became: seen.became,
             worn,
+            laid,
             lost,
         })
+    }
+
+    /// Where a material is said, for an error: `from` when nothing says it.
+    fn line_of_material(&self, ran: &Ran, material: Option<usize>, from: &str) -> String {
+        let line = material.and_then(|at| ran.made_of.material_lines.get(at)?.as_ref());
+        match line {
+            Some((script, line)) => format!("{}:{line}", path_from(&self.root, script)),
+            None => from.to_owned(),
+        }
+    }
+
+    /// Breaks the parts of an output. Gives the file of their pieces, or None when there are none. One that is
+    /// refused is said, is added to those that are not broken, and leaves no other out. What all of them take
+    /// has a limit, and the one that goes past it with the others stops the build: nothing says which of them
+    /// to leave out.
+    fn pieces(
+        &mut self,
+        ran: &Ran,
+        breaking: &[Breaking],
+        (shown, refused): (&mut Shown, &mut Vec<String>),
+        (from, of): (&str, &str),
+    ) -> Result<Option<Vec<u8>>, EngineError> {
+        let (mut pieces, mut together) = (Pieces::default(), Together::default());
+        let mut done = 0;
+        // Those that the output has inside alone: no variant changes them.
+        let mut alone: BTreeMap<Option<usize>, pieces::Worn> = BTreeMap::new();
+        for part in breaking {
+            // First: what is only inside one that is refused is not in the build.
+            let (broken, drawn) = match together.drawn(&part.made, ran.go_on) {
+                Ok(made) => made,
+                Err(Unbroken::Stopped) => return Err(EngineError::Stopped),
+                Err(Unbroken::Heavy(why)) => {
+                    let path = quoted(&part.path);
+                    return Err(EngineError::Model(format!("{of}{path}: {why}")));
+                }
+                Err(Unbroken::Together(_)) => {
+                    let (path, why) = (quoted(&part.path), too_much(done, breaking.len()));
+                    return Err(EngineError::Model(format!(
+                        "{of}its parts are broken into too many pieces, all together: {why}, and {path} goes past them. A larger size makes fewer pieces, and a part that is a model of its own is counted alone"
+                    )));
+                }
+                Err(Unbroken::Alone(why)) => {
+                    shown.lost.push(not_broken(&part.path, &why));
+                    refused.push(part.id.clone());
+                    continue;
+                }
+            };
+            done += 1;
+            let breakable = &part.made.breakable;
+            let materials = breakable.faces.iter().map(|it| it.material);
+            let inside = breakable.inside.or(breakable.paint);
+            let mut worn = Vec::with_capacity(breakable.faces.len() + 1);
+            for (at, material) in materials.chain([inside]).enumerate() {
+                let is_said = at == breakable.faces.len() && breakable.inside.is_some();
+                let mut seen = part.worn.iter().filter(|_| !is_said);
+                if let Some(&(_, own)) = seen.find(|(of, _)| *of == material) {
+                    worn.push((shown.worn[own].0.clone(), shown.laid[own]));
+                    continue;
+                }
+                let known = match alone.entry(material) {
+                    Entry::Occupied(known) => known.into_mut(),
+                    Entry::Vacant(place) => {
+                        place.insert(self.alone(ran, material, &mut shown.lost, from)?)
+                    }
+                };
+                worn.push(known.clone());
+            }
+            let Some((inside, faces)) = worn.split_last() else {
+                continue;
+            };
+            pieces.add(part, (&broken, drawn), faces, inside);
+        }
+        Ok((!pieces.is_empty()).then(|| pieces.bytes()))
+    }
+
+    /// Notes for the project a material that no surface of the model wears, as its script says it.
+    fn alone(
+        &mut self,
+        ran: &Ran,
+        material: Option<usize>,
+        lost: &mut Vec<String>,
+        from: &str,
+    ) -> Result<pieces::Worn, EngineError> {
+        let mut model = Model::default();
+        let (id, name) = match material {
+            Some(at) => {
+                let own = with_textures(ran.model, at, &mut model, &mut HashMap::new());
+                let name = own.name.clone();
+                model.materials.push(own);
+                (self.material_id(ran, at), name)
+            }
+            None => {
+                model.materials.push(Material::default());
+                (NEUTRAL[0].to_owned(), NO_MATERIAL.to_owned())
+            }
+        };
+        let mut images = Images::new(&model);
+        let known = described(&mut images, (&model, 0), (&id, &name), &self.root)?;
+        lost.append(&mut images.lost);
+        let place = self.line_of_material(ran, material, from);
+        self.keep(known.material, known.pictures, place)?;
+        Ok((id, known.laid))
     }
 
     /// What an engine holds a material of a model by. That of an image that `:sign` lays says the image
@@ -930,12 +1059,10 @@ impl<'a> Building<'a> {
 
     /// Whether nothing tells an output from its mirror: neither its shapes, nor the places in it.
     fn is_symmetric(&self, shown: &Shown, placed: &[Option<String>]) -> bool {
-        let worn = worn_of(&shown.worn);
-        let mut parts = shown.model.parts.iter().zip(placed);
-        parts.all(|(part, placed)| {
-            let is_other = placed.as_ref().and_then(|id| self.outputs.get(id));
-            flipped(part.local) == part.local && is_other.is_none_or(|other| other.is_symmetric)
-        }) && shapes(&shown.model).all(|mesh| is_own_mirror(mesh, &worn))
+        is_symmetric(&shown.model, &shown.worn, |part| {
+            let other = placed[part].as_ref().and_then(|id| self.outputs.get(id));
+            other.is_none_or(|other| other.is_symmetric)
+        })
     }
 
     /// The movements that a model declares, as the clips of its FBX and as its description says them.
@@ -1090,6 +1217,8 @@ impl<'a> Building<'a> {
             }
         };
         let (mut outputs, mut output_lines) = (Vec::new(), Vec::new());
+        let mut matters: BTreeMap<String, String> = BTreeMap::new();
+        let mut left_out: Vec<String> = Vec::new();
         for id in order {
             let Some(made) = self.outputs.remove(&id) else {
                 continue;
@@ -1107,6 +1236,7 @@ impl<'a> Building<'a> {
                 name: made.name,
                 file: output_file(&id),
                 model: made.fbx.is_some().then(|| model_file(&id)),
+                pieces: made.pieces.is_some().then(|| pieces_file(&id)),
                 is_asked: self.asked.contains(&id),
                 needed_by,
                 source,
@@ -1126,6 +1256,19 @@ impl<'a> Building<'a> {
             put(&output.file, made.text.into_bytes())?;
             if let (Some(name), Some(bytes)) = (&output.model, made.fbx) {
                 put(name, bytes)?;
+            }
+            if let (Some(name), Some(bytes)) = (&output.pieces, made.pieces) {
+                put(name, bytes)?;
+            }
+            for (id, name) in made.matters {
+                // Its name is the first of them, as that of a material.
+                let known = matters.entry(id).or_insert_with(|| name.clone());
+                if name < *known {
+                    *known = name;
+                }
+            }
+            if made.is_left_out {
+                left_out.push(output.id.clone());
             }
             outputs.push(output);
         }
@@ -1173,13 +1316,27 @@ impl<'a> Building<'a> {
             }
             material_lines.push(line(&material)?);
         }
-        let index = document(&[
+        let mut fields = vec![
             ("version", Field::One(text::VERSION.to_string())),
             ("made_by", Field::One(line(&made_by)?)),
             ("outputs", Field::List(output_lines)),
             ("materials", Field::List(material_lines)),
             ("pictures", Field::List(picture_lines)),
-        ]);
+        ];
+        // A project that breaks nothing has the build that it had before Kassets broke anything.
+        if !matters.is_empty() {
+            let lines = matters.iter();
+            let lines = lines.map(|(id, name)| line(&text::MatterLine { id, name }));
+            let lines = lines.collect::<Result<Vec<String>, _>>()?;
+            fields.push(("matters", Field::List(lines)));
+        }
+        if !left_out.is_empty() {
+            let said = line(&text::LeftOutLine {
+                destruction: &left_out,
+            })?;
+            fields.push(("left_out", Field::One(said)));
+        }
+        let index = document(&fields);
         if index.len() > MOST_TEXT {
             let what = format!("the index of the build takes more than {MOST_TEXT} bytes");
             return Err(EngineError::Model(what));
@@ -1230,6 +1387,142 @@ fn model_file(id: &str) -> String {
     format!("{}/{}.fbx", disk::MODELS, text::file_name(id))
 }
 
+/// It has the name of its output too.
+fn pieces_file(id: &str) -> String {
+    format!("{}/{}.pieces", disk::PIECES, text::file_name(id))
+}
+
+/// That a part of an output is not broken as its matter asks.
+fn not_broken(path: &str, why: &dyn fmt::Display) -> String {
+    let path = quoted(path);
+    format!("the part {path} is not broken into pieces: {why}")
+}
+
+/// The parts of an output that are broken, and the identities of those that are asked for and are not. Why
+/// is added to what is lost.
+fn to_break<'a>(
+    ran: &Ran<'a>,
+    cut: &Cut,
+    looks: &Looks,
+    shown: &mut Shown,
+    identities: &[String],
+    is_folded: bool,
+) -> (Vec<Breaking<'a>>, Vec<String>) {
+    let made_of = ran.made_of;
+    let (mut breaking, mut refused) = (Vec::new(), Vec::new());
+    // By the size of the pieces that are too large: the first of the parts that they leave whole, and how many.
+    let mut whole_ones: BTreeMap<u64, (String, usize)> = BTreeMap::new();
+    if !ran.destruction {
+        return (breaking, refused);
+    }
+    for (own, &whole) in cut.parts.iter().enumerate() {
+        let Some(now) = shown.became[own] else {
+            continue;
+        };
+        let path = shown.model.part_path(now);
+        let id = match own {
+            0 => String::new(),
+            _ => identities[whole].clone(),
+        };
+        // What is placed says why in its own output, but for a file: it has none of the matter of what holds it.
+        let is_placed = own > 0 && is_occurrence(ran.model, made_of, whole);
+        let why = made_of.not_broken.get(whole).copied().flatten();
+        if is_placed != (why == Some(NotBroken::File)) {
+            continue;
+        }
+        let mesh = |model: &Model, part: usize| model.parts[part].mesh;
+        let before = mesh(&cut.model, own).map(|mesh| &cut.model.meshes[mesh].surfaces);
+        let before = before.into_iter().flatten();
+        let before = before.filter(|surface| !surface.triangles.is_empty());
+        let before: Vec<Option<usize>> = before.map(|surface| surface.material).collect();
+        // One that holds others is still there.
+        if is_gone(looks, own, before.iter().copied()) {
+            continue;
+        }
+        let changed = changed_in(looks, own, before.iter().copied(), &cut.model);
+        let made = match broken_as(made_of, whole, &id, changed, || is_folded) {
+            None => continue,
+            Some(Ok(made)) => made,
+            Some(Err(said)) => {
+                refused.push(id);
+                match why {
+                    Some(NotBroken::Whole(size)) => {
+                        let first = whole_ones.entry(size.to_bits());
+                        first.or_insert((not_broken(&path, &said), 0)).1 += 1;
+                    }
+                    _ => shown.lost.push(not_broken(&path, &said)),
+                }
+                continue;
+            }
+        };
+        let Some(matter) = made_of.matter(whole) else {
+            continue;
+        };
+        // The surfaces of the mesh are still there, in their order.
+        let after = mesh(&shown.model, now).map(|mesh| &shown.model.meshes[mesh].surfaces);
+        let after = after.into_iter().flatten();
+        let worn = before.into_iter().zip(after);
+        let worn = worn.filter_map(|(material, surface)| {
+            let whole = material.map(|material| cut.materials[material]);
+            Some((whole, surface.material?))
+        });
+        let worn = worn.collect();
+        breaking.push(Breaking {
+            id,
+            path,
+            matter,
+            made,
+            worn,
+        });
+    }
+    let whole_ones = whole_ones.into_values();
+    shown
+        .lost
+        .extend(whole_ones.map(|(what, count)| match count {
+            1 => what,
+            count => format!("{what} (in {count} places)"),
+        }));
+    (breaking, refused)
+}
+
+/// Whether an output has something to break, for a project that turns `destruction` off: it is said.
+fn leaves_out(ran: &Ran, cut: &Cut, shown: &mut Shown) -> bool {
+    let made_of = ran.made_of;
+    let parts = cut.parts.iter().enumerate();
+    let mut parts = parts.filter_map(|(own, &whole)| {
+        let now = shown.became[own]?;
+        shown.model.parts[now].mesh?;
+        made_of.matter(whole)?.pieces?;
+        let is_whole = made_of.not_broken.get(whole).copied().flatten().is_none();
+        is_whole.then_some(now)
+    });
+    let Some(first) = parts.next() else {
+        return false;
+    };
+    let first = quoted(&shown.model.part_path(first));
+    let count = match parts.count() {
+        0 => format!("the part {first} is"),
+        more => format!("{} parts, {first} first, are", more + 1),
+    };
+    let what = format!(
+        "{count} not broken into pieces, as {} says destruction = false",
+        project::FILE
+    );
+    shown.lost.push(what);
+    true
+}
+
+/// What an engine holds each part of a model by: see [`MadeOf::identities`].
+fn identities_of(model: &Model, made_of: &MadeOf) -> Result<Vec<String>, EngineError> {
+    let mut left = MOST_NAMES;
+    let identities = made_of.identities(model, &mut left);
+    identities.ok_or_else(|| {
+        EngineError::Model(format!(
+            "the identities of its parts take more than {MOST_NAMES} bytes"
+        ))
+    })
+}
+
 /// For each part, whether a variant is on it, on what holds it or on something that it holds.
 fn dressed(model: &Model) -> Vec<bool> {
     let mut is_under = vec![false; model.parts.len()];
@@ -1249,6 +1542,101 @@ fn dressed(model: &Model) -> Vec<bool> {
     }
     let both = is_under.into_iter().zip(holds);
     both.map(|(under, holds)| under || holds).collect()
+}
+
+/// The name that its model gave to a part, wherever it is placed.
+fn own_name(ran: &Ran, at: usize) -> String {
+    let name = ran.made_of.made_as.get(at).cloned().flatten();
+    name.map_or_else(|| ran.model.parts[at].name.clone(), |name| name.to_string())
+}
+
+/// Whether a variant of what places an occurrence changes it: an output is the same wherever it is
+/// placed. `alone` is what its own variant makes of it.
+fn is_changed(cutting: &Cutting, cut: &Cut, alone: &Looks) -> bool {
+    let Some(looks) = &cutting.looks else {
+        return false;
+    };
+    let ran = cutting.ran;
+    cut.parts.iter().enumerate().any(|(own, &whole)| {
+        if own > 0 && is_occurrence(ran.model, ran.made_of, whole) {
+            return false;
+        }
+        let mesh = cut.model.parts[own].mesh.map(|it| &cut.model.meshes[it]);
+        let mut worn = mesh.into_iter().flat_map(|mesh| &mesh.surfaces);
+        let is_same = looks.hides(whole) == alone.hides(own)
+            && worn.all(|surface| {
+                let here = Piece {
+                    part: own,
+                    material: surface.material,
+                };
+                let there = Piece {
+                    part: whole,
+                    material: surface.material.map(|material| cut.materials[material]),
+                };
+                looks.of(there) == alone.of(here)
+            });
+        !is_same
+    })
+}
+
+/// The variants that what holds a part was given, the nearest first.
+fn variants_above<'a>(ran: &Ran<'a>, at: usize) -> Vec<&'a str> {
+    let (model, made_of) = (ran.model, ran.made_of);
+    let mut variants: Vec<&str> = Vec::new();
+    let mut above = model.parts[at].parent;
+    while let Some(part) = above {
+        let ranks = made_of.parts.get(part).and_then(Option::as_ref);
+        let ranks = ranks.into_iter().flat_map(|ranks| ranks.iter());
+        for source in ranks.filter_map(|&rank| made_of.sources.get(rank)) {
+            if let Some(variant) = source.variant.as_deref()
+                && !variants.contains(&variant)
+            {
+                variants.push(variant);
+            }
+        }
+        above = model.parts[part].parent;
+    }
+    variants
+}
+
+/// Refuses the occurrence `first`, that a variant of what places it changes, and names with it the others
+/// that the same one does: each needs a variant of its own.
+fn changed_from_above(cutting: &Cutting, first: usize) -> EngineError {
+    /// The pieces that are named.
+    const SHOWN: usize = 3;
+    let ran = cutting.ran;
+    let (model, made_of) = (ran.model, ran.made_of);
+    let variants = variants_above(ran, first);
+    let is_hidden = |at: usize| cutting.looks.as_ref().is_some_and(|looks| looks.hides(at));
+    let others = (0..model.parts.len()).filter(|&at| {
+        at != first
+            && cutting.is_dressed[at]
+            && is_occurrence(model, made_of, at)
+            && !is_hidden(at)
+            && variants_above(ran, at) == variants
+            && {
+                let cut = cut(model, made_of, at, &own_name(ran, at));
+                let looks = Places::of(&cut.model).looks(&Changes::default());
+                is_changed(cutting, &cut, &looks)
+            }
+    });
+    let pieces: Vec<usize> = iter::once(first).chain(others).collect();
+    let named = pieces.iter().take(SHOWN);
+    let named: Vec<String> = named.map(|&at| quoted(&model.part_path(at))).collect();
+    let more = match pieces.len() - named.len() {
+        0 => String::new(),
+        more => format!(" and {more} more"),
+    };
+    let (are, them, place) = match pieces.len() {
+        1 => ("is", "it", "place it"),
+        _ => ("are", "them", "place each of them"),
+    };
+    let variants: Vec<String> = variants.into_iter().map(quoted).collect();
+    EngineError::Model(format!(
+        "{}{more} {are} changed by the variant {} of what places {them}, and a model is one output for the whole project: {place} with a variant of its own",
+        named.join(", "),
+        variants.join(" or ")
+    ))
 }
 
 /// Two models that an engine would hold one for the other.
@@ -1374,7 +1762,7 @@ fn nodes(
     shown: &Shown,
     placed: &[Option<String>],
     identities: &[String],
-    (whole, root): (&Model, &str),
+    (whole, root, has_matters): (&Model, &str, bool),
 ) -> Result<Vec<String>, EngineError> {
     let model = &shown.model;
     let text_of =
@@ -1406,6 +1794,8 @@ fn nodes(
         let label = text_of(&made_of.labels, of).filter(|_| at > 0);
         let role = text_of(&made_of.roles, of);
         let has_role = matches!(kind, PartKind::Point | PartKind::Volume);
+        let matter = made_of.matter(of);
+        let matter = matter.filter(|_| has_matters && kind == PartKind::Part);
         let sides = match &part.volume {
             Some(Volume::Box(sides)) => Some(numbers(sides.to_array())),
             _ => None,
@@ -1433,6 +1823,7 @@ fn nodes(
             kind,
             role: has_role.then_some(role.as_deref()),
             output: placed[at].as_deref(),
+            matter: matter.map(|it| it.id.as_str()),
             position: numbers(place.translation.to_array()),
             rotation: numbers(one_way(place.rotation).to_array()),
             scale: numbers(place.scale.to_array().map(rounded)),
@@ -1465,7 +1856,7 @@ fn rounded(size: f32) -> f32 {
 
 /// A turn is said by two quaternions, one against the other: the one whose last number is not below 0,
 /// or else whose first number that is not 0 is above it.
-fn one_way(turn: Quat) -> Quat {
+pub(crate) fn one_way(turn: Quat) -> Quat {
     let all = [turn.w, turn.x, turn.y, turn.z];
     let first = all.into_iter().find(|it| *it != 0.0);
     if first.is_some_and(|it| it < 0.0) {

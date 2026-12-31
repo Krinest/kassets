@@ -9,7 +9,8 @@ use serde::Serialize;
 use serde_json::Value;
 
 use super::disk::{Before, IGNORED, LooksOf, looks_of};
-use super::{Build, EngineError, Output, Place};
+use super::parts::PartsOf;
+use super::{Build, EngineError, Output, Place, pieces_file};
 use crate::changes::text::TextError;
 use crate::folder::FolderError;
 use crate::made_of::key_of_file;
@@ -86,6 +87,8 @@ pub struct Planned {
     /// The identities of what is made and places it, sorted.
     pub needed_by: Vec<String>,
     pub state: State,
+    /// The file of its pieces, from the folder of the build. None when it has none.
+    pub pieces: Option<String>,
 }
 
 /// A model or a variant that is not made: on demand and nothing places it, or never.
@@ -150,6 +153,10 @@ pub struct Plan {
     /// The files that the last build wrote, that would be the same, and that are not there any more or have
     /// another size, from its folder. One that was changed and kept its size is not known: none is read.
     pub damaged: Vec<String>,
+    /// The files of pieces that the last build has, of outputs that stay and have none any more.
+    pub pieces_gone: Vec<String>,
+    /// The parts that went, that came and that have other pieces, of the outputs that [changed](State::Changed).
+    pub parts: Vec<PartsOf>,
     /// What the build does not say as the models do, one sentence each.
     pub lost: Vec<String>,
     /// Whether the index of the last build is the one that this build would write, to the byte.
@@ -497,7 +504,11 @@ impl Plan {
             let state = match before.outputs.get(&output.id) {
                 None => State::New,
                 Some(was) if before.is_whole && was.content == output.content => {
-                    let files = [Some(&output.file), output.model.as_ref()];
+                    let files = [
+                        Some(&output.file),
+                        output.model.as_ref(),
+                        output.pieces.as_ref(),
+                    ];
                     let files = files.into_iter().flatten();
                     let damaged = files.filter(|it| !place.has_size_of(build, it));
                     let known = plan.damaged.len();
@@ -509,6 +520,11 @@ impl Plan {
                 }
                 Some(_) => State::Changed,
             };
+            // After a build that was stopped too: what is there is taken away.
+            if output.pieces.is_none() && before.outputs.contains_key(&output.id) {
+                let file = pieces_file(&output.id);
+                plan.pieces_gone.extend(place.has(&file).then_some(file));
+            }
             plan.outputs.push(Planned {
                 id: output.id.clone(),
                 name: output.name.clone(),
@@ -519,6 +535,7 @@ impl Plan {
                 why,
                 needed_by: by.map(|it| it.id.clone()).collect(),
                 state,
+                pieces: output.pieces.clone(),
             });
         }
         plan.left = choices.left(place.root(), &met, &held);
@@ -548,6 +565,9 @@ impl Plan {
             plan.damaged.sort();
         }
         plan.shared = shared(place, &before, outputs);
+        plan.parts = place.parts_since(&before, build);
+        let made: HashSet<&str> = plan.outputs.iter().map(|it| it.id.as_str()).collect();
+        plan.parts.retain(|it| made.contains(it.output.as_str()));
         Ok(plan)
     }
 }

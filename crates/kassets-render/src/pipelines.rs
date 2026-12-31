@@ -10,8 +10,8 @@ use crate::{DEPTH_FORMAT, SAMPLES};
 pub const LIGHT_FORMAT: TextureFormat = TextureFormat::Rgba16Float;
 pub const MAP_FORMAT: TextureFormat = TextureFormat::Depth16Unorm;
 pub const GROUND_FORMAT: TextureFormat = TextureFormat::R16Float;
-/// The number of a piece, from 1.
-pub const NUMBER_FORMAT: TextureFormat = TextureFormat::R32Uint;
+/// The number of a piece, from 1, then that of a corner of the triangle that is seen.
+pub const NUMBER_FORMAT: TextureFormat = TextureFormat::Rg32Uint;
 /// What the colours of the corners are in, two pixels for each: see `scene.rs`.
 pub const COLOURS_FORMAT: TextureFormat = TextureFormat::R32Uint;
 pub const MARK_FORMAT: TextureFormat = TextureFormat::Rgba8Unorm;
@@ -27,6 +27,13 @@ const PARTS_SHADER: &str = concat!(
     include_str!("shaders/material.wgsl"),
     include_str!("shaders/model.wgsl"),
     include_str!("shaders/parts.wgsl")
+);
+const BROKEN_SHADER: &str = concat!(
+    include_str!("shaders/lights.wgsl"),
+    include_str!("shaders/material.wgsl"),
+    include_str!("shaders/model.wgsl"),
+    include_str!("shaders/parts.wgsl"),
+    include_str!("shaders/broken.wgsl")
 );
 const LAYERS_SHADER: &str = concat!(
     include_str!("shaders/lights.wgsl"),
@@ -63,6 +70,13 @@ const ZONE_ATTRIBUTES: [wgpu::VertexAttribute; 1] = wgpu::vertex_attr_array![10 
 /// The place of a corner of a draft, and how much of it is taken.
 const DRAFT_ATTRIBUTES: [wgpu::VertexAttribute; 2] =
     wgpu::vertex_attr_array![0 => Float32x3, 10 => Float32];
+
+/// The middle of the piece that a corner is of, and the colour of that piece: see `broken.rs`.
+const BROKEN_ATTRIBUTES: [wgpu::VertexAttribute; 2] =
+    wgpu::vertex_attr_array![12 => Float32x3, 13 => Unorm8x4];
+/// An end of a crack, and the middle of a piece beside it.
+const CRACK_ATTRIBUTES: [wgpu::VertexAttribute; 2] =
+    wgpu::vertex_attr_array![0 => Float32x3, 12 => Float32x3];
 
 /// The faces that are left out. A mirrored part has its triangles turned over, so what is its front
 /// for everyone else is its back for the card.
@@ -114,28 +128,40 @@ pub struct Layouts {
     pub reflection: BindGroupLayout,
 }
 
-pub struct Pipelines {
+/// What draws a model: one for those that are whole, and one for those in their pieces.
+pub struct OfModel {
     /// The depth of the model alone, before it is lit: what is hidden then costs nothing.
     pub depth: ByCull,
     pub lit: Lit,
+    pub map: RenderPipeline,
+    pub map_with_holes: RenderPipeline,
+    /// The marks of the pieces that are outlined: all of them, and what is seen of them. The
+    /// constant of the blending says which mark.
+    pub marked: ByCull,
+    pub marked_seen: ByCull,
+    /// The numbers of the pieces in a pixel.
+    pub number: ByCull,
+}
+
+/// What draws a model in its pieces, made for the first one.
+pub struct Broken {
+    pub model: OfModel,
+    pub cracks: RenderPipeline,
+}
+
+pub struct Pipelines {
+    pub model: OfModel,
     pub background: RenderPipeline,
     /// The depth of the thing that is beside the model, once the background is there, then its
     /// light: as much of it as the constant of the blending says.
     pub beside_depth: RenderPipeline,
     pub beside: RenderPipeline,
-    pub map: RenderPipeline,
-    pub map_with_holes: RenderPipeline,
     /// What the model hides of the light of the ground, then its shadow.
     pub hidden: RenderPipeline,
     pub ground: RenderPipeline,
     pub tone: RenderPipeline,
-    /// The numbers of the pieces in a pixel, and what hides them that is none.
-    pub number: ByCull,
+    /// What hides the pieces in a pixel, and has no number.
     pub nobody: RenderPipeline,
-    /// The marks of the pieces that are outlined: all of them, and what is seen of them. The
-    /// constant of the blending says which mark.
-    pub marked: ByCull,
-    pub marked_seen: ByCull,
     /// What is taken for a zone so far, over the light of the pieces.
     pub draft: RenderPipeline,
     /// The same as `tone`, with the outline.
@@ -253,6 +279,11 @@ enum Reads {
     PlacesOfZone,
     /// Where the pieces are, and the corners of a draft.
     Draft,
+    /// The same as `Model` and `ModelOfCasters`, with what each corner has of its broken piece.
+    ModelInPieces,
+    CastersInPieces,
+    /// Where the pieces are, and the lines of the cracks.
+    Cracks,
 }
 
 /// What changes from a pipeline to another.
@@ -302,6 +333,16 @@ fn pipeline(device: &wgpu::Device, recipe: Recipe) -> RenderPipeline {
         step_mode: wgpu::VertexStepMode::Vertex,
         attributes: &DRAFT_ATTRIBUTES,
     };
+    let broken = wgpu::VertexBufferLayout {
+        array_stride: 16,
+        step_mode: wgpu::VertexStepMode::Vertex,
+        attributes: &BROKEN_ATTRIBUTES,
+    };
+    let cracks = wgpu::VertexBufferLayout {
+        array_stride: 24,
+        step_mode: wgpu::VertexStepMode::Vertex,
+        attributes: &CRACK_ATTRIBUTES,
+    };
     let buffers: &[Option<wgpu::VertexBufferLayout>] = match recipe.reads {
         Reads::Nothing => &[],
         Reads::Model => &[Some(vertices), Some(places)],
@@ -310,6 +351,9 @@ fn pipeline(device: &wgpu::Device, recipe: Recipe) -> RenderPipeline {
         Reads::ModelOfZone => &[Some(vertices), Some(places), Some(zones)],
         Reads::PlacesOfZone => &[None, Some(places), Some(zones)],
         Reads::Draft => &[Some(drafts), Some(places)],
+        Reads::ModelInPieces => &[Some(vertices), Some(places), Some(broken)],
+        Reads::CastersInPieces => &[Some(vertices), Some(casters), Some(broken)],
+        Reads::Cracks => &[Some(cracks), Some(places)],
     };
     let options = wgpu::PipelineCompilationOptions {
         constants: recipe.constants,
@@ -326,6 +370,10 @@ fn pipeline(device: &wgpu::Device, recipe: Recipe) -> RenderPipeline {
             buffers,
         },
         primitive: wgpu::PrimitiveState {
+            topology: match recipe.reads {
+                Reads::Cracks => wgpu::PrimitiveTopology::LineList,
+                _ => wgpu::PrimitiveTopology::TriangleList,
+            },
             cull_mode: recipe.cull,
             ..Default::default()
         },
@@ -350,6 +398,41 @@ fn shader(device: &wgpu::Device, label: &str, source: &'static str) -> wgpu::Sha
         label: Some(label),
         source: wgpu::ShaderSource::Wgsl(source.into()),
     })
+}
+
+/// What says which piece is in a pixel. The shader, what it starts with and the fragment are named.
+fn numbered(
+    device: &wgpu::Device,
+    layouts: &Layouts,
+    shader: &wgpu::ShaderModule,
+    [label, vertex, fragment]: [&str; 3],
+    reads: Reads,
+    cull: Option<wgpu::Face>,
+) -> RenderPipeline {
+    pipeline(
+        device,
+        Recipe {
+            label,
+            groups: &[&layouts.lights, &layouts.material, &layouts.frame],
+            shader,
+            vertex,
+            fragment: Some(fragment),
+            reads,
+            cull,
+            depth: Some(depth(wgpu::CompareFunction::Greater, true)),
+            samples: 1,
+            target: Some(plain(NUMBER_FORMAT)),
+            constants: &[],
+        },
+    )
+}
+
+fn plain(format: TextureFormat) -> wgpu::ColorTargetState {
+    wgpu::ColorTargetState {
+        format,
+        blend: None,
+        write_mask: wgpu::ColorWrites::ALL,
+    }
 }
 
 fn light(blend: Option<wgpu::BlendState>) -> wgpu::ColorTargetState {
@@ -468,62 +551,26 @@ impl Zones {
     }
 }
 
-impl Pipelines {
-    /// `target` is the format of the texture the picture is drawn in.
-    pub fn new(device: &wgpu::Device, layouts: &Layouts, target: TextureFormat) -> Self {
-        use wgpu::CompareFunction::{Always, Greater, GreaterEqual, Less};
-        let shader = |label, source| shader(device, label, source);
-        let model = shader("model", MODEL_SHADER);
-        let map = shader("depth map", DEPTH_SHADER);
-        let parts = shader("parts", PARTS_SHADER);
-        let ground = shader("ground", GROUND_SHADER);
-        let tone = shader("tone", TONE_SHADER);
-        let outline = shader("outline", OUTLINE_SHADER);
-        let reflection = shader("reflection", REFLECTION_SHADER);
+/// What changes from a model that is whole to one in its pieces: the shaders, what they start with, and
+/// what they read.
+struct Way<'a> {
+    model: &'a wgpu::ShaderModule,
+    parts: &'a wgpu::ShaderModule,
+    map: &'a wgpu::ShaderModule,
+    vertex: &'a str,
+    pointed: &'a str,
+    from_light: &'a str,
+    /// As in [`Lit::new`].
+    lit: [&'a str; 4],
+    reads: Reads,
+    casters: Reads,
+}
 
+impl OfModel {
+    fn new(device: &wgpu::Device, layouts: &Layouts, way: &Way) -> Self {
+        use wgpu::CompareFunction::{Always, Greater, GreaterEqual, Less};
         let of_model = [&layouts.lights, &layouts.material, &layouts.frame];
         let of_map = [&layouts.toward, &layouts.material];
-        let plain = |format| wgpu::ColorTargetState {
-            format,
-            blend: None,
-            write_mask: wgpu::ColorWrites::ALL,
-        };
-        let beside = |label, fragment, depth, target| {
-            pipeline(
-                device,
-                Recipe {
-                    label,
-                    groups: &of_model,
-                    shader: &model,
-                    vertex: "model",
-                    fragment: Some(fragment),
-                    reads: Reads::Model,
-                    cull: Some(wgpu::Face::Back),
-                    depth: Some(depth),
-                    samples: SAMPLES,
-                    target: Some(target),
-                    constants: &[],
-                },
-            )
-        };
-        let number = |label, fragment, cull| {
-            pipeline(
-                device,
-                Recipe {
-                    label,
-                    groups: &of_model,
-                    shader: &parts,
-                    vertex: "pointed",
-                    fragment: Some(fragment),
-                    reads: Reads::Model,
-                    cull,
-                    depth: Some(depth(Greater, true)),
-                    samples: 1,
-                    target: Some(plain(NUMBER_FORMAT)),
-                    constants: &[],
-                },
-            )
-        };
         let marked = |label, compare| {
             ByCull::new(|cull| {
                 pipeline(
@@ -531,10 +578,10 @@ impl Pipelines {
                     Recipe {
                         label,
                         groups: &of_model,
-                        shader: &parts,
-                        vertex: "model",
+                        shader: way.parts,
+                        vertex: way.vertex,
                         fragment: Some("marked"),
-                        reads: Reads::Model,
+                        reads: way.reads,
                         cull,
                         depth: Some(depth(compare, false)),
                         samples: SAMPLES,
@@ -557,14 +604,125 @@ impl Pipelines {
                 Recipe {
                     label,
                     groups: &of_map,
-                    shader: &map,
-                    vertex: "from_light",
+                    shader: way.map,
+                    vertex: way.from_light,
                     fragment,
-                    reads: Reads::ModelOfCasters,
+                    reads: way.casters,
                     cull: None,
                     depth: Some(state),
                     samples: 1,
                     target: None,
+                    constants: &[],
+                },
+            )
+        };
+        Self {
+            depth: ByCull::new(|cull| {
+                pipeline(
+                    device,
+                    Recipe {
+                        label: "depth",
+                        groups: &of_model,
+                        shader: way.model,
+                        vertex: way.vertex,
+                        fragment: None,
+                        reads: way.reads,
+                        cull,
+                        depth: Some(depth(Greater, true)),
+                        samples: SAMPLES,
+                        target: None,
+                        constants: &[],
+                    },
+                )
+            }),
+            lit: Lit::new(
+                device,
+                &of_model,
+                way.model,
+                (way.vertex, way.reads),
+                way.lit,
+            ),
+            map: map_pipeline("depth map", None),
+            map_with_holes: map_pipeline("depth map with holes", Some("holes")),
+            marked: marked("marks", Always),
+            marked_seen: marked("marks of what is seen", GreaterEqual),
+            number: ByCull::new(|cull| {
+                let names = ["number of a piece", way.pointed, "number_of"];
+                numbered(device, layouts, way.parts, names, way.reads, cull)
+            }),
+        }
+    }
+}
+
+impl Broken {
+    pub fn new(device: &wgpu::Device, layouts: &Layouts) -> Self {
+        let broken = shader(device, "broken", BROKEN_SHADER);
+        let way = Way {
+            model: &broken,
+            parts: &broken,
+            map: &shader(device, "depth map", DEPTH_SHADER),
+            vertex: "broken",
+            pointed: "broken_pointed",
+            from_light: "broken_from_light",
+            lit: [
+                "broken_solid",
+                "broken_cutout",
+                "broken_dimmed",
+                "broken_added",
+            ],
+            reads: Reads::ModelInPieces,
+            casters: Reads::CastersInPieces,
+        };
+        Self {
+            model: OfModel::new(device, layouts, &way),
+            cracks: pipeline(
+                device,
+                Recipe {
+                    label: "cracks",
+                    groups: &[&layouts.lights, &layouts.material, &layouts.frame],
+                    shader: &broken,
+                    vertex: "cracked",
+                    fragment: Some("crack"),
+                    reads: Reads::Cracks,
+                    cull: None,
+                    depth: Some(depth(wgpu::CompareFunction::GreaterEqual, false)),
+                    samples: SAMPLES,
+                    target: Some(light(Some(wgpu::BlendState::ALPHA_BLENDING))),
+                    constants: &[],
+                },
+            ),
+        }
+    }
+}
+
+impl Pipelines {
+    /// `target` is the format of the texture the picture is drawn in.
+    pub fn new(device: &wgpu::Device, layouts: &Layouts, target: TextureFormat) -> Self {
+        use wgpu::CompareFunction::{Greater, GreaterEqual};
+        let shader = |label, source| shader(device, label, source);
+        let model = shader("model", MODEL_SHADER);
+        let map = shader("depth map", DEPTH_SHADER);
+        let parts = shader("parts", PARTS_SHADER);
+        let ground = shader("ground", GROUND_SHADER);
+        let tone = shader("tone", TONE_SHADER);
+        let outline = shader("outline", OUTLINE_SHADER);
+        let reflection = shader("reflection", REFLECTION_SHADER);
+
+        let of_model = [&layouts.lights, &layouts.material, &layouts.frame];
+        let beside = |label, fragment, depth, target| {
+            pipeline(
+                device,
+                Recipe {
+                    label,
+                    groups: &of_model,
+                    shader: &model,
+                    vertex: "model",
+                    fragment: Some(fragment),
+                    reads: Reads::Model,
+                    cull: Some(wgpu::Face::Back),
+                    depth: Some(depth),
+                    samples: SAMPLES,
+                    target: Some(target),
                     constants: &[],
                 },
             )
@@ -589,30 +747,20 @@ impl Pipelines {
         };
         let encodes = f64::from(u8::from(target != target.remove_srgb_suffix()));
         Self {
-            depth: ByCull::new(|cull| {
-                pipeline(
-                    device,
-                    Recipe {
-                        label: "depth",
-                        groups: &of_model,
-                        shader: &model,
-                        vertex: "model",
-                        fragment: None,
-                        reads: Reads::Model,
-                        cull,
-                        depth: Some(depth(Greater, true)),
-                        samples: SAMPLES,
-                        target: None,
-                        constants: &[],
-                    },
-                )
-            }),
-            lit: Lit::new(
+            model: OfModel::new(
                 device,
-                &of_model,
-                &model,
-                ("model", Reads::Model),
-                ["solid", "cutout", "dimmed", "added"],
+                layouts,
+                &Way {
+                    model: &model,
+                    parts: &parts,
+                    map: &map,
+                    vertex: "model",
+                    pointed: "pointed",
+                    from_light: "from_light",
+                    lit: ["solid", "cutout", "dimmed", "added"],
+                    reads: Reads::Model,
+                    casters: Reads::ModelOfCasters,
+                },
             ),
             background: pipeline(
                 device,
@@ -645,8 +793,6 @@ impl Pipelines {
                 depth(GreaterEqual, false),
                 light(Some(SHARE)),
             ),
-            map: map_pipeline("depth map", None),
-            map_with_holes: map_pipeline("depth map with holes", Some("holes")),
             hidden: whole(
                 "hidden",
                 &[&layouts.lights],
@@ -671,10 +817,14 @@ impl Pipelines {
                 target,
                 &[("encodes", encodes)],
             ),
-            number: ByCull::new(|cull| number("number of a piece", "number_of", cull)),
-            nobody: number("no piece", "nobody", Some(wgpu::Face::Back)),
-            marked: marked("marks", Always),
-            marked_seen: marked("marks of what is seen", GreaterEqual),
+            nobody: numbered(
+                device,
+                layouts,
+                &parts,
+                ["no piece", "pointed", "nobody"],
+                Reads::Model,
+                Some(wgpu::Face::Back),
+            ),
             draft: pipeline(
                 device,
                 Recipe {
@@ -773,6 +923,7 @@ mod tests {
         for (name, source) in [
             ("model", MODEL_SHADER),
             ("parts", PARTS_SHADER),
+            ("broken", BROKEN_SHADER),
             ("layers", LAYERS_SHADER),
             ("ground", GROUND_SHADER),
             ("depth", DEPTH_SHADER),

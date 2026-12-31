@@ -1078,8 +1078,8 @@ impl ModelView {
             .child(self.sections(drawn, (is_whole, self.panel.is_held), window, cx))
     }
 
-    /// Those of the whole model, its settings first; for a part, the settings it was placed with, then
-    /// its look.
+    /// Those of the whole model, its settings first; for a part, the settings it was placed with, what it
+    /// breaks into, then its look.
     fn drawn_sections(
         &mut self,
         is_whole: bool,
@@ -1098,6 +1098,7 @@ impl ModelView {
                 drawn.extend(self.placed_section(&placed, window, cx));
             }
         }
+        drawn.extend(self.pieces_section(is_whole, window, cx));
         drawn.push(self.look_section(is_whole, window, cx));
         if !is_whole {
             return drawn;

@@ -63,7 +63,8 @@ return ka.model({
 - **To put a piece on another one, use their points**, and do not write a length a second time:
   `tap:make():onto("in", one:point("out"))` puts the point `in` of the tap on the point `out` of `one`. Place `one`
   first: a point is read where the part is then. `{ facing = true }` is for two faces that look at each other, and
-  `one:point("out"):xyz()` gives `{ x, y, z }` to count with. Give a model a point wherever something goes, as `tree`
+  `{ turn = -s.open }` opens a door on its hinge: `:turn` on a point goes around the origin of the model, not around the
+  point. `one:point("out"):xyz()` gives `{ x, y, z }` to count with. Give a model a point wherever something goes, as `tree`
   above: the game that loads the file finds it too.
 
 `ka inspect meeting_place.kasset` says what it is made of, how many times each is there, and two numbers of triangles:

@@ -21,6 +21,7 @@ use super::Library;
 use super::again::Asked;
 use crate::window::card::Ready;
 use crate::window::pictures;
+use crate::window::view::BreakUp;
 
 /// What runs for nobody who looks waits so long before it tries again, and so many times.
 const PAUSE: Duration = Duration::from_millis(300);
@@ -173,6 +174,8 @@ impl Library {
     /// waited for the hand goes on only after: the model that is there may be of a value that was
     /// only played.
     pub(super) fn follow_settings(&mut self, cx: &mut Context<Self>) {
+        // Before another value is asked for: the movement that goes on along it is the one that is wanted.
+        self.want_motions(cx);
         self.run_with_settings(cx);
         if !self.is_awaiting() {
             self.view.update(cx, |view, _| view.returned());
@@ -230,14 +233,37 @@ impl Library {
 
     /// What waited for the hand.
     fn rest(&mut self, cx: &mut Context<Self>) {
-        if self.view.read(cx).is_setting_moved() || self.is_awaiting() {
+        if self.is_awaiting() {
             return;
+        }
+        if self.view.read(cx).is_setting_moved() {
+            return self.note_held(cx);
         }
         self.note_soon(cx);
         if mem::take(&mut self.making.is_held) {
             self.pictures_go_on(cx);
         }
         self.look_for_parts(cx);
+    }
+
+    /// Says to the loader which movements are waited for the most. It costs nothing to say it again.
+    pub(super) fn want_motions(&self, cx: &App) {
+        self.loader.want(self.view.read(cx).wanted_motions());
+    }
+
+    /// The movement of the setting that a hand holds, or that is played, is noted without waiting for
+    /// the hand to rest: once it is, the model follows without its script. The others wait.
+    fn note_held(&self, cx: &App) {
+        let view = self.view.read(cx);
+        let wanted = view.wanted_motions();
+        let is_waiting = |name: &String| view.noting(name) == Some(Noting::Waits);
+        // The model of another value may be on its way to the picture: its own rest is the one to go from.
+        if !wanted.is_held || !wanted.first.iter().any(is_waiting) || view.is_another_coming() {
+            return;
+        }
+        if let Some(read) = view.shown().and_then(|shown| shown.read.as_ref()) {
+            self.loader.note(read);
+        }
     }
 
     /// The movements of the model that is shown are noted once it rests: at once in a tab, after a
@@ -280,6 +306,7 @@ impl Library {
             .shown()
             .and_then(|shown| shown.read.clone());
         if let Some(read) = shown {
+            self.want_motions(cx);
             self.making.noting = None;
             self.loader.note(&read);
         }
@@ -291,6 +318,16 @@ impl Library {
         let scripts = self.loader.scripts().clone();
         self.view
             .update(cx, |view, cx| view.find_moves(scripts, cx));
+    }
+
+    /// The pieces of the model that is shown are asked for.
+    pub(super) fn break_up(&mut self, asked: &BreakUp, cx: &mut Context<Self>) {
+        let before = self.view.read(cx).shards();
+        let shards = self
+            .loader
+            .shatter(&asked.read, &asked.changes, before.as_ref());
+        self.view
+            .update(cx, |view, cx| view.breaks_into(shards, cx));
     }
 
     /// The script gives nothing with a value that is played: it stops, and the model is made again

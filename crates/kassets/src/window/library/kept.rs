@@ -125,6 +125,11 @@ impl Kept {
         self.known.get(file).map(|known| known.row.clone())
     }
 
+    /// The models on which something is tried, with a tab or without, in no order.
+    pub fn every_tried(&self) -> impl Iterator<Item = &Path> {
+        self.tried.keys().map(PathBuf::as_path)
+    }
+
     pub fn is_tried_on(&self, model: &Path, variant: Option<&str>) -> bool {
         let tried = self.tried.get(model);
         tried.is_some_and(|tried| tried.contains(&variant.map(str::to_owned)))

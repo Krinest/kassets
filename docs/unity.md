@@ -7,13 +7,15 @@ something would be lost**: [the check](#the-check-before-anything-is-written) co
 and look at the diff.
 
 It follows [the contract of #394](https://github.com/Krinest/kassets/issues/394): **Kassets computes the shapes and
-the places, the package makes the files of the engine, and what is built holds nothing of Kassets.**
+the places, the package makes the files of the engine, and what is built holds nothing of Kassets**, but
+[the pieces of what breaks](#the-pieces-of-what-is-broken) for a game that asks for them.
 
 ## Install and use
 
 In Unity 6000.7 or later: **Window › Package Manager › + › Install package from git URL**, then
 `https://github.com/Krinest/kassets.git?path=adapters/unity`. It is for the editor only, under
-[MIT](licence.md#the-adapters-for-engines), and never starts Kassets.
+[MIT](licence.md#the-adapters-for-engines), and never starts Kassets. A game that breaks things
+[installs a second one](#the-pieces-of-what-is-broken).
 
 1. **`ka export --all --engine`**, in the project of Kassets, writes [the build](engine.md), by default in its
    `kassets/build`. Git does not keep it: each clone makes its own.
@@ -43,7 +45,7 @@ In Unity 6000.7 or later: **Window › Package Manager › + › Install package
    Read what the check says first: what the project added on a variant does not follow by itself.
 
    From a script of the editor: `Kassets.Export.Run(Kassets.Settings.instance.Folders)`, and
-   `Kassets.Export.Check(…)`, whose `Stops`, `Said` and `Asked` are the lines, and `First` what a first export would make, `null` after one. `Run` takes a second argument, which is given the question
+   `Kassets.Export.Check(…)`, whose `Stops`, `Said`, `Asked` and `Going`, the pieces of what breaks that go, are the lines, and `First` what a first export would make, `null` after one. `Run` takes a second argument, which is given the question
    and gives the answer: `Run(folders, question => true)`.
 
 ### The two projects
@@ -69,6 +71,7 @@ For each output of the build, one model, one base and one variant:
 | `<generated>/Pictures/<name>.png` | Kassets | Copied when its bytes change: the same file, the same `guid`. Only those that a material reads as its colour, normal or emission |
 | `<generated>/Pictures/<material> metal.png` | Kassets | [Made by Unity](#the-metal-the-roughness-and-the-occlusion) for a material that has an `orm` picture, again only when what it is made from changes |
 | `<generated>/Materials/<name>.mat` | Kassets | Made from the description, changed only where it changed |
+| `<generated>/Pieces/<name>.asset` | Kassets | Only for an output [that has pieces](#the-pieces-of-what-is-broken), with the second package: written when they change |
 | `<generated>/Bases/<name>.base.prefab`, **the base** | Kassets | Opened with `PrefabUtility.LoadPrefabContents`, changed in place, saved only when something changed |
 | `<variants>/<name>.prefab`, **the variant** | The project | **Made once, right after the first base, empty. Never written again, never made a second time, never taken away** |
 
@@ -79,7 +82,7 @@ its `.meta`.
 - **The base is a native prefab**, not a variant of the model: its objects refer to the meshes of the FBX and to the
   materials of the package. A part is an object with its mesh, a point or a volume an empty object, each with its name
   and its place, and [a volume for collisions](#movements-points-and-volumes) has a collider. No component of the
-  package is on any object.
+  package is on any object, but one on the root of an output [that has pieces](#the-pieces-of-what-is-broken).
 - **An assembly places variants.** The base of a yard holds an instance of the variant of the lamp for each lamp, at
   its place, in the order of the build; a place holds the variants of its yards, which hold their lamps. What the
   project puts on the variant of the lamp is on every lamp, in every yard, but [in a mirror](engine.md#in-a-mirror).
@@ -171,6 +174,8 @@ Unity first reads again what changed on the disk, by Git or by another program.
 | A base whose output is not in the build | Said. It stays, with its variant. The build may be of some scripts only: `ka export --all --engine` builds all |
 | A material or a picture of the package that is not in the build | Said, with the files that refer to it. Its file stays, and they do not follow the script: put the new one there. When nothing refers to it, it can be taken away by hand, with its `.meta`. A material whose script gives it [the `id` it had](assemblies.md#the-identity) keeps its file when it is renamed |
 | A piece that places another output now, because two configurations parted or became one | **Asked, once**: both variants are named, with what the project added on the one of before, which is not on the new one. **The variant of before stays**, and is not written |
+| Pieces of a part that breaks, which the build has no more | **Asked, once**, [with the reason](#the-pieces-of-what-is-broken). **Stops** what refers to the component that names them. Their file stays, and is said |
+| A part that breaks into other pieces than before | Said: the numbers that a game saved of its pieces are of the ones before |
 
 - **A piece is known by its identity**, which is the path of its identities in the build: two pieces of one name under
   two holders are two, and a piece put under another holder is one that goes and one that comes.
@@ -193,7 +198,8 @@ not see:
 
 The `userData` of the `.meta` of each file of the generated folder holds two SHA-256: that of the file, and that of its
 `.meta` without its `userData`, which cannot hold its own. The `\r\n` that Git may give on another system are taken as
-`\n`. They are written once the export has written the file, and Unity its `.meta`; a file that Unity only reads, or
+`\n`, but in [the pieces](#the-pieces-of-what-is-broken), which are in binary: there, a byte that Git took out is
+seen. They are written once the export has written the file, and Unity its `.meta`; a file that Unity only reads, or
 saves again as it was, keeps them, in two clones too. A file of the package found elsewhere by its `guid` has them too.
 A folder has none.
 
@@ -289,9 +295,10 @@ is not known is passed over. A build whose index says `"unfinished": true` was s
 Without an `index.json`, no build was made there, or not on this computer: run `ka export --all --engine`.
 
 What is wrong in it is told before anything is written, but for a mesh or a clip that is not in its model, or a mesh that
-has other parts: only the import tells that, and the export is then put back; and an `orm` picture that Unity cannot read, which stops the export, names the picture and its
-material, and is put back. A file of the build is inside its folder, without a link on its way, and of the kind that is
-expected: `.json`, `.fbx`, and `.png`, `.jpg` or `.jpeg` for a picture. A WebP is refused, Unity does not import it. The
+has other parts: only the import tells that, and the export is then put back; an `orm` picture that Unity cannot read, which stops the export, names the picture and its
+material, and is put back; and a convex form of more than 255 triangles that is flat, which Kassets does not make: it is
+put back too. A file of the build is inside its folder, without a link on its way, and of the kind that is
+expected: `.json`, `.fbx`, `.pieces`, and `.png`, `.jpg` or `.jpeg` for a picture. A WebP is refused, Unity does not import it. The
 `content` of a file is not compared with it.
 
 | In the build | In Unity |
@@ -367,13 +374,143 @@ the names from the root, which the model and the base share, the root being the 
 - **A role that the package does not know**, `collision` on a point, and a volume without a role do nothing: the object is
   empty. Each export says in the Console which roles did nothing, and on how many points and volumes.
 
-**Nothing of Kassets is in what is built**: the package is for the editor only, and puts no component on any object.
+**Nothing of Kassets is in what is built**, unless [the second package](#the-pieces-of-what-is-broken) is installed: this one is
+for the editor only, and puts no component of its own on any object. The script of the second one is then in every player
+of the project, also in one that breaks nothing.
 A player of a scene that holds the variants is built by the tests: none of its files holds the word `kassets`, nor any
 script or file of the package. What Unity keeps beside it and says not to ship, `…_ButDontShipItWithYourGame`, is passed
 over.
 
+## The pieces of what is broken
+
+What [a build holds of what breaks](pieces.md) is for a game, so it is in a player. **It asks for a second package**,
+`com.kassets.unity.pieces`, installed beside the first one in the same way, with
+`https://github.com/Krinest/kassets.git?path=adapters/unity-pieces`: it has the two types below, a sample, and nothing for
+the editor. The first package sees that it is there, and the next export makes the files. A version that the
+first one does not know is as if it were not there.
+
+- **Without it, the export goes on as if nothing broke**, and says in one line what to install. A build that has no pieces
+  is to give the same files, to the byte, as before there were any.
+- **When it goes while a base names pieces, the export stops**: Unity would lose that name as it saves the base. Install
+  it again, or take that base away with its `.meta`.
+
+| | |
+|---|---|
+| `<generated>/Pieces/<name>.asset`, a `PiecesOfOutput` | The pieces of one output, whatever places it. Its `guid` is derived from its output. It is written whole when they change, or the materials, the matter or the name of a part, and otherwise it is not written, and the file of the build is not read |
+| `HasPieces`, on the root of the base | It names that file, brings it in the player, and does nothing. The variant shows it, and is not written |
+
+A game reads `GetComponent<HasPieces>().pieces.parts`, one entry for each part that breaks: `path` finds its object with
+`Transform.Find`, and is empty for the root itself, `matter` is the `id` of [what it is made of](scripts.md#what-a-part-is-made-of), `madeFrom` is to be kept
+beside the numbers of pieces that a game saves. All is in plain arrays, counted from the first of the part, and said in
+`Runtime/PiecesOfOutput.cs`.
+
+- **It is in the axes of Unity already**, in the space of the object of the part, as its mesh: the export turns it once, as
+  the importer turns the FBX. `[x, y, z]` becomes `(-x, y, z)`, and the corners `a, b, c` of a triangle `a, c, b`.
+- **The outside wears what the part does.** For each material of the pieces, `ranks` is its place among the materials of the
+  `MeshRenderer` while the part is intact: one that a variant puts there is on the pieces too. It is `-1` for what the
+  intact part does not wear, the inside, which is then in `materials`.
+- **The meshes are made by the game**, once it knows what still holds together: a wall of 192 pieces has more groups than an
+  export can make. The sample **Break a part**, in the Package Manager, has the mesh of some pieces, the object of those
+  that come off with its colliders, and the lines of the cracks. It decides nothing of what gives way. A test compiles it
+  from the package, as the Package Manager gives it, and breaks a wall with it.
+- **A convex form has 255 triangles at most**, all that Unity takes for a collider. One that had more is made simpler, with
+  some of its points, so it is inside the one of before and goes into no neighbour: the Console says how many, and how far a
+  piece goes out of it at most. By a count made outside of the package, 17 mm for a ball of 1 m, 0.025 mm for a column of
+  4 cm in 127 sides.
+- **The file is in binary**, even in a project that keeps its assets as text: nobody would read it, and by a count it is a
+  quarter of the size. So [the search for what refers to something](#the-check-before-anything-is-written) does not read it.
+  When a material or a picture is not in the build any more, Unity is asked which pieces name it, and the check says so.
+  The attribute of `PiecesOfOutput` decides the form, for the export too: once it is changed, a file that is there takes
+  the other form when something else has it written.
+- **Git must not take it as text.** A `.gitattributes` that says that `*.asset` is text, as a common one for Unity does, has
+  Git take bytes out of it, in every clone but the one that made it. The export then stops, and says so. Write this line
+  after that one, with the path of the generated folder from that file, then take the damaged file away with its `.meta`:
+
+  ```
+  Assets/Kassets/Pieces/*.asset -text -merge
+  ```
+
+**Pieces never go in silence.** When a base has pieces that the build has not, the export asks before it writes, with the
+reason: `destruction = false`, Kassets could not break the part, or its script does not break it any more. When the base
+was lost, its variant is named. Without a window it stops, unless `-kassetsYes` is given. What refers to `HasPieces`, in a scene, a variant or an asset, stops it. After a yes,
+the base names them no more, and **their file stays**, said at each export until it is taken away by hand. When another part of
+the output still breaks, the file is written without the one that goes.
+
+### In a player
+
+A player reads the pieces as the editor does, to the bit, and makes their meshes: `a_player_reads_the_pieces` builds one,
+runs it without a window, and reads its log. Measured there, in 6000.7.1f1 with URP, a player for Linux with Mono, on a
+desktop processor of 8 cores of 2021, on the yard of the tests made again by Kassets with pieces of 10 cm:
+
+| | The yard | The wall |
+|---|---|---|
+| Pieces | 560 | 600 |
+| The file of the build | 2.5 MB | 2.1 MB |
+| What it adds to the player | The same, to 100 bytes | The same |
+| Read, `Resources.Load`, the file in the cache of the system | 2.4 ms | 1.2 ms |
+| Memory, all managed | 2.6 MB | 2.1 MB |
+| A mesh for each piece, as the sample makes it | 10.5 ms | 9 to 12 ms |
+
+The assembly of the package adds 6.5 KB, once.
+
+**IL2CPP was not run.** What it could break was looked for in what goes into a player, the two types and the sample: no
+reflection, no generic type made while the game runs, no `unsafe`, no `Marshal`, and no byte read by the package, since
+Unity reads the asset. One case is left: a game that has the pieces in asset bundles alone, with a stripping above
+`Minimal`, may have to keep `HasPieces` and `PiecesOfOutput` with a `link.xml`. That was not tried.
+
+## The same outline as in Kassets
+
+To see what the way to Unity changed of a shape, a prefab is drawn from the camera of a picture that Kassets made, and
+the two outlines are compared. It needs a graphics card, so not `-nographics`:
+
+```text
+ka render yard.kasset --background transparent --light inside --force --json > yard.json
+Unity -batchmode -projectPath <project> -logFile - -executeMethod Kassets.Compare.FromCommandLine -kassetsRender <folder>/yard.json -kassetsPrefab Assets/Prefabs/yard.prefab
+```
+
+Any other option of [`ka render`](cli.md#render) that says where to look from, or the size, goes with the first one. The
+background and the light are needed: with others, the picture has more than the model in it, and is refused. It is made
+without `--grid`, `--with-reference` nor `--trial`, which the `.json` does not say: what they add or hide would be told as a
+difference of Unity.
+`<folder>` is the whole path of where the first one was typed: the picture is looked for beside its `.json`. In the editor,
+it is **Tools › Kassets › Compare the selected prefab with a render**.
+
+**Look from two or three sides**: a part that is in front of another, a crate on a floor seen from above, can be missing without
+a change of the outline. The same two commands, from the front:
+
+```text
+ka render yard.kasset --view front --output yard_front.png --background transparent --light inside --force --json > yard_front.json
+Unity -batchmode -projectPath <project> -logFile - -executeMethod Kassets.Compare.FromCommandLine -kassetsRender <folder>/yard_front.json -kassetsPrefab Assets/Prefabs/yard.prefab
+```
+
+**The Console says**, in one sentence each: the share of the outline that differs; the box of the largest place that
+differs, in pixels from the top left corner, and whether Unity misses it or has it more; and, when that would explain
+it, how much the whole is moved or resized: parts that are missing at the ends can look the same. One pixel on each side
+of an edge is put aside: holes and wires of one or two pixels are then not told, and a larger `--size` shows them.
+`yard.unity.png`, written beside the `.json` at each time, shows it: grey for what both have, red for what Unity misses,
+blue for what it has more.
+
+The code is 0 once it is compared, whatever is said, and 2 when it could not be, or when `yard.unity.png` could not be
+written. With `-kassetsMost 0.5`, it is 1 when more than 0.5 % differs.
+
+- **What an outline cannot tell**: a closed shape that is inside out, such as a box or a post, has the same outline from every
+  side, and only an open one shows it. Neither is a whole that is turned or mirrored told from a side where its outline is
+  symmetrical.
+- **Only the shape is compared**, neither the light nor the materials: each mesh is drawn in one flat colour, the same way
+  whatever the pipeline is. A material is read by the names of `Lit` and of `Standard`: one of HDRP, or of a shader of the
+  project that has others, may be taken as opaque, or as one side. What the project added on the variant is in it, but a
+  skin, particles or a text, whose number is said. All the levels of a `LODGroup` are drawn, one over another. A root that
+  was saved elsewhere than at 0 is seen there, and told as moved.
+- A material that is cut out is cut at its threshold. One that is seen through counts wherever it is not wholly clear. One
+  side is drawn, or two when the material says so with `_Cull`, as `Lit` does: `Standard` always draws one.
+- **Nothing is changed in the project**: the prefab is read as an asset, and no instance of it is made, which would run its
+  scripts. A `.json` in `Assets/` or in `Packages/` is refused, since the picture beside it would be an asset.
+
 ## Not there yet
 
+- The tangents of the pieces: the game has Unity compute them. A test compares them with those of the intact mesh, in a
+  mirror too.
+- [The pieces in a player](#in-a-player) with IL2CPP: it was not run.
 - Two sides in `Standard`, which draws one only.
 - A material that has no `orm` picture any more leaves the one that was made for it in the generated folder.
 - An object that goes from a part to an occurrence is made again: the check stops when something refers to it.
@@ -425,13 +562,18 @@ From the trials of the first package, in Unity 6000.5 and 6000.7, with the built
 
 ## How it is tested
 
-- **In CI, without Unity**: `tools/adapters.sh` reads the builds, derives the ids, rewrites a prefab, and stops an
+- **In CI, without Unity**: `tools/adapters.sh` reads the builds, and pieces that the tests write, derives the ids, rewrites a prefab, and stops an
   export made for the tests after each write to put it back, with the dotnet of the runner (`adapters/unity/Tests~`).
 - **In Unity, by hand**: the EditMode tests of the package (`adapters/unity/Tests/Editor`), one for each scenario of
   #581, #582 and #584, and those of #583 and #606 that need the editor, on builds written by hand in `Tests/Editor/Data~` from a lamp, a yard,
   a place and a gate that opens, with its volumes, then the same gate with a leaf renamed. Their models are made by
   `Data~/make.sh`. Two are on `Data~/made/build`, which Kassets makes whole from `Data~/made/project`: a test of Kassets makes
   it again and compares, and `tools/adapters.sh` reads it. They ran in 6000.7.1f1, with the built-in pipeline and with URP 17.7; the player is built for the
-  system of the editor, Linux with Mono there, and the test is passed over without its build support. The
+  system of the editor, Linux with Mono there, and the test is passed over without its build support. Those of
+  #624, on the pieces, are on `Data~/broken`, which Kassets makes by `Data~/make.sh broken`, and want a project that has both
+  packages; `pieces_without_their_package_are_said` and `a_player_holds_nothing_of_kassets` want one that has the first
+  alone. They ran in 6000.7.1f1, with the built-in pipeline for the project of the first package alone, and with URP 17.7
+  for the one that has both. Those of #397, on the outline, want a graphics card; the one that is on two pictures of
+  Kassets wants `Data~/outline`, which `Data~/make.sh outline` makes. They ran in both, on Linux with OpenGL and with Vulkan. The
   editor was killed by hand on Linux at four moments of a first export of 520 outputs, and at four of a second one: each
   time it started again, every file was as before, to the byte. Nothing was run on Windows or macOS, nor with a power cut.

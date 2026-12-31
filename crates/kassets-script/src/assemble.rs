@@ -10,19 +10,22 @@ use kassets_core::Role;
 use kassets_core::by_hand::standing::{Before, Given, Stand};
 use kassets_core::glam::{Affine2, Vec2, Vec3};
 use kassets_core::layout::{Signed, Signs};
+use kassets_core::matters::{Breakable, Faces, Matter, NotBroken, cover};
 use kassets_core::model::{
     BYTES_A_POINT, Channel, Dressed, Found, MOST_CORNERS, Map, Material, Mesh, NotConvex,
     Part as ModelPart, Ranks, Surface, Texture, TextureSource, Transparency, Volume, VolumeShape,
     Wrap, convex,
 };
-use kassets_core::solids::{Axis, Budget, sign_of};
+use kassets_core::solids::{Axis, Budget, Place, Solid, sign_of};
 
 use crate::check::Bench;
 use crate::error::{Said, ScriptErrorKind};
 use crate::instead::Tries;
 use crate::lines::{Lead, Shaped};
+use crate::remembered::{LaidFrom, MeshKey, Numbered};
 use crate::things::{
     Carried, Content, FileModel, Grafted, Held, Image, Look, Noted, Part, Placed, Shape, Sign,
+    Substance,
 };
 use crate::words::quoted;
 
@@ -32,9 +35,14 @@ const MOST_DRESSED: u64 = 2_000_000;
 
 /// Parts, materials and textures come in the order of the script, each part after the one that holds
 /// it. With what led to each part and what is noted of it, in the same order, and the numbers that its
-/// materials give the engine, by their keys. `tries` makes again the occurrences that something is tried
-/// on.
-pub fn model(root: &Part, bench: &Bench, tries: Option<&mut Tries>) -> Result<Assembled, Said> {
+/// materials give the engine, by their keys. `breaks` keeps the shapes of what is broken: see
+/// [`Asked::breaks`](crate::Asked::breaks). `tries` makes again the occurrences that something is tried on.
+pub fn model(
+    root: &Part,
+    bench: &Bench,
+    breaks: bool,
+    tries: Option<&mut Tries>,
+) -> Result<Assembled, Said> {
     let mut assembly = Assembly {
         bench,
         tries,
@@ -67,16 +75,27 @@ pub fn model(root: &Part, bench: &Bench, tries: Option<&mut Tries>) -> Result<As
         outlined: 0,
         engines: BTreeMap::new(),
         looks: Vec::new(),
+        matters: Vec::new(),
+        matters_at: Vec::new(),
+        matter_at: HashMap::new(),
+        insides: Vec::new(),
+        to_break: breaks.then(Vec::new),
     };
     // One that gives back the part of another model holds the pieces of that one.
     let gives_its_own = root.given_by.as_ref().is_none_or(|all| all.len() == 1);
     assembly.add(root, None, gives_its_own)?;
     assembly.weigh_variants()?;
     assembly.key_files()?;
+    assembly.keep_breakable()?;
     // Those inside were given first, and what holds them was given with them.
     let dressed = assembly.dressed.into_iter().map(|(it, _, _)| it);
     assembly.model.dressed = dressed.rev().collect();
     let signs = assembly.laid;
+    // Each mesh has one entry, which holds its index.
+    let mut numbers = vec![String::new(); assembly.model.meshes.len()];
+    for ((number, _), index) in assembly.numbers {
+        numbers[index] = number;
+    }
     let mut looks = assembly.looks;
     looks.resize(assembly.model.materials.len(), NotedLook::default());
     Ok((
@@ -87,11 +106,18 @@ pub fn model(root: &Part, bench: &Bench, tries: Option<&mut Tries>) -> Result<As
         assembly.engines,
         signs,
         looks,
+        assembly
+            .matters
+            .into_iter()
+            .zip(assembly.matters_at)
+            .collect(),
+        numbers,
     ))
 }
 
 /// A model, what led to each part, what is noted of each, where each stands, the numbers for the engine,
-/// the images laid with `:sign`, by their materials, and what is noted of each material.
+/// the images laid with `:sign`, by their materials, what is noted of each material, the matters of the
+/// parts, each with the script and the line that said it first, and the [number](Mesh::number) of each mesh.
 pub type Assembled = (
     Model,
     Vec<Lead>,
@@ -100,6 +126,8 @@ pub type Assembled = (
     BTreeMap<String, f32>,
     Signs,
     Vec<NotedLook>,
+    Vec<(Matter, Option<(usize, u32)>)>,
+    Vec<String>,
 );
 
 /// What is said of a material, and that the model does not hold.
@@ -111,6 +139,14 @@ pub struct NotedLook {
     pub at: Option<(usize, u32)>,
     /// The real path of the file that it is from, and the key that it has in that file.
     pub of_file: Option<(Arc<Path>, String)>,
+}
+
+/// What a part holds in its own model, itself among them.
+struct Holds {
+    /// A shape that has the matter of the part.
+    shape: bool,
+    /// Another model, that a script makes.
+    model: bool,
 }
 
 struct Assembly<'a> {
@@ -157,12 +193,28 @@ struct Assembly<'a> {
     /// What is noted of each material, by its place: those after the last one of which something is are
     /// not there.
     looks: Vec<NotedLook>,
+    /// Those that a part has, in the order they are met, and the place of each.
+    matters: Vec<Matter>,
+    /// The script and the line that said each first.
+    matters_at: Vec<Option<(usize, u32)>>,
+    matter_at: HashMap<*const Substance, usize>,
+    /// For each of them, the material that it has inside.
+    insides: Vec<Option<Rc<Look>>>,
+    /// The parts that are broken, each with what it holds and whether it is mirrored. None when nobody asks.
+    to_break: Option<Vec<(usize, Rc<Content>, bool)>>,
 }
 
 impl Assembly<'_> {
     /// `parent` is the index of the part this one is in, and `holds_pieces` whether a hand can move an
     /// occurrence that is there: not in the model of another one.
-    fn add(&mut self, part: &Part, parent: Option<usize>, holds_pieces: bool) -> Result<(), Said> {
+    ///
+    /// Gives what it holds that its matter may break.
+    fn add(
+        &mut self,
+        part: &Part,
+        parent: Option<usize>,
+        holds_pieces: bool,
+    ) -> Result<Holds, Said> {
         self.bench.go_on()?;
         // A name of a file has no end, and it is copied for each part.
         self.bench.keep(part.name.len().saturating_mul(2))?;
@@ -216,21 +268,46 @@ impl Assembly<'_> {
         };
         self.leads.push(lead);
         self.stands.push(stand);
+        let matter = self.matter(part, parent);
+        let not_broken = self.not_broken(part, parent, matter);
+        let is_broken = mesh.is_some()
+            && not_broken.is_none()
+            && matter.is_some_and(|at| self.matters[at].pieces.is_some());
+        if let Some(all) = self.to_break.as_mut().filter(|_| is_broken) {
+            all.push((index, Rc::clone(&part.content), mirrored));
+        }
         self.noted.push(Noted {
             label: part.label.clone(),
             id: part.id.clone(),
             is_point: part.content.is_point,
             role: part.content.role.clone(),
             apart: part.apart,
+            matter,
+            not_broken,
+            breakable: None,
             given_by: part.given_by.clone(),
             mirrored,
             gone: Vec::new(),
         });
         self.dress(part, index)?;
         let holds_pieces = holds_pieces && !is_piece;
+        let mut holds = Holds {
+            shape: mesh.is_some(),
+            model: false,
+        };
         for thing in &part.content.things {
             match thing {
-                Held::Part(part) => self.add(part, Some(index), holds_pieces)?,
+                Held::Part(part) => {
+                    let its = self.add(part, Some(index), holds_pieces)?;
+                    match part.given_by.as_ref().and_then(|all| all.first()) {
+                        // A file is said by itself.
+                        Some(given) => holds.model |= given.home.file.is_none(),
+                        None => {
+                            holds.shape |= its.shape && part.matter.is_none();
+                            holds.model |= its.model;
+                        }
+                    }
+                }
                 Held::Gone(gone) => {
                     let rank = self.ranks.next(Some(index), &gone.name);
                     if gone.id.is_some() {
@@ -242,6 +319,106 @@ impl Assembly<'_> {
                 }
                 Held::Shape(_) | Held::Mesh(_) => {}
             }
+        }
+        let own = matter.filter(|_| part.matter.is_some());
+        let is_asked = own.is_some_and(|at| self.matters[at].pieces.is_some());
+        if is_asked && holds.model && !holds.shape {
+            self.noted[index].not_broken = Some(NotBroken::Placed);
+        }
+        Ok(holds)
+    }
+
+    /// What a part is made of: what it says, or else what the part that holds it is made of. It does not go
+    /// down into a model that is placed, a file too: that one is an output of its own for an engine, the same
+    /// wherever it is placed. A point and a volume have none.
+    fn matter(&mut self, part: &Part, holder: Option<usize>) -> Option<usize> {
+        if part.content.is_point || part.content.volume.is_some() {
+            return None;
+        }
+        let Some(said) = &part.matter else {
+            let holder = holder.filter(|_| part.given_by.is_none())?;
+            return self.noted[holder].matter;
+        };
+        let next = self.matters.len();
+        let at = *self.matter_at.entry(Rc::as_ptr(said)).or_insert(next);
+        if at == next {
+            self.matters.push(said.matter.clone());
+            self.matters_at.push(said.at);
+            self.insides.push(said.inside.clone());
+        }
+        Some(at)
+    }
+
+    /// Why a part is not broken into the pieces that its matter asks for, or a file into those of what
+    /// holds it.
+    fn not_broken(
+        &self,
+        part: &Part,
+        holder: Option<usize>,
+        matter: Option<usize>,
+    ) -> Option<NotBroken> {
+        let is_asked =
+            |matter: Option<usize>| matter.is_some_and(|at| self.matters[at].pieces.is_some());
+        let given = part.given_by.as_ref().and_then(|all| all.first());
+        if given.is_some_and(|given| given.home.file.is_some()) {
+            let around = holder.and_then(|holder| self.noted[holder].matter);
+            return is_asked(around).then_some(NotBroken::File);
+        }
+        if !is_asked(matter) {
+            return None;
+        }
+        let shapes = part.content.things.iter().filter_map(|thing| match thing {
+            Held::Shape(shape) => Some(shape),
+            Held::Part(_) | Held::Mesh(_) | Held::Gone(_) => None,
+        });
+        // The signs of a shape are cut in its faces: they are none of these.
+        let shapes: Vec<&Shape> = shapes.collect();
+        match shapes[..] {
+            [] => None,
+            [shape] if shape.solid.is_open() => Some(NotBroken::Open),
+            [shape] => {
+                let size = matter.and_then(|at| self.matters[at].pieces)?;
+                let is_whole = shape.solid.stays_whole(size);
+                is_whole.then_some(NotBroken::Whole(size))
+            }
+            _ => Some(NotBroken::Shapes(shapes.len())),
+        }
+    }
+
+    /// Keeps the shapes of the parts that are broken. It comes after all the parts: a material that is only
+    /// inside changes the rank of no other one.
+    fn keep_breakable(&mut self) -> Result<(), Said> {
+        for (index, content, mirrored) in self.to_break.take().into_iter().flatten() {
+            self.bench.go_on()?;
+            let shape = content.things.iter().find_map(|thing| match thing {
+                Held::Shape(shape) => Some(shape),
+                Held::Part(_) | Held::Mesh(_) | Held::Gone(_) => None,
+            });
+            let Some(shape) = shape else {
+                continue;
+            };
+            let marks = shape.solid.marks();
+            self.bench.keep(marks.len() * size_of::<Faces>())?;
+            let faces = marks.into_iter().map(|mark| Faces {
+                mark,
+                material: self.material_of(shape, mark),
+                pattern: pattern_on(shape, shape.solid.under(mark)),
+                cover: match sign_on(shape, mark) {
+                    Some(Sign::Material(look)) => Some(covering(look)),
+                    Some(Sign::Image(_)) | None => None,
+                },
+            });
+            let faces = faces.collect();
+            let paint = shape.paint.as_ref().map(|look| self.material(look));
+            let matter = self.noted[index].matter;
+            let inside = matter.and_then(|at| self.insides[at].clone());
+            let breakable = Breakable {
+                shape: placed(shape, mirrored),
+                faces,
+                paint,
+                inside: inside.map(|look| self.material(&look)),
+            };
+            self.noted[index].breakable = Some(Arc::new(breakable));
         }
         Ok(())
     }
@@ -343,24 +520,23 @@ impl Assembly<'_> {
             self.meshes.insert(key, known);
             return Ok(Some(known));
         }
-        let (name, surfaces) = match grafted {
-            Some(grafted) => {
-                let name = grafted.file.model.meshes[grafted.mesh].name.clone();
-                (name, self.grafted(grafted, mirrored)?)
-            }
-            None => (content.name.to_string(), self.surfaces(content, mirrored)?),
+        let mesh = match grafted {
+            Some(grafted) => Numbered::of(Mesh {
+                name: grafted.file.model.meshes[grafted.mesh].name.clone(),
+                surfaces: self.grafted(grafted, mirrored)?,
+            }),
+            None => self.laid_mesh(content, mirrored)?,
         };
-        if surfaces.is_empty() {
+        let Some(mesh) = mesh else {
             return Ok(None);
-        }
-        let mesh = Mesh { name, surfaces };
+        };
         let next = self.model.meshes.len();
         let index = *self
             .numbers
-            .entry((mesh.number(), mirrored))
+            .entry((mesh.number.clone(), mirrored))
             .or_insert(next);
         if index == next {
-            self.model.meshes.push(mesh);
+            self.model.meshes.push(Arc::unwrap_or_clone(mesh).mesh);
         }
         self.meshes.insert(key, index);
         if let Some(of_file) = of_file {
@@ -413,12 +589,7 @@ impl Assembly<'_> {
                 mesh
             }
             Carried::Shape { shape, is_convex } => {
-                let solid = if mirrored {
-                    shape.solid.mirrored(Axis::X)
-                } else {
-                    shape.solid.clone()
-                };
-                let made = solid.surfaces(|_| None, &mut self.budget);
+                let made = placed(shape, mirrored).surfaces(|_| None, &mut self.budget);
                 let made = made.map_err(|refusal| {
                     let said = Said::from(refusal);
                     Said {
@@ -481,6 +652,54 @@ impl Assembly<'_> {
         volume.clone()
     }
 
+    /// That of the shapes of a part: the one that was laid from the same shapes before, when it is known. None
+    /// when the part has none.
+    fn laid_mesh(
+        &mut self,
+        content: &Content,
+        mirrored: bool,
+    ) -> Result<Option<Arc<Numbered>>, Said> {
+        let remembered = self.bench.remembered.as_ref();
+        let known = remembered.and_then(|it| Some((it, self.mesh_key(content, mirrored)?)));
+        if let Some((remembered, key)) = &known
+            && let Some(mesh) = remembered.mesh(key, &mut self.budget)
+        {
+            return Ok(Some(mesh));
+        }
+        let before = self.budget.clone();
+        let mesh = Numbered::of(Mesh {
+            name: content.name.to_string(),
+            surfaces: self.surfaces(content, mirrored)?,
+        });
+        if let (Some((remembered, key)), Some(mesh)) = (known, &mesh) {
+            remembered.keep_mesh(key, mesh, (&before, &self.budget));
+        }
+        Ok(mesh)
+    }
+
+    /// All that the mesh of a part is laid from. None when it has no shape, or one that no run finds again.
+    fn mesh_key(&mut self, content: &Content, mirrored: bool) -> Option<MeshKey> {
+        let mut shapes = Vec::new();
+        for thing in &content.things {
+            let Held::Shape(shape) = thing else {
+                continue;
+            };
+            // One that is told has no cut and no sign: all its faces are of the mark 0. Its material takes
+            // its place in the model here, in the order that laying the shapes gives them.
+            shapes.push(LaidFrom {
+                told: shape.solid.told()?,
+                material: self.material_of(shape, 0),
+                pattern: pattern_on(shape, 0).map(f64::to_bits),
+            });
+        }
+        shapes.shrink_to_fit();
+        (!shapes.is_empty()).then(|| MeshKey {
+            name: content.name.to_string(),
+            mirrored,
+            shapes,
+        })
+    }
+
     /// Those of the shapes of a part, one for each material.
     fn surfaces(&mut self, content: &Content, mirrored: bool) -> Result<Vec<Surface>, Said> {
         let mut surfaces: Vec<Surface> = Vec::new();
@@ -491,18 +710,8 @@ impl Assembly<'_> {
                 continue;
             };
             self.bench.go_on()?;
-            // Without a picture its coordinates are metres, as they are.
-            let pattern = |mark| {
-                let look = look_of(shape, mark);
-                let pattern = look.filter(|look| !look.said.textures.is_empty());
-                pattern.map(pattern_of)
-            };
-            let solid = if mirrored {
-                shape.solid.mirrored(Axis::X)
-            } else {
-                shape.solid.clone()
-            };
-            let made = solid.surfaces(pattern, &mut self.budget);
+            let pattern = |mark| pattern_on(shape, mark);
+            let made = placed(shape, mirrored).surfaces(pattern, &mut self.budget);
             let made = made.map_err(|refusal| {
                 let said = Said::from(refusal);
                 let name = quoted(&content.name);
@@ -514,7 +723,7 @@ impl Assembly<'_> {
             for (mark, mut surface) in made {
                 let material = self.material_of(shape, mark);
                 if let Some(Sign::Material(look)) = sign_on(shape, mark) {
-                    cover(&mut surface, look);
+                    cover(&mut surface, covering(look));
                 }
                 let key = (material, surface.uv_sets.len());
                 match by_material.get(&key) {
@@ -870,16 +1079,28 @@ fn sign_on(shape: &Shape, mark: u32) -> Option<&Sign> {
     sign_of(mark).and_then(|sign| shape.signs.get(sign))
 }
 
-/// Lays the whole of the picture of a material on the faces of its sign: from 0 to 1 in the first set of
-/// coordinates, the one that an engine reads, before their metres. The material is that of the script
-/// wherever it is worn: the pattern that its pictures have in metres is taken off here.
-fn cover(surface: &mut Surface, look: &Look) {
-    surface.uv_sets.swap(0, 1);
-    if !look.said.textures.is_empty() {
-        for spot in &mut surface.uv_sets[0] {
-            *spot *= pattern_of(look) as f32;
-        }
+/// The shape as the mesh of its part has it, in a mirror or not.
+fn placed(shape: &Shape, mirrored: bool) -> Solid {
+    match mirrored {
+        true => shape.solid.mirrored(Axis::X),
+        false => shape.solid.clone(),
     }
+}
+
+/// What [`cover`] takes off for a material: nothing without a picture.
+fn covering(look: &Look) -> f32 {
+    match look.said.textures.is_empty() {
+        true => 1.0,
+        false => pattern_of(look) as f32,
+    }
+}
+
+/// The length of the pattern that the faces of a mark are laid with. None without a picture: their
+/// coordinates are metres, as they are.
+fn pattern_on(shape: &Shape, mark: u32) -> Option<f64> {
+    let look = look_of(shape, mark);
+    let look = look.filter(|look| !look.said.textures.is_empty());
+    look.map(pattern_of)
 }
 
 /// How long the pictures of a material are, in metres.

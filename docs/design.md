@@ -103,6 +103,9 @@ matched with a model by its path, and one that nobody told of is seen the next t
 
 Which objects of a model are the same piece: see [`same.md`](same.md).
 
+How a closed shape is broken into pieces that fit: see [`broken.md`](broken.md), and [`pieces.md`](pieces.md) for the file
+that an engine reads them from.
+
 How the models of a folder get a picture each: see [`thumbnails.md`](thumbnails.md).
 
 ## Words
@@ -128,7 +131,7 @@ How the models of a folder get a picture each: see [`thumbnails.md`](thumbnails.
 
 | What | Where |
 |---|---|
-| Categories, sizes that are corrected, limits, materials left out of the checks, how textures look from close | In the project: [`kassets.toml`](kassets-toml.md) |
+| Categories, sizes that are corrected, limits, materials left out of the checks, how textures look from close, modules | In the project: [`kassets.toml`](kassets-toml.md) |
 | Variants, and the textures from elsewhere they wear | In the project, a file or a folder for each: [`kassets/variants/`, `kassets/textures/`](variants.md) |
 | Scripts, and what they export | In the project, where one puts them. A file for each export says [what it was made from](scripts.md#an-export-and-what-it-was-made-from): `kassets/exports/` |
 | [What an engine reads](engine.md) of a project | In the project, `kassets/build/` or where `kassets.toml` says: it is made again, and Git keeps nothing of it |

@@ -1,0 +1,21 @@
+{
+  "version": 1,
+  "made_by": "0.0.0",
+  "outputs": [
+    {"id":"parts/wall","file":"outputs/parts.wall.json","content":"364a603a3ba8eafc60c30de66cf0e799c1a216db79991d9d801521fbafd67c6f","asked":"needed","needed_by":["yard"]},
+    {"id":"parts/wall~mirrored","file":"outputs/parts-wall-mirrored-8c78c76c31.json","content":"a9dfc780288231f5b8e4aaa0a21a95ebac4fb4e8386cfa046b1a8edbfd3210b5","asked":"needed","needed_by":["yard"]},
+    {"id":"yard","file":"outputs/yard.json","content":"2d3f337b87e00be9c052ae2719e9379608f9504b39bdde76ca92941306070947","asked":"always","needed_by":[]}
+  ],
+  "materials": [
+    {"id":"plaster","name":"plaster","color":[0.6866853,0.6444797,0.55201143,1],"metallic":0,"roughness":0.9,"emissive":[0,0,0],"transparency":"opaque","cutoff":null,"double_sided":false,"maps":{"color":null,"normal":"textures/bump_normal.png~as_normal","orm":null,"emissive":null}},
+    {"id":"raw","name":"raw","color":[0.26225066,0.22696587,0.19120169,1],"metallic":0,"roughness":1,"emissive":[0,0,0],"transparency":"opaque","cutoff":null,"double_sided":false,"maps":{"color":null,"normal":null,"orm":null,"emissive":null}},
+    {"id":"stone","name":"stone","color":[0.3231432,0.3231432,0.29613826,1],"metallic":0,"roughness":0.8,"emissive":[0,0,0],"transparency":"opaque","cutoff":null,"double_sided":false,"maps":{"color":null,"normal":null,"orm":null,"emissive":null}}
+  ],
+  "pictures": [
+    {"id":"textures/bump_normal.png~as_normal","file":"pictures/textures-bump-normal-png-as-normal-17b4aa8a3f.png","content":"6cfced66c119a4e1fb500665319e54bad77595de8575e33566409c4c4199bafb","holds":"normal"}
+  ],
+  "matters": [
+    {"id":"concrete","name":"concrete"},
+    {"id":"solid concrete","name":"solid concrete"}
+  ]
+}

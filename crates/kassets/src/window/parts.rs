@@ -69,7 +69,7 @@ pub struct Tree {
 }
 
 /// How many of each: `2 parts, 1 setting`. What is not there is not said.
-fn of_each(counts: &[(usize, &str)]) -> String {
+pub fn of_each(counts: &[(usize, &str)]) -> String {
     let there = counts.iter().filter(|(count, _)| *count > 0);
     let said = there.map(|(count, what)| match count {
         1 => format!("1 {what}"),
@@ -664,9 +664,20 @@ impl Tree {
         self.at(piece).map(|at| &self.parts[at].target)
     }
 
-    fn at(&self, piece: PieceKey) -> Option<usize> {
+    /// The row of a piece.
+    pub fn at(&self, piece: PieceKey) -> Option<usize> {
         let mut parts = self.parts.iter();
         parts.position(|part| part.own().any(|own| own == piece))
+    }
+
+    /// The piece itself, or one of its part when no row has it: what is between two broken pieces may show a
+    /// material that the part has nowhere else.
+    pub fn known(&self, piece: PieceKey) -> PieceKey {
+        if self.at(piece).is_some() {
+            return piece;
+        }
+        let other = self.pieces(0).find(|other| other.part == piece.part);
+        other.unwrap_or(piece)
     }
 
     /// The rows of the pieces that are inside a place. `places` are those of [`Self::places`].

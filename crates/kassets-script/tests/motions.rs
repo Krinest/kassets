@@ -452,3 +452,35 @@ return ka.model({{
         assert_eq!(refused(&project, "drum.kasset", "spin"), wanted);
     }
 }
+
+/// The example of a hinge, as the page has it whole.
+#[test]
+fn the_hinge_of_the_page_opens_in_place() {
+    const HINGE: &str = include_str!("../../../docs/scripts/gate.kasset");
+    let page = include_str!("../../../docs/scripts.md");
+    assert!(page.contains(&format!("```lua\n{HINGE}```\n")));
+
+    let project = Project::new(&[("gate.kasset", HINGE)]);
+    for open in [0.0, 30.0, 90.0] {
+        let asked = Asked {
+            settings: [("open".to_owned(), Given::Number(open))].into(),
+            ..Asked::default()
+        };
+        let made = project.model_with("gate.kasset", &asked).0;
+        let model = made.unwrap_or_else(|error| panic!("{error}")).reading.model;
+        let [post, door] = ["gate/post/hinge", "gate/door/hinge"]
+            .map(|path| model.parts[model.part_at(path).expect(path)].world);
+        assert!(post.w_axis.abs_diff_eq(door.w_axis, 1e-6), "{open}: {door}");
+        // Its far side comes to the front, on a circle around the hinge.
+        let far = door.transform_vector3(Vec3::X);
+        let (sin, cos) = (open as f32).to_radians().sin_cos();
+        assert!(
+            far.abs_diff_eq(Vec3::new(cos, 0.0, sin), 1e-6),
+            "{open}: {far}"
+        );
+    }
+
+    let (rest, motion, noted) = noted_well(&project, "gate.kasset", "open");
+    assert_eq!(moving(&rest, &noted), ["gate/door"]);
+    follows(&project, "gate.kasset", &rest, &motion, &noted);
+}

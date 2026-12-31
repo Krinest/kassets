@@ -3,7 +3,7 @@
 //! once the page is seen, and again when a file changes while it is. A hand writes one of the three words,
 //! or the build: nothing else is written.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::mem;
 use std::path::PathBuf;
 use std::rc::Rc;
@@ -13,7 +13,7 @@ use gpui_design_system::motion::HOVER;
 use gpui_design_system::theme::radius;
 use gpui_design_system::{
     Button, EmptyState, Icon, KeyList, ProgressRing, ScrollArea, Segmented, Skeleton, Toast,
-    TreeRow, Type, changed, fade, palette, presence,
+    TreeRow, Type, changed, fade, icon, palette, presence, toast,
 };
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::{
@@ -29,7 +29,7 @@ use super::column::Entry;
 use crate::engine::Memory;
 use crate::output::shown;
 use crate::window::engine::{
-    self, ALWAYS, About, Limit, Line, Link, NOBODY, Note, ON_DEMAND, On, Told, WORDS, Work,
+    self, ALWAYS, About, Fold, Limit, Line, Link, NOBODY, Note, ON_DEMAND, On, Told, WORDS, Work,
 };
 use crate::window::item::ROW;
 use crate::window::said::sentence;
@@ -85,6 +85,8 @@ pub struct ForEngine {
     chosen: Option<SharedString>,
     /// Those that are the same are listed.
     is_open: bool,
+    /// The outputs whose parts are all said, by their identities.
+    unfolded: HashSet<String>,
     /// The models are listed although nobody asks for one.
     shows_all: bool,
     scroll: ScrollHandle,
@@ -114,6 +116,7 @@ impl Default for ForEngine {
             about: None,
             chosen: None,
             is_open: false,
+            unfolded: HashSet::new(),
             shows_all: false,
             scroll: ScrollHandle::new(),
             over: ScrollHandle::new(),
@@ -157,7 +160,7 @@ impl ForEngine {
             (self.has_notes, self.about) = (false, None);
             return;
         };
-        self.lines = Rc::new(engine::lines(plan, self.is_open));
+        self.lines = Rc::new(engine::lines(plan, self.is_open, &self.unfolded));
         let notes = engine::notes(plan);
         self.has_notes = !notes.is_empty();
         if self.has_notes {
@@ -541,6 +544,7 @@ impl Library {
             .child("For the engine");
         div()
             .flex_none()
+            .child(toast::uncovered("engine-uncovered"))
             .flex()
             .items_center()
             .gap(px(12.0))
@@ -769,6 +773,7 @@ impl Library {
             let key = match lines.get(at) {
                 Some(Line::Heading { name, .. }) => format!("engine-heading-{name}"),
                 Some(Line::Output { id, .. }) => format!("output-{id}"),
+                Some(Line::Parts { output, at, .. }) => format!("engine-parts-{output}-{at}"),
                 None => String::new(),
             };
             ElementId::Name(key.into())
@@ -897,6 +902,61 @@ impl Library {
                         this.choose_output(to.clone(), cx);
                     }));
                 Some(place.child(row).into_any_element())
+            }
+            Line::Parts {
+                output,
+                at,
+                said,
+                is_lost,
+                fold,
+            } => {
+                let fold = fold.map(|Fold { is_open, more }| {
+                    let id = SharedString::from(format!("engine-parts-of-{output}"));
+                    let keys = self.engine.stop(&id, cx);
+                    let label = match is_open {
+                        true => "Hide".to_owned(),
+                        false => format!("Show {more} more"),
+                    };
+                    let of = output.clone();
+                    let fold = Button::quiet(id, label)
+                        .expanded(is_open)
+                        .track_focus(&keys)
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            let unfolded = &mut this.engine.unfolded;
+                            if !unfolded.remove(&*of) {
+                                unfolded.insert(of.to_string());
+                            }
+                            this.engine.follow();
+                            cx.notify();
+                        }));
+                    div().flex_none().child(fold)
+                });
+                // What only came has the room of the mark, for all to begin at one place.
+                let mark = div().flex_none().size(px(13.0));
+                let mark = mark.when(*is_lost, |mark| {
+                    let warning = icon(Icon::Warning).size(px(13.0));
+                    mark.child(warning.text_color(colors.wait))
+                });
+                let words = div()
+                    .id(SharedString::from(format!("engine-parts-{output}-{at}")))
+                    .role(Role::Label)
+                    .aria_label(said.clone())
+                    .flex_1()
+                    .min_w_0()
+                    .text_size(px(12.5))
+                    .line_height(px(17.0))
+                    .line_clamp(2)
+                    .text_ellipsis()
+                    .text_color(if *is_lost { colors.text } else { colors.mute })
+                    .child(said.clone())
+                    .test_support();
+                let line = place.gap(px(8.0)).pl(px(24.0)).pr(px(8.0));
+                Some(
+                    line.child(mark)
+                        .child(words)
+                        .children(fold)
+                        .into_any_element(),
+                )
             }
         }
     }

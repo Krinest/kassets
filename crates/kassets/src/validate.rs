@@ -12,7 +12,7 @@ use kassets_core::facts::{self, Facts, Memory};
 use kassets_core::folder::Models;
 use kassets_core::layout::Signs;
 use kassets_core::limits::{Kind, ModelLimits, ProjectLimits};
-use kassets_core::project::{self, ProjectError};
+use kassets_core::project::{self, Modules, ProjectError};
 use kassets_core::scripts::is_script;
 use kassets_core::sizes::Sizes;
 use kassets_core::{Finding, FindingKind, Folder, Limits, Sources, read_with_sources};
@@ -46,6 +46,8 @@ pub struct Validation<M> {
     pub not_judged: Option<String>,
     /// Why the materials left out in `kassets.toml` are not known.
     pub not_left_out: Option<String>,
+    /// Why the modules in `kassets.toml` are not known.
+    pub modules_not_known: Option<String>,
     /// The files of variants that are not understood.
     pub unread_variants: Vec<Unread>,
     /// The variants, and the other files, that name a model that is not there any more.
@@ -211,6 +213,7 @@ fn one(path: &Path, folder: Option<&Path>, json: bool) -> Result<Code, Failure> 
     let sizes = report.sizes(&folder);
     let allowed = report.limits(&folder, slice::from_ref(&real)).of(0);
     report.left_out(&folder);
+    report.modules(&folder);
     let mut of_folder = OfFolder::list(&folder);
     let said = (sizes.as_ref(), &allowed);
     let sources = &mut Sources::default();
@@ -235,8 +238,9 @@ fn one_script(script: &Script, json: bool) -> Result<Code, Failure> {
     let file = script.path().to_owned();
     let allowed = report.limits(folder, slice::from_ref(&file)).of(0);
     report.left_out(folder);
+    let modules = report.modules(folder);
     let mut of_folder = OfFolder::list(folder);
-    let found = match tries::check(script, &allowed, &mut of_folder, tries::LONGEST) {
+    let found = match tries::check(script, &allowed, modules, &mut of_folder, tries::LONGEST) {
         Err(failure) if failure.is_unreadable() => return Err(failure),
         checked => checked.map(Found::from),
     };
@@ -278,6 +282,7 @@ fn all(path: &Path, is_trusted: bool, json: bool) -> Result<(Report, Rest), Fail
     let sizes = report.sizes(&folder);
     let limits = report.limits(&folder, &found.files);
     report.left_out(&folder);
+    let modules = report.modules(&folder);
     let mut of_folder = OfFolder::list(&folder);
     for (at, file) in found.files.iter().enumerate() {
         let name = facts::relative(&folder, file);
@@ -293,7 +298,8 @@ fn all(path: &Path, is_trusted: bool, json: bool) -> Result<(Report, Rest), Fail
             script.and_then(|script| {
                 let script = Script::of(script, &given);
                 let allowed = limits.of(at);
-                tries::check(&script, &allowed, &mut of_folder, tries::LONGEST).map(Found::from)
+                tries::check(&script, &allowed, modules, &mut of_folder, tries::LONGEST)
+                    .map(Found::from)
             })
         } else {
             not_run.push(name);
@@ -399,10 +405,14 @@ pub fn check(
     if !of_model.is_empty() {
         let places = Places::of(&reading.model);
         for (summary, variant) in of_model {
+            findings.extend(variants::unknown_keys(&variant));
             let name = variants::called(&summary, &variant);
             let known = Known::default();
             let gone = variants::gone(&reading.model, &places, &known, &variant.changes);
             findings.extend(gone.into_iter().map(|gone| tries::gone_in(&name, gone)));
+            let alone = variants::patterns_alone(&reading.model, &places, &variant.changes);
+            let alone = alone.into_iter();
+            findings.extend(alone.map(|part| tries::pattern_alone_in(&name, part)));
         }
     }
     Ok(Found {
@@ -458,6 +468,7 @@ struct Report {
     not_corrected: Option<String>,
     not_judged: Option<String>,
     not_left_out: Option<String>,
+    modules_not_known: Option<String>,
 }
 
 impl Report {
@@ -472,6 +483,7 @@ impl Report {
             not_corrected: None,
             not_judged: None,
             not_left_out: None,
+            modules_not_known: None,
         }
     }
 
@@ -510,6 +522,19 @@ impl Report {
             output::message_line("warning", Some(project::FILE), None, &what);
             self.not_left_out = Some(error);
         }
+    }
+
+    /// The modules that the project turns on, read once for all the models. When they are not understood,
+    /// it is said once, and none is on.
+    fn modules(&mut self, folder: &Folder) -> Option<Modules> {
+        let error = match project::modules(folder) {
+            Ok(modules) => return Some(modules),
+            Err(error) => error.to_string(),
+        };
+        let what = format!("{error}. No module is on");
+        output::message_line("error", Some(project::FILE), None, &what);
+        self.modules_not_known = Some(error);
+        None
     }
 
     /// `given` names the model in the messages.
@@ -598,6 +623,7 @@ impl Report {
             not_corrected: self.not_corrected,
             not_judged: self.not_judged,
             not_left_out: self.not_left_out,
+            modules_not_known: self.modules_not_known,
             unread_variants: rest.unread,
             without_model: rest.without_model,
             scripts_not_run: rest.not_run.map(|(scripts, not_trusted)| NotRun {
@@ -622,7 +648,7 @@ impl Report {
         } = &rest;
         let code = if self.counts.errors > 0 {
             Code::ModelErrors
-        } else if self.not_judged.is_some() {
+        } else if self.not_judged.is_some() || self.modules_not_known.is_some() {
             // A mistake in a line must not pass for models that are right.
             Code::Unreadable
         } else {
@@ -756,16 +782,17 @@ fn line_of_helpers(helpers: &[String]) -> Option<String> {
 }
 
 /// The findings that are said one by one, and how many of those of parts are left out, with the word for
-/// the worst of them: the variants of a model may have lost thousands, a script may give thousands of
-/// one name, a tool may have turned all of them over or stretched their pictures, each may share a
-/// plane with the next, a thousand may touch nothing, and a hand may have put as many in a wall, or in the
-/// way of a gate.
+/// the worst of them: the variants of a model may have lost thousands, or give each a pattern alone, a
+/// script may give thousands of one name, a tool may have turned all of them over or stretched their
+/// pictures, each may share a plane with the next, a thousand may touch nothing, and a hand may have put as
+/// many in a wall, or in the way of a gate.
 fn listed(findings: &[Finding]) -> (Vec<&Finding>, usize, &'static str) {
     let mut parts = 0;
     let mut of_which = "warning";
     let said = findings.iter().filter(|finding| {
         let of_part = [
             FindingKind::PartGone,
+            FindingKind::PatternAlone,
             FindingKind::SameName,
             FindingKind::InsideOut,
             FindingKind::FacesInConflict,
@@ -774,6 +801,7 @@ fn listed(findings: &[Finding]) -> (Vec<&Finding>, usize, &'static str) {
             FindingKind::GoesThrough,
             FindingKind::TouchesNothing,
             FindingKind::InTheWay,
+            FindingKind::CannotBreak,
         ];
         let limit = finding.limit.as_ref();
         let kind = limit.and_then(|limit| Kind::named(limit.name));

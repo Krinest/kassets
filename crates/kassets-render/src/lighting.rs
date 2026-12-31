@@ -325,20 +325,21 @@ impl Lighting {
         state.making = None;
     }
 
-    /// Pieces moved along a movement: the same, but a light of a few directions that is half way is
-    /// finished first, as under a hand.
-    pub fn was_posed(&mut self) {
-        let state = self.state.get_mut();
+    /// Pieces moved along a movement, or away from each other: the same, but a light of a few directions
+    /// that is half way is finished first, as under a hand.
+    pub fn was_posed(&self) {
+        let state = &mut *self.state.borrow_mut();
         state.has_around = false;
         state.is_old = true;
         state.making.take_if(|making| making.main.maps == EXACT);
     }
 
-    /// Starts to draw the maps of a light, or goes on when it was started already.
+    /// Starts to draw the maps of a light, or goes on when it was started already. `half` is that of
+    /// [`Scene::half_map`], and `apart` how far the pieces of a broken model are from each other.
     fn make<'a>(
         &self,
         common: &Common,
-        half: [f32; 4],
+        (half, apart): ([f32; 4], f32),
         state: &'a mut State,
         main: Main,
     ) -> &'a mut Making {
@@ -370,7 +371,9 @@ impl Lighting {
             for (_, ray) in rays {
                 let start = bytes.len();
                 bytes.extend(bytes_of(&half));
-                bytes.extend(bytes_of(&RayValues::of(ray)));
+                let mut ray = RayValues::of(ray);
+                ray.to_light[3] = apart;
+                bytes.extend(bytes_of(&ray));
                 bytes.resize(start + RAY_STRIDE, 0);
             }
             let place = (first * RAY_STRIDE) as u64;
@@ -490,7 +493,7 @@ impl Scene {
             state.making = None;
             return true;
         }
-        let making = self.lighting.make(common, self.half_map(), state, main);
+        let making = self.lighting.make(common, self.seen_by_maps(), state, main);
         while !making.is_drawn() {
             let (step, _) = self.draw_maps(common, making, [TRIANGLES_AT_ONCE, usize::MAX]);
             if !go_on(step) {
@@ -526,8 +529,9 @@ impl Scene {
         let is_begun = is_there && shown.as_ref().is_some_and(|shown| shown.step > 1);
         let is_late = |shown: &Main| is_begun || few > 0 && (is_old || *shown != exact);
         let Some(shown) = shown.filter(is_late) else {
-            // A scene that moves along a movement under a hand came with its exact light.
-            let is_coarse = self.is_held && (around > 1 || self.is_posed());
+            // A scene that moves along a movement under a hand came with its exact light, and so did
+            // one whose pieces go away from each other.
+            let is_coarse = self.is_held && (around > 1 || self.is_posed() || self.apart.is_some());
             let main = if is_coarse {
                 Main::coarse(light)
             } else {
@@ -554,7 +558,7 @@ impl Scene {
                 }
             }
         };
-        let making = self.lighting.make(common, self.half_map(), state, next);
+        let making = self.lighting.make(common, self.seen_by_maps(), state, next);
         let [mut left, mut draws] = [common.triangles_an_image, DRAWS_AN_IMAGE];
         while left > 0 && draws > 0 && !making.is_drawn() {
             let most = [left.min(TRIANGLES_AT_ONCE), draws];
@@ -572,6 +576,11 @@ impl Scene {
         let main = making.main.clone();
         self.show_light(common, state);
         (main.light, main == exact)
+    }
+
+    /// What each map is drawn with, besides its direction.
+    fn seen_by_maps(&self) -> ([f32; 4], f32) {
+        (self.half_map(), self.breaking().apart)
     }
 
     /// The middle of a depth map, and half of its side in metres.
@@ -657,7 +666,7 @@ impl Scene {
         let mut last: Option<&Piece> = None;
         for (at, index) in self.casters.iter().enumerate() {
             let piece = &self.pieces[*index as usize];
-            if !piece.is_shown() || self.triangles(piece) == 0 {
+            if !self.is_shown(piece) || self.triangles(piece) == 0 {
                 last = None;
                 continue;
             }
@@ -683,6 +692,7 @@ impl Scene {
     ) -> (Option<wgpu::SubmissionIndex>, [usize; 2]) {
         let lighting = &self.lighting;
         let runs = self.runs();
+        let pipelines = self.pipelines(common);
         let [mut left, mut draws] = most;
         let mut encoder = common.device.create_command_encoder(&Default::default());
         for _ in 0..MAPS_AT_ONCE {
@@ -721,9 +731,9 @@ impl Scene {
                 };
                 let solid = self.materials[piece.material].kind == LookKind::Opaque;
                 pass.set_pipeline(if solid {
-                    &common.pipelines.map
+                    &pipelines.map
                 } else {
-                    &common.pipelines.map_with_holes
+                    &pipelines.map_with_holes
                 });
                 put_casters(&mut pass, self, piece, triangles.clone(), casters.clone());
                 left -= triangles.len() * casters.len();
@@ -769,6 +779,9 @@ fn put_casters(
     };
     pass.set_bind_group(1, scene.values(piece), &[]);
     pass.set_vertex_buffer(0, shape.vertices.slice(..));
+    if let Some(third) = scene.third(piece) {
+        pass.set_vertex_buffer(2, third.slice(..));
+    }
     pass.set_index_buffer(shape.triangles.slice(..), wgpu::IndexFormat::Uint32);
     let corners = triangles.start as u32 * 3..triangles.end as u32 * 3;
     pass.draw_indexed(corners, 0, casters.start as u32..casters.end as u32);

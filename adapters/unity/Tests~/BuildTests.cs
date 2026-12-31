@@ -8,10 +8,10 @@ using System.Linq;
 namespace Kassets.Tests
 {
     // The reading of a build, on those the tests in the editor read (Tests/Editor/Data~): build, written by
-    // hand, and made/build, that Kassets made.
+    // hand, and made/build and broken/build, that Kassets made.
     public static class BuildTests
     {
-        static string Data(string build = "build")
+        internal static string Data(string build = "build")
         {
             for (var dir = new DirectoryInfo(AppContext.BaseDirectory); dir != null; dir = dir.Parent)
             {
@@ -323,6 +323,106 @@ namespace Kassets.Tests
                 var message = Refused(With("outputs/place.json", "[0, 0.7071068, 0, 0.7071068]", turn));
                 Check.That(message.Contains("yard_north") && message.Contains("turn"), message);
             }
+        }
+
+        // The build, whose lamp has the pieces of its post in a file, with what else its description says.
+        static string Broken(byte[] pieces, string more = "")
+        {
+            var folder = With("outputs/lamp.json", "\"nodes\": [", "\"pieces\": { \"file\": \"pieces/lamp.pieces\", \"content\": \"c0\" },\n  " + more + "\"nodes\": [");
+            if (pieces == null) return folder;
+            Directory.CreateDirectory(Path.Combine(folder, "pieces"));
+            File.WriteAllBytes(Path.Combine(folder, "pieces", "lamp.pieces"), pieces);
+            return folder;
+        }
+
+        public static void the_pieces_of_an_output_are_read_with_the_build()
+        {
+            var folder = Broken(PiecesTests.Crate("post", "steel"), "\"not_broken\": [\"\", \"head\"],\n  ");
+            try
+            {
+                foreach (var (file, from, to) in new[]
+                {
+                    ("outputs/lamp.json", "{ \"id\": \"post\",", "{ \"id\": \"post\", \"matter\": \"concrete\","),
+                    ("index.json", "\"outputs\": [", "\"left_out\": { \"destruction\": [\"yard\"] }, \"outputs\": ["),
+                })
+                {
+                    var path = Path.Combine(folder, file);
+                    var text = File.ReadAllText(path);
+                    Check.That(text.Contains(from), file + " does not hold " + from);
+                    File.WriteAllText(path, text.Replace(from, to));
+                }
+
+                var build = Build.Read(folder);
+
+                var lamp = build.Outputs[0];
+                Check.Equal("pieces/lamp.pieces", lamp.Pieces, "the file");
+                Check.Equal("c0", lamp.PiecesContent, "what tells it from another");
+                Check.Equal(",head", string.Join(",", lamp.NotBroken), "what could not be broken, the root too");
+                Check.Equal("concrete", lamp.Nodes.Single(n => n.Id == "post").Matter, "what a part is made of");
+                Check.Equal(null, lamp.Nodes.Single(n => n.Id == "head").Matter, "a part whose matter is not said");
+                Check.Equal("yard", string.Join(",", build.LeftOut), "what was left out by choice");
+                Check.Equal("post", build.PiecesOf(lamp).Parts.Single().Id, "the part of the file");
+            }
+            finally
+            {
+                Directory.Delete(folder, true);
+            }
+        }
+
+        public static void a_build_without_pieces_is_read_as_before()
+        {
+            foreach (var name in new[] { "build", Path.Combine("made", "build") })
+            {
+                var build = Build.Read(Data(name));
+                Check.That(build.Outputs.All(o => o.Pieces == null && o.PiecesContent == null && o.NotBroken.Count == 0), name + ": no output has pieces");
+                Check.That(build.Outputs.SelectMany(o => o.Nodes).All(n => n.Matter == null), name + ": no part has a matter");
+                Check.Equal(0, build.LeftOut.Count, name + ": what was left out");
+            }
+        }
+
+        public static void a_file_of_pieces_that_is_not_there_is_refused()
+        {
+            var gone = Refused(Broken(null));
+            Check.That(gone.Contains("outputs/lamp.json: the pieces") && gone.Contains("pieces/lamp.pieces") && gone.Contains("is not there"), gone);
+            // Unity would compile it.
+            var script = Refused(With("outputs/lamp.json", "\"nodes\": [", "\"pieces\": { \"file\": \"pieces/lamp.cs\", \"content\": \"c0\" }, \"nodes\": ["));
+            Check.That(script.Contains("pieces/lamp.cs") && script.Contains(".pieces"), script);
+        }
+
+        // The build is read, and its pieces are refused.
+        static void PiecesRefused(byte[] pieces, params string[] said)
+        {
+            var folder = Broken(pieces);
+            try
+            {
+                var build = Build.Read(folder);
+                string message = null;
+                try
+                {
+                    build.PiecesOf(build.Outputs[0]);
+                }
+                catch (Build.Error e)
+                {
+                    message = e.Message;
+                }
+                Check.That(message != null && message.Contains("pieces/lamp.pieces") && said.All(s => message.Contains(s)), "expected " + string.Join(", ", said) + ", got " + (message ?? "no refusal"));
+            }
+            finally
+            {
+                Directory.Delete(folder, true);
+            }
+        }
+
+        public static void a_part_of_the_pieces_that_is_no_node_is_refused()
+        {
+            PiecesRefused(PiecesTests.Crate("beam", "steel"), "the part \"beam\"", "outputs/lamp.json");
+            // A point is a node, and has nothing to break.
+            PiecesRefused(PiecesTests.Crate("light", "steel"), "the part \"light\"");
+        }
+
+        public static void a_material_of_the_pieces_that_the_index_has_not_is_refused()
+        {
+            PiecesRefused(PiecesTests.Crate("post", "marble"), "the material \"marble\"", "index.json");
         }
 
         public static void two_materials_or_two_pictures_of_one_id_are_refused()

@@ -3,7 +3,7 @@
 
 use std::path::Path;
 
-use glam::{Affine2, Vec3};
+use glam::{Affine2, Vec2, Vec3};
 
 use super::text::{self, Holds, Maps, numbers};
 use crate::Model;
@@ -11,7 +11,7 @@ use crate::glb::WriteError;
 use crate::glb::materials::{called, colour_and_opacity, in_range};
 use crate::glb::pictures::{Images, Source};
 use crate::made_of::{encoded_path, path_from};
-use crate::model::{Channel, Map, Material, TextureSource, Transparency, Wrap};
+use crate::model::{Channel, Map, Material, Surface, TextureSource, Transparency, Wrap};
 
 /// A picture of the build.
 #[derive(Clone, PartialEq)]
@@ -32,6 +32,15 @@ pub(super) struct Laid {
     /// From those to the places on the picture.
     pub to_picture: Affine2,
     pub is_repeated: bool,
+}
+
+impl Laid {
+    /// The place on the pictures of each corner of a surface. None of them when it has not that set.
+    pub fn on(&self, surface: &Surface) -> Vec<Vec2> {
+        let uvs = surface.uv_sets.get(self.set).into_iter().flatten();
+        let uvs = uvs.map(|uv| self.to_picture.transform_point2(*uv));
+        uvs.collect()
+    }
 }
 
 /// A material as the build says it.

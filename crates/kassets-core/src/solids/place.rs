@@ -161,6 +161,12 @@ impl Place {
         }
     }
 
+    /// Its numbers, all of them, to tell it from another one to the last bit.
+    pub(super) fn numbers(&self) -> impl Iterator<Item = f64> + use<> {
+        let turn = self.turn.to_cols_array().into_iter();
+        turn.chain(self.at.to_array())
+    }
+
     pub fn is_mirrored(&self) -> bool {
         self.turn.determinant() < 0.0
     }
@@ -187,6 +193,16 @@ impl Place {
     /// As [`Part::local`](crate::model::Part::local) holds it.
     pub fn matrix(&self) -> Mat4 {
         glam::DMat4::from_mat3_translation(self.turn, self.at).as_mat4()
+    }
+
+    /// All its numbers, to the last bit.
+    pub(super) fn bits(&self) -> [u64; 12] {
+        let mut bits = [0; 12];
+        let numbers = self.turn.to_cols_array().into_iter();
+        for (bits, number) in bits.iter_mut().zip(numbers.chain(self.at.to_array())) {
+            *bits = number.to_bits();
+        }
+        bits
     }
 
     pub(crate) fn point(&self, point: DVec3) -> DVec3 {

@@ -10,6 +10,7 @@ use serde::Serialize;
 use crate::Model;
 use crate::changes::Given;
 use crate::declared::{Setting, SettingKind};
+use crate::matters::{Breakable, Matter, NotBroken};
 use crate::model::key;
 use crate::solids::Detail;
 
@@ -225,6 +226,19 @@ pub struct MadeOf {
     pub points: Vec<bool>,
     /// For each part of the model, the word that its script says a point or a volume is for.
     pub roles: Vec<Option<Arc<str>>>,
+    /// Those that the parts are made of, each once for each way that it is broken: two may have one identity.
+    pub matters: Vec<Matter>,
+    /// For each of them, the real path of the script and the line that said it first.
+    pub matter_lines: Vec<Option<(Arc<Path>, u32)>>,
+    /// For each part of the model, the place of its own among them: what its script says, or else what the
+    /// nearest part around it in the same model says.
+    pub matter_of: Vec<Option<usize>>,
+    /// For each part of the model, why it is not broken as a matter asks. None for one that is, and for one
+    /// of which it is not asked.
+    pub not_broken: Vec<Option<NotBroken>>,
+    /// For each part of the model, its shape when it is one that is broken. All None unless it was asked,
+    /// by a build for an engine or by what counts the pieces: [`Breaks`](crate::engine::breaks::Breaks).
+    pub breakable: Vec<Option<Arc<Breakable>>>,
     /// For each part that `:make` gave, the name that its model gave it: `:named` may have given it
     /// another one since, where it is placed.
     pub made_as: Vec<Option<Arc<str>>>,
@@ -451,12 +465,33 @@ impl MadeOf {
                 .collect(),
             points: left_of(self.points, became),
             roles: left_of(self.roles, became),
+            matters: self.matters,
+            matter_lines: self.matter_lines,
+            matter_of: left_of(self.matter_of, became),
+            not_broken: left_of(self.not_broken, became),
+            breakable: left_of(self.breakable, became),
             made_as: left_of(self.made_as, became),
             made_mirrored: left_of(self.made_mirrored, became),
             materials: self.materials,
             material_lines: self.material_lines,
             material_files: self.material_files,
         }
+    }
+
+    /// What a part is made of. None when nothing says it.
+    pub fn matter(&self, part: usize) -> Option<&Matter> {
+        self.matters.get((*self.matter_of.get(part)?)?)
+    }
+
+    /// Whether a part is to be broken into pieces, which the module `destruction` does.
+    pub fn asks_for_destruction(&self) -> bool {
+        self.first_to_break().is_some()
+    }
+
+    /// The matter of the first part that is to be, by its place among the matters.
+    pub(crate) fn first_to_break(&self) -> Option<usize> {
+        let mut had = self.matter_of.iter().flatten().copied();
+        had.find(|at| self.matters.get(*at).is_some_and(|it| it.pieces.is_some()))
     }
 
     /// Whether a part that `:make` gave is in another mirror than its model alone.

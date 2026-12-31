@@ -10,6 +10,7 @@
 //! and what a shape costs is taken from a [`Budget`] before it is made. The same numbers give the
 //! same bits on every machine: sines and powers are those of `libm`, never those of the system.
 
+mod broken;
 mod caps;
 mod forms;
 mod holes;
@@ -21,14 +22,19 @@ mod sign;
 mod skin;
 
 use std::borrow::Cow;
+use std::collections::HashMap;
 use std::fmt;
-use std::sync::Arc;
+use std::hash::{Hash, Hasher};
+use std::sync::{Arc, Weak};
 
 use glam::{DVec2, DVec3, Vec2, Vec3};
 use laid::Laid;
 use mesh::{Cut, ON};
 
 use crate::model::Surface;
+use crate::shape::Groups;
+pub(crate) use broken::seed_of;
+pub use broken::{Broken, Contact, Piece};
 pub use forms::{Bar, Open, Outline, cuboid, extruded, flipped_skin, ring, skin, swept, turned};
 pub use place::{Axis, Place};
 use sign::Frame;
@@ -187,6 +193,36 @@ pub struct Sign {
     pub turn: f64,
 }
 
+/// What tells the surfaces of a shape from those of any other: see [`Solid::told`].
+///
+/// It holds the block of memory of the geometry, and not what the shape has there: as long as it is there,
+/// no other geometry takes that address, even once the shape has left.
+#[derive(Clone, Debug)]
+pub struct Told {
+    geometry: Weak<Geometry>,
+    place: [u64; 12],
+}
+
+impl Told {
+    /// What one holds at most, in bytes, once the shape has left.
+    pub const WEIGHT: usize = size_of::<Self>() + size_of::<Geometry>();
+}
+
+impl PartialEq for Told {
+    fn eq(&self, other: &Self) -> bool {
+        self.geometry.ptr_eq(&other.geometry) && self.place == other.place
+    }
+}
+
+impl Eq for Told {}
+
+impl Hash for Told {
+    fn hash<H: Hasher>(&self, state: &mut H) {
+        self.geometry.as_ptr().hash(state);
+        self.place.hash(state);
+    }
+}
+
 impl Solid {
     fn new(skin: skin::Skin) -> Result<Self, Refusal> {
         Ok(Self {
@@ -285,9 +321,10 @@ impl Solid {
     }
 
     /// The same shape, its picture moved and turned: on each piece of it, the pattern of a material starts at
-    /// the place that is the nearest to `at`, where the shape is now, and is turned around there by `turn`
-    /// degrees, the other way to a clock as it is seen. Without `at`, it starts where the shape starts it. It
-    /// takes the place of what was asked before.
+    /// the place that is the nearest to `at`, where the shape is now, or at `at` itself when it is out of the
+    /// piece and a flat face goes on to it. It is turned around there by `turn` degrees, the other way to a
+    /// clock as it is seen. Without `at`, it starts where the shape starts it. It takes the place of what was
+    /// asked before.
     pub fn laid(
         &self,
         at: Option<[f64; 3]>,
@@ -295,7 +332,7 @@ impl Solid {
         budget: &mut Budget,
     ) -> Result<Self, Refusal> {
         /// What the start of a piece takes at most.
-        const START: u64 = 64;
+        const START: u64 = 192;
         let at = match at {
             Some([x, y, z]) => {
                 let place = |v| number(format_args!("a number of \"at\""), v);
@@ -542,8 +579,65 @@ impl Solid {
         }
     }
 
+    /// Whether it has a hole that nothing closes, and so no inside. A sign makes none: it is cut in the faces.
+    pub fn is_open(&self) -> bool {
+        match &self.geometry.source {
+            Source::Skin(skin) => skin.is_open(),
+            Source::Mesh(mesh) => mesh.is_open,
+        }
+    }
+
+    /// Two that are told alike have the same [`Solid::surfaces`] with the same pattern, to the last bit. None
+    /// for a shape that was cut, signed, divided or bent, whose geometry nothing else has, and for one whose
+    /// pattern was laid.
+    pub fn told(&self) -> Option<Told> {
+        let is_as_made = matches!(self.geometry.source, Source::Skin(_))
+            && !self.made.is_bent
+            && self.made.laid.is_none();
+        is_as_made.then(|| Told {
+            geometry: Arc::downgrade(&self.geometry),
+            place: self.place.bits(),
+        })
+    }
+
     pub fn triangle_count(&self) -> usize {
         self.geometry.triangles.len()
+    }
+
+    /// Whether [`Self::broken`] would leave it in one piece, whatever the number of chance: its box is one square
+    /// of the grid, and all its faces hold together. It breaks nothing. One that stays whole for another reason,
+    /// as a hollow ball, is only known once it is broken.
+    pub fn stays_whole(&self, size: f64) -> bool {
+        let Geometry {
+            vertices,
+            triangles,
+            ..
+        } = &*self.geometry;
+        let places = || vertices.iter().map(|vertex| vertex.place);
+        let ends = places().reduce(DVec3::max).zip(places().reduce(DVec3::min));
+        // As the grid counts them.
+        let is_one = |(high, low): (DVec3, DVec3)| {
+            let squares = ((high - low) / size).round();
+            squares.max_element() <= 1.0
+        };
+        if !ends.is_some_and(is_one) {
+            return false;
+        }
+        // A place has a vertex for each of the faces that meet there.
+        let mut known: HashMap<[u64; 3], u32> = HashMap::new();
+        let mut groups = Groups::new(vertices.len());
+        for (at, place) in (0_u32..).zip(places()) {
+            // -0 is 0.
+            let place = place.to_array().map(|number| (number + 0.0).to_bits());
+            groups.join(*known.entry(place).or_insert(at), at, false);
+        }
+        for &[a, b, c] in triangles {
+            groups.join(a, b, false);
+            groups.join(b, c, false);
+        }
+        let mut firsts = triangles.iter().map(|corners| groups.root(corners[0]).0);
+        let first = firsts.next();
+        firsts.all(|it| Some(it) == first)
     }
 
     /// What a model holds of it, without a material. Its picture is in metres: a material whose
@@ -552,7 +646,8 @@ impl Solid {
     /// With `pattern`, the length of the pattern along U, the picture is stretched a little where it
     /// goes round the shape, so that it holds a whole number of times and meets itself. Round one that
     /// is too thin for it, it keeps its metres and has a seam. What goes round is one length for all
-    /// the rings laid together, so all of them do the same.
+    /// the rings laid together, so all of them do the same. With a flat face, what is [laid](Self::laid) at a
+    /// place keeps its metres too: from one shape to the next, the pattern goes on.
     pub fn surface(&self, pattern: Option<f64>, budget: &mut Budget) -> Result<Surface, Refusal> {
         self.surface_of(pattern, None, budget)
     }
@@ -598,19 +693,25 @@ impl Solid {
                 (Cow::Owned(kept), Cow::Owned(chosen.collect()))
             }
         };
+        let laid = self.made.laid.as_ref();
+        let ((vertices, triangles), steps) = match laid {
+            Some(laid) => laid.unrolled((vertices, triangles)),
+            None => ((vertices, triangles), Vec::new()),
+        };
         let frame = mark.and_then(sign_of);
         let frame = frame.and_then(|sign| self.made.signs.get(sign));
         let bytes = vertices.len() * (32 + 8 * usize::from(frame.is_some())) + triangles.len() * 12;
         budget.take(triangles.len() as u64, bytes as u64)?;
 
         let mirrored = self.place.is_mirrored();
-        let laid = self.made.laid.as_ref();
         let sets = 1 + usize::from(frame.is_some());
         let mut surface = Surface {
+            positions: Vec::with_capacity(vertices.len()),
+            normals: Vec::with_capacity(vertices.len()),
             uv_sets: vec![Vec::with_capacity(vertices.len()); sets],
             ..Surface::default()
         };
-        for vertex in vertices.iter() {
+        for (index, vertex) in vertices.iter().enumerate() {
             let place = self.place.point(vertex.place);
             surface.positions.push(rounded(place));
             surface
@@ -618,8 +719,10 @@ impl Solid {
                 .push(rounded(self.place.direction(vertex.normal)));
             let start = laid.map_or(DVec2::ZERO, |laid| laid.start(vertex.piece));
             let mut at = vertex.uv - start;
+            at.x += steps.get(index).copied().unwrap_or(0.0);
             if let Some(pattern) = pattern
                 && vertex.around >= THIN * pattern
+                && !laid.is_some_and(|laid| laid.keeps_metres(vertex.piece))
             {
                 // Once at least: `THIN` is over a half.
                 let times = (vertex.around / pattern).round();
@@ -754,5 +857,19 @@ mod tests {
         let laid = shape.sign(asked, &mut Budget::default());
         assert!(laid.is_ok());
         assert!(FACES_MADE.with(std::cell::Cell::get) > before);
+    }
+
+    /// Each shape leaves before the next one is made, which would then be given its address.
+    #[test]
+    fn a_shape_that_left_is_never_taken_for_another() {
+        let mut known: Vec<Told> = Vec::new();
+        for width in 1..100 {
+            let size = [f64::from(width), 1.0, 1.0];
+            let shape = cuboid(size, 0.0, Detail::Fine, &mut Budget::default()).unwrap();
+            let told = shape.told().unwrap();
+            assert_eq!(shape.clone().told().as_ref(), Some(&told));
+            assert!(!known.contains(&told), "{width}");
+            known.push(told);
+        }
     }
 }

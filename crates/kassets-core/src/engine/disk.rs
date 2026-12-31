@@ -10,7 +10,7 @@ use std::path::{Component, Path, PathBuf};
 use serde::Deserialize;
 use serde_json::{Map, Value};
 
-use super::{Build, EngineError, MOST_TEXT, text};
+use super::{Build, EngineError, MOST_TEXT, pieces, pieces_file, text};
 use crate::folder::{Folder, is_hidden, read_at_most};
 use crate::{exports, kept, project, rewrite};
 
@@ -21,6 +21,8 @@ pub const BUILD: &str = "kassets/build";
 pub(super) const OUTPUTS: &str = "outputs";
 pub(super) const MODELS: &str = "models";
 pub(super) const PICTURES: &str = "pictures";
+/// Of what is broken before the game runs. No index names them: each has the name of its output.
+pub(super) const PIECES: &str = "pieces";
 
 /// What is read first, and written first and last.
 const INDEX: &str = "index.json";
@@ -151,6 +153,18 @@ impl Place {
         serde_json::from_slice(&bytes).ok()
     }
 
+    /// The parts of the pieces of an output in the last build, each with what it was made from. None without a
+    /// file of them that is understood.
+    pub(super) fn made_from(&self, id: &str) -> Option<HashMap<String, [u8; 32]>> {
+        self.is_own(PIECES).ok()?;
+        let path = self.whole.join(pieces_file(id));
+        // Before it is opened: a pipe would wait for ever.
+        if !fs::symlink_metadata(&path).ok()?.is_file() {
+            return None;
+        }
+        pieces::made_from(&mut File::open(path).ok()?)
+    }
+
     /// Puts a build there, in the place of the one of before. What is the same already is not written,
     /// and nothing is when all is.
     pub fn write(&self, build: &Build) -> Result<Written, EngineError> {
@@ -183,7 +197,9 @@ impl Place {
             return Ok(());
         }
         let files = build.files.keys().map(String::as_str);
-        let mut own = [OUTPUTS, MODELS, PICTURES, INDEX].into_iter().chain(files);
+        let mut own = [OUTPUTS, MODELS, PICTURES, PIECES, INDEX]
+            .into_iter()
+            .chain(files);
         own.try_for_each(|name| self.is_own(name))
     }
 
@@ -219,6 +235,12 @@ impl Place {
         let there = fs::symlink_metadata(self.whole.join(name));
         let size = there.ok().filter(|it| it.is_file()).map(|it| it.len());
         size.is_some() && size == build.files.get(name).map(|bytes| bytes.len() as u64)
+    }
+
+    /// Whether a file is in the folder, by its path from there.
+    pub(super) fn has(&self, name: &str) -> bool {
+        let there = fs::symlink_metadata(self.whole.join(name));
+        there.is_ok_and(|it| it.is_file())
     }
 
     /// Refuses a folder that cannot be made, or that a link leads to.
@@ -284,6 +306,10 @@ impl Place {
             for name in &removed {
                 self.remove(name)?;
             }
+            if removed.iter().any(|name| name.starts_with(PIECES)) {
+                // The disk refuses it for a folder that still holds something, and one that stays harms nothing.
+                let _ = fs::remove_dir(self.whole.join(PIECES));
+            }
             put(INDEX, &build.index)?;
         }
         Ok(Written { written, removed })
@@ -315,7 +341,7 @@ impl Place {
     /// Takes away what a write that was killed left beside a file of the build, and nothing else: see
     /// [`is_left_beside`].
     fn sweep(&self) -> Result<(), EngineError> {
-        for folder in ["", OUTPUTS, MODELS, PICTURES] {
+        for folder in ["", OUTPUTS, MODELS, PICTURES, PIECES] {
             let path = self.whole.join(folder);
             let refused = |error| EngineError::Io(path.clone(), error);
             let entries = match fs::read_dir(&path) {
@@ -389,17 +415,17 @@ impl Place {
             let Some(name) = own_name(&named.file) else {
                 continue;
             };
-            // The model of an output has the name of its description.
+            // The model and the pieces of an output have the name of its description.
             let step = name.strip_prefix(OUTPUTS);
             if let Some(step) = step.and_then(|it| it.strip_suffix(".json")) {
                 gone.insert(format!("{MODELS}{step}.fbx"));
+                gone.insert(format!("{PIECES}{step}.pieces"));
             }
             gone.insert(name);
         }
         let is_gone = |name: &String| {
-            let there = fs::symlink_metadata(self.whole.join(name));
             // A disk that passes over letter case has one file for the two.
-            !build.files.contains_key(&name.to_lowercase()) && there.is_ok_and(|it| it.is_file())
+            !build.files.contains_key(&name.to_lowercase()) && self.has(name)
         };
         gone.into_iter().filter(is_gone).collect()
     }
@@ -491,6 +517,7 @@ fn is_left_beside(folder: &str, name: &str) -> bool {
         OUTPUTS => &["json"],
         MODELS => &["fbx"],
         PICTURES => &["png", "jpg"],
+        PIECES => &["pieces"],
         _ => return is_drawn && [INDEX, IGNORED].contains(&own),
     };
     // Those of the names of the build: see `text::file_name`.
@@ -621,6 +648,24 @@ mod tests {
     }
 
     #[test]
+    fn the_pieces_of_a_build_that_was_stopped_go_when_the_next_one_has_none() {
+        let (_home, place) = a_project();
+        let mut broken = build(&[("a", "1")]);
+        let name = format!("{PIECES}/a.pieces");
+        broken.files.insert(name.clone(), b"1".to_vec());
+        // The file of the pieces is there, and the index is not written yet.
+        let stopped = place.write_with(&broken, |name| match name {
+            INDEX => Err(io::Error::other("stopped")),
+            _ => Ok(()),
+        });
+        stopped.unwrap_err();
+        assert!(place.has(&name));
+        let done = place.write(&build(&[("a", "1")])).unwrap();
+        assert_eq!(done.written, [INDEX]);
+        assert_eq!(done.removed, [name]);
+    }
+
+    #[test]
     fn a_first_build_that_was_killed_as_it_began_is_made_again() {
         let (_home, place) = a_project();
         fs::create_dir_all(&place.whole).unwrap();
@@ -653,6 +698,7 @@ mod tests {
             "models/a.fbx",
             "pictures/a.png",
             "pictures/b.jpg",
+            "pieces/a.pieces",
         ] {
             let path = place.whole.join(name);
             fs::create_dir_all(path.parent().unwrap()).unwrap();

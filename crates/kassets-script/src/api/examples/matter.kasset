@@ -1,0 +1,29 @@
+--!strict
+-- A low wall and its coping. A matter is what a part is made of, whatever it is painted with, and a part that
+-- is broken is one closed shape: the wall is a part, and its coping another one.
+
+local plaster = ka.material("plaster", { tint = "#d9d2c4", roughness = 0.9 })
+local rubble = ka.material("rubble", { tint = "#8c8379", roughness = 1 })
+local slate = ka.material("slate", { tint = "#5b6168", roughness = 0.6 })
+
+local masonry = ka.matter("masonry", { pieces = 0.15, inside = rubble })
+-- Without pieces, it is a name, by which a game finds its own numbers.
+local stone = ka.matter("stone")
+
+return ka.model({
+	version = 1,
+
+	settings = {
+		ka.length("long", 1.80, { min = 0.60, max = 4.00 }),
+	},
+
+	make = function(s)
+		local wall = ka.box(s.long, 0.50, 0.20):move(0, 0.25, 0):paint(plaster)
+		local top = ka.box(s.long + 0.06, 0.05, 0.26, { round = 0.004 }):move(0, 0.52, 0):paint(slate)
+		-- The wall is of the matter of what holds it, and the coping says its own.
+		return ka.part("low_wall", {
+			ka.part("wall", { wall }),
+			ka.part("coping", { top }, { matter = stone }),
+		}, { matter = masonry })
+	end,
+})

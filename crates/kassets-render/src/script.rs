@@ -26,8 +26,9 @@ use kassets_core::typed::Typed;
 use kassets_core::{Folder, Limits, Model, ReadError, Reading, Sources, read_with_sources};
 use kassets_script::motions::{Unnoted, note};
 use kassets_script::{
-    Again, Asked, Chosen, Files, Inscribed, Instead, Lines, Made, PlacesText, ScriptError,
-    ScriptErrorKind, Sleeping, Stop, Took, Unmet, Untried, inscribe,
+    Again, Asked, Chosen, Files, Inscribed, Instead, Lines, Made, PlacesText, Remembered,
+    ScriptError, ScriptErrorKind, Sleeping, Stop, Took, Unmet, Untried, inscribe, model,
+    model_after,
 };
 
 /// How often it is asked whether a model is still wanted.
@@ -42,9 +43,14 @@ struct Inner {
     /// None when nothing can be trusted: no script is run.
     trust: Option<Trust>,
     limits: kassets_script::Limits,
+    /// The shapes of the models that are looked at, for a hand that moves a setting.
+    remembered: Remembered,
     turns: Mutex<Turns>,
     /// A script has ended, or has to.
     changed: Condvar,
+    /// How many runs came to their end to note movements.
+    #[cfg(test)]
+    noted: std::sync::atomic::AtomicUsize,
 }
 
 #[derive(Default)]
@@ -185,8 +191,10 @@ pub struct Scripted {
     pub by_hand: Option<PlacesText>,
     /// What it says the model is. None when it does not say.
     pub kind: Option<ModelKind>,
-    /// What its parts came from.
+    /// What its parts came from, and are made of: see [`Loader::shatter`](crate::Loader::shatter).
     pub made_of: Arc<MadeOf>,
+    /// [`MadeOf::asks_for_destruction`], which looks at all of them, for who asks at each image.
+    pub asks_for_destruction: bool,
     pub took: Took,
 }
 
@@ -197,6 +205,8 @@ pub(crate) struct How<'a> {
     pub with: &'a With,
     /// Whether the user stopped it. It may be so before it runs.
     pub is_stopped: &'a dyn Fn() -> bool,
+    /// Whether what is broken of its parts is kept: see [`Asked::breaks`].
+    pub breaks: bool,
 }
 
 /// A model that was read.
@@ -339,6 +349,7 @@ impl Scripts {
             kept: how.with.kept.clone(),
             placed: Instead::of_trial(&how.with.placed),
             detail: how.with.detail,
+            breaks: how.breaks,
             ..Asked::default()
         };
         let (made, files) = self.run(&script, how.who, &asked, (how.is_stopped, go_on))?;
@@ -359,6 +370,7 @@ impl Scripts {
                 stands: made.stands,
                 by_hand: made.by_hand,
                 kind: made.kind,
+                asks_for_destruction: made.made_of.asks_for_destruction(),
                 made_of: Arc::new(made.made_of),
                 took: made.took,
             },
@@ -378,6 +390,7 @@ impl Scripts {
             who: Who::Small,
             with,
             is_stopped: &|| false,
+            breaks: false,
         };
         let limits = Limits::default();
         loop {
@@ -437,12 +450,14 @@ impl Scripts {
     }
 
     /// Notes the places of the parts along a movement of the model of a script, with the settings of
-    /// `with`: see [`note`]. Its runs wait for the models that are looked at, and it is given up as
-    /// soon as `go_on` says no.
+    /// `with`: see [`note`]. `rest` is the model as it is shown, from which each of its movements goes:
+    /// the first of them makes it, and the others find it there. Its runs wait for the models that are
+    /// looked at, and it is given up as soon as `go_on` says no.
     pub(crate) fn note(
         &self,
         (folder, path, with): (&Folder, &Path, &With),
         motion: &Motion,
+        rest: &mut Option<Made>,
         go_on: &dyn Fn() -> bool,
     ) -> Result<Noted, Unnoted> {
         let script = self.runnable(folder, path);
@@ -451,6 +466,11 @@ impl Scripts {
         let run = |asked: &Asked| {
             while go_on() {
                 if let Some((made, _)) = self.run(&script, Who::Small, asked, (&|| false, go_on)) {
+                    #[cfg(test)]
+                    {
+                        let noted = &self.0.noted;
+                        noted.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                    }
                     return made;
                 }
             }
@@ -468,12 +488,14 @@ impl Scripts {
             detail: with.detail,
             ..Asked::default()
         };
-        // The model that is shown, from which it goes.
-        let rest = run(&asked).map_err(|error| match error.kind {
-            ScriptErrorKind::Stopped => Unnoted::Stopped,
-            _ => Unnoted::Refused(error.to_string()),
-        })?;
-        note(motion, &rest, &asked, &Stop::default(), run)
+        let made = match rest.take() {
+            Some(made) => made,
+            None => run(&asked).map_err(|error| match error.kind {
+                ScriptErrorKind::Stopped => Unnoted::Stopped,
+                _ => Unnoted::Refused(error.to_string()),
+            })?,
+        };
+        note(motion, rest.insert(made), &asked, &Stop::default(), run)
     }
 
     /// Puts the settings that are tried in the text of a script, which stands for what its file holds:
@@ -540,12 +562,20 @@ impl Scripts {
             stop.stop();
         }
         let limits = &self.0.limits;
+        // The small pictures would push those of the model that is looked at out of it, and a file is written
+        // from a model that is made from nothing.
+        let remembered = (who == Who::Looked).then_some(&self.0.remembered);
         thread::scope(|scope| {
             let (sender, answer) = mpsc::channel();
             let theirs = stop.clone();
             let work = move || {
                 let mut files = Files::default();
-                let made = kassets_script::model(script, asked, limits, &theirs, &mut files);
+                let made = match remembered {
+                    Some(remembered) => {
+                        model_after(script, asked, limits, &theirs, &mut files, remembered)
+                    }
+                    None => model(script, asked, limits, &theirs, &mut files),
+                };
                 // Before it is told: `go_on` may hold whoever hears it, for a model that waits for
                 // this turn.
                 drop(turn);

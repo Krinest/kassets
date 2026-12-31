@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Kassets mockup: what became of the parts of an output</title>
+<style>
+*{box-sizing:border-box;margin:0}
+body{background:#3b3f46;color:#f2f3f5;font:13px/1.5 Geist,system-ui,sans-serif;font-feature-settings:"tnum"}
+button{font:inherit;color:inherit}
+/* ---- outside of the window */
+.said{background:#2c2f35;padding:10px 18px;font-size:12px;color:#d3d6db}.said ol{padding-left:18px}
+.stage{display:grid;grid-template-columns:repeat(auto-fit,minmax(620px,1fr));gap:18px;padding:18px}
+/* ---- the lines of the page: every colour is a token of the kit */
+.win{--body:#0b0b0b;--bg:#141414;--rail:#101010;--side:#121212;--card:#1b1b1b;--card2:#222;--line:#262626;--line2:#303030;--hover:#212121;--sel:#262626;--text:#ececec;--mute:#a3a3a3;--faint:#8a8a8a;--acc:#ececec;--on-acc:#111;--field:#121212;--field-line:#2a2a2a;--focus-line:#3a3a3a;--wait:#f5a524;--fail:#f87171;--fail-bg:#362222;--shadow:#000;--hov:140ms;background:var(--bg);color:var(--text);padding:0 10px 14px;font-size:13.5px;box-shadow:0 12px 40px #0005}
+.win[data-theme=light]{--body:#ebebea;--bg:#fbfbfa;--rail:#f2f2f1;--side:#f5f5f4;--card:#f4f4f3;--card2:#ebebea;--line:#e2e2e0;--line2:#d4d4d2;--hover:#ededec;--sel:#e5e5e3;--text:#171717;--mute:#4f4f4e;--faint:#636362;--acc:#1c1c1c;--on-acc:#fafafa;--field:#fdfdfd;--field-line:#dadad8;--focus-line:#b8b8b6;--wait:#8f5200;--fail:#b3261e;--fail-bg:#fbe7e5;--shadow:#0000004d}
+.win :focus-visible{outline:2px solid var(--text);outline-offset:1px}
+.head{margin:0 -10px;padding:12px 18px;border-bottom:1px solid var(--line)}
+.head b{display:block;font-size:15px;line-height:22px;font-weight:600}.head span{font-size:12.5px;color:var(--faint)}
+.row{display:flex;align-items:center;height:46px;padding:0 8px;gap:14px}
+.row.title{gap:8px;padding-top:10px;font-size:12.5px;font-weight:600}
+.mono{font:11.5px/16px "Geist Mono",ui-monospace,monospace;color:var(--faint)}
+.name{flex:1.1;min-width:0;line-height:17px}.why{flex:1;font-size:12.5px;line-height:17px;color:var(--mute)}
+.state{width:84px;text-align:right;font-size:12px}.state.quiet{color:var(--mute)}
+.part{display:flex;align-items:center;height:46px;gap:8px;padding:0 8px 0 24px;font-size:12.5px;line-height:17px;color:var(--mute)}
+.part.lost{color:var(--text)}.part[hidden]{display:none}
+.part p{flex:1;min-width:0;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
+.mark{flex:none;width:13px;height:13px;color:var(--wait)}
+.mark svg{display:block;width:13px;height:13px;fill:none;stroke:currentColor;stroke-width:1.75;stroke-linecap:round;stroke-linejoin:round}
+.quiet-button{flex:none;height:24px;padding:0 7px;border:0;border-radius:6px;background:none;color:var(--mute);font-size:12px;cursor:pointer;white-space:nowrap;transition:background var(--hov),color var(--hov)}
+.quiet-button:hover{background:var(--hover);color:var(--text)}
+</style>
+</head>
+<body>
+<div class="said"><ol>
+<li>What became of the parts of an output is under its line, in the words of <code>ka export --all</code>.</li>
+<li>What is lost has the mark of a warning and comes first. A part that only came has none.</li>
+<li>More than two lines are folded under the first one: <code>Show 3 more</code>, then <code>Hide</code>.</li>
+<li>They stay once the build is written, until the next plan.</li>
+</ol></div>
+<div class="stage" id="stage"></div>
+<script>
+const WARNING='<svg viewBox="0 0 24 24"><path d="M12 3 2 20h20Z"/><path d="M12 10v4M12 17v.01"/></svg>';
+const LOST='What was noted of a part that is gone, or of pieces that are not the same, is lost. A part that is renamed stays the same with `id`.';
+const lamp=[[1,'pole is gone'],[1,'its root has other pieces'],[1,LOST],[0,'foot and arm are new']];
+const crate=[[1,'lid is gone'],[1,LOST]];
+const yard=[[0,'bench is new']];
+const part=([lost,said],at,all)=>`<div class="part${lost?' lost':''}"${at&&all.length>2?' data-more hidden':''}><span class="mark">${lost?WARNING:''}</span><p>${said}</p>${!at&&all.length>2?`<button class="quiet-button" aria-expanded="false" data-count="${all.length-1}">Show ${all.length-1} more</button>`:''}</div>`;
+const output=(name,id,why,state,parts)=>`<section><div class="row"><div class="name">${name}<div class="mono">${id}</div></div><div class="why">${why}</div><div class="state${state==='The same'?' quiet':''}">${state}</div></div>${parts.map(part).join('')}</section>`;
+const heading=(name,count)=>`<div class="row title">${name}<span class="mono">${count}</span></div>`;
+const page=(theme,said,name,state)=>`<div class="win" data-theme="${theme}"><div class="head"><b>For the engine</b><span>${said}</span></div>${heading(name,4)}${output('lamp','parts/lamp','Placed by yard',state,lamp)}${output('crate','parts/crate','Placed by yard',state,crate)}${output('gate','parts/gate','Placed by yard',state,[])}${output('yard','yards/yard','Always',state,yard)}</div>`;
+const plan=theme=>page(theme,'4 changed, 0 the same · kassets/build','To write','Changed');
+const built=theme=>page(theme,'4 outputs, all as they were written · kassets/build','The same','The same');
+document.querySelector('#stage').innerHTML=plan('dark')+plan('light')+built('dark')+built('light');
+document.querySelectorAll('.quiet-button').forEach(button=>button.onclick=()=>{
+ const open=button.getAttribute('aria-expanded')!=='true';
+ button.setAttribute('aria-expanded',open);
+ button.textContent=open?'Hide':`Show ${button.dataset.count} more`;
+ button.closest('section').querySelectorAll('[data-more]').forEach(row=>row.hidden=!open);
+});
+</script>
+</body>
+</html>

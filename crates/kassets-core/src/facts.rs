@@ -12,9 +12,12 @@ use serde::{Serialize, Serializer};
 use serde_json::Value;
 
 use crate::changes::Given;
+use crate::engine::one_way;
 use crate::folder::Folder;
 use crate::made_of::{MadeOf, MadeWith, PartKind, Source, ValueFrom, path_from};
+use crate::matters::MatterFacts;
 use crate::model::{Found, Map, Material, Model, TextureSource, Transparency, Volume};
+use crate::motions::Place;
 use crate::report::{Finding, ReadError, ReadErrorKind};
 use crate::solids::Detail;
 use crate::{Reading, checks, faces, project};
@@ -37,6 +40,8 @@ pub struct Facts {
     pub parts: Vec<PartFacts>,
     /// What the parts of a script came from, each after the one it is in. None for a file.
     pub sources: Option<Vec<SourceFacts>>,
+    /// What the parts of a script are made of, each once. Empty for a file.
+    pub matters: Vec<MatterFacts>,
     pub materials: Vec<MaterialFacts>,
     pub textures: Vec<TextureFacts>,
     pub findings: Vec<Finding>,
@@ -77,6 +82,11 @@ pub struct PartFacts {
     /// What its script says that a point or a volume is for: a word of the project, that means nothing
     /// here.
     pub role: Option<String>,
+    /// The name of what it is made of, in [`Facts::matters`].
+    pub matter: Option<String>,
+    /// What it breaks into. None unless whoever asks for the facts breaks it, and for a part of which nothing asks
+    /// it.
+    pub pieces: Option<PiecesFacts>,
     pub name: String,
     /// What a script wrote beside the name, for whoever reads. It identifies nothing.
     pub label: Option<String>,
@@ -94,6 +104,13 @@ pub struct PartFacts {
     /// it has none.
     #[serde(rename = "box")]
     pub own_box: Option<OwnBox>,
+    /// Where its pivot is in the model, in metres, to the micrometre.
+    pub position: [f64; 3],
+    /// How it is turned there, `[x, y, z, w]`, as a build for an engine says it, to the millionth. None for a
+    /// part that is sheared or flat.
+    pub rotation: Option<[f64; 4]>,
+    /// Its size along each of its axes there, to the millionth: a mirror has one under 0. None as for its turn.
+    pub scale: Option<[f64; 3]>,
     /// The width, height and depth of the box that it carries, in metres, to the micrometre: see
     /// [`Part::volume`](crate::model::Part::volume).
     pub volume: Option<[f64; 3]>,
@@ -108,6 +125,20 @@ pub struct PartFacts {
     /// metres, when its script says so. It judges the limit `apart`: the command line does not say it.
     #[serde(skip)]
     pub apart: Option<f64>,
+}
+
+/// What a part breaks into: see `docs/broken.md`. All None for one that was not counted, as those before it took
+/// all that there is.
+#[derive(Clone, Debug, Default, Serialize)]
+pub struct PiecesFacts {
+    /// None when it is not broken.
+    pub count: Option<usize>,
+    /// The side of a cube of the mean volume of the pieces, in metres, to the micrometre.
+    pub mean: Option<f64>,
+    /// The path of the first part that has the same pieces. None for that one.
+    pub same_as: Option<String>,
+    /// Why it is not broken.
+    pub why: Option<String>,
 }
 
 /// A model of a script, with the settings it was given: what is repeated.
@@ -336,6 +367,7 @@ impl Facts {
             facts.id = id;
             facts.kind = of.kind_of(model, at);
             facts.role = of.roles.get(at).cloned().flatten().map(|it| it.to_string());
+            facts.matter = of.matter(at).map(|it| it.name.clone());
         }
         let sources = match made_of {
             Some(made_of) => {
@@ -373,6 +405,10 @@ impl Facts {
                 }),
             }
         });
+        // Those of the parts that are left: a variant may hide the only one of a matter.
+        let had: HashSet<usize> = of.matter_of.iter().copied().flatten().collect();
+        let matters = of.matters.iter().enumerate();
+        let matters = matters.filter(|(at, _)| had.contains(at));
         // As those of the sources.
         let root = project::root_of(folder);
         let size_m = model.bounds().map(|bounds| size(bounds.size()));
@@ -385,6 +421,7 @@ impl Facts {
             meshes: held.len(),
             parts,
             sources,
+            matters: MatterFacts::of(matters.map(|(_, matter)| matter)),
             materials: (0..model.materials.len())
                 .map(|index| MaterialFacts {
                     id: of.material_identity(model, index, root),
@@ -412,7 +449,8 @@ pub fn size(size: Vec3) -> Size {
 }
 
 fn to_millionth(value: f32) -> f64 {
-    (f64::from(value) * 1e6).round() / 1e6
+    // Adding 0 makes -0 a 0.
+    (f64::from(value) * 1e6).round() / 1e6 + 0.0
 }
 
 /// None when their names take more room than there is left.
@@ -460,12 +498,15 @@ fn parts(model: &Model, left: &mut usize) -> Option<Vec<PartFacts>> {
             .mesh
             .map_or(&[][..], |mesh| &model.meshes[mesh].surfaces);
         let parent = parent.map(str::to_owned);
+        let place = Place::of(&part.world);
         parts.push(PartFacts {
             path,
             // Said after, of what the model is made of.
             id: String::new(),
             kind: PartKind::Part,
             role: None,
+            matter: None,
+            pieces: None,
             name: part.name.clone(),
             label: None,
             parent,
@@ -477,6 +518,9 @@ fn parts(model: &Model, left: &mut usize) -> Option<Vec<PartFacts>> {
             materials,
             source: None,
             own_box: part.mesh.and_then(|mesh| boxes[mesh]),
+            position: part.pivot().to_array().map(to_millionth),
+            rotation: place.map(|it| one_way(it.rotation).to_array().map(to_millionth)),
+            scale: place.map(|it| it.scale.to_array().map(to_millionth)),
             volume: part
                 .volume_size()
                 .map(|size| size.to_array().map(to_millionth)),

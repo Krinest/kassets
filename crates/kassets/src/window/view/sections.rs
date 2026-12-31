@@ -36,6 +36,8 @@ pub enum Section {
     PlacedVariant,
     /// The movements that the script declares.
     Animations,
+    /// What its parts break into.
+    Pieces,
     /// What paints it.
     Look,
     /// The pieces that a hand placed, for the whole model.
@@ -55,6 +57,7 @@ impl Section {
             Section::Settings => "settings",
             Section::Placed | Section::PlacedVariant => "placed",
             Section::Animations => "animations",
+            Section::Pieces => "pieces",
             Section::Look => "look",
             Section::ByHand => "by-hand",
             Section::Numbers => "numbers",
@@ -69,6 +72,7 @@ impl Section {
             Section::Settings | Section::Placed => "Settings",
             Section::PlacedVariant => "Variant",
             Section::Animations => "Animations",
+            Section::Pieces => "Pieces",
             Section::Look => "Look",
             Section::ByHand => "Placed by hand",
             Section::Numbers => "Numbers",

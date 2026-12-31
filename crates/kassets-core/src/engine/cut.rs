@@ -119,7 +119,7 @@ pub(super) fn cut(whole: &Model, made_of: &MadeOf, at: usize, name: &str) -> Cut
 }
 
 /// A material of a model with its pictures, which are put in another one, each once.
-fn with_textures(
+pub(super) fn with_textures(
     whole: &Model,
     material: usize,
     into: &mut Model,
@@ -153,7 +153,12 @@ pub(super) fn number_of(whole: &Model, made_of: &MadeOf, at: usize) -> String {
         });
         let text = |all: &[Option<Arc<str>>]| all.get(index).cloned().flatten();
         let ranks = made_of.parts.get(index).cloned().flatten();
-        let made = (part.mesh, volume, ranks, text(&made_of.made_as));
+        // Its pieces go by them, and the model says neither.
+        let matter = (
+            made_of.matter(index),
+            made_of.not_broken.get(index).copied().flatten(),
+        );
+        let made = (part.mesh, volume, ranks, text(&made_of.made_as), matter);
         let said = if index == at {
             format!("{made:?} {}", made_of.is_in_a_mirror(index))
         } else {

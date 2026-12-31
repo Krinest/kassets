@@ -58,8 +58,8 @@ the movement "on" goes along "lit", a switch: a movement goes along a length, an
 ```
 
 **When it is noted, only places change.** The parts, their names, their order and who holds whom, their meshes, their
-materials and what they carry are the same at each value as at rest, to the last bit. The first that is not stops it,
-with the value where it is seen, to three decimals, or to a thousandth of a movement shorter than 1, and an end as it
+materials, their matters and what they carry are the same at each value as at rest, to the last bit. The first that is
+not stops it, with the value where it is seen, to three decimals, or to a thousandth of a movement shorter than 1, and an end as it
 was typed:
 
 ```text
@@ -149,6 +149,10 @@ part and what mends it.
 `motion_refused`. One that is long for the pivot of a part is the same warning, and one that moves no part is another,
 `moves_nothing`, in the words of [the export](#the-clips-of-an-export), which writes no clip for it.
 
+In a project that [asks for a build for an engine](engine.md#what-an-engine-gets), both say with a warning,
+`motion_left_out`, that a movement moves something in a model that is placed: the build leaves that out. A piece that is
+moved whole, as a door on its hinge, is moved by what places it, and stays.
+
 It also says [the piece put by hand that is in the way](assemblies.md#what-a-piece-put-by-hand-meets) of what a movement
 moves, `in_the_way`, with the moment: of the movements of the script, and of those of the models that it places, each noted
 alone. A script without places given by hand is not looked at for it, and what it places is not run.
@@ -215,12 +219,17 @@ its movements are not written: clips = "file" in ka.model writes them in the fil
 What the window plays is made of two things.
 
 **The loader notes the movements of the model that is shown**, when it is asked to: once the model rests, at once
-in a tab and after a second in the list, or when one of them is asked to be played. It runs on a thread of its own, one
-movement after the other, with the settings as they are, and lets the models that are looked at run first. It
-leaves at once when anything else is asked of it: a model, a hand on a setting, a stop; the movement it was on waits
-to be asked again. Each movement of a model is then **waiting**, **on its way**, **noted**, or **refused**, with its
-sentence, which it keeps.
+in a tab and after a second in the list, or when one of them is asked to be played, or its setting is held. It runs
+on a thread of its own, one movement after the other, with the settings as they are, and lets the models that are
+looked at run first. The model at rest is run once for all of them. It leaves at once when anything else is asked of
+it: a model, a hand on another setting, a stop; the movement it was on waits to be asked again. Each movement of a
+model is then **waiting**, **on its way**, **noted**, or **refused**, with its sentence, which it keeps.
 
+- **The one that is waited for goes first**: that of the setting that a hand holds, or that is played over its range;
+  then the one that is played; then those of the settings that have the keyboard and the pointer; then the others, in
+  the order of the script. The one that is on its way ends before. What is noted is the same, whatever the order.
+- **Under a hand, only the movement of its setting is noted**, and it goes on while the hand moves: the other values of
+  that setting change nothing of it. The others wait for the hand to be off, as another value forgets them.
 - **The model as it was asked is where a movement starts from.** A setting of the movement that is not at its
   default is the rest all the same: the noted places are of the parts that move, relative to what holds them, and
   the others are those of the model.

@@ -15,7 +15,8 @@ pattern, in both themes. Copies the look of a part, keeps it under a name and pu
 part, by the keys, from the page of the textures and by the menus, in both themes. Puts layers over a part, names them, says where they are, carries one under
 the other and hides it, in both themes. Chooses the seat of a chair that is one mesh, takes some of it
 away with the brush, gives it a colour and corrects it, in both themes. Kills the window while something is tried on a model, finds
-it again, and closes its tab, in both themes. Keeps what is tried under a name, over it and as a new
+it again, and closes its tab, in both themes. Opens the menu of a tab, closes all of them at once, throws away
+what is tried there and takes that back. Keeps what is tried under a name, over it and as a new
 one, points at a variant in the list, and takes one back, in both themes. Looks at the variants of a
 folder, wears them, renames, copies and deletes one, and finds them, in both themes. Gives what a part
 that is gone had to the one that has its place, and the variants of a model that is gone to the same one
@@ -26,7 +27,7 @@ model, in both themes. Reads a script that may not run, then looks at it beside 
 that it uses, at a line that is wrong, and in a narrow window, in both themes. Types in a script,
 kills the window and finds the text again, closes its tab, lets another tool write the file, keeps
 the text and saves it, in both themes. Keeps three shapes of a script as variants, sees them in
-their list, and closes its tab on a fourth, in both themes. Exports a script, keeps what is tried
+their list, and closes its tab on a fourth, in both themes. Draws the pieces of a wall away from each other and back, in both themes. Exports a script, keeps what is tried
 for it, takes that back, and looks at forty exports of one script, in both themes. Types what is
 wrong in a script, reads why, and goes to the line of another one, in both themes. Writes the
 settings that are tried in the text of their script, but for one that is computed, and saves it, in
@@ -69,6 +70,7 @@ so on. A group is what `try` runs together: a new scene goes in one of GROUPS, a
 import base64
 import hashlib
 import json
+import math
 import os
 import pathlib
 import re
@@ -479,6 +481,59 @@ def kept_dark(binary, folder, home, environment, mouse):
 
 
 @scene
+def several_tabs_ask_once(binary, folder, home, environment, mouse):
+    """The menu of a tab by a right click, then the question of all the tabs, which Escape leaves."""
+    opened = models_with_parts(home)
+    with Kassets(binary, folder, environment, opened) as window:
+        before = with_a_trial_in_its_tab(window, mouse, home, "closing")
+        mouse.move(90, TABS // 2)
+        mouse.right()
+        time.sleep(1)
+        window.glance("closing-menu")
+        # It has the keyboard: the tab under it is not closed by this.
+        window.key("Escape")
+        mouse.move(WIDTH - 1, HEIGHT - 1)
+        if difference(before, window.shot("closing-menu-away"), 0) > 0.02:
+            fail("the right button did something else than to open a menu")
+        window.closes_all()
+        asked = window.shot("closing-question")
+        share = difference(before, asked, 0)
+        print(f"the question of all the tabs: {share:.1%} of the window changed")
+        if share < 0.1:
+            fail("nothing is asked")
+        window.key("Escape")
+        if difference(before, window.shot("closing-cancelled"), 0) > 0.02:
+            fail("the tab is not as it was once nothing is closed")
+        window.is_idle()
+
+
+@scene
+def several_tabs_come_back(binary, folder, home, environment, mouse):
+    """All the tabs are closed, what is tried is thrown away, and one key brings back both."""
+    opened = models_with_parts(home)
+    trials = pathlib.Path(home, "kassets/trials")
+    with light(home), Kassets(binary, folder, environment, opened) as window:
+        before = with_a_trial_in_its_tab(window, mouse, home, "closed")
+        window.closes_all()
+        time.sleep(3)
+        window.glance("closed-question-light")
+        # After Cancel comes what throws the trials away.
+        steps = ["-k", "Tab", "-s", "200"] * 2
+        command = ["wtype", "-s", "500", *steps, "-k", "Return", "-s", "500"]
+        subprocess.check_call(command, env=environment)
+        time.sleep(1)
+        window.glance("closed-said-light")
+        until("the end of the trial", 20, lambda: not list(trials.glob("*.toml")))
+        window.key("z", "ctrl")
+        until("the trial again", 20, lambda: list(trials.glob("*.toml")))
+        share = difference(before, window.model("closed-undone-light"), 0)
+        print(f"once the tabs are back: {share:.1%} of the window changed")
+        if share > 0.02:
+            fail("the tab did not come back as it was")
+        window.is_idle()
+
+
+@scene
 def variants_dark(binary, folder, home, environment, mouse):
     variants(binary, folder, home, environment, mouse)
 
@@ -615,6 +670,17 @@ def movements_dark(binary, folder, home, environment, mouse):
 def movements_light(binary, folder, home, environment, mouse):
     with light(home):
         movements(binary, folder, home, environment, mouse, "-light")
+
+
+@scene
+def pieces_dark(binary, folder, home, environment, mouse):
+    pieces(binary, folder, home, environment, mouse)
+
+
+@scene
+def pieces_light(binary, folder, home, environment, mouse):
+    with light(home):
+        pieces(binary, folder, home, environment, mouse, "-light")
 
 
 @scene
@@ -1574,6 +1640,25 @@ def history(binary, folder, home, environment, mouse, theme=""):
         mouse.move(WIDTH // 2, 120)
         window.shot(f"undo-holding{theme}")
     mouse.move(WIDTH - 1, HEIGHT - 1)
+
+
+def with_a_trial_in_its_tab(window, mouse, home, name):
+    """Tries the metal of a part of the chair, which gives it a tab, and shows that tab."""
+    window.model(f"{name}-first")
+    click(mouse, COLUMN - 150, 182)
+    mouse.move(WIDTH - 1, HEIGHT - 1)
+    window.model(f"{name}-chair")
+    window.key("p")
+    window.shot(f"{name}-panel")
+    click(mouse, (COLUMN + WIDTH - PANEL) // 2, 440)
+    window.shot(f"{name}-part")
+    click(mouse, WIDTH - PANEL + 160, HEIGHT - BAR - FOOT - 27)
+    trials = pathlib.Path(home, "kassets/trials")
+    until("the trial on the disk", 20, lambda: list(trials.glob("*.toml")))
+    # On its name, after the tab of the library.
+    click(mouse, 90, TABS // 2)
+    mouse.move(WIDTH - 1, HEIGHT - 1)
+    return window.model(f"{name}-tab")
 
 
 def kept(binary, folder, home, environment, mouse, theme=""):
@@ -2796,12 +2881,115 @@ def movements(binary, folder, home, environment, mouse, theme=""):
     mouse.move(WIDTH - 1, HEIGHT - 1)
 
 
+# A wall that is red inside, its coping, and a lamp that nothing breaks.
+BREAKABLE = """\
+local raw = ka.material('raw', { tint = '#a03c28', roughness = 1 })
+local plaster = ka.material('plaster', { tint = '#c2b8a6' })
+local slate = ka.material('slate', { tint = '#5b6168' })
+local iron = ka.material('iron', { tint = '#3b4046' })
+local concrete = ka.matter('concrete', { pieces = 0.35, inside = raw })
+return ka.model({ version = 1, make = function()
+    return ka.part('yard', {
+        ka.part('wall', { ka.box(2.4, 1.2, 0.2):move(0, 0.6, 0):paint(plaster) }, { matter = concrete }),
+        ka.part('coping', { ka.box(2.5, 0.1, 0.3):move(0, 1.25, 0):paint(slate) }, { matter = concrete }),
+        ka.part('lamp', { ka.box(0.08, 1.8, 0.08):move(1.6, 0.9, 0.3):paint(iron) }),
+    })
+end })
+"""
+
+
+def pieces(binary, folder, home, environment, mouse, theme=""):
+    """Draws the pieces of a wall apart by the slider of `Pieces`, tells them apart by their colours,
+    chooses one, brings them back together, and has the whole model again with the key."""
+    opened = pathlib.Path(home, "pieces")
+    opened.mkdir()
+    (opened / "yard.kasset").write_text(BREAKABLE)
+    (opened / "kassets.toml").write_text("[modules]\ndestruction = true\n")
+    before = {path.name: path.read_bytes() for path in opened.iterdir()}
+    subprocess.check_call([binary, "trust", opened], env=environment, stdout=subprocess.DEVNULL)
+    # Under a list of four rows, without a setting: the title of `Pieces`, the line of `Apart`, then that
+    # of `Show`.
+    line = settings_top(HEIGHT, 4) + 17
+    left = WIDTH - PANEL + 84
+    with Kassets(binary, folder, environment, opened, has_panel=True) as window:
+        window.key("Down")
+        rest = window.model(f"pieces-rest{theme}")
+        window.is_idle()
+
+        def seen(what, name, one, least):
+            """Once the picture is not that one any more."""
+
+            def there():
+                now = window.shot(f"{name}{theme}")
+                return now if in_picture(one, now) > least else None
+
+            now = until(what, 120, there)
+            print(f"{what}: {in_picture(one, now):.1%} of the picture changed")
+            window.is_idle()
+            return now
+
+        click(mouse, left + 45, line)
+        mouse.move(WIDTH - 1, HEIGHT - 1)
+        apart = seen("the pieces apart", "pieces-apart", rest, 0.02)
+        if tab_row(rest) != tab_row(apart):
+            fail("what is looked at is tried: the tab has its dot")
+        click(mouse, left + 107, line + 34)
+        mouse.move(WIDTH - 1, HEIGHT - 1)
+        colours = seen("the colours of the pieces", "pieces-colours", apart, 0.01)
+
+        # A click on one of them, which alone have a colour: it has its lines, and so do those that it touches.
+        click(mouse, *amid_a_colour(colours))
+        mouse.move(WIDTH - 1, HEIGHT - 1)
+        seen("a piece chosen", "pieces-chosen", colours, 0.002)
+        # The piece, then its part: the panel is of the whole model again.
+        window.key("Escape")
+        window.key("Escape")
+        window.is_idle()
+
+        # Side by side again: the colours and the cracks are still there. Then the model itself.
+        click(mouse, left + 2, line)
+        mouse.move(WIDTH - 1, HEIGHT - 1)
+        together = seen("the pieces together", "pieces-together", apart, 0.02)
+        if in_picture(rest, together) == 0:
+            fail("nothing shows that the model breaks once its pieces are together")
+        window.key("b", "shift")
+        again = window.shot(f"pieces-again{theme}")
+        window.is_idle()
+        changed = in_picture(rest, again)
+        print(f"once they are let go of: {changed:.2%} of the picture is not as it was")
+        if changed > 0.01:
+            fail("the model is not whole once its pieces are let go of")
+        if {path.name: path.read_bytes() for path in opened.iterdir()} != before:
+            fail("something is written for what is looked at")
+    mouse.move(WIDTH - 1, HEIGHT - 1)
+
+
 def in_picture(one, other):
     """The share of the pixels of the picture, between the list and the panel, that are not the same."""
     wide, pixels = one
     _, others = other
     places = [(y * wide + x) * 3 for y in range(TABS + LINE, HEIGHT - BAR, 5) for x in range(COLUMN + 1, WIDTH - PANEL, 5)]
     return sum(abs(pixels[at] - others[at]) > 8 for at in places) / len(places)
+
+
+def amid_a_colour(picture):
+    """A place of the picture with the same colour all around, which is no grey: the nearest to the middle."""
+    wide, pixels = picture
+    middle = ((COLUMN + WIDTH - PANEL) // 2, (TABS + LINE + HEIGHT - BAR) // 2)
+
+    def is_coloured(x, y):
+        for near_y in range(y - 12, y + 13, 6):
+            for near_x in range(x - 12, x + 13, 6):
+                at = (near_y * wide + near_x) * 3
+                if max(pixels[at : at + 3]) - min(pixels[at : at + 3]) < 24:
+                    return False
+        return True
+
+    across = range(COLUMN + 20, WIDTH - PANEL - 20, 6)
+    down = range(TABS + LINE + 20, HEIGHT - BAR - 20, 6)
+    places = sorted(((x, y) for y in down for x in across), key=lambda at: math.dist(at, middle))
+    found = next((at for at in places if is_coloured(*at)), None)
+    return found or fail("no piece has a colour in the picture")
 
 
 def settings_top(height, rows):
@@ -3985,13 +4173,14 @@ def lost_text(binary, folder, home, environment, mouse, theme=""):
     chair = opened / "seats/chair.kasset"
     # The two buttons at the head of what is over the window, from its right side.
     give_up, save = (WIDTH - 200, 66), (WIDTH - 118, 66)
-    # The button of a message.
-    act = (WIDTH - 300, HEIGHT - 48)
+    # The button of each message, in the middle of the top: under the line of the model, then at the very
+    # top, once something is over the window.
+    see, undo = (WIDTH // 2 + 140, 120), (WIDTH // 2 + 112, 36)
 
     with Kassets(binary, folder, environment, opened) as window:
         window.shot(f"lost-said{theme}")
         window.is_idle()
-        click(mouse, *act)
+        click(mouse, *see)
         window.shot(f"lost-seen{theme}")
         window.is_idle()
         # The keyboard is on the list.
@@ -4009,7 +4198,7 @@ def lost_text(binary, folder, home, environment, mouse, theme=""):
         window.glance(f"lost-given-up{theme}")
         if len(list(texts.glob("*.toml"))) != 1:
             fail("a text that is saved, or given up, is still kept")
-        click(mouse, *act)
+        click(mouse, *undo)
         time.sleep(1)
         window.glance(f"lost-back{theme}")
         if len(list(texts.glob("*.toml"))) != 2:
@@ -5593,8 +5782,9 @@ def limits(binary, folder, home, environment, mouse, theme=""):
         click(mouse, WIDTH - PANEL + 70, TABS + LINE + HEAD // 2)
         away()
         saved = window.shot(f"limits-saved{theme}")
-        page_changed("the limit that is saved", none, saved, 0.003)
-        # The message is over that line, and goes away by itself.
+        # A number and its cross: the message is over the picture.
+        page_changed("the limit that is saved", none, saved, 0.001)
+        # It goes away by itself.
         time.sleep(10)
         # The lines of the limits are more than the page holds.
         mouse.move(WIDTH - 40, HEIGHT // 2)
@@ -6043,6 +6233,11 @@ class Kassets:
         words = ["wtype", "-s", "500", *press, "-k", name, *release, "-s", "500"]
         subprocess.check_call(words, env=self.environment)
 
+    def closes_all(self):
+        """The keys of `Close all`."""
+        keys = ["-M", "ctrl", "-M", "shift", "-k", "w", "-m", "shift", "-m", "ctrl"]
+        subprocess.check_call(["wtype", "-s", "500", *keys, "-s", "500"], env=self.environment)
+
     def leaves(self):
         """In the question of a tab, what leaves all as it is: after what throws it away and Cancel."""
         steps = ["-k", "Tab", "-s", "200"] * 3
@@ -6161,6 +6356,8 @@ GROUPS = {
         broken,
         gone,
         kept_dark,
+        several_tabs_ask_once,
+        several_tabs_come_back,
         variants_dark,
         both_sides_dark,
         library_of_variants_dark,
@@ -6187,6 +6384,7 @@ GROUPS = {
         settings_dark,
         play_dark,
         movements_dark,
+        pieces_dark,
         shapes_dark,
         inscribed_dark,
         compared_dark,
@@ -6218,6 +6416,7 @@ GROUPS = {
         settings_light,
         play_light,
         movements_light,
+        pieces_light,
         shapes_light,
         inscribed_light,
         compared_light,

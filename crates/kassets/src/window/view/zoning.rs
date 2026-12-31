@@ -62,6 +62,11 @@ impl Zoning {
 }
 
 impl ModelView {
+    /// Whether some are on their way: the model with them is another one.
+    pub(super) fn is_with_zones_soon(&self) -> bool {
+        self.zoning.putting.is_some()
+    }
+
     /// Puts on a model that is about to be shown the zones of what it wears. Whether there are some: it then
     /// comes with them, and not as it was opened first.
     pub(super) fn has_zones_first(&mut self, model: &Model, cx: &mut Context<Self>) -> bool {

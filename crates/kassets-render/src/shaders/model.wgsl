@@ -3,7 +3,9 @@
 struct Frame {
     view_projection: mat4x4<f32>,
     eye: vec4<f32>,
-    // From the middle of the picture to its right and to its top, one metre away from the camera.
+    // From the middle of the picture to its right and to its top, one metre away from the camera. The last
+    // number of the right is how much of the cracks is left out, and that of the top how much of the
+    // colours of the broken pieces is shown.
     right: vec4<f32>,
     up: vec4<f32>,
     forward: vec4<f32>,
@@ -15,6 +17,8 @@ struct Frame {
     size: vec2<f32>,
     // How much of the light of the inside there is in place of the one of the studio.
     inside: f32,
+    // How far the pieces of a broken model are from each other: see `broken.wgsl`.
+    apart: f32,
     // The thing that is beside the model: the middle and half of the side of the picture of its
     // ground, and how much of it is there.
     beside: vec4<f32>,

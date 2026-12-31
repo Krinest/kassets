@@ -4,6 +4,7 @@ struct Toward {
     center: vec4<f32>,
     right: vec4<f32>,
     up: vec4<f32>,
+    // And how far the pieces of a broken model are from each other.
     to_light: vec4<f32>,
 }
 
@@ -22,8 +23,22 @@ struct Seen {
 
 @vertex
 fn from_light(in: Vertex, @location(11) piece: u32) -> Seen {
+    return seen_from_light(in, in.position, piece);
+}
+
+// A corner of a broken piece, whose middle is there in its part: as `broken` of `broken.wgsl` moves it.
+@vertex
+fn broken_from_light(
+    in: Vertex,
+    @location(11) piece: u32,
+    @location(12) middle: vec3<f32>,
+) -> Seen {
+    return seen_from_light(in, in.position + middle * toward.to_light.w, piece);
+}
+
+fn seen_from_light(in: Vertex, position: vec3<f32>, piece: u32) -> Seen {
     let place = places[piece];
-    let point = vec4(in.position, 1.0);
+    let point = vec4(position, 1.0);
     let world = vec3(dot(place[0], point), dot(place[1], point), dot(place[2], point));
     let at = (world - toward.center.xyz) / toward.center.w;
     let depth = 0.5 - 0.5 * dot(at, toward.to_light.xyz);

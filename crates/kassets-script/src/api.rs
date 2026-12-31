@@ -20,6 +20,9 @@ pub const VERSION: f64 = 1.0;
 const FAR: f64 = 1e6;
 /// The smallest side of something, in metres.
 const SMALLEST: f64 = 1e-5;
+/// The smallest size of the pieces that a part is broken into, in metres: under a centimetre, they are
+/// dust, that a game draws otherwise.
+const SMALLEST_PIECE: f64 = 0.01;
 /// Whole numbers are given as they are up to there.
 const MOST_WHOLE: f64 = 1e9;
 /// The largest seed: no whole number is missing up to there.
@@ -82,6 +85,7 @@ pub enum Gives {
     Motion,
     Part,
     Material,
+    Matter,
     Shape,
     /// A shape, or nil when nothing is left of it.
     ShapeOrNil,
@@ -102,6 +106,7 @@ impl Gives {
             Self::Motion => "a movement",
             Self::Part => "a part",
             Self::Material => "a material",
+            Self::Matter => "a matter",
             Self::Shape => "a shape",
             Self::ShapeOrNil => "a shape, or nil when nothing is left",
             Self::Points => "a list of { x, y, z }",
@@ -183,7 +188,7 @@ pub enum Kind {
     Switch,
     /// One of these.
     Word(&'static [&'static str]),
-    /// The name of a part or of a material.
+    /// The name of a part, of a material or of a matter.
     Name,
     /// The name of a setting: letters, digits and `_`.
     Key,
@@ -214,6 +219,8 @@ pub enum Kind {
     /// Files, by what they are for: see [`TEXTURES`].
     Textures,
     Material,
+    /// What `ka.matter` gives.
+    Matter,
     /// The path of an image, or a material.
     ImageOrMaterial,
     /// What `ka.point` or `:point` gives.
@@ -265,6 +272,7 @@ impl Kind {
             Self::Colours => "colours by word, as { oak = \"#b98f5d\" }",
             Self::Textures => "a list of files, as { color = \"./textures/oak.png\" }",
             Self::Material => "a material",
+            Self::Matter => "a matter",
             Self::ImageOrMaterial => "the path of an image, or a material",
             Self::Point => "a point",
             Self::ShapeOrSize { .. } => "a shape, or a number",
@@ -413,6 +421,10 @@ const SHARE: Kind = Kind::Number {
     min: 0.0,
     max: 1.0,
 };
+const SEED: Kind = Kind::Whole {
+    min: 0.0,
+    max: MOST_SEED,
+};
 /// How long a movement takes: a thousandth of a second is past what is seen.
 const SECONDS: Kind = Kind::Number {
     unit: Unit::None,
@@ -469,7 +481,7 @@ const fn mistake(writes: &'static str, says: &'static str) -> Mistake {
 const KEY: Entry = needed("name", Kind::Key, "How the script reads it: s.name");
 const GROUP: Entry = may("group", Kind::Text, "The title it is shown under");
 const NOTE: Entry = may("note", Kind::Text, "One line, shown when it is pointed at");
-/// What an engine holds a part or a material by.
+/// What an engine holds a part, a material or a matter by.
 const ID: Entry = or(
     "id",
     Kind::Name,
@@ -672,6 +684,10 @@ pub const FUNCTIONS: &[Function] = &[
                 "ka.model({ version = 1, make = function(s) return ka.point(\"a\") end }):make({}, { variant = \"blue\" })",
                 "this model has no variant: only the one that a script gives back has some",
             ),
+            mistake(
+                "ka.model({ version = 1, make = function(s) return ka.point(\"a\") end }):make({}, { matter = ka.matter(\"oak\") })",
+                ":make has no option \"matter\": a model that is placed has the matter that its own script says",
+            ),
         ],
         example: include_str!("api/examples/make.kasset"),
         does: library::make,
@@ -844,6 +860,12 @@ pub const FUNCTIONS: &[Function] = &[
                 "How far, in metres, a piece of it, or of what it holds, may be from the nearest one: the limit apart is this length there",
             ),
             ID,
+            or(
+                "matter",
+                Kind::Matter,
+                Without::Says("that of the part that holds it"),
+                "What it is made of, and what it holds that says no other, but for a model that is placed: that one has what its own script says",
+            ),
         ],
         gives: Gives::Part,
         says: "A piece of the model that has a name.",
@@ -863,6 +885,10 @@ pub const FUNCTIONS: &[Function] = &[
             mistake(
                 "ka.part(\"gate\", { ka.point(\"hook\"), ka.point(\"ring\", { id = \"hook\" }) })",
                 "in the part \"gate\", two parts have the identity \"hook\", given at main.luau:1 and at main.luau:1: each says its own with id",
+            ),
+            mistake(
+                "ka.part(\"wall\", {}, { matter = ka.material(\"oak\") })",
+                "\"matter\" of ka.part is a material: a matter is asked for",
             ),
         ],
         example: PARTS_EXAMPLE,
@@ -935,6 +961,63 @@ pub const FUNCTIONS: &[Function] = &[
         ],
         example: PARTS_EXAMPLE,
         does: library::volume,
+    },
+    Function {
+        name: "matter",
+        on: On::Ka,
+        group: Group::Parts,
+        takes: &[needed(
+            "name",
+            Kind::Name,
+            "What a game finds its own numbers by. Two matters of one name are one for it, however each breaks",
+        )],
+        options: &[
+            ID,
+            or(
+                "pieces",
+                Kind::Number {
+                    unit: Unit::Metres,
+                    min: SMALLEST_PIECE,
+                    max: FAR,
+                },
+                Without::Says("a name only"),
+                "The size of the pieces that a part of it is broken into, where the project turns destruction on",
+            ),
+            or(
+                "inside",
+                Kind::Material,
+                Without::Says("that of the shape"),
+                "The material of the faces inside, which a break shows: only with pieces",
+            ),
+            or(
+                "seed",
+                SEED,
+                Without::Says("0, so always the same pieces"),
+                "Another one gives other pieces: only with pieces",
+            ),
+        ],
+        gives: Gives::Matter,
+        says: "What a part is made of, which its materials do not say: a wall is concrete, painted or not.",
+        errors: &[
+            mistake(
+                "ka.matter(\"oak\", { pieces = 0 })",
+                "\"pieces\" of ka.matter is 0: from 0.01 to 1000000 metres",
+            ),
+            mistake(
+                "ka.matter(\"oak\", { seed = 3 })",
+                "the matter \"oak\" has \"seed\" and no \"pieces\": it is broken only once their size is said",
+            ),
+            mistake(
+                "{ ka.matter(\"oak\"), ka.matter(\"oak\", { id = \"wood\" }) }",
+                "there is another matter \"oak\" at main.luau:1: \"id\" is not the same. One of them needs another name",
+            ),
+            mistake(
+                "{ ka.matter(\"oak\"), ka.matter(\"oak_dark\", { id = \"oak\" }) }",
+                "the matter \"oak_dark\" has the identity \"oak\", as the matter \"oak\" at main.luau:1 has: one of them says another with id",
+            ),
+        ],
+        example: include_str!("api/examples/matter.kasset"),
+        does: library::matter,
     },
     Function {
         name: "material",
@@ -1247,10 +1330,7 @@ pub const FUNCTIONS: &[Function] = &[
         takes: &[
             needed(
                 "seed",
-                Kind::Whole {
-                    min: 0.0,
-                    max: MOST_SEED,
-                },
+                SEED,
                 "Another one changes all the numbers: a setting of the script",
             ),
             needed(
@@ -1465,7 +1545,7 @@ pub const FUNCTIONS: &[Function] = &[
                 "at",
                 Kind::Way,
                 Without::Says("where the shape starts it"),
-                "Where the pattern starts, on the shape: a corner, for the faces that share it to start there whatever the lengths are",
+                "Where the pattern starts: a corner, for the faces that share it to start there whatever the lengths are. Out of the shape, a flat face goes on to it",
             ),
             or(
                 "turn",
@@ -1538,6 +1618,10 @@ pub const FUNCTIONS: &[Function] = &[
                 "ka.part(\"rack\", { ka.part(\"left\", { ka.point(\"in\") }), ka.part(\"right\", { ka.point(\"in\") }) }):point(\"in\")",
                 "the part \"rack\" has 2 points \"in\": the path tells which, as \"left/in\" or \"right/in\"",
             ),
+            mistake(
+                "ka.part(\"rail\", { ka.point(\"end\"), ka.point(\"end\"):move(1, 0, 0) }):point(\"end\")",
+                "the part \"rail\" has 2 points \"end\": only their order tells them apart, give each a name of its own",
+            ),
         ],
         example: POINTS_EXAMPLE,
         does: library::point_of,
@@ -1550,11 +1634,19 @@ pub const FUNCTIONS: &[Function] = &[
             needed("name", Kind::Text, "Its own point, as :point finds it"),
             needed("point", Kind::Point, "Where it goes, as :point gives it"),
         ],
-        options: &[may(
-            "facing",
-            Kind::Switch,
-            "true turns it by half a circle around the +Y of the point, for two faces that look at each other",
-        )],
+        options: &[
+            may(
+                "facing",
+                Kind::Switch,
+                "true turns it by half a circle around the +Y of the point, for two faces that look at each other",
+            ),
+            or(
+                "turn",
+                ANGLE,
+                Without::Says("0"),
+                "Degrees, around the +Y of the point, as a door on its hinge",
+            ),
+        ],
         gives: Gives::Part,
         says: "Placed so that its own point is on the other: same place, same +Z, same +Y.",
         errors: &[mistake(

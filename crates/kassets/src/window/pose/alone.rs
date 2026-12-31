@@ -5,6 +5,7 @@ use kassets_core::model::Bounds;
 use kassets_render::Camera;
 
 use super::aside::Place;
+use super::spread::Stepped;
 use super::{Free, Moment, Pose};
 
 /// Where the camera was before, which is the one that is kept.
@@ -14,6 +15,8 @@ pub(super) struct Alone {
     pub(super) bounds: Bounds,
     pub(super) free: Free,
     pub(super) is_at_eye_level: bool,
+    /// Whether that one had stepped back for the pieces.
+    stepped: Option<Stepped>,
     place: (Place, f32),
 }
 
@@ -30,6 +33,7 @@ impl Pose {
                     bounds,
                     free: self.free,
                     is_at_eye_level: self.is_at_eye_level,
+                    stepped: self.spread.stepped.take(),
                     place: (self.aside.place, self.aside.home),
                 });
             }
@@ -76,6 +80,7 @@ impl Pose {
     fn back_from(&mut self, alone: Alone) {
         self.free = alone.free;
         self.is_at_eye_level = alone.is_at_eye_level;
+        self.spread.stepped = alone.stepped;
         (self.aside.place, self.aside.home) = alone.place;
         // The model may have another shape since.
         if self.free.named.is_some() {
@@ -83,18 +88,19 @@ impl Pose {
         }
     }
 
-    /// The box that is framed: what is alone, or the whole model.
+    /// The box that is framed: what is alone, or the whole model, in its pieces when they are apart.
     pub(super) fn framed_bounds(&self) -> Bounds {
-        self.alone
-            .as_ref()
-            .map_or(self.bounds, |alone| alone.bounds)
+        let alone = self.alone.as_ref().map(|alone| alone.bounds);
+        alone.or(self.spread.bounds).unwrap_or(self.bounds)
     }
 
-    /// The camera and the eye level that are kept, whatever is seen alone.
+    /// The camera and the eye level that are kept, whatever is seen alone or in its pieces.
     pub(super) fn kept_free(&self) -> (&Free, bool) {
-        match &self.alone {
-            Some(alone) => (&alone.free, alone.is_at_eye_level),
-            None => (&self.free, self.is_at_eye_level),
-        }
+        let (free, stepped, is_at_eye_level) = match &self.alone {
+            Some(alone) => (&alone.free, &alone.stepped, alone.is_at_eye_level),
+            None => (&self.free, &self.spread.stepped, self.is_at_eye_level),
+        };
+        let before = stepped.as_ref().and_then(|stepped| stepped.before(free));
+        (before.unwrap_or(free), is_at_eye_level)
     }
 }

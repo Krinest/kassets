@@ -8,7 +8,7 @@ use std::collections::btree_map::Entry;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::ops::Range;
 use std::path::Path;
-use std::{fmt, mem};
+use std::{fmt, iter, mem};
 
 use glam::Vec3;
 use toml_edit::{
@@ -583,6 +583,64 @@ fn says_something(piece: &Table) -> bool {
     let is_empty = |item: &Item| item.as_table_like().is_some_and(|it| it.is_empty());
     let mut own = piece.iter().filter(|(name, _)| *name != KEY);
     own.any(|(name, item)| name != SETTINGS || !is_empty(item))
+}
+
+/// The keys of the changes of a text, and of what they hold, that are not known here: the line of each,
+/// when it is known, and what is said of it. They are kept, and one that was typed wrong looks right.
+/// None in a text that is not read.
+pub(crate) fn not_known(text: &str) -> Vec<(Option<usize>, String)> {
+    let Ok(document) = parsed(text) else {
+        return Vec::new();
+    };
+    // Counted once: there may be as many keys as there are lines.
+    let ends: Vec<usize> = text.match_indices('\n').map(|(at, _)| at).collect();
+    let mut found = Vec::new();
+    let mut say = |key: &str, item: &Item, what: &str| {
+        let line = start_of(item).map(|start| ends.partition_point(|end| *end < start) + 1);
+        let what = format!("{key:?} is not {what}, so it is kept and changes nothing");
+        found.push((line, what));
+    };
+    for change in tables_in(document.get(CHANGE)) {
+        let layers = tables_in(change.get(LAYER)).into_iter();
+        let layers = layers.map(|layer| (layer, &OF_LAYER[..], "a setting of a layer"));
+        for (table, known, what) in
+            iter::once((change, &KNOWN[..], "a setting of a change")).chain(layers)
+        {
+            for (key, item) in table.iter().filter(|(key, _)| !known.contains(key)) {
+                say(key, item, what);
+            }
+            let texture = table.get(TEXTURE).and_then(Item::as_table_like);
+            for (key, item) in texture.into_iter().flat_map(|it| it.iter()) {
+                if Role::of_key(key).is_none() {
+                    say(key, item, "a picture of a texture");
+                }
+            }
+        }
+    }
+    found
+}
+
+/// The tables of a list, however it is written.
+fn tables_in(item: Option<&Item>) -> Vec<&dyn TableLike> {
+    match item {
+        Some(Item::ArrayOfTables(list)) => list.iter().map(|it| it as &dyn TableLike).collect(),
+        Some(Item::Value(Value::Array(list))) => {
+            let tables = list.iter().filter_map(Value::as_inline_table);
+            tables.map(|it| it as &dyn TableLike).collect()
+        }
+        _ => Vec::new(),
+    }
+}
+
+/// Where what is under a key starts. A table that only a dotted key makes has no place of its own: it is
+/// where the first thing in it is.
+fn start_of(item: &Item) -> Option<usize> {
+    let own = item.span().map(|span| span.start);
+    own.or_else(|| {
+        item.as_table_like()?
+            .iter()
+            .find_map(|(_, it)| start_of(it))
+    })
 }
 
 /// One zone as a person types it: what a change says of it, with `object` in place of `on`, as

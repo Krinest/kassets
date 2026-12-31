@@ -42,7 +42,10 @@ impl Pose {
     pub(super) fn both(&self) -> Bounds {
         match &self.company {
             // On the ground of the model, which is not always its lowest point.
-            Some(company) => self.bounds.and(company.bounds(&self.standing())),
+            Some(company) => {
+                let own = self.framed_bounds();
+                own.and(company.bounds(&self.standing()))
+            }
             None => self.framed_bounds(),
         }
     }

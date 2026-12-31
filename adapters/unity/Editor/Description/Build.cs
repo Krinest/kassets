@@ -20,6 +20,8 @@ namespace Kassets
         // The shape of a volume: the sides of its box, around its place, or the path of its mesh in the FBX.
         public double[] Box;
         public string ShapeNode;
+        // What a part is made of, by which a game finds its own numbers. None when the build does not say it.
+        public string Matter;
     }
 
     // A movement of an output: the clip of its FBX that plays it, under its name.
@@ -33,6 +35,10 @@ namespace Kassets
         public string Id, Name, File, Model;
         public List<Node> Nodes = new List<Node>();
         public List<Movement> Movements = new List<Movement>();
+        // The file of its pieces, and the SHA-256 that the build gives of it. None when nothing of it is broken.
+        public string Pieces, PiecesContent;
+        // The id of each part that asks for pieces, and that Kassets could not break.
+        public List<string> NotBroken = new List<string>();
 
         // The nodes, each after its parent, the children in the order of the description.
         public IEnumerable<Node> Ordered()
@@ -77,6 +83,8 @@ namespace Kassets
         public List<Output> Outputs = new List<Output>();
         public List<MaterialEntry> Materials = new List<MaterialEntry>();
         public List<Picture> Pictures = new List<Picture>();
+        // The id of each output whose pieces the project of Kassets chose not to have.
+        public List<string> LeftOut = new List<string>();
 
         public sealed class Error : Exception
         {
@@ -142,6 +150,8 @@ namespace Kassets
                 foreach (var map in new[] { m.ColorMap, m.NormalMap, m.OrmMap, m.EmissiveMap })
                     if (map != null && !pictures.Contains(map))
                         throw new Error("index.json: the material \"" + m.Id + "\" uses the picture \"" + map + "\", which is not in the build");
+            if (root.TryGetValue("left_out", out var leftOut) && leftOut != null)
+                build.LeftOut = OptionalTexts(Object(leftOut, "index.json: \"left_out\""), "destruction", "index.json: \"left_out\"");
             var seen = new HashSet<string>();
             foreach (var output in build.Outputs)
             {
@@ -156,6 +166,22 @@ namespace Kassets
             return build;
         }
 
+        // The pieces of an output that has some, held against its nodes and the materials of the build. They are read
+        // when they are asked for: they are most of a build, and are often the same as before.
+        public PiecesFile PiecesOf(Output output)
+        {
+            var file = PiecesFile.Read(Path.Combine(Folder, output.Pieces));
+            var drawn = new HashSet<string>(output.Nodes.Where(n => n.MeshNode != null).Select(n => n.Id));
+            foreach (var part in file.Parts)
+                if (!drawn.Contains(part.Id))
+                    throw new Error(output.Pieces + ": the part \"" + part.Id + "\" is none of those that " + output.File + " draws");
+            var known = new HashSet<string>(Materials.Select(m => m.Id));
+            foreach (var material in file.Materials)
+                if (!known.Contains(material))
+                    throw new Error(output.Pieces + ": the material \"" + material + "\" is not in index.json");
+            return file;
+        }
+
         static void ReadOutput(Build build, Output output, HashSet<string> materials)
         {
             var where = output.File;
@@ -166,6 +192,14 @@ namespace Kassets
             output.Name = Text(root, "name", where);
             output.Model = OptionalText(root, "model", where);
             if (output.Model != null) CheckFile(build.Folder, output.Model, where + ": the model", ".fbx");
+            if (root.TryGetValue("pieces", out var pieces) && pieces != null)
+            {
+                var e = Object(pieces, where + ": \"pieces\"");
+                output.Pieces = Text(e, "file", where + ": \"pieces\"");
+                output.PiecesContent = Text(e, "content", where + ": \"pieces\"");
+                CheckFile(build.Folder, output.Pieces, where + ": the pieces", ".pieces");
+            }
+            output.NotBroken = OptionalTexts(root, "not_broken", where);
             var nodes = List(root, "nodes", where);
             if (nodes.Count > MaxNodes) throw new Error(where + ": more than " + MaxNodes + " nodes");
             var byId = new Dictionary<string, Node>();
@@ -182,6 +216,7 @@ namespace Kassets
                     Name = OptionalText(e, "fbx_name", at) ?? Text(e, "name", at),
                     Kind = Text(e, "kind", at),
                     Role = OptionalText(e, "role", at),
+                    Matter = OptionalText(e, "matter", at),
                     Position = Numbers(e, "position", 3, at),
                     Rotation = Numbers(e, "rotation", 4, at),
                     Scale = Numbers(e, "scale", 3, at),
@@ -307,6 +342,13 @@ namespace Kassets
         {
             if (!e.TryGetValue(name, out var v) || v == null) return null;
             return v as string ?? throw new Error(where + ": \"" + name + "\" is not a text");
+        }
+
+        // None when it is not there.
+        static List<string> OptionalTexts(Dictionary<string, object> e, string name, string where)
+        {
+            if (!e.TryGetValue(name, out var v) || v == null) return new List<string>();
+            return List(e, name, where).Select(x => x as string ?? throw new Error(where + ": one of \"" + name + "\" is not a text")).ToList();
         }
 
         static double Number(Dictionary<string, object> e, string name, string where) =>

@@ -24,7 +24,7 @@ use crate::script::Script;
 use crate::variants;
 
 /// What only a script takes.
-#[derive(Args, Default)]
+#[derive(Args, Clone, Default)]
 pub struct Making {
     /// With a script, the value of one of its settings, as `ka inspect` lists them. With any model, a
     /// zone: `zone.Seat={ object = "chair", steps = [{ region = [0, 0.45, 0.1] }], tint = "#3f6a8c" }`.
@@ -52,6 +52,10 @@ pub struct Making {
     /// The variant that such a model is made with, as when a script places it.
     #[arg(skip)]
     placed_with: Option<String>,
+    /// The shapes of what is broken are kept: for such a build, in a project that turns `destruction` on, or
+    /// to draw the pieces.
+    #[arg(skip)]
+    breaks: bool,
 }
 
 #[derive(Clone, Copy, ValueEnum)]
@@ -100,15 +104,26 @@ impl Making {
             is_other: false,
             on_grid: false,
             placed_with: None,
+            breaks: false,
         }
     }
 
-    /// A model as its script writes it, or with one of its variants, for a build for an engine.
-    pub fn of_build(variant: Option<&str>) -> Self {
+    /// A model as its script writes it, or with one of its variants, for a build for an engine. `breaks` is
+    /// whether the project turns `destruction` on.
+    pub fn of_build(variant: Option<&str>, breaks: bool) -> Self {
         Self {
             on_grid: true,
+            breaks,
             placed_with: variant.map(str::to_owned),
             ..Self::default()
+        }
+    }
+
+    /// The same, for what breaks the parts of the script.
+    pub fn breaking(&self) -> Self {
+        Self {
+            breaks: true,
+            ..self.clone()
         }
     }
 
@@ -128,6 +143,7 @@ impl Making {
             is_other: true,
             on_grid: false,
             placed_with: None,
+            breaks: false,
         }
     }
 
@@ -457,6 +473,7 @@ impl Asked<'_> {
             detail: self.making.detail(),
             on_grid: self.making.on_grid,
             placed_with: self.making.placed_with.clone(),
+            breaks: self.making.breaks,
             placed: self.making.placed(&changes),
         };
         let made = script.run(&asked);

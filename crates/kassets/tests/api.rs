@@ -105,6 +105,9 @@ fn api_gives_one_function_with_an_example_that_runs() {
         assert_eq!(function["example"], example, "{called}");
         let home = TempDir::new().unwrap();
         fs::write(home.path().join("example.kasset"), example).unwrap();
+        // The example of ka.matter asks for pieces.
+        let on = "[modules]\ndestruction = true\n";
+        fs::write(home.path().join("kassets.toml"), on).unwrap();
         // The file that the example of ka.file places.
         fs::copy(
             demo().join("chair_simple.glb"),

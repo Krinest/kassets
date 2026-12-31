@@ -17,8 +17,8 @@ namespace Kassets
     // of them.
     sealed partial class Exporter
     {
-        const string PutBack = "Put it back from Git, or take it away with its .meta: the export makes it again. When Unity alone wrote it again, "
-            + "after an update of Unity or of the package, accept it: Tools › Kassets › Accept the generated files as they are (docs/unity.md)";
+        const string PutBack = "Put it back from Git, or take it away with its .meta: the export makes it again. " + Accepted;
+        const string Accepted = "When Unity alone wrote it again, after an update of Unity or of the package, accept it: Tools › Kassets › Accept the generated files as they are (docs/unity.md)";
 
         // The files of the package: those of the generated folder, and those found by the guid of their
         // identity wherever they were moved. A variant is the project's, wherever it is.
@@ -47,7 +47,8 @@ namespace Kassets
         HashSet<string> Derived() =>
             derived ??= new HashSet<string>(build.Outputs.SelectMany(o => new[] { Ids.Guid("model", o.Id), Ids.Guid("base", o.Id) })
                 .Concat(build.Materials.SelectMany(m => new[] { Ids.Guid("material", m.Id), Ids.Guid("metal", m.Id) }))
-                .Concat(build.Pictures.Select(p => Ids.Guid("picture", p.Id))));
+                .Concat(build.Pictures.Select(p => Ids.Guid("picture", p.Id)))
+                .Concat(build.Outputs.Where(o => o.Pieces != null).Select(o => Ids.Guid("pieces", o.Id))));
 
         // A file of the generated folder that the package made: its guid is one of the build, or its .meta
         // holds what the package writes. Another is the project's, which the package never writes.
@@ -71,12 +72,17 @@ namespace Kassets
                 else if (file == null)
                     found.Stops.Add(path + (Made(path) ? ": it has no fingerprint, so this version of the package did not make it. " + PutBack
                         : ": Kassets did not make it, and the generated folder is the package's. Move it out of the folder, with its .meta, then export again"));
-                else if (file != Fingerprint.Of(File.ReadAllBytes(path)))
-                    found.Stops.Add(path + ": it was changed since Kassets wrote it. " + PutBack);
+                else if (File.ReadAllBytes(path) is var bytes && file != Fingerprint.Of(path, bytes))
+                    found.Stops.Add(path + ": it was changed since Kassets wrote it. " + (Fingerprint.InBinary(path, bytes) ? Damaged(path) : PutBack));
                 else if (Fingerprint.Get(importer.userData, Fingerprint.Meta) != Fingerprint.OfMeta(File.ReadAllText(path + ".meta")))
                     found.Stops.Add(path + ".meta: it was changed since Kassets wrote it. " + PutBack);
             }
         }
+
+        // Git gives back the file that it damaged. A space ends the pattern of a line, where ? is any character.
+        static string Damaged(string path) =>
+            "It is in binary, and Git takes bytes out of it when a .gitattributes says that *.asset is text. Write this line there, after the one of *.asset, with the path as that file sees it: "
+            + Path.GetDirectoryName(path).Replace('\\', '/').Replace(' ', '?') + "/*.asset -text -merge. Then take the file away with its .meta: the export makes it again. " + Accepted;
 
         // Each file of the package that this export wrote gets its fingerprints, once Unity wrote its .meta.
         public void Stamp()
@@ -103,6 +109,8 @@ namespace Kassets
             public HashSet<string> Moves = new HashSet<string>();
             // Its shape goes elsewhere in the piece, or has another size.
             public bool Shifts;
+            // What keeps it, when that is not said in its script.
+            public string Keep;
             // Of a part that has other materials now: the properties of its renderer that change, as a variant names them.
             public HashSet<string> Materials;
         }
@@ -121,6 +129,8 @@ namespace Kassets
                         + "Once nothing needs it, take it away by hand with its .meta");
                 if (!bases.TryGetValue(output.Id, out var path)) continue;
                 var asset = AssetDatabase.LoadAssetAtPath<GameObject>(path);
+                if (output.Pieces == null && PiecesOn(asset) is Component named)
+                    pieces.Add(new Piece { Base = path, Path = asset.name, Object = asset, Goes = true, Only = new UnityEngine.Object[] { named }, Name = "the " + named.GetType().Name + " of " + asset.name, Keep = "have Kassets break it again" });
                 var objects = Objects(output, path, asset);
                 var nodes = output.Nodes.ToDictionary(n => n.Id);
                 foreach (var pair in objects.OrderBy(p => p.Key, StringComparer.Ordinal))
@@ -203,9 +213,9 @@ namespace Kassets
 
         // What keeps in the script a piece that goes, which a new name is enough to lose.
         static string Kept(Piece piece) =>
-            piece.Object == null ? "give it back its name in the script"
+            piece.Keep ?? (piece.Object == null ? "give it back its name in the script"
             : piece.Only == null && !piece.Again ? "keep the piece in the script: when it only has another name, give it the identity it had, id = \"" + piece.Id + "\""
-            : "keep it in the script";
+            : "keep it in the script");
 
         // What changes in the list of the materials of a renderer, as Unity names it in what a variant changes.
         static HashSet<string> Changed(Material[] before, List<string> after)
@@ -398,6 +408,7 @@ namespace Kassets
                 // The collider that a volume had when its shape was of the other kind. It has one again, which what
                 // the project took away there would not take away.
                 var others = new HashSet<long>();
+                if (HoldsPieces && output.Pieces != null) kept.Add(Ids.FileId(owner, "", PiecesComponent));
                 foreach (var node in output.Nodes)
                 {
                     if (node.Kind != "occurrence")

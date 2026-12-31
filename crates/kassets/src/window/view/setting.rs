@@ -21,6 +21,7 @@ use kassets_render::With;
 use kassets_script::{Given, Setting};
 
 use super::changing::{self, ink};
+use super::motions::WantMotions;
 use super::panel;
 use super::placed::OfPiece;
 use super::playing;
@@ -84,6 +85,10 @@ pub struct Deciding {
     detail: Detail,
     /// Of the lines that are drawn: around each, and of its menu.
     lines: HashMap<usize, (FocusHandle, FocusHandle)>,
+    /// The settings whose lines have the keyboard and the pointer, by their names: their movements are
+    /// noted before the others.
+    pub(super) keyed: Option<SharedString>,
+    pub(super) pointed: Option<SharedString>,
     /// The menu of the line of a setting that has both its limits, by its name: one that plays
     /// and one that stops, as an entry has one word.
     plays: HashMap<String, [Entity<Menu>; 2]>,
@@ -146,6 +151,8 @@ impl Deciding {
             menu,
             detail: Detail::Fine,
             lines: HashMap::new(),
+            keyed: None,
+            pointed: None,
             plays: HashMap::new(),
             changed: 0,
             is_unmet_open: None,
@@ -462,6 +469,13 @@ impl ModelView {
             line.0.contains_focused(window, cx)
         };
         let held = self.deciding.lines.keys().find(has_keys).copied();
+        // They are those of the last image: the model may have other settings since.
+        let keyed = held.and_then(|rank| settings.chosen.get(rank));
+        let keyed = keyed.map(|it| SharedString::from(it.setting.name.clone()));
+        if keyed != self.deciding.keyed {
+            self.deciding.keyed = keyed;
+            cx.emit(WantMotions);
+        }
         let away = held.filter(|rank| !lines.iter().any(|(_, it)| *it == Line::Setting(*rank)));
         if let Some((top, rank)) = away.and_then(|rank| Some((settings.top_of(rank)?, rank))) {
             let at = lines.partition_point(|(other, _)| *other < top);
@@ -542,8 +556,12 @@ impl ModelView {
             .as_ref()
             .map(|menus| menus[usize::from(is_played)].clone());
         let by_pointer = menu_of.clone();
+        let by_hover = name.clone();
         let row = div()
             .id(id("-line"))
+            .on_hover(cx.listener(move |view, is_there: &bool, _, cx| {
+                view.point_at_setting(&by_hover, *is_there, cx);
+            }))
             .on_mouse_down(
                 MouseButton::Right,
                 move |event: &MouseDownEvent, window, cx| {
@@ -619,6 +637,15 @@ impl ModelView {
             }))
             .test_support();
         div().child(row)
+    }
+
+    /// The pointer comes on the line of a setting, or leaves it, maybe once it is on the next one.
+    fn point_at_setting(&mut self, name: &SharedString, is_there: bool, cx: &mut Context<Self>) {
+        let was_there = self.deciding.pointed.as_ref() == Some(name);
+        if is_there != was_there {
+            self.deciding.pointed = is_there.then(|| name.clone());
+            cx.emit(WantMotions);
+        }
     }
 
     /// The control of a setting: its mark is at the value that it has without what is said here.

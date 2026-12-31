@@ -6,6 +6,11 @@
 #   KA=<kassets> make.sh
 # Or makes again made/build, all of it, from made/project: a test of Kassets compares the two.
 #   KA=<kassets> make.sh made
+# Or makes again the two builds that have pieces, broken/build from broken/project, and broken/second/build from the same
+# with what broken/second/project changes:
+#   KA=<kassets> make.sh broken
+# Or makes again the two pictures of the yard of made/project, whose outlines Unity is compared with:
+#   KA=<kassets> make.sh outline
 set -euo pipefail
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 ka=$(realpath "${KA:?the kassets to use}")
@@ -13,13 +18,53 @@ tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
 mkdir -p "$tmp/user" "$tmp/project"
 export HOME=$tmp/user XDG_CONFIG_HOME=$tmp/user/config XDG_DATA_HOME=$tmp/user/data \
   XDG_CACHE_HOME=$tmp/user/cache XDG_STATE_HOME=$tmp/user/state
-if [ "${1:-}" = made ]; then
-  cp -r "$here/made/project/." "$tmp/project/"
+whole() { # <where the build goes> <project>, then what is put over it
+  local build=$1 project; shift
+  for project in "$@"; do cp -r "$project/." "$tmp/project/"; done
   (cd "$tmp/project" && "$ka" export --all --engine --trust)
   # It keeps a build out of Git, and this one is in it.
   rm "$tmp/project/kassets/build/.gitignore"
-  rm -rf "$here/made/build"
-  cp -r "$tmp/project/kassets/build" "$here/made/build"
+  rm -rf "$build"
+  cp -r "$tmp/project/kassets/build" "$build"
+}
+if [ "${1:-}" = made ]; then
+  whole "$here/made/build" "$here/made/project"
+  exit
+fi
+if [ "${1:-}" = outline ]; then
+  cp -r "$here/made/project/." "$tmp/project/"
+  # By the processor: the .json says what drew, and not the card of whoever makes it.
+  picture() { # <name> <view>
+    (cd "$tmp/project" && "$ka" render yard.kasset --view "$2" --output "$1.png" --size 640x480 --background transparent --light inside --driver software --json > "$tmp/$1.json")
+    cp "$tmp/$1.json" "$tmp/project/$1.png" "$here/outline/"
+  }
+  mkdir -p "$here/outline"
+  picture yard three-quarters
+  # The crate is in front of the floor in the first one, which is the same without it. Here it is against the sky.
+  picture yard_front front
+  exit
+fi
+if [ "${1:-}" = broken ]; then
+  mkdir -p "$here/broken/project/textures"
+  python3 - "$here/broken/project/textures/bump_normal.png" <<'PY'
+import math, struct, sys, zlib
+SIZE, RADIUS, LEFT, DOWN = 64, 12, 18, 22
+# One bump, nearer to the left and to the top: it tells left from right, and up from down. Green goes up.
+def colour(x, y):
+    a, b = (x + 0.5 - LEFT) / RADIUS, (DOWN - y - 0.5) / RADIUS
+    if a * a + b * b >= 1:
+        a = b = 0
+    a, b = 0.8 * a, 0.8 * b
+    return [round((n + 1) * 127.5) for n in (a, b, math.sqrt(1 - a * a - b * b))]
+rows = b''.join(b'\0' + b''.join(bytes(colour(x, y)) for x in range(SIZE)) for y in range(SIZE))
+def chunk(kind, data):
+    return struct.pack('>I', len(data)) + kind + data + struct.pack('>I', zlib.crc32(kind + data) & 0xffffffff)
+with open(sys.argv[1], 'wb') as f:
+    f.write(b'\x89PNG\r\n\x1a\n' + chunk(b'IHDR', struct.pack('>IIBBBBB', SIZE, SIZE, 8, 2, 0, 0, 0))
+            + chunk(b'IDAT', zlib.compress(rows, 9)) + chunk(b'IEND', b''))
+PY
+  whole "$here/broken/build" "$here/broken/project"
+  whole "$here/broken/second/build" "$here/broken/project" "$here/broken/second/project"
   exit
 fi
 python3 - "$here/source/textures" "$here/build/pictures" <<'PY'
