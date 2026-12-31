@@ -100,6 +100,14 @@ pub struct Together {
     heavy: u32,
 }
 
+/// What a break took of what was left, whether it gave pieces or not: see [`Together::again`].
+#[derive(Clone, Debug)]
+pub struct Taken {
+    pub budget: Budget,
+    /// It was too much alone.
+    pub is_heavy: bool,
+}
+
 impl Default for Together {
     fn default() -> Self {
         Self::new(Budget::default())
@@ -122,6 +130,34 @@ impl Together {
     /// Breaks one more, which may take seconds. `go_on` is as in [`Solid::broken_while`].
     pub fn pieces(&mut self, own: &Break, go_on: &dyn Fn() -> bool) -> Result<Broken, Unbroken> {
         Ok(self.drawn(own, go_on)?.0)
+    }
+
+    /// What was taken since it was as `before`.
+    pub fn since(&self, before: &Self) -> Taken {
+        Taken {
+            budget: Budget {
+                triangles: before.left.triangles - self.left.triangles,
+                bytes: before.left.bytes - self.left.bytes,
+            },
+            is_heavy: self.heavy > before.heavy,
+        }
+    }
+
+    /// Takes again what a break took, for one that is not broken again: what is refused is then the same,
+    /// whatever was broken before. False when that is not left, and nothing is taken: breaking it says why.
+    pub fn again(&mut self, taken: &Taken) -> bool {
+        let triangles = self.left.triangles.checked_sub(taken.budget.triangles);
+        let bytes = self.left.bytes.checked_sub(taken.budget.bytes);
+        let heavy = self.heavy + u32::from(taken.is_heavy);
+        let (Some(triangles), Some(bytes)) = (triangles, bytes) else {
+            return false;
+        };
+        if heavy > Self::MOST_HEAVY {
+            return false;
+        }
+        self.left = Budget { triangles, bytes };
+        self.heavy = heavy;
+        true
     }
 
     /// The same with what the pieces draw.
@@ -455,6 +491,35 @@ mod tests {
         }
         let last = together.pieces(&heavy, &go_on);
         assert!(matches!(last, Err(Unbroken::Together(_))));
+    }
+
+    #[test]
+    fn what_is_kept_takes_its_part_of_the_limit_again() {
+        let (light, heavy) = (cube(0.5), cube(0.2));
+        let go_on = || true;
+        let mut together = Together::new(enough_for(2, &light));
+        let taken = |together: &mut Together, own: &Break| {
+            let before = together.clone();
+            let is_broken = together.pieces(own, &go_on).is_ok();
+            (is_broken, together.since(&before))
+        };
+        let (is_broken, of_light) = taken(&mut together, &light);
+        assert!(is_broken && !of_light.is_heavy);
+        // The second takes all that is left, as if it was broken.
+        assert!(together.again(&of_light));
+        assert!(!together.again(&of_light));
+        let third = together.pieces(&light, &go_on);
+        assert!(matches!(third, Err(Unbroken::Together(_))));
+
+        // One that is too much alone takes nothing, and is counted.
+        let mut together = Together::new(enough_for(2, &light));
+        let (is_broken, of_heavy) = taken(&mut together, &heavy);
+        assert!(!is_broken && of_heavy.is_heavy);
+        for _ in 1..Together::MOST_HEAVY {
+            assert!(together.again(&of_heavy));
+        }
+        assert!(!together.again(&of_heavy));
+        assert!(together.again(&of_light) && together.again(&of_light));
     }
 
     #[test]

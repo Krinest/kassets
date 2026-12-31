@@ -58,8 +58,8 @@ const WHOLE: [u8; 3] = [150, 150, 150];
 /// A shape in its pieces, and what they show.
 #[derive(Clone, Debug)]
 pub struct InPieces {
-    /// In the space of its part.
-    pub broken: solids::Broken,
+    /// In the space of its part. Those that wear something else share it.
+    pub broken: Arc<solids::Broken>,
     /// The mark that [`Solid::broken`](solids::Solid::broken) was given for the faces inside.
     pub inside: u32,
     /// What the faces of each mark show, those inside too. A mark that is not there is neutral.
@@ -126,7 +126,9 @@ impl Shattered {
                 Some(first) => first.clone(),
                 None => {
                     let made = match together.pieces(&all.breaks[own.at], go_on) {
-                        Ok(broken) => Ok(Arc::new(InPieces::worn(broken, &own.breakable))),
+                        Ok(broken) => {
+                            Ok(Arc::new(InPieces::worn(Arc::new(broken), &own.breakable)))
+                        }
                         Err(Unbroken::Alone(why)) => Err(why.to_string()),
                         Err(Unbroken::Together(why)) => {
                             return Err(Unshattered::TooMuch { part, why });
@@ -226,11 +228,11 @@ impl InPieces {
     /// Breaks the shape of a part alone, which may take seconds. Its faces wear what those of a build do. For
     /// all those of a model, [`Shattered::of`] has one limit.
     pub fn of(made: &Break) -> Result<Self, Refusal> {
-        Ok(Self::worn(made.pieces()?, &made.breakable))
+        Ok(Self::worn(Arc::new(made.pieces()?), &made.breakable))
     }
 
     /// The pieces of a part that wears this.
-    pub(crate) fn worn(broken: solids::Broken, worn: &Breakable) -> Self {
+    pub(crate) fn worn(broken: Arc<solids::Broken>, worn: &Breakable) -> Self {
         Self {
             broken,
             inside: INSIDE,
@@ -605,19 +607,23 @@ impl Scene {
         }
     }
 
-    /// Whether a piece is drawn: it is not hidden, and is not between two pieces that touch.
-    pub(crate) fn is_shown(&self, piece: &Piece) -> bool {
-        let is_between = self.apart.as_ref().is_some_and(|own| {
-            let is_inside = matches!(
+    /// Whether a piece is the faces between the broken ones of its part.
+    pub(crate) fn is_between(&self, piece: &Piece) -> bool {
+        self.apart.as_ref().is_some_and(|own| {
+            matches!(
                 own.way(piece),
                 Way::Broken {
                     is_inside: true,
                     ..
                 }
-            );
-            is_inside && own.shown.get().apart < TOGETHER
-        });
-        !piece.is_hidden && !is_between
+            )
+        })
+    }
+
+    /// Whether a piece is drawn: it is not hidden, and is not between two pieces that touch.
+    pub(crate) fn is_shown(&self, piece: &Piece) -> bool {
+        let is_shut = self.is_between(piece) && self.breaking().apart < TOGETHER;
+        !piece.is_hidden && !is_shut
     }
 
     /// Whether the layers of a piece are drawn: what draws them knows neither the pieces nor their colours.

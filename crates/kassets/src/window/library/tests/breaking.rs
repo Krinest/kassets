@@ -3,12 +3,17 @@
 
 use std::collections::BTreeSet;
 
+use kassets_core::Role;
+use kassets_core::changes::{LayerChange, Said, Setting, Target, Worn};
 use kassets_core::watch::Changes;
 use kassets_render::{Breaking, InPieces, Noting, Shards};
 
+use super::again::paint;
 use super::scripts::trusted;
 use super::*;
 use crate::window::choice::How;
+use crate::window::pose::Act;
+use crate::window::trials::{Change, Way};
 
 const ON: &str = "[modules]\ndestruction = true\n";
 
@@ -34,6 +39,7 @@ end })
 
 /// The rows of the list, which are the parts too: under the whole model, in the order of the script.
 const WALL: usize = 1;
+const COPING: usize = 2;
 const STEPS: usize = 3;
 const LAMP: usize = 4;
 
@@ -141,8 +147,8 @@ impl Bench {
     fn piece_lines(&mut self) -> [usize; 3] {
         let library = self.library.clone();
         self.cx.update(|window, cx| {
-            let view = library.read(cx).view.read(cx);
-            view.piece_lines_drawn(window)
+            let view = library.read(cx).view.clone();
+            view.update(cx, |view, _| view.piece_lines_drawn(window))
         })
     }
 
@@ -150,6 +156,24 @@ impl Bench {
     fn parts_of_choice(&self) -> Vec<usize> {
         let pieces = self.chosen_pieces();
         pieces.iter().map(|piece| piece.part).collect()
+    }
+
+    /// By the hand, a little.
+    fn turns(&mut self) {
+        self.library.update(&mut self.cx, |library, cx| {
+            library
+                .view
+                .update(cx, |view, cx| view.act(Act::Turn(15.0, 5.0), cx));
+        });
+        self.settle();
+    }
+
+    /// Whether the camera is where this one was.
+    fn is_back_at(&self, before: &Camera) -> bool {
+        let now = self.looks().0;
+        (now.distance - before.distance).abs() < 1e-3
+            && (now.yaw - before.yaw).abs() < 1e-3
+            && now.target.distance(before.target) < 1e-3
     }
 
     fn chooses_whole(&mut self) {
@@ -533,4 +557,187 @@ fn the_keys_go_from_a_piece_to_another(cx: &mut TestAppContext) {
     assert_eq!((bench.parts_of_choice(), bench.piece()), (vec![WALL], None));
     bench.press("up");
     assert_eq!(bench.piece(), Some((WALL, last)));
+}
+
+#[gpui_kit::test]
+fn a_click_on_a_face_inside_chooses_its_piece(cx: &mut TestAppContext) {
+    // One piece after the other: nothing is before the faces that are cut.
+    let beam = "\
+local raw = ka.material('raw', { tint = '#c01010', roughness = 1 })
+local concrete = ka.matter('concrete', { pieces = 0.5, inside = raw })
+return ka.model({ version = 1, make = function()
+return ka.part('yard', {
+ka.part('beam', { ka.box(2, 0.2, 0.2):move(0, 0.1, 0) }, { matter = concrete }) })
+end })
+";
+    let (mut bench, _) = of_script(beam, ON, cx);
+    bench.breaks();
+    bench.slides("pieces-apart", &[0.5, 0.95]);
+    let (made, model) = (bench.pieces_made()[0].clone(), bench.in_pieces());
+    let (eye, apart) = (bench.looks().0.eye(), bench.pieces_drawn().unwrap().apart);
+    let vector = |it: [f64; 3]| Vec3::from(it.map(|it| it as f32));
+    // Each of the two sides of a cut, with how much it is turned to the eye.
+    let sides = made.broken.contacts.iter().flat_map(|contact| {
+        let [one, other] = contact.pieces;
+        [(one, 1.0), (other, -1.0)].map(|(number, way)| {
+            let piece = &made.broken.pieces[number as usize];
+            let place = model.piece_apart(WALL, piece.centre, apart);
+            let at = place.transform_point3(vector(contact.centre));
+            let facing = (vector(contact.way) * way).dot((eye - at).normalize());
+            (number, at, facing)
+        })
+    });
+    let (number, at, _) = sides
+        .max_by(|one, other| one.2.total_cmp(&other.2))
+        .expect("the beam is in several pieces");
+    // They are narrow, seen from there: with all the pixels of the screen.
+    bench.draw_whole();
+    bench.clicks_at(at);
+    // No row has the material that is only inside.
+    assert_eq!(bench.parts_of_choice(), [WALL]);
+    assert_eq!(bench.piece(), Some((WALL, number)));
+}
+
+#[gpui_kit::test]
+fn the_lines_of_a_piece_are_laid_once_while_nothing_moves(cx: &mut TestAppContext) {
+    let (mut bench, _) = yard(ON, cx);
+    let one = bench.is_apart()[0];
+    bench.clicks_piece(one);
+    let laid = |bench: &Bench| bench.sees_in(|view| view.counts_of_pieces()[2]);
+    let before = laid(&bench);
+    assert!(before > 0);
+    for _ in 0..3 {
+        bench.library.update(&mut bench.cx, |library, cx| {
+            library.view.update(cx, |_, cx| cx.notify());
+        });
+        bench.settle();
+    }
+    assert_eq!(laid(&bench), before);
+    bench.turns();
+    assert!(laid(&bench) > before);
+}
+
+#[gpui_kit::test]
+fn a_model_of_many_parts_is_gone_through_once(cx: &mut TestAppContext) {
+    let text = "\
+local stone = ka.matter('stone', { pieces = 0.5 })
+local steel = ka.matter('steel')
+return ka.model({ version = 1, make = function()
+local all = { ka.part('wall', { ka.box(2, 1.5, 0.2):move(0, 0.75, 0) }, { matter = stone }) }
+for at = 1, 300 do
+table.insert(all, ka.part('post_' .. at, { ka.box(0.05, 1, 0.05):move(at * 0.1, 0.5, 0.5) }, { matter = steel }))
+end
+return ka.part('yard', all)
+end })
+";
+    let (mut bench, _) = of_script(text, ON, cx);
+    let counts = |bench: &Bench| bench.sees_in(ModelView::counts_of_pieces);
+    // All of them, with the one that holds them.
+    assert_eq!(counts(&bench)[0], 302);
+    bench.breaks();
+    bench.slides("pieces-apart", &[0.2, 0.5]);
+    assert_eq!(bench.label("pieces-whole-fold"), "Not to be broken, 300");
+    let [at_rest, heard, _] = counts(&bench);
+    // Then the wall alone, each time that more is known of it.
+    assert_eq!(at_rest, 302);
+    assert!((1..10).contains(&heard), "{heard}");
+}
+
+#[gpui_kit::test]
+fn what_was_said_of_the_pieces_goes_with_the_parts_that_change(cx: &mut TestAppContext) {
+    let (mut bench, folder) = yard(ON, cx);
+    paint(&folder.join("red.png"), [250, 20, 20]);
+    let view = bench.read(|library| library.view.clone());
+    let texture = |bench: &mut Bench| {
+        let files = BTreeMap::from([(Role::Colour, PathBuf::from("red.png"))]);
+        let texture = Setting::Texture(Said::To(Worn::inside(&files).unwrap()));
+        view.update(&mut bench.cx, |view, cx| {
+            let change = Change::Done(LayerChange::Setting(texture));
+            view.trials.change(change, None, || vec![Target::Model]);
+            cx.notify();
+        });
+        bench.settle();
+    };
+    let undo = |bench: &mut Bench| {
+        view.update(&mut bench.cx, |view, cx| {
+            assert!(view.trials.travel(Way::Undo).is_some());
+            cx.notify();
+        });
+        bench.settle();
+    };
+    bench.breaks();
+    bench.press("shift-b");
+    // They are as they were: what was said of them is still so.
+    assert!(bench.label("pieces").ends_with(" in all"));
+    texture(&mut bench);
+    assert_eq!(bench.label("pieces"), "Pieces, 2 parts to break");
+
+    // The other way.
+    bench.press("shift-b");
+    bench.wait("why there is none", |bench| {
+        let told = bench.shards().map(|shards| shards.told());
+        matches!(told.and_then(|told| told.end), Some(Err(_)))
+    });
+    bench.settle();
+    bench.chooses_row(WALL);
+    assert_eq!(bench.label("pieces"), "Pieces, Cannot be broken");
+    bench.press("shift-b");
+    undo(&mut bench);
+    assert!(!bench.sees("pieces-why"));
+    // They are the same as at first, and may be seen.
+    bench.breaks();
+    assert!(bench.pieces_drawn().is_some());
+}
+
+#[gpui_kit::test]
+fn a_part_that_is_hidden_is_not_to_be_broken(cx: &mut TestAppContext) {
+    let (mut bench, _) = yard(ON, cx);
+    bench.click_row(COPING);
+    bench.press("h");
+    bench.chooses_whole();
+    assert_eq!(bench.label("pieces"), "Pieces, 1 part to break");
+    bench.click_row(WALL);
+    bench.press("h");
+    bench.chooses_whole();
+    bench.click("see-pieces");
+    bench.wait("why there is none", |bench| {
+        let told = bench.shards().map(|shards| shards.told());
+        told.is_some_and(|told| told.end.is_some())
+    });
+    bench.settle();
+    // The steps are seen.
+    let why = "None of the parts that are seen can be broken.";
+    assert_eq!(bench.label("pieces-wrong"), why);
+}
+
+#[gpui_kit::test]
+fn a_tab_left_with_its_pieces_apart_is_found_as_it_was(cx: &mut TestAppContext) {
+    let (mut bench, _) = yard(ON, cx);
+    bench.turns();
+    let before = bench.looks().0;
+    bench.breaks();
+    bench.slides("pieces-apart", &[0.3, 0.7]);
+    assert!(bench.looks().0.distance > before.distance + 0.1);
+    for tab in ["tabs-library", "tabs-1"] {
+        bench.click_tab(tab);
+        bench.rests();
+    }
+    assert!(bench.pieces_drawn().is_none() && bench.is_whole_drawn());
+    assert!(bench.is_back_at(&before), "{:?}", bench.looks().0);
+}
+
+#[gpui_kit::test]
+fn the_camera_comes_back_out_of_alone(cx: &mut TestAppContext) {
+    let (mut bench, _) = yard(ON, cx);
+    bench.turns();
+    let before = bench.looks().0;
+    bench.breaks();
+    bench.slides("pieces-apart", &[0.3, 0.7]);
+    bench.click_row(WALL);
+    bench.press("o");
+    // The look is let go of while the wall is alone.
+    bench.click("see-pieces");
+    assert!(bench.pieces_drawn().is_none());
+    bench.click("alone-back");
+    assert!(bench.is_back_at(&before), "{:?}", bench.looks().0);
 }

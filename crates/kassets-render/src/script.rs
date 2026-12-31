@@ -174,6 +174,8 @@ pub struct Scripted {
     pub motions: Vec<Motion>,
     /// What its parts came from, and are made of: see [`Loader::shatter`](crate::Loader::shatter).
     pub made_of: Arc<MadeOf>,
+    /// [`MadeOf::asks_for_destruction`], which looks at all of them, for who asks at each image.
+    pub asks_for_destruction: bool,
     pub took: Took,
 }
 
@@ -344,6 +346,7 @@ impl Scripts {
                 unmet: made.unmet,
                 lines: Arc::new(made.lines),
                 motions: made.motions,
+                asks_for_destruction: made.made_of.asks_for_destruction(),
                 made_of: Arc::new(made.made_of),
                 took: made.took,
             },

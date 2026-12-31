@@ -440,7 +440,10 @@ impl ModelView {
             }
             None => {
                 self.tab = to;
-                self.pose.clone()
+                let mut pose = self.pose.clone();
+                // The pieces stay with the tab that goes on.
+                pose.gather(false);
+                pose
             }
         }
     }
@@ -636,7 +639,6 @@ impl ModelView {
     }
 
     fn empty(&mut self, cx: &mut Context<Self>) {
-        self.pieces_leave(false, cx);
         self.shown = None;
         self.coming = None;
         self.after = None;
@@ -645,6 +647,8 @@ impl ModelView {
         self.is_gone = false;
         self.lonely.leave();
         self.pose.forget_alone();
+        // After it: what is alone keeps the camera that stepped back for the pieces.
+        self.pieces_leave(false, cx);
         self.parts = Parts::default();
         self.stacking.leave();
         self.giving.leave();
@@ -845,6 +849,7 @@ impl ModelView {
                 self.not_sent(id, is_guest, &error, cx);
             }
         }
+        self.forget_late_pieces(id, cx);
         self.guest_is_there(cx);
         if self.guesting.wanted().is_none()
             && let Some(card) = &mut self.card

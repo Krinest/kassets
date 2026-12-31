@@ -132,6 +132,8 @@ impl ModelView {
         }
         self.chose_by_hand(cx);
         self.pose.leave_alone(moment(cx));
+        // The camera that comes back may have stepped back for pieces that are together since.
+        self.frame_pieces(cx);
         cx.notify();
     }
 

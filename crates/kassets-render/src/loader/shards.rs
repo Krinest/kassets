@@ -1,7 +1,7 @@
 //! A model broken into its pieces, away from whoever asked and only once somebody did. See
 //! [`Loader::shatter`].
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::mem;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -9,12 +9,12 @@ use std::sync::{Arc, Mutex};
 
 use kassets_core::Sources;
 use kassets_core::changes::{Changes, Places};
-use kassets_core::engine::breaks::{Break, Breaks, OfPart, Together, Unbroken};
+use kassets_core::engine::breaks::{Break, Breaks, OfPart, Taken, Together, Unbroken};
 use kassets_core::matters::Breakable;
 use kassets_core::zones::{self, Worked};
 
 use super::{Asked, Loaded, Loader, Shared, lock, panicked, spawn};
-use crate::broken::{Worn, worn};
+use crate::broken::{Worn, check, worn};
 use crate::script::Who;
 use crate::{InPieces, Prepared};
 
@@ -38,8 +38,8 @@ type Id = [[u8; 32]; 2];
 struct Made {
     parts: Arc<[Option<Result<usize, String>>]>,
     breaks: Vec<Id>,
-    /// Those of the model before too, until the end.
-    known: HashMap<Id, Broken>,
+    /// Each with what it took of the limit. Those of the model before, until the breaks of this one are known.
+    known: HashMap<Id, (Broken, Taken)>,
     end: Option<Result<Arc<Prepared>, String>>,
 }
 
@@ -98,12 +98,26 @@ impl Shards {
 
     pub fn told(&self) -> Told {
         let made = lock(&self.0.made);
-        let of = |key: &Id| made.known.get(key).cloned();
+        let of = |key: &Id| made.known.get(key).map(|(broken, _)| broken.clone());
         Told {
             parts: made.parts.clone(),
             breaks: made.breaks.iter().map(of).collect(),
             end: made.end.clone(),
         }
+    }
+}
+
+impl Made {
+    /// The breaks of this model are found. Gives back what is not kept of those of the model before: what
+    /// stays is no more than what may be broken together, however many times the pieces were asked for.
+    fn expects(&mut self, breaks: &[Break]) -> Vec<(Broken, Taken)> {
+        self.breaks = breaks.iter().map(Break::key).collect();
+        let there: HashSet<&Id> = self.breaks.iter().collect();
+        let mut together = Together::default();
+        let known = &mut self.known;
+        let gone =
+            known.extract_if(|key, (_, taken)| !there.contains(key) || !together.again(taken));
+        gone.map(|(_, gone)| gone).collect()
     }
 }
 
@@ -133,12 +147,7 @@ impl Shared {
             let end = catch_unwind(AssertUnwindSafe(work))
                 .unwrap_or_else(|cause| Some(Err(panicked(path, &*cause).to_string())));
             let Some(end) = end else { continue };
-            {
-                let mut made = lock(&asked.shards.0.made);
-                let Made { breaks, known, .. } = &mut *made;
-                known.retain(|key, _| breaks.contains(key));
-                made.end = Some(end.map(Arc::new));
-            }
+            lock(&asked.shards.0.made).end = Some(end.map(Arc::new));
             (self.wake)();
         }
     }
@@ -194,7 +203,7 @@ impl Shared {
             Ok(all) => all,
             Err(error) => return Some(Err(error.to_string())),
         };
-        {
+        let gone = {
             let mut made = lock(&shards.0.made);
             let parts = all.parts.iter();
             let place = |own: &Option<Result<OfPart, String>>| {
@@ -206,22 +215,53 @@ impl Shared {
                 )
             };
             made.parts = parts.map(place).collect();
-            made.breaks = all.breaks.iter().map(Break::key).collect();
-        }
+            made.expects(&all.breaks)
+        };
+        // Once the lock is let go: they may be thousands of shapes.
+        drop(gone);
         (self.wake)();
 
-        let mut together = Together::default();
-        let mut broken = Vec::with_capacity(all.breaks.len());
-        for own in &all.breaks {
-            if !go_on() {
-                return None;
-            }
-            let known = lock(&shards.0.made).known.get(&own.key()).cloned();
-            let made = match known {
-                // What wears them may be another material, or have another place in another model.
-                Some(made) => made.map(|pieces| as_worn(&pieces, &own.breakable)),
-                None => match together.pieces(own, go_on) {
-                    Ok(made) => Ok(Arc::new(InPieces::worn(made, &own.breakable))),
+        let made = &shards.0.made;
+        let broken = broken(&all.breaks, Together::default(), made, go_on, &|| {
+            (self.wake)();
+        });
+        let parts = broken.and_then(|broken| match broken {
+            Ok(broken) => dressed(&all, &broken, go_on),
+            Err(why) => Some(Err(why)),
+        });
+        let parts = match parts? {
+            Ok(parts) => parts,
+            Err(why) => return Some(Err(why)),
+        };
+        match prepared.with_pieces_while(&zoned, &parts, go_on) {
+            Err(_) if !go_on() => None,
+            in_pieces => Some(in_pieces.map_err(|refusal| refusal.to_string())),
+        }
+    }
+}
+
+/// Breaks them, but for what is known already, which takes its part of the limit all the same: what is
+/// refused does not hang on what was asked for before. `wake` is called for each. None once it is not wanted.
+fn broken(
+    breaks: &[Break],
+    mut together: Together,
+    made: &Mutex<Made>,
+    go_on: &dyn Fn() -> bool,
+    wake: &dyn Fn(),
+) -> Option<Result<Vec<Broken>, String>> {
+    let mut all = Vec::with_capacity(breaks.len());
+    for own in breaks {
+        if !go_on() {
+            return None;
+        }
+        let known = lock(made).known.get(&own.key()).cloned();
+        let (its, taken) = match known.filter(|(_, taken)| together.again(taken)) {
+            // What wears them may be another material, or have another place in another model.
+            Some((its, taken)) => (its.map(|pieces| as_worn(&pieces, &own.breakable)), taken),
+            None => {
+                let before = together.clone();
+                let its = match together.pieces(own, go_on) {
+                    Ok(its) => Ok(Arc::new(InPieces::worn(Arc::new(its), &own.breakable))),
                     Err(Unbroken::Alone(why)) => Err(why.to_string()),
                     Err(Unbroken::Together(why)) => {
                         let what = format!(
@@ -230,32 +270,54 @@ impl Shared {
                         return Some(Err(what));
                     }
                     Err(Unbroken::Stopped) => return None,
-                },
-            };
-            lock(&shards.0.made).known.insert(own.key(), made.clone());
-            broken.push(made);
-            (self.wake)();
-        }
+                };
+                (its, together.since(&before))
+            }
+        };
+        lock(made).known.insert(own.key(), (its.clone(), taken));
+        all.push(its);
+        wake();
+    }
+    Some(Ok(all))
+}
+
+/// The parts that are broken, with their pieces as each wears them. They are counted first: a loop may place
+/// one shape a thousand times, each time in another colour. None once it is not wanted.
+fn dressed(
+    all: &Breaks,
+    broken: &[Broken],
+    go_on: &dyn Fn() -> bool,
+) -> Option<Result<Vec<(usize, Arc<InPieces>)>, String>> {
+    let parts = all.parts.iter().enumerate();
+    let parts = parts.filter_map(|(part, own)| {
+        let own = own.as_ref()?.as_ref().ok()?;
+        Some((part, broken[own.at].as_ref().ok()?.clone()))
+    });
+    let mut parts: Vec<(usize, Arc<InPieces>)> = parts.collect();
+    if parts.is_empty() {
+        // Nothing is said of a part that is hidden.
+        let why = match all.parts.iter().any(Option::is_some) {
+            true => "none of the parts that are seen can be broken",
+            false => "all of its parts that are to be broken are hidden",
+        };
+        return Some(Err(why.to_owned()));
+    }
+    if let Err(refusal) = check(&parts) {
+        return Some(Err(refusal.to_string()));
+    }
+    // Painted otherwise, two parts break alike and are not drawn alike.
+    let mut known: HashMap<(usize, Worn), Arc<InPieces>> = HashMap::new();
+    for (part, pieces) in &mut parts {
         if !go_on() {
             return None;
         }
-        // Painted otherwise, two parts break alike and are not drawn alike.
-        let mut dressed: HashMap<(usize, Worn), Arc<InPieces>> = HashMap::new();
-        let parts = all.parts.iter().enumerate();
-        let parts = parts.filter_map(|(part, own)| {
-            let own = own.as_ref()?.as_ref().ok()?;
-            let pieces = broken[own.at].as_ref().ok()?;
-            let its = dressed.entry((own.at, worn(&own.breakable)));
+        if let Some(Ok(own)) = &all.parts[*part] {
+            let its = known.entry((own.at, worn(&own.breakable)));
             let its = its.or_insert_with(|| as_worn(pieces, &own.breakable));
-            Some((part, its.clone()))
-        });
-        let parts: Vec<(usize, Arc<InPieces>)> = parts.collect();
-        if parts.is_empty() {
-            return Some(Err("none of its parts can be broken".to_owned()));
+            *pieces = its.clone();
         }
-        let in_pieces = prepared.with_pieces(&zoned, &parts);
-        Some(in_pieces.map_err(|refusal| refusal.to_string()))
     }
+    Some(Ok(parts))
 }
 
 /// The same pieces for a part that wears this.
@@ -263,4 +325,140 @@ fn as_worn(pieces: &Arc<InPieces>, worn: &Breakable) -> Arc<InPieces> {
     pieces
         .dressed(worn)
         .map_or_else(|| pieces.clone(), Arc::new)
+}
+
+#[cfg(test)]
+mod tests {
+    use std::cell::Cell;
+
+    use kassets_core::solids::{Budget, Detail, Solid, cuboid};
+
+    use super::*;
+
+    /// A cube of a metre in pieces of half of it, by this number of chance.
+    fn cube(seed: u64) -> Break {
+        let shape = cuboid([1.0; 3], 0.0, Detail::Fine, &mut Budget::default()).unwrap();
+        Break {
+            breakable: painted(&shape, 0),
+            from: shape.broken_from(0.5, seed),
+            shape,
+            size: 0.5,
+            seed,
+        }
+    }
+
+    fn painted(shape: &Solid, paint: usize) -> Arc<Breakable> {
+        Arc::new(Breakable {
+            shape: shape.clone(),
+            faces: Vec::new(),
+            paint: Some(paint),
+            inside: None,
+        })
+    }
+
+    /// The same cube so many times, each in its own colour of so many.
+    fn cubes(count: usize, colours: usize) -> Breaks {
+        let own = cube(1);
+        let part = |at: usize| {
+            Some(Ok(OfPart {
+                at: 0,
+                breakable: painted(&own.shape, at % colours),
+            }))
+        };
+        Breaks {
+            parts: (0..count).map(part).collect(),
+            breaks: vec![own],
+        }
+    }
+
+    #[test]
+    fn a_model_that_is_refused_is_refused_again() {
+        let breaks = [cube(1), cube(2), cube(3)];
+        // Enough for the first two.
+        let mut together = Together::default();
+        for own in &breaks[..2] {
+            together.pieces(own, &|| true).unwrap();
+        }
+        let whole = together.since(&Together::default()).budget;
+        let mut before = Made::default();
+        let mut first: Vec<Arc<InPieces>> = Vec::new();
+        for turn in 0..3 {
+            let mut made = Made {
+                known: before.known.clone(),
+                ..Made::default()
+            };
+            assert!(made.expects(&breaks).is_empty());
+            let made = Mutex::new(made);
+            let together = Together::new(whole.clone());
+            let end = broken(&breaks, together, &made, &|| true, &|| ()).expect("nobody stops it");
+            let why = end.expect_err("a part more than the limit holds");
+            assert!(why.contains("all together"), "{turn}: {why}");
+            before = made.into_inner().unwrap();
+            let its = breaks[..2]
+                .iter()
+                .map(|own| before.known[&own.key()].0.clone());
+            let its: Vec<Arc<InPieces>> = its.map(Result::unwrap).collect();
+            // They are kept all the same.
+            let mut same = first.iter().zip(&its);
+            assert!(same.all(|(one, other)| Arc::ptr_eq(one, other)), "{turn}");
+            first = its;
+        }
+    }
+
+    #[test]
+    fn what_another_model_had_is_let_go_of_once_the_breaks_are_known() {
+        let made = Mutex::new(Made::default());
+        let two = [cube(1), cube(2)];
+        let all = broken(&two, Together::default(), &made, &|| true, &|| ());
+        assert_eq!(all.unwrap().unwrap().len(), 2);
+        let mut made = made.into_inner().unwrap();
+        assert_eq!(made.expects(&[cube(2), cube(3)]).len(), 1);
+        let kept: Vec<Id> = made.known.into_keys().collect();
+        assert_eq!(kept, [cube(2).key()]);
+    }
+
+    #[test]
+    fn the_triangles_are_counted_before_any_part_is_dressed() {
+        let all = cubes(1, 1);
+        let own = Arc::new(InPieces::of(&all.breaks[0]).unwrap());
+        let pieces = own.broken.pieces.iter();
+        let triangles: usize = pieces.map(|it| it.shape.triangle_count()).sum();
+        let broken = [Ok(own)];
+        let asked = Cell::new(0);
+        let go_on = || {
+            asked.set(asked.get() + 1);
+            asked.get() < 5
+        };
+        // Each in its own colour.
+        let count = 10_000_000 / triangles + 1;
+        let refused = dressed(&cubes(count, count), &broken, &go_on).expect("nobody stopped it");
+        assert!(refused.unwrap_err().contains("are shown at most"));
+        assert_eq!(asked.get(), 0);
+
+        // They share all but what they wear.
+        let parts = dressed(&cubes(4, 2), &broken, &go_on).expect("nobody stopped it");
+        let [one, other, third, _] = &parts.unwrap()[..] else {
+            panic!("four parts are broken");
+        };
+        assert!(Arc::ptr_eq(&one.1, &third.1) && !Arc::ptr_eq(&one.1, &other.1));
+        assert!(Arc::ptr_eq(&one.1.broken, &other.1.broken));
+        let inside = [one, other].map(|(_, own)| own.faces.last().unwrap().material);
+        assert_eq!(inside, [Some(0), Some(1)]);
+        // And it can be stopped there.
+        assert!(dressed(&cubes(4, 2), &broken, &go_on).is_none());
+    }
+
+    #[test]
+    fn what_is_hidden_is_not_said_to_be_unbreakable() {
+        let why = |parts: Vec<Option<Result<OfPart, String>>>| {
+            let all = Breaks {
+                parts,
+                breaks: Vec::new(),
+            };
+            let end = dressed(&all, &[], &|| true).expect("nobody stopped it");
+            end.unwrap_err()
+        };
+        assert!(why(vec![None, None]).ends_with("are hidden"));
+        assert!(why(vec![None, Some(Err("open".to_owned()))]).ends_with("can be broken"));
+    }
 }

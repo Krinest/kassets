@@ -590,27 +590,32 @@ They are drawn in place of the model: with its cracks, then away from each other
 | Let go of the piece | The cross of its line | Escape |
 
 - **Everything goes away from the foot of the model**, what is not broken too: nothing goes through anything. When the
-  hand is off, the camera steps back if they left the picture, and comes near again with them unless it was moved
-  since. The points and the pivot, which are those of the model, are not over pieces that are apart.
+  hand is off, the camera steps back if they left the picture. It goes back to where it was once they are together or
+  let go of, out of [what is seen alone](#seen-alone) and in a tab that was left too, unless it was moved since. The
+  points and the pivot, which are those of the model, are not over pieces that are apart.
 - **In colours, two pieces that touch are not alike**, and what is not broken is grey.
-- **For the whole model, the section says how many pieces there are**, then each thing that is broken once, with how many
-  times it is there, its pieces and their mean size. After them comes what cannot be broken, with why, then, folded, what
-  nothing asks to break. For a part it says its own, its matter and what it has inside, or why it is not broken.
+- **For the whole model, the section says how many pieces there are**, then each thing that is broken once, with how
+  many times it is there, its pieces and their mean size. A part that is hidden is not counted, nor broken. After them
+  comes what cannot be broken, with why, then, folded, what nothing asks to break. For a part it says its own, its
+  matter and what it has inside, or why it is not broken.
 - **A click on a piece chooses its part, and the piece in it.** The piece has a thick line around it, and those that
   touch it a thin one, over the picture and seen through the model; no colour changes. The section of the part says its
   number, [as a build has it](pieces.md), from 0, its size along the axes of the part, its volume and how many pieces it
   touches. Its weight and its strength are not said: Kassets knows none. With [`Points`](#points-and-pivots) its
-  envelope is drawn too, the form that a game collides with. A click on the same piece again goes to what holds the
-  part, as it does on a whole model.
+  envelope is drawn too, the form that a game collides with. Neighbours that are finely round, more than 50,000
+  triangles together, are counted and not outlined. A click on the same piece again goes to what holds the part, as it
+  does on a whole model.
 - **A piece is a place, and no identity**: it is let go of with the look, with its part, and once the pieces are made
   again. Escape lets go of it before anything else, then does what it does without one.
 - **Nothing is broken before somebody asks to see it.** Which parts there are to break, and why some cannot be, is known
   without it. The script then runs once more, away from the window, and the section says how far the breaking is. It
-  stops, between two shapes, once nobody waits for it: when they are let go of, a hand takes a setting, or another model
+  stops once nobody waits for it, inside a shape too: when they are let go of, a hand takes a setting, or another model
   or tab is shown.
 - **A hand on a setting, a movement and a zone that is chosen are seen on the whole model.** The pieces come back once
-  the hand rests, as far as they were, and only the shapes that changed are broken again. A movement that is played
-  puts the model together first, and lets go of the pieces.
+  the hand rests, as far as they were, and only the shapes that changed are broken again. A movement that is played, or
+  gone along by hand, puts the model together first, and lets go of the pieces.
+- **A script that is saved with its pieces apart is seen whole at once**, without a fade: two models are not held for it.
+  The new pieces then go away from each other as the first ones did.
 - **The layers and the zones of a part are not drawn on its pieces**, and the section says of which parts.
 - **It is looked at, and never kept**: no trial, no dot on the tab, no history, nothing written. Nothing falls: what
   a wall resists is known by the game alone. Another model, or another tab, lets go of it.

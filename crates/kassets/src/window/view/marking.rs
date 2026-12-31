@@ -16,7 +16,7 @@ use gpui_kit::{
 use kassets_core::glam::{Vec2, Vec3};
 use kassets_core::model::Part;
 
-use super::ModelView;
+use super::{ModelView, moment};
 use crate::window::sizes::{Framing, Seen};
 
 /// The key that shows them, or no longer, with Shift.
@@ -237,8 +237,9 @@ impl ModelView {
 
     /// Says, before each image, how much of them is there.
     pub(super) fn settle_marks(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        // They are where the model has its parts, which its pieces leave.
-        let is_apart = self.breaking.is_apart(self.now);
+        // They are where the model has its parts, which its pieces leave. By the time of this image: no other
+        // one may come after it.
+        let is_apart = self.breaking.is_apart(moment(cx).now);
         // Nothing is around what is compared, and a zone is chosen on the shape alone.
         let is_there = self.marking.is_on
             && self.shown.is_some()

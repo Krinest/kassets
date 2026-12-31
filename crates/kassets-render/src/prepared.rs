@@ -601,6 +601,16 @@ impl Prepared {
         model: &Model,
         parts: &[(usize, Arc<InPieces>)],
     ) -> Result<Self, Refusal> {
+        self.with_pieces_while(model, parts, &|| true)
+    }
+
+    /// The same, for whoever may stop it: `go_on` is asked for each part, and stays false from then on.
+    pub(crate) fn with_pieces_while(
+        &self,
+        model: &Model,
+        parts: &[(usize, Arc<InPieces>)],
+        go_on: &dyn Fn() -> bool,
+    ) -> Result<Self, Refusal> {
         broken::check(parts)?;
         // As in `with`.
         let mut materials = model.materials.clone();
@@ -657,6 +667,12 @@ impl Prepared {
         let mut worn = Vec::new();
         let first = shapes.len();
         for (part, given) in parts {
+            if !go_on() {
+                return Err(Refusal {
+                    what: "it was stopped".to_owned(),
+                    over_budget: false,
+                });
+            }
             let (own, cracks) = match laid.get(&Arc::as_ptr(given)) {
                 Some(known) => known.clone(),
                 None => {

@@ -3,7 +3,7 @@
 //! The card says what is at a point: it draws the pixel that is asked about, with the faces and
 //! the holes of the picture, and is read some images later. Nothing is kept for it.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::ops::Range;
 use std::sync::mpsc::{self, Receiver, TryRecvError};
 
@@ -375,7 +375,7 @@ pub(crate) struct Marks {
 
 /// The pieces that are outlined in a picture, and where.
 pub(crate) struct Outlined<'a> {
-    chosen: Vec<&'a Piece>,
+    pub chosen: Vec<&'a Piece>,
     pointed: Vec<&'a Piece>,
     /// The first pixel that may change and the one after the last, along each side.
     pub place: [Range<u32>; 2],
@@ -529,9 +529,21 @@ impl Scene {
                 return Vec::new();
             }
             let keys: HashSet<_> = marked.pieces.iter().collect();
+            // Whoever asks does not know the faces between the broken pieces: they go with their part, once
+            // all of its outside is asked for.
+            let mut whole: HashMap<usize, bool> = HashMap::new();
+            if self.apart.is_some() {
+                for piece in self.pieces.iter().filter(|it| !self.is_between(it)) {
+                    *whole.entry(piece.key.part).or_insert(true) &= keys.contains(&piece.key);
+                }
+            }
             let pieces = self.pieces.iter();
             let pieces = pieces.filter(|piece| with_hidden || !piece.is_hidden);
-            pieces.filter(|piece| keys.contains(&piece.key)).collect()
+            let pieces = pieces.filter(|piece| {
+                let is_whole = || whole.get(&piece.key.part) == Some(&true);
+                keys.contains(&piece.key) || (self.is_between(piece) && is_whole())
+            });
+            pieces.collect()
         };
         let (chosen, pointed) = (named(&outline.chosen, false), named(&outline.pointed, true));
         let size = [width as f32, height as f32];

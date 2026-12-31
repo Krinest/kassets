@@ -13,8 +13,8 @@ use kassets_core::{Folder, Limits, Model};
 use super::*;
 use crate::renderer::view_projection;
 use crate::{
-    Answer, Background, COLOR_FORMAT, Camera, Driver, FIELD_OF_VIEW, Gpu, Picture, PieceKey,
-    Prepared, Renderer, Request, View,
+    Answer, Background, COLOR_FORMAT, Camera, Driver, FIELD_OF_VIEW, Gpu, Marked, Outline, Picture,
+    PieceKey, Prepared, Renderer, Request, View,
 };
 
 const PAINT: usize = 0;
@@ -47,7 +47,7 @@ fn pieces() -> InPieces {
         cover: None,
     };
     InPieces {
-        broken: broken(&wall(), 0.5, 1),
+        broken: Arc::new(broken(&wall(), 0.5, 1)),
         inside: INSIDE,
         faces: [(0, PAINT), (INSIDE, CONCRETE)].map(faces).to_vec(),
         is_inside_said: true,
@@ -57,7 +57,7 @@ fn pieces() -> InPieces {
 /// The same without their cracks.
 fn without_cracks() -> InPieces {
     let mut pieces = pieces();
-    for contact in &mut pieces.broken.contacts {
+    for contact in &mut Arc::make_mut(&mut pieces.broken).contacts {
         contact.cracks.clear();
     }
     pieces
@@ -364,7 +364,7 @@ fn a_wall_in_a_mirror_and_a_turned_one_go_apart_the_right_way() {
     let foot = foot(&whole.bounds.unwrap());
     let moved = |middle: Vec3, world: Mat4| Mat4::from_translation((middle - foot) * 0.3) * world;
     let mut truth = Vec::new();
-    for world in walls {
+    for (part, world) in walls.into_iter().enumerate() {
         for piece in &given.broken.pieces {
             let surfaces = piece.shape.surfaces(|_| None, &mut Budget::default());
             let surfaces = surfaces
@@ -375,7 +375,17 @@ fn a_wall_in_a_mirror_and_a_turned_one_go_apart_the_right_way() {
                     ..surface
                 });
             let middle = world.transform_point3(middle(piece));
-            truth.push((surfaces.collect(), moved(middle, world)));
+            let (surfaces, place): (Vec<Surface>, _) = (surfaces.collect(), moved(middle, world));
+            // What a window draws of a piece goes where the card has it.
+            let own = prepared.piece_apart(part, piece.centre, 0.3);
+            let corners = surfaces.iter().flat_map(|surface| &surface.positions);
+            let corners: Vec<Vec3> = corners.map(|at| place.transform_point3(*at)).collect();
+            for end in piece.outline(INSIDE).into_iter().flatten() {
+                let end = own.transform_point3(end);
+                let mut far = corners.iter().map(|corner| corner.distance(end));
+                assert!(far.any(|far| far < 1e-4), "{part} {end}");
+            }
+            truth.push((surfaces, place));
         }
     }
     let (surfaces, world) = lamp();
@@ -385,6 +395,76 @@ fn a_wall_in_a_mirror_and_a_turned_one_go_apart_the_right_way() {
     let truth = renderer.picture(&truth, &request).unwrap();
     assert!(difference("together", &truth, &together).1 > 0.02);
     assert!(is_same(difference("apart", &truth, &apart)));
+}
+
+/// The materials of what is outlined of a scene when these ones of its first part are asked for.
+fn outlined(scene: &Scene, asked: &[usize]) -> Vec<Option<usize>> {
+    let request = at(&in_front(), 0.5, 0.0);
+    scene.break_up(request.breaking);
+    let keys = asked.iter().map(|material| PieceKey {
+        part: 0,
+        material: Some(*material),
+    });
+    let outline = Outline {
+        chosen: Marked {
+            pieces: keys.collect(),
+            shown: 1.0,
+        },
+        ..Outline::default()
+    };
+    let view = view_projection(&request, scene, None);
+    let found = scene.outlined(&outline, &view, (request.width, request.height));
+    let chosen = found.expect("it is in the picture").chosen;
+    assert!(chosen.iter().all(|piece| piece.key.part == 0));
+    chosen.iter().map(|piece| piece.key.material).collect()
+}
+
+#[test]
+fn a_part_is_outlined_with_what_is_inside_of_it() {
+    let renderer = renderer();
+    let model = yard();
+    let whole = prepare(&model);
+    let upload = |given: InPieces| {
+        let prepared = whole.with_pieces(&model, &[(0, Arc::new(given))]);
+        renderer.upload(&prepared.unwrap()).unwrap()
+    };
+    // Its concrete is on no row of a list: only the paint is asked for.
+    let scene = upload(pieces());
+    assert_eq!(outlined(&scene, &[PAINT]), [Some(PAINT), Some(CONCRETE)]);
+
+    // A wall whose right end is of iron.
+    let end = wall().cut([0.9, 0.0, 0.0], [1.0, 0.0, 0.0], 1, &mut Budget::default());
+    let end = end.unwrap().expect("most of it is left");
+    let inside = kassets_core::engine::breaks::INSIDE;
+    let broken = end.broken(0.5, 1, inside, &mut Budget::default());
+    let faces = [(0, PAINT), (1, IRON), (inside, CONCRETE)];
+    let scene = upload(InPieces {
+        broken: Arc::new(broken.unwrap()),
+        inside,
+        faces: faces
+            .map(|(mark, material)| Faces {
+                mark,
+                material: Some(material),
+                pattern: None,
+                cover: None,
+            })
+            .to_vec(),
+        is_inside_said: true,
+    });
+    // One of the two is not the part.
+    assert_eq!(outlined(&scene, &[IRON]), [Some(IRON)]);
+    let mut all = outlined(&scene, &[PAINT, IRON]);
+    all.sort_unstable();
+    assert_eq!(all, [Some(PAINT), Some(CONCRETE), Some(IRON)]);
+}
+
+#[test]
+fn a_model_in_its_pieces_can_be_stopped() {
+    let model = yard();
+    let parts = [(0, Arc::new(pieces()))];
+    let stopped = prepare(&model).with_pieces_while(&model, &parts, &|| false);
+    let refusal = stopped.err().expect("nobody waits for it");
+    assert!(!refusal.over_budget, "{refusal}");
 }
 
 #[test]
