@@ -35,7 +35,7 @@ use self::breaks::{
     Together, Unbroken, broken_as, changed_in, is_gone, is_symmetric, may_be_its_own_mirror,
     too_much,
 };
-use self::cut::{Cut, cut, end_of, flipped, is_occurrence, with_textures};
+use self::cut::{Cut, cut, is_occurrence, with_textures};
 use self::held::Held;
 use self::pieces::{Breaking, Pieces};
 use self::same::{Worn, number_of};
