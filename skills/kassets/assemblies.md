@@ -71,4 +71,7 @@ those that are drawn, and those that the file holds.
 To choose a setting of one of them in its place, `ka render meeting_place.kasset --set meeting_place/bench_3:width=0.9`
 tries it without a change of the script, and `ka inspect` with the same `--set` says the line to write.
 `--set-variant meeting_place/bench_3=worn` does the same with another variant of the bench. The assembly does not follow: what it computed from the width that it gave stays.
+To move one piece without touching the loop that made it, `ka place meeting_place.kasset meeting_place/bench_3 --by 0.4,0,0`:
+it writes the place in a text beside the script, and adds the line that asks for it. It also turns a piece, takes it
+away, puts one more down on another, and gives a piece back to its script: `ka place --help` says how.
 In the window, `Alone` (O) shows one occurrence by itself, with the settings the assembly gave it.

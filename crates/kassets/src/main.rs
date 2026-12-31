@@ -15,6 +15,7 @@ mod named;
 mod new;
 mod output;
 mod picture;
+mod place;
 mod planned;
 mod references;
 mod remove;
@@ -107,6 +108,8 @@ enum Command {
     /// List the reference pictures of a model, each with where the model is looked at from, or change
     /// them
     References(references::Options),
+    /// Move, turn, add or take away one piece of an assembly, in the text of its places given by hand
+    Place(place::Options),
     /// Make a picture of a model, without a window
     Render(Box<render::Options>),
     /// Write the model of a script in a GLB, and say which exports of a project are out of date
@@ -171,6 +174,7 @@ fn main() -> ExitCode {
         Some(Command::Looks(options)) => looks::run(&options, cli.json),
         Some(Command::Variants(options)) => variants::run(&options, cli.json),
         Some(Command::References(options)) => references::run(&options, cli.json),
+        Some(Command::Place(options)) => place::run(&options, cli.json),
         Some(Command::Render(options)) => render::run(&options, cli.json),
         Some(Command::Export(options)) => export::run(&options, cli.json),
         Some(Command::Engine(options)) => wanted::run(&options, cli.json),

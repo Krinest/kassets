@@ -8,6 +8,7 @@ mod by_hand;
 mod check;
 mod error;
 mod files;
+mod fixed;
 mod given;
 mod instead;
 mod library;
@@ -50,6 +51,7 @@ use mlua::InterruptHandle;
 pub use by_hand::PutByHand;
 pub use error::{ScriptError, ScriptErrorKind};
 pub use files::Files;
+pub use fixed::Fixed;
 pub use instead::{Again, Instead, Untried};
 pub use lines::{Calls, Line, Lines, RanScript};
 pub use settings::{Chosen, Given, Setting, SettingKind, Unmet, choose, choose_placed, put_placed};
@@ -226,6 +228,8 @@ pub struct Made {
     /// What a hand placed in it, in the order of its text. What is in a model that it places is of that
     /// one, and is not there.
     pub placed: Vec<PutByHand>,
+    /// The real path of the text of these places. None when the script asks for none.
+    pub by_hand: Option<PathBuf>,
     pub took: Took,
 }
 
@@ -558,6 +562,7 @@ impl Ran<'_> {
             library::part_of_model(self.bench, &making, given, None, variant.transpose()?, None)?;
         let by_hand = making.by_hand.as_ref();
         let placed = by_hand.map(ByHand::put).unwrap_or_default();
+        let by_hand = by_hand.map(|it| it.path().to_owned());
         // Those of an occurrence that is made again are in the time of what follows.
         let shapes = self.bench.shaping.get();
         let assembling = Instant::now();
@@ -644,6 +649,7 @@ impl Ran<'_> {
             signs,
             tried,
             placed,
+            by_hand,
             took,
         })
     }

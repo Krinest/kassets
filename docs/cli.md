@@ -36,6 +36,9 @@ ka references [<model>] [--folder <path>] [--json]
 ka references add <model> <picture> [--name <name>] [--view <name> | --camera <json or file>] [--over [--opacity <0 to 1>] [--move <right>,<down>] [--scale <n>]]
 ka references rename <name or file> <new name>
 ka references delete <name or file>
+ka place <script> <piece> [--at <x,y,z> | --by <x,y,z>] [--turn <degrees>] [--try] [--folder <path>] [--json]
+ka place <script> <piece> --away | --as-script [--try] [--folder <path>] [--json]
+ka place <script> --model <model> --at <x,y,z> | --on <piece> [--turn <degrees>] [--try] [--folder <path>] [--json]
 ka render <model or script> [--set <name>=<value>]... [--set-variant <part>=<name or file>]... [--detail fine|light] [--output <file.png>] [--size WxH] [--view <name> | --camera <json or file> | --reference <name or file> [--with-reference]] [--variant <name or file>] [--trial] [--motion <name> [--at <seconds>]] [--beside <other> | --curtain <other> [--at <0 to 1>]] [--other-variant <name or file>] [--other-set <name>=<value>]... [--other-set-variant <part>=<name or file>]...
 ka export <script> [--to <file.glb|file.fbx>] [--set <name>=<value>]... [--detail fine|light] [--variant <name or file>] [--folder <path>] [--json]
 ka export --all [--check | --trust] [--folder <path>] [--json]
@@ -733,6 +736,45 @@ else of the current folder, or of `--folder`, [from it up](variants.md#the-root-
 One whose model or picture is not there is said, and kept. A file that is not understood is a warning, with its
 line, and does not stop the rest. It is never written over.
 
+## `place`
+
+Moves, turns, adds or takes away one piece of an assembly, by its path, and writes it in the text of its [places given by
+hand](assemblies.md#places-given-by-hand). One command is one gesture, written at once.
+
+```text
+$ ka place yard.kasset yard/crate_7 --at -1.9,0,1.2 --turn 15
+yard.placed.toml: yard/crate_7 moved 400 mm, turned 15 degrees
+$ ka place yard.kasset --model crate.kasset --on yard/crate_2
+yard.placed.toml: yard/crate_k7m2 put down at -0.3, 0.8, 0, on yard/crate_2
+$ ka place yard.kasset yard/crate_9 --away
+yard.placed.toml: yard/crate_9 taken away
+$ ka place yard.kasset yard/crate_7 --as-script
+yard.placed.toml: yard/crate_7 is where yard.kasset puts it
+```
+
+| Option | |
+|---|---|
+| `--at <x,y,z>` | Where its pivot goes, in metres, in what holds it, as `ka inspect` says it. Written to the millimetre |
+| `--by <x,y,z>` | How far it goes from where it is now, in the same way |
+| `--turn <degrees>` | Around the vertical, over the turn that the script gives it, and not over the last one: the same command twice changes nothing. Written to a tenth |
+| `--away` | It is not there any more. One that a hand put down leaves the text |
+| `--as-script` | Its table leaves the text, and it is where the script puts it. Once no piece is left, the text and the line of the script stay, and it is said |
+| `--model <model>` | One more piece: a script or a file of the project, from the current folder. It gets [a key that nothing had](assemblies.md#places-given-by-hand), which is said |
+| `--on <piece>` | With `--model`: it lies on that piece, the middle of one over the middle of the other. What is first under a line that falls there holds it up: a lid, or the seat of a chair. It may be a part that the script draws. What lies there already is not looked at |
+| `--try` | Writes nothing, and says what would be done. The assembly is not run with it |
+
+- **Only the table of the piece changes.** The comments, the order and the way the other numbers are written stay. A new
+  table goes before the first one whose key comes after its own.
+- **A script that asks for no places gets the line**, `placed = "./yard.placed.toml"`, after its `version`, when it writes
+  one table in one `ka.model({ … })`. Otherwise nothing is written, and what to write is said: `not_asked`, code 1. A file
+  of that name that is there already is taken as it is.
+- **The script is run before and after.** When it does not run any more, or the piece is not where it was asked, what was
+  written before is put back: `not_placed`, code 1. So is nothing written over a file that changed meanwhile: `unwritable`,
+  code 3.
+- **What it does not know, it refuses**, code 2: a path that no piece has, with the one that is near, a part that the script
+  draws and a piece that is in another model, in [the words of `ka inspect`](assemblies.md#places-given-by-hand).
+- The model is run with its settings as written. A piece that only another setting brings cannot be moved from here.
+
 ## `render`
 
 Makes a PNG of a model, without a window. `ka render chair.fbx` alone writes `chair.png` in the
@@ -1214,7 +1256,7 @@ are there. Otherwise the document only holds `version` and `error`.
 
 | Field | |
 |---|---|
-| `kind` | `usage`, `unreadable`, `damaged`, `not_read`, `outside` or `too_large`; of a script: `not_luau`, `script_failed`, `too_large` (memory or triangles), `too_long`, `not_run` (it could not be started), and `unreadable` with a `line` for a file it names (code 1); of `trust`: `not_trusted`; of `export --all` with `--plan` or `--engine`: `not_trusted` and `never_made` (code 1); of `engine`: `not_understood` or `unwritable`, about `kassets.toml` or the file of a variant (code 3); of `new`: `unwritable` (code 3); of `export`: `not_written` (the model cannot be a GLB or an FBX, or be in a build, code 1; of `inspect` and `--variant` too, when the changes need too much memory), `not_understood` (a record, or the file of a variant, code 3) and `unwritable` (code 3); of `update`: `local_build`, `gh`, `no_release`, `older`, `not_writable`, `damaged`, `tool` or `settings` (`gh`: GitHub cannot be asked, or refuses, or `curl` is missing); of `remove`: `running` (code 1); of `categories`, `size` and `limits`: `not_understood` or `unwritable`, about `kassets.toml` (code 3); of `size`: `a_script`, which has no factor (code 2); of `views` and `variants`: the same two, about the file of a view or of a variant (code 3); of `looks`: the same two, about the file of a look (code 3); of `references`: the same two, about the file of a reference, and `damaged`, about a picture (code 3); of `render`: `not_understood`, about the file of a view, of a reference or of a variant (code 3), `damaged` too, about the picture of a reference (code 3), `nothing_shown` (code 1), `unwritable` (code 3), `no_graphics` or `graphics` (code 4) |
+| `kind` | `usage`, `unreadable`, `damaged`, `not_read`, `outside` or `too_large`; of a script: `not_luau`, `script_failed`, `too_large` (memory or triangles), `too_long`, `not_run` (it could not be started), and `unreadable` with a `line` for a file it names (code 1); of `trust`: `not_trusted`; of `export --all` with `--plan` or `--engine`: `not_trusted` and `never_made` (code 1); of `engine`: `not_understood` or `unwritable`, about `kassets.toml` or the file of a variant (code 3); of `place`: `not_asked` and `not_placed` (code 1), `not_understood` and `unwritable`, about the script or the text of its places (code 3); of `new`: `unwritable` (code 3); of `export`: `not_written` (the model cannot be a GLB or an FBX, or be in a build, code 1; of `inspect` and `--variant` too, when the changes need too much memory), `not_understood` (a record, or the file of a variant, code 3) and `unwritable` (code 3); of `update`: `local_build`, `gh`, `no_release`, `older`, `not_writable`, `damaged`, `tool` or `settings` (`gh`: GitHub cannot be asked, or refuses, or `curl` is missing); of `remove`: `running` (code 1); of `categories`, `size` and `limits`: `not_understood` or `unwritable`, about `kassets.toml` (code 3); of `size`: `a_script`, which has no factor (code 2); of `views` and `variants`: the same two, about the file of a view or of a variant (code 3); of `looks`: the same two, about the file of a look (code 3); of `references`: the same two, about the file of a reference, and `damaged`, about a picture (code 3); of `render`: `not_understood`, about the file of a view, of a reference or of a variant (code 3), `damaged` too, about the picture of a reference (code 3), `nothing_shown` (code 1), `unwritable` (code 3), `no_graphics` or `graphics` (code 4) |
 | `file` | The file, as it was given to the command, or `null` |
 | `place` | Where in the file, such as `meshes[2].primitives[0]`, or `null` |
 | `line` | The line of the script `file`, from 1. `null` for anything else, and when it is not known |
@@ -1534,6 +1576,19 @@ After `give`, `variant` and `file` are not there, and these are:
 | `trials` | How many trials were written |
 | `has_stayed` | Whether what was tried on the model as opened stays with the one that is gone, as the other has its own |
 | `left` | The files that are not understood, and were left: `file` and `message` |
+
+### `place`
+
+| Field | |
+|---|---|
+| `action` | `written`, `unchanged` (it is so already) or `tried` |
+| `gesture` | `moved`, `put_down`, `taken_away` or `as_script` |
+| `file` | The text of the places |
+| `part` | The `path` of the piece, that of a new one too. With `--try`, a new one gets another when it is written |
+| `at`, `turn`, `given` | Where it is then, as `placed[]` of [`inspect`](#inspect-1) says it. `null` for what has none |
+| `model` | Of one more piece, the path of its model as it is written. `null` for the others |
+| `script_line` | What was added to the script, or `null` |
+| `pieces` | How many pieces the text has then |
 
 ### `render`
 

@@ -1463,7 +1463,7 @@ fn share(share: Share) -> Value {
     share.exact().into()
 }
 
-fn put(table: &mut Table, key: &str, value: Option<Value>) {
+pub(crate) fn put(table: &mut Table, key: &str, value: Option<Value>) {
     match value {
         Some(value) => put_value(table, key, value),
         None => drop(table.remove(key)),

@@ -4,7 +4,7 @@
 
 use std::cell::{Cell, OnceCell, RefCell};
 use std::collections::{BTreeMap, HashMap};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::Arc;
 
@@ -20,6 +20,7 @@ use mlua::Lua;
 
 use crate::check::Bench;
 use crate::error::{Said, ScriptErrorKind};
+use crate::fixed::Fixed;
 use crate::library::{DEEPEST, Desk, ONE, filed, identified_at, one_identity_each, part_of_model};
 use crate::library::{weighed, why_not};
 use crate::lines::Calls;
@@ -40,6 +41,8 @@ const SAME_PLACE: f64 = 0.001 - 1e-9;
 
 /// The places of one model, as its script asks for them.
 pub struct ByHand {
+    /// The real path of their text.
+    path: PathBuf,
     /// Their text and the script that asks for it, as the errors say them.
     file: String,
     script: String,
@@ -241,6 +244,7 @@ impl ByHand {
         let mut by_hand = Self {
             told: desk.shelf.told(&file),
             file,
+            path,
             script: script.unwrap_or_else(|| "its script".to_owned()),
             calls,
             through: through(&read.pieces),
@@ -272,6 +276,11 @@ impl ByHand {
             }
         }
         Ok(by_hand)
+    }
+
+    /// The real path of their text.
+    pub fn path(&self) -> &Path {
+        &self.path
     }
 
     /// What was put on the part that was made last, which is not kept.
@@ -378,11 +387,11 @@ impl ByHand {
             }
             if way.is_empty() || given_by(there).is_none() {
                 let name = last(&piece.key);
-                let what = match way.is_empty() {
-                    true => format!("{name} is the model itself: what places it says where it is"),
-                    false => format!("{name} is drawn by {}, not placed", self.script),
+                let fixed = match way.is_empty() {
+                    true => Fixed::Itself,
+                    false => Fixed::Drawn(&self.script),
                 };
-                self.say(FindingKind::NotPlaced, piece.line, what, bench)?;
+                self.say(FindingKind::NotPlaced, piece.line, fixed.said(name), bench)?;
                 continue;
             }
             let given = there.place.at();
@@ -505,17 +514,17 @@ impl ByHand {
     fn is_inside(&self, piece: &str, holder: &str, home: &Home) -> String {
         if let Some(file) = &home.file {
             let file = self.shelf.name_of(&file.path);
-            return format!("{piece} is in {file}: a file says itself where its parts are");
+            return Fixed::InFile(&file).said(piece);
         }
         match home.given_back.get() {
             Some(script) => {
                 let script = self.shelf.script_named(script);
-                format!("{piece} is in {script}: open it to move it there")
+                Fixed::InScript(&script).said(piece)
             }
-            None => format!(
-                "{piece} is in {holder}, a model that stays in {}: its own ka.model takes its places",
-                self.script
-            ),
+            None => {
+                let script = &self.script;
+                Fixed::Stays { holder, script }.said(piece)
+            }
         }
     }
 
