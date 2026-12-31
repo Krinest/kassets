@@ -1584,6 +1584,59 @@ namespace Kassets.Tests
         }
 
         [Test]
+        public void a_first_check_says_what_it_would_make()
+        {
+            var found = Export.Check(folders);
+
+            Assert.That(found.Code, Is.EqualTo(0), "nothing stops it");
+            Assert.That(found.First, Is.EqualTo("a first export makes 4 outputs, each a base and its variant, with 7 materials and 2 pictures"));
+            Export.Run(folders);
+            Assert.That(Export.Check(folders).First, Is.Null, "not a first any more");
+        }
+
+        [Test]
+        public void a_picture_that_left_says_what_refers_to_it()
+        {
+            Export.Run(folders);
+            var stone = Root + "/Kassets/Pictures/stone.png";
+            Hold(AssetDatabase.LoadAssetAtPath<Texture>(stone));
+            Edit("index.json", t => t.Replace("\"color\": \"stone\"", "\"color\": \"slate\"").Replace("\"id\": \"stone\", \"file\"", "\"id\": \"slate\", \"file\""));
+
+            var found = Export.Check(folders);
+
+            Assert.That(found.Said.Count, Is.EqualTo(1), string.Join("\n", found.Said));
+            Assert.That(found.Said[0], Does.StartWith(stone + ": it is not in this build, and stays: " + Root + "/holder.asset refers to it.").And.Not.Contain("stone.mat"));
+            AssetDatabase.DeleteAsset(Root + "/holder.asset");
+            found = Export.Check(folders);
+            Assert.That(found.Said, Is.EqualTo(new[] { stone + ": it is not in this build, and nothing refers to it. Take it away by hand, with its .meta" }));
+        }
+
+        [Test]
+        public void an_object_of_a_scene_that_refers_to_a_piece_is_named()
+        {
+            Export.Run(folders);
+            var path = Root + "/scene.unity";
+            var lamp = (GameObject)PrefabUtility.InstantiatePrefab(Load(Variant("lamp")));
+            try
+            {
+                lamp.name = "Lamp by the door";
+                lamp.transform.Find("light").gameObject.AddComponent<Light>();
+                Assert.That(EditorSceneManager.SaveScene(lamp.scene, path, true), "the scene");
+            }
+            finally
+            {
+                Object.DestroyImmediate(lamp);
+            }
+            RemoveNode("light");
+            var files = Files();
+
+            var e = Assert.Throws<Build.Error>(() => Export.Run(folders));
+
+            Assert.That(e.Message, Does.Contain(path + ", in the object Lamp by the door: something is added there on light, which the build takes away from " + Base("lamp")));
+            NothingWritten(files);
+        }
+
+        [Test]
         public void a_material_that_leaves_the_build_is_said()
         {
             Export.Run(folders);

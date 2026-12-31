@@ -181,19 +181,29 @@ impl Place {
     /// that a link leads to, or that has a link where the build writes. It only reads: a plan is refused
     /// where its build is.
     pub(super) fn check(&self, build: &Build) -> Result<(), EngineError> {
-        self.may_be_there()?;
-        if fs::symlink_metadata(&self.whole).is_err() {
+        if !self.may_take()? {
             return Ok(());
-        }
-        // In that order: a plan has no lock, and the first file of a build that begins meanwhile says so.
-        if self.index().is_none() && !self.is_empty()? && !is_build(&self.whole) {
-            return Err(EngineError::Foreign(self.said.clone()));
         }
         let files = build.files.keys().map(String::as_str);
         let mut own = [OUTPUTS, MODELS, PICTURES, PIECES, INDEX]
             .into_iter()
             .chain(files);
         own.try_for_each(|name| self.is_own(name))
+    }
+
+    /// Refuses a folder that no build may take: one that cannot be made, that a link leads to, or that is
+    /// not a build and holds something. Whether it is there. It only reads, and needs no build: it is
+    /// asked before the scripts run too.
+    pub fn may_take(&self) -> Result<bool, EngineError> {
+        self.may_be_there()?;
+        if fs::symlink_metadata(&self.whole).is_err() {
+            return Ok(false);
+        }
+        // In that order: a plan has no lock, and the first file of a build that begins meanwhile says so.
+        if self.index().is_none() && !self.is_empty()? && !is_build(&self.whole) {
+            return Err(EngineError::Foreign(self.said.clone()));
+        }
+        Ok(true)
     }
 
     /// Whether the index that is there is the one of this build, to the byte.

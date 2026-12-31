@@ -11,7 +11,11 @@ An object is made of [others](docs/assemblies.md): a script places the model of 
 of the project. Ten lamps are one lamp in the file, and what an object is made of is said and seen.
 
 A model can go out with [one picture](docs/one-picture.md) and one
-material, that all its settings share, and a sign or a number is laid on it pixel for pixel.
+material, that all its settings share, and a sign or a number is laid on it pixel for pixel. A script says
+[what moves](docs/movements.md), and a door that opens is a clip of the file.
+
+[A game engine](docs/engine.md) reads a whole project at once, and nothing that is made there is lost when a model
+changes. The package for [Unity](docs/unity.md) is a trial.
 
 A folder of models that are already files opens as it is too. Turn around one, change the texture or
 the tint of one of its parts, keep the result as a variant. No engine, no network but to update,
