@@ -960,7 +960,7 @@ pub const FUNCTIONS: &[Function] = &[
         takes: &[needed(
             "name",
             Kind::Name,
-            "What a game finds its own numbers by. Two matters of one name are one, and say the same",
+            "What a game finds its own numbers by. Two matters of one name are one for it, however each breaks",
         )],
         options: &[
             ID,
@@ -999,8 +999,8 @@ pub const FUNCTIONS: &[Function] = &[
                 "the matter \"oak\" has \"seed\" and no \"pieces\": it is broken only once their size is said",
             ),
             mistake(
-                "{ ka.matter(\"oak\"), ka.matter(\"oak\", { pieces = 0.2 }) }",
-                "there is another matter \"oak\" at main.luau:1: \"pieces\" is not the same. One of them needs another name",
+                "{ ka.matter(\"oak\"), ka.matter(\"oak\", { id = \"wood\" }) }",
+                "there is another matter \"oak\" at main.luau:1: \"id\" is not the same. One of them needs another name",
             ),
             mistake(
                 "{ ka.matter(\"oak\"), ka.matter(\"oak_dark\", { id = \"oak\" }) }",

@@ -2,9 +2,11 @@
 //! `docs/pieces.md` says how it is written, for whoever reads it.
 
 use std::collections::HashMap;
+use std::io::{Read, Seek, SeekFrom};
 
 use glam::Vec2;
 
+use super::MOST_TEXT;
 use super::breaks::{Break, Drawn};
 use super::worn::Laid;
 use crate::matters::{Matter, cover};
@@ -296,11 +298,85 @@ impl Pieces {
     }
 }
 
+/// The bytes of the head, and those of a row of the parts.
+const HEAD: u64 = 116;
+const PART: usize = 56;
+/// The place of the texts among the tables.
+const TEXTS: usize = 12;
+
+/// The parts of a file of pieces, by their identities, each with what it was made from. Nothing else of the file
+/// is read. None for one that is not understood: it may be any.
+pub(super) fn made_from(file: &mut (impl Read + Seek)) -> Option<HashMap<String, [u8; 32]>> {
+    let length = file.seek(SeekFrom::End(0)).ok()?;
+    // Many rows may name one long text.
+    let mut left = MOST_TEXT as u64;
+    let mut read = |start: u64, size: u64| {
+        left = left.checked_sub(size)?;
+        if start.checked_add(size)? > length {
+            return None;
+        }
+        let mut bytes = vec![0; size as usize];
+        file.seek(SeekFrom::Start(start)).ok()?;
+        file.read_exact(&mut bytes).ok()?;
+        Some(bytes)
+    };
+    let number = |bytes: &[u8], at: usize| {
+        let word: Word = bytes.get(at..at + 4)?.try_into().ok()?;
+        Some(u64::from(u32::from_le_bytes(word)))
+    };
+    let head = read(0, HEAD)?;
+    if head[..4] != MARK || number(&head, 4)? != u64::from(VERSION) {
+        return None;
+    }
+    let table = |at: usize| Some((number(&head, 12 + 8 * at)?, number(&head, 16 + 8 * at)?));
+    let ((first, rows), (texts, _)) = (table(0)?, table(TEXTS)?);
+    let rows = read(first, rows * PART as u64)?;
+    let parts = rows.chunks_exact(PART).map(|row| {
+        let id = read(texts + number(row, 0)?, number(row, 4)?)?;
+        let from: [u8; 32] = row[24..].try_into().ok()?;
+        Some((String::from_utf8(id).ok()?, from))
+    });
+    parts.collect()
+}
+
 /// The coordinates of a surface that an engine reads: those of the pictures of its material, or the first ones
 /// that it has. The FBX has the same.
 fn laid(surface: &Surface, (_, laid): &Worn) -> Vec<Vec2> {
     match laid {
         Some(laid) => laid.on(surface),
         None => surface.uv_sets.first().cloned().unwrap_or_default(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::io::Cursor;
+
+    use super::*;
+
+    #[test]
+    fn a_file_that_is_not_understood_has_no_parts() {
+        let mut pieces = Pieces::default();
+        for (id, from) in [("", 1), ("wall", 2)] {
+            let [start, length] = pieces.text(id);
+            let mut row = [[0; 4]; 14];
+            row[0] = whole(start);
+            row[1] = whole(length);
+            row[6..].as_flattened_mut().fill(from);
+            pieces.parts.add(row);
+        }
+        let bytes = pieces.bytes();
+        let read = |bytes: &[u8]| made_from(&mut Cursor::new(bytes));
+        let wanted = [("", 1), ("wall", 2)].map(|(id, from)| (id.to_owned(), [from; 32]));
+        assert_eq!(read(&bytes), Some(HashMap::from(wanted)));
+
+        // Cut, of another version, or with a table that goes out of it.
+        assert_eq!(read(&bytes[..bytes.len() - 4]), None);
+        assert_eq!(read(b""), None);
+        for (at, word) in [(4, 2), (12, u32::MAX), (16, u32::MAX), (116, u32::MAX)] {
+            let mut other = bytes.clone();
+            other[at..at + 4].copy_from_slice(&whole(word));
+            assert_eq!(read(&other), None, "{at}");
+        }
     }
 }

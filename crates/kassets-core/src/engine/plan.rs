@@ -9,6 +9,7 @@ use serde::Serialize;
 use serde_json::Value;
 
 use super::disk::{Before, IGNORED, LooksOf, looks_of};
+use super::parts::PartsOf;
 use super::{Build, EngineError, Output, Place, pieces_file};
 use crate::changes::text::TextError;
 use crate::folder::FolderError;
@@ -154,6 +155,8 @@ pub struct Plan {
     pub damaged: Vec<String>,
     /// The files of pieces that the last build has, of outputs that stay and have none any more.
     pub pieces_gone: Vec<String>,
+    /// The parts that went, that came and that have other pieces, of the outputs that [changed](State::Changed).
+    pub parts: Vec<PartsOf>,
     /// What the build does not say as the models do, one sentence each.
     pub lost: Vec<String>,
     /// Whether the index of the last build is the one that this build would write, to the byte.
@@ -562,6 +565,9 @@ impl Plan {
             plan.damaged.sort();
         }
         plan.shared = shared(place, &before, outputs);
+        plan.parts = place.parts_since(&before, build);
+        let made: HashSet<&str> = plan.outputs.iter().map(|it| it.id.as_str()).collect();
+        plan.parts.retain(|it| made.contains(it.output.as_str()));
         Ok(plan)
     }
 }

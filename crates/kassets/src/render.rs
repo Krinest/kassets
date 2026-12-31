@@ -753,7 +753,7 @@ fn break_up(
         Unshattered::TooMuch { part, why } => {
             let part = model.part_path(part);
             let what = format!(
-                "its parts are broken into too many pieces, all together. At the part {part:?}, {why}. A larger size makes fewer pieces"
+                "its parts are broken into too many pieces, all together: {why}, and {part:?} goes past them. A larger size makes fewer pieces"
             );
             refused("too_large", what)
         }
@@ -780,7 +780,7 @@ fn break_up(
         .findings
         .extend(whole.into_iter().map(|(part, why)| {
             let path = model.part_path(part);
-            let what = format!("it cannot be broken into pieces, and is drawn whole: {why}");
+            let what = format!("it cannot be broken into pieces, and is drawn as it is: {why}");
             Finding::new(FindingKind::CannotBreak, path.clone(), what).about(Some(path), None)
         }));
     let has_more = |part: &usize| {

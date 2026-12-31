@@ -223,8 +223,10 @@ pub struct MadeOf {
     pub points: Vec<bool>,
     /// For each part of the model, the word that its script says a point or a volume is for.
     pub roles: Vec<Option<Arc<str>>>,
-    /// Those that the parts are made of, each once.
+    /// Those that the parts are made of, each once for each way that it is broken: two may have one identity.
     pub matters: Vec<Matter>,
+    /// For each of them, the real path of the script and the line that said it first.
+    pub matter_lines: Vec<Option<(Arc<Path>, u32)>>,
     /// For each part of the model, the place of its own among them: what its script says, or else what the
     /// nearest part around it in the same model says.
     pub matter_of: Vec<Option<usize>>,
@@ -453,6 +455,7 @@ impl MadeOf {
             points: left_of(self.points, became),
             roles: left_of(self.roles, became),
             matters: self.matters,
+            matter_lines: self.matter_lines,
             matter_of: left_of(self.matter_of, became),
             not_broken: left_of(self.not_broken, became),
             breakable: left_of(self.breakable, became),
@@ -471,8 +474,13 @@ impl MadeOf {
 
     /// Whether a part is to be broken into pieces, which the module `destruction` does.
     pub fn asks_for_destruction(&self) -> bool {
-        let mut had = self.matter_of.iter().flatten();
-        had.any(|at| self.matters.get(*at).is_some_and(|it| it.pieces.is_some()))
+        self.first_to_break().is_some()
+    }
+
+    /// The matter of the first part that is to be, by its place among the matters.
+    pub(crate) fn first_to_break(&self) -> Option<usize> {
+        let mut had = self.matter_of.iter().flatten().copied();
+        had.find(|at| self.matters.get(*at).is_some_and(|it| it.pieces.is_some()))
     }
 
     /// Whether a part that `:make` gave is in another mirror than its model alone.

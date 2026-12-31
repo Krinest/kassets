@@ -252,7 +252,10 @@ with `×10`, and the others say `the same`. The mean size is the side of a cube 
 its pieces has a smaller one than its script asks for. A part that cannot be broken is no error of the command.
 
 All the parts have [one limit](pieces.md#what-is-not-broken) together. Past it, the line of the pieces says how many were
-counted, and from which part on they are not. Those that were not say `not counted`. The code is 0 all the same.
+counted, how many of the parts fit, and from which part on they are not. Those that were not say `not counted`. The code
+is 0 all the same: the limit of a build is for one output, so a model that is not counted to its end may be built.
+[`ka export --all --plan`](engine.md#the-plan) breaks what an engine gets, output by output, and its code is 1 when one
+is refused.
 
 Two parts of one name in one place are [a warning](#validate), as for `validate`.
 
@@ -480,7 +483,10 @@ error: chair.kasset
   part that is drawn, or the first model that is placed, and how many they are. The code is 1.
 - A part that [its matter](scripts.md#what-a-part-is-made-of) breaks into pieces, and that cannot be, is a warning,
   `cannot_break`, in a project that turns [`destruction`](kassets-toml.md#modules) on. It says why and what to do: the
-  part holds more than one shape, its shape is open, or a file gives it. Nothing is broken for it: a size that gives too
+  part holds more than one shape, its shape is open, a file gives it, it holds only models that are placed, which keep
+  their own matter, or its pieces are too large and leave it in one. Those that one size leaves so have one line, with
+  how many they are. **Nothing is broken for it**, so a script that is right here may be refused by a build, when all its
+  parts together have [too many pieces](pieces.md#what-is-not-broken): `ka export --all --plan` tells. A size that gives too
   many pieces is said by [`inspect --pieces`](#inspect). In a project that has no line for it, a script
   that asks for pieces has one warning, `module_not_said`, with the line to write. With `false`, nothing is said.
 - Each [movement](movements.md) of the script as written is noted. One that cannot be, as one that changes the
@@ -1324,7 +1330,7 @@ not UTF-8 in a file name is replaced by `U+FFFD`.
 | `parts[].volume_triangles` | Those of a volume that is not a box, which no other count holds. `null` for a box, and without a volume |
 | `parts[].volume_corners` | The places where the triangles of such a volume meet, each once, as an engine counts the corners of [a convex form](assemblies.md#the-convex-form). `null` for a box, and without a volume |
 | `sources` | What a script is made of, itself first: see below. `null` for a file |
-| `matters` | [What its parts are made of](scripts.md#what-a-part-is-made-of), each once: `name`, `id` (the one that its script says, or else its name), `pieces` (their size in metres, or `null` for a name only), `inside` (the material of the faces inside, by its `id` or else its name, or `null` for that of the shape) and `seed` (`null` without `pieces`). Empty for a file, and when no part has one |
+| `matters` | [What its parts are made of](scripts.md#what-a-part-is-made-of), each once: `name`, `id` (the one that its script says, or else its name) and `breaks`, each way that the model breaks it once, empty for a name only: `pieces` (their size in metres), `inside` (the material of the faces inside, by its `id` or else its name, or `null` for that of the shape) and `seed`. Empty for a file, and when no part has one |
 | `materials` | `key` (identifies the material), `id` ([what an engine holds it by](assemblies.md#the-identity): the one that its script says, or else its `key`; for one of a file that is placed, the path of that file and its key there), `name`, `base_color` and `emissive` (linear RGB), `metallic`, `roughness`, `opacity`, `transparency` (`opaque`, `cutout`, `blend`), `alpha_cutoff`, `transmission`, `double_sided`, `textures` |
 | `materials[].textures` | `base_color`, `metallic`, `roughness`, `normal`, `occlusion`, `opacity`, `emissive`: the `index` of a texture, or `null` |
 | `textures` | `index`, `name`, `source` (`embedded`, `file`, `missing`), `path` (of a `file`), `named` (what the model writes for a `missing` one, or the file that Git LFS did not download), `found` (of a `file`: `path`, where the model says; `name`, by the name of the file it writes; `role`, by the name of a material or of the model) |
@@ -1612,13 +1618,14 @@ With `--engine`:
 | `project` | The same |
 | `outputs` | All that the build has, each after those it places: `id`, `name`, `file`, `model` and `pieces` (from `folder`; `model` is `null` for one that draws nothing itself, and `pieces` for one that has [nothing broken](pieces.md)), `asked` (`always` or `needed`) and `needed_by` |
 | `written`, `removed` | The files that were written now, in that order, and those of the build of before that were taken away, from `folder`. Both are empty when all was the same already |
+| `parts` | What became of the parts of each output since the last build, for those where something did: `output`, its identity, then `gone`, `came` and `other_pieces` (those that are there still, and whose [pieces](pieces.md) are others), each a list of the `id` of parts in it, the empty text for its root |
 | `lost` | What the build does not say as the models do: sentences |
 
 With `--all --plan`, what the text says, and more. Nothing in it is cut:
 
 | Field | |
 |---|---|
-| `folder`, `project`, `lost` | The same |
+| `folder`, `project`, `parts`, `lost` | The same |
 | `is_same` | Whether the last build is already what is asked for, its index included. `false` when something stops the build, and when no model is asked for |
 | `is_to_write` | Whether `--engine` would write something: `false` too when something stops it, and when no model is asked for |
 | `counts` | How many outputs are `new`, `changed`, `same` and `gone` |

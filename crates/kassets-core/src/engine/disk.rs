@@ -10,7 +10,7 @@ use std::path::{Component, Path, PathBuf};
 use serde::Deserialize;
 use serde_json::{Map, Value};
 
-use super::{Build, EngineError, MOST_TEXT, text};
+use super::{Build, EngineError, MOST_TEXT, pieces, pieces_file, text};
 use crate::folder::{Folder, is_hidden, read_at_most};
 use crate::{exports, kept, project, rewrite};
 
@@ -151,6 +151,18 @@ impl Place {
         self.is_own(OUTPUTS).ok()?;
         let bytes = own_bytes(&self.whole.join(own_name(file)?), MOST_TEXT as u64)?;
         serde_json::from_slice(&bytes).ok()
+    }
+
+    /// The parts of the pieces of an output in the last build, each with what it was made from. None without a
+    /// file of them that is understood.
+    pub(super) fn made_from(&self, id: &str) -> Option<HashMap<String, [u8; 32]>> {
+        self.is_own(PIECES).ok()?;
+        let path = self.whole.join(pieces_file(id));
+        // Before it is opened: a pipe would wait for ever.
+        if !fs::symlink_metadata(&path).ok()?.is_file() {
+            return None;
+        }
+        pieces::made_from(&mut File::open(path).ok()?)
     }
 
     /// Puts a build there, in the place of the one of before. What is the same already is not written,

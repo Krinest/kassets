@@ -2,6 +2,7 @@
 
 use std::path::Path;
 
+use kassets_core::engine::parts::PartsOf;
 use kassets_core::engine::plan::{Needer, Plan, Shared, State, Wanted, Why};
 use kassets_core::project;
 use serde::Serialize;
@@ -15,6 +16,8 @@ use crate::wanted::{self, in_words, listed};
 
 /// How many of what places an output its row says. The JSON says them all.
 const MOST_NAMED: usize = 3;
+/// The same of the parts of an output that went, that came or that have other pieces.
+const MOST_PARTS: usize = 8;
 
 #[derive(Serialize)]
 struct Report<'a> {
@@ -40,6 +43,8 @@ struct Report<'a> {
     damaged: &'a [String],
     /// Its files of pieces that go, though their outputs stay.
     pieces_gone: &'a [String],
+    /// Of each output that changed, the parts that went, that came and that have other pieces.
+    parts: &'a [PartsOf],
     /// The models and the variants that are not made.
     left: Vec<Left<'a>>,
     lost: &'a [String],
@@ -182,6 +187,7 @@ impl<'a> Report<'a> {
             worn: &plan.worn,
             damaged: &plan.damaged,
             pieces_gone: &plan.pieces_gone,
+            parts: &plan.parts,
             left: left.collect(),
             lost: &plan.lost,
             settle: match plan.is_unasked() {
@@ -248,6 +254,7 @@ fn text(root: &Path, plan: &Plan) -> String {
     for shared in &plan.shared {
         said.push(of_shared(shared));
     }
+    said.extend(plan.parts.iter().map(of_parts));
     if !plan.worn.is_empty() {
         said.push(format!(
             "changed in the materials and the pictures: {}",
@@ -310,6 +317,33 @@ fn text(root: &Path, plan: &Plan) -> String {
         false => counts.join(", "),
     };
     text.push_str(&format!("{}: {counts}\n", shown(&plan.folder)));
+    text
+}
+
+/// What became of the parts of an output, in a sentence. The JSON names them all.
+pub fn of_parts(parts: &PartsOf) -> String {
+    let said = |ids: &[String], one: &str, several: &str| {
+        let ids = ids.iter().map(|id| match id.as_str() {
+            "" => "its root",
+            id => id,
+        });
+        let ids: Vec<&str> = ids.collect();
+        let does = if ids.len() == 1 { one } else { several };
+        (!ids.is_empty()).then(|| format!("{} {does}", listed(&ids, MOST_PARTS)))
+    };
+    let all = [
+        said(&parts.gone, "is gone", "are gone"),
+        said(&parts.came, "is new", "are new"),
+        said(&parts.other_pieces, "has other pieces", "have other pieces"),
+    ];
+    let all: Vec<String> = all.into_iter().flatten().collect();
+    let mut text = format!("in {}, {}", parts.output, all.join("; "));
+    if parts.is_lost() {
+        text.push_str(
+            ". What was noted of a part that is gone, or of pieces that are others, is lost. A part that is \
+             renamed stays the same with `id`",
+        );
+    }
     text
 }
 

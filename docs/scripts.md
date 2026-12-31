@@ -635,14 +635,19 @@ return ka.part("wall", { body, sign }, { matter = concrete })
   of [`ka.random`](#a-number-of-chance), gives other pieces: without it, it is 0, so they are always the same. Without
   `pieces`, a matter is a name only, and `inside` or `seed` is then an error: it would do nothing.
 - **What a part holds has its matter**, unless it says its own. A point and a volume have none.
-- **Nothing says that a part has none.** To keep one whole in a part that is broken, give it a matter without `pieces`, as
-  `ka.matter("solid concrete")`: it has a name and an identity of its own, so it is another matter for the game too.
+- **Nothing says that a part has none.** To keep one whole in a part that is broken, give it the matter without `pieces`,
+  `ka.matter("concrete")`: it is still concrete for the game.
 - **It stops at a model that is placed**, a file too: that model is one output for an engine, the same wherever it is
   placed, so what places it cannot change what it is made of. Say it in the script of that model. `matter` given to
-  `:make` is an error that says so.
-- It is written once, in a `.luau` that several scripts ask for with `require`, as the materials are. Two matters of one
-  name say the same, or it is an error with the line of the first. `id` is the name it had, once it is renamed, as for a
-  material.
+  `:make` is an error that says so, and a matter with `pieces` on a part that holds nothing but such models is a warning.
+- **Pieces that are too large leave a part in one**, as those of 3 m do of a wall of 2 m: it is a warning, as nothing of it
+  can come off. Half of its longest side gives two at least.
+- It is written once, in a `.luau` that several scripts ask for with `require`, as the materials are. `id` is the name it
+  had, once it is renamed, as for a material. One name has one `id`, and one `id` has one name, or it is an error with the
+  line of the first.
+- **How it breaks is of each call.** `pieces`, `inside` and `seed` may differ from one `ka.matter("concrete", …)` to
+  another: it is one matter for the game. So a wall whose `seed` or `pieces` is a setting is placed twice in a street, and
+  each breaks in its own way.
 - **It changes nothing else**: neither a shape, a picture, [a key](assemblies.md#the-key), nor an export of one model. A
   [movement](movements.md) does not change it.
 - `ka inspect` says the matter of each part.
@@ -651,6 +656,31 @@ return ka.part("wall", { body, sign }, { matter = concrete })
 understood either way. Where it is on, [the build for an engine](engine.md#what-is-broken) has them, and `ka validate` says which parts cannot be broken, but for too many pieces: `ka inspect --pieces` says that. A part that is broken is one closed
 shape that a script makes. Two boxes in one part are two shapes: give each its own part. A [sign](#a-sign) is no shape
 more, as it is cut in the faces of the one it lies on.
+
+A wall with a window is one shape: an outline with a hole, drawn on the ground, made thick, then stood up.
+
+```lua
+-- window.kasset
+local concrete = ka.matter("concrete", { pieces = 0.25 })
+
+return ka.model({
+	version = 1,
+
+	make = function()
+		-- 4 m wide and 3 m high. The third number of a corner is its height once the wall stands.
+		local wall = { { 0, 0, 0 }, { 4, 0, 0 }, { 4, 0, 3 }, { 0, 0, 3 } }
+		local window = { { 1.5, 0, 1 }, { 2.5, 0, 1 }, { 2.5, 0, 2.2 }, { 1.5, 0, 2.2 } }
+		-- 0.2 m thick. Turned so, its foot is on the ground, its front at 0 and its back behind.
+		local standing = ka.extruded(wall, 0.2, { holes = { window } }):turn("x", -90)
+		return ka.part("wall", { standing }, { matter = concrete })
+	end,
+})
+```
+
+- **What is of several parts is held together by the game.** A crate of six boards is six parts, each with its pieces,
+  and [no contact goes from one to another](pieces.md#contacts).
+- **It breaks as concrete does, whatever its name**: a wall of bricks does not break along its joints. For that, each
+  brick is a part.
 
 ### A number of chance
 

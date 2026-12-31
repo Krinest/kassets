@@ -17,7 +17,7 @@ use std::sync::Arc;
 
 use bytemuck::{Pod, Zeroable, cast_slice};
 use kassets_core::changes::Tint;
-use kassets_core::engine::breaks::{Break, Breaks, INSIDE, Together, Unbroken};
+use kassets_core::engine::breaks::{Break, Breaks, INSIDE, Together, Unbroken, too_much};
 use kassets_core::glam::Vec3;
 use kassets_core::matters::{Breakable, Faces, cover};
 use kassets_core::model::{Bounds, Surface};
@@ -131,6 +131,11 @@ impl Shattered {
                         }
                         Err(Unbroken::Alone(why)) => Err(why.to_string()),
                         Err(Unbroken::Together(why)) => {
+                            let to_break = all.parts.iter().flatten().filter(|it| it.is_ok());
+                            let why = Refusal {
+                                what: too_much(shattered.parts.len(), to_break.count()),
+                                ..why
+                            };
                             return Err(Unshattered::TooMuch { part, why });
                         }
                         Err(Unbroken::Stopped) => return Err(Unshattered::Stopped),

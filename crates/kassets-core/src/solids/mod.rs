@@ -22,6 +22,7 @@ mod sign;
 mod skin;
 
 use std::borrow::Cow;
+use std::collections::HashMap;
 use std::fmt;
 use std::sync::Arc;
 
@@ -30,6 +31,7 @@ use laid::Laid;
 use mesh::{Cut, ON};
 
 use crate::model::Surface;
+use crate::shape::Groups;
 pub(crate) use broken::seed_of;
 pub use broken::{Broken, Contact, Piece};
 pub use forms::{Bar, Open, Outline, cuboid, extruded, flipped_skin, ring, skin, swept, turned};
@@ -555,6 +557,42 @@ impl Solid {
 
     pub fn triangle_count(&self) -> usize {
         self.geometry.triangles.len()
+    }
+
+    /// Whether [`Self::broken`] would leave it in one piece, whatever the number of chance: its box is one square
+    /// of the grid, and all its faces hold together. It breaks nothing. One that stays whole for another reason,
+    /// as a hollow ball, is only known once it is broken.
+    pub fn stays_whole(&self, size: f64) -> bool {
+        let Geometry {
+            vertices,
+            triangles,
+            ..
+        } = &*self.geometry;
+        let places = || vertices.iter().map(|vertex| vertex.place);
+        let ends = places().reduce(DVec3::max).zip(places().reduce(DVec3::min));
+        // As the grid counts them.
+        let is_one = |(high, low): (DVec3, DVec3)| {
+            let squares = ((high - low) / size).round();
+            squares.max_element() <= 1.0
+        };
+        if !ends.is_some_and(is_one) {
+            return false;
+        }
+        // A place has a vertex for each of the faces that meet there.
+        let mut known: HashMap<[u64; 3], u32> = HashMap::new();
+        let mut groups = Groups::new(vertices.len());
+        for (at, place) in (0_u32..).zip(places()) {
+            // -0 is 0.
+            let place = place.to_array().map(|number| (number + 0.0).to_bits());
+            groups.join(*known.entry(place).or_insert(at), at, false);
+        }
+        for &[a, b, c] in triangles {
+            groups.join(a, b, false);
+            groups.join(b, c, false);
+        }
+        let mut firsts = triangles.iter().map(|corners| groups.root(corners[0]).0);
+        let first = firsts.next();
+        firsts.all(|it| Some(it) == first)
     }
 
     /// What a model holds of it, without a material. Its picture is in metres: a material whose

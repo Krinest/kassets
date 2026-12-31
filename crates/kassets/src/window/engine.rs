@@ -750,6 +750,7 @@ pub fn written(mut plan: Plan) -> Plan {
     plan.worn.clear();
     plan.damaged.clear();
     plan.pieces_gone.clear();
+    plan.parts.clear();
     plan.is_index_same = true;
     plan
 }

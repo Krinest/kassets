@@ -8,7 +8,8 @@ It is there in a project that [turns `destruction` on](kassets-toml.md#modules),
 Everything else in the build is what it was: the intact model is the same, to the byte, and has no object for a piece.
 
 - **One file for each output, whatever holds it.** Ten walls that are ten occurrences of one model have one file, and
-  break alike. It is read with the description that names it, in one go.
+  break alike. A setting that is the `seed` of the matter gives a file for each of its values, and walls that break
+  otherwise. It is read with the description that names it, in one go.
 - **Two parts of one output break in two ways**, even when their shapes are the same: [the number of
   chance](scripts.md#a-number-of-chance) of a part is `sha256("{seed}\n{id}")`, its first 53 bits, with the `seed` of its
   matter and its identity in the output. So they share nothing. A wall that is to be there once is a model that is placed.
@@ -84,10 +85,12 @@ same, on any machine.
 
 ### Pieces
 
-The volume is in cubic metres. The centre is that of the volume, where a body turns around. The envelope is convex, closed,
-of 255 points at most, and holds the piece to a few micrometres. Each of its points is there once: two triangles that touch
-name the same ones. That is up to 506 triangles, on a piece that is round: an
-engine that takes fewer, as Unity with 255, is to be given a simpler form of that one. How many it has is in its row.
+The volume is in cubic metres. The centre is that of the volume, where a body turns around. The envelope is convex,
+closed, of 255 points at most, and holds the piece to a few micrometres. Its triangles turn as those of the piece,
+anticlockwise from outside. **Some are very thin: go by the points, and not by the planes.** A plane that is found again
+from three points of 32 bits may pass some millimetres away from the others. Each of its points is there once: two
+triangles that touch name the same ones. That is up to 506 triangles, on a piece that is round: an engine that takes
+fewer, as Unity with 255, is to be given a simpler form of that one. How many it has is in its row.
 
 ### Runs
 
@@ -103,7 +106,8 @@ outside with one material, as of a face and of a cut that are painted alike: the
 
 `material` is a row of the materials, whose `id` is one of those of [the index](engine.md#indexjson), as in the
 `materials` of a mesh. The places on the picture are those of the FBX, where V goes up, from the bottom of the picture: they
-are read with the pictures of the material as they are.
+are read with the pictures of the material as they are. An FBX may have two sets, when its shape has [a
+sign](scripts.md#a-sign-with-a-material-of-its-own): these are the first.
 
 A mesh of some pieces, whole or not, is then:
 
@@ -120,6 +124,13 @@ A flat face that two pieces share, the lower number first. Two that meet in seve
 hole, or in several planes have one for each. The area is in square metres, the centre is that of the face, and the
 direction, of length 1, goes across it from the first piece to the second. The cracks of a contact follow each other.
 
+- **A contact has no least area.** Only a face narrower than 0.002 mm is none: two pieces may hold by a corner, under a
+  square millimetre. A game that divides by the area, or that counts the neighbours of a piece, says what it takes for
+  nothing.
+- **They are inside a part, and never between two.** The file says nothing of what holds a crate of six boards together,
+  each a part, nor a wall to the ground: that is for the game, which has the place and the box of each node. What is to
+  hold by its contacts is one shape, in one part.
+
 ### Cracks
 
 The sides of a contact that are on the outside of the shape, each from a point to another: lines to draw on the intact part
@@ -133,19 +144,22 @@ of it is the points. The count goes with the square of the size of the pieces fo
 ## What is not broken
 
 It is said, with the part and why, and the build is made without its pieces, with the part among
-[`not_broken`](engine.md#outputsnamejson): a part of several shapes, an open one, a
-file, and what [cannot be broken](broken.md#what-is-refused), as too many pieces. So is a part that a variant hides
-some of, or puts a texture on: the pieces would not look like it. A colour, a roughness and a metal of a variant are on the
-pieces.
+[`not_broken`](engine.md#outputsnamejson): a part of several shapes, an open one, a file, one that holds only models
+that are placed, one that its pieces are too large for, which would be one piece, and what [cannot be
+broken](broken.md#what-is-refused), as too many pieces. So is a part that a variant hides
+some of, or puts a texture on: the pieces would not look like it, and it is said which, on which material. A colour, a
+roughness and a metal of a variant are on the pieces.
 
 **All the parts of an output have one limit together**, that of [the shapes of a script](scripts.md#the-shapes): 2,000,000
-triangles and 1 GiB, counted as the work is done, what is let go included. That is some hundred walls as the one above, by
-estimate. The part that goes past it stops the build, before the next one is broken, and the sentence names it: a larger
-size makes fewer pieces, and a part that is a model of its own is another output, with a limit of its own.
+triangles and 1 GiB, counted as the work is done, what is let go included. **A wall takes about four times the triangles
+that its pieces have**: the one above, some 15,000, so that 134 of them fit. The part that goes past it stops the build,
+before the next one is broken, and the sentence names it, with how many fit: a larger size makes fewer pieces, and a part
+that is a model of its own is another output, with a limit of its own.
 
-**A part that goes past it alone is one that cannot be broken**: it is said as the others are, takes nothing from them, and
-the build is made. That is so of eight parts of an output. Another one stops the build: to find that one is too heavy takes
-as long as to break all that may be.
+**A part that goes past it alone is one that cannot be broken**: it is said as the others are, takes nothing from them,
+and the build is made. When its shape alone has too many triangles, that is what is said: no size of the pieces mends
+it, and a larger length in [`:divided`](scripts.md#a-shape-divided) does. That is so of eight parts of an output.
+Another one stops the build: to find that one is too heavy takes as long as to break all that may be.
 
 `ka inspect --pieces` and `ka render --broken` have the same limit, once for all the parts of the model, whatever output they
 are in: they may stop at a model that is built. The first counts what comes before, and

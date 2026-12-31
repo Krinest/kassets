@@ -2,7 +2,7 @@
 
 mod common;
 
-use kassets_core::matters::{Matter, NotBroken};
+use kassets_core::matters::{Matter, MatterFacts, NotBroken};
 use kassets_script::motions::{Unnoted, note};
 use kassets_script::{Asked, Made, ScriptErrorKind, Stop};
 
@@ -159,6 +159,8 @@ local stool, shared = ka.file('./stool.glb'), require('./shared')
     assert_eq!(said("yard/stool"), Some(NotBroken::File));
     assert_eq!(said("yard/stool/seat"), None);
     assert_eq!(said("yard/crate"), None);
+    // The bench is of slate: nothing of the yard is of concrete, and the crate is of nothing.
+    assert_eq!(said("yard"), Some(NotBroken::Placed));
 
     let given = yard("crate:make({}, { matter = brick })");
     project.write("given.kasset", format!("{locals}{given}").as_bytes());
@@ -209,40 +211,53 @@ fn a_matter_is_not_a_material() {
 }
 
 #[test]
-fn two_matters_of_one_name_that_are_not_the_same_are_refused() {
+fn two_matters_of_one_name_and_two_ids_are_refused() {
     let first = "local oak = ka.matter('oak', { pieces = 0.1 })\n";
-    for (second, says) in [
-        ("ka.matter('oak')", "\"pieces\" is not the same"),
-        (
-            "ka.matter('oak', { pieces = 0.2 })",
-            "\"pieces\" is not the same",
-        ),
-        (
-            "ka.matter('oak', { pieces = 0.1, seed = 1 })",
-            "\"seed\" is not the same",
-        ),
-        (
-            "ka.matter('oak', { pieces = 0.1, inside = ka.material('raw') })",
-            "\"inside\" is not the same",
-        ),
-        (
-            "ka.matter('oak', { id = 'wood', pieces = 0.1 })",
-            "\"id\" is not the same",
-        ),
-    ] {
-        let error = error_of(&format!("{first}local _ = {second}"));
-        assert_error(&error, ScriptErrorKind::Failed, Some(2), says);
-        assert!(error.what.contains("at main.luau:1"), "{error:?}");
-    }
+    let error = error_of(&format!(
+        "{first}local _ = ka.matter('oak', {{ id = 'wood', pieces = 0.1 }})"
+    ));
+    let says = "another matter \"oak\" at main.luau:1: \"id\" is not the same";
+    assert_error(&error, ScriptErrorKind::Failed, Some(2), says);
     let error = error_of(&format!(
         "{first}local _ = ka.matter('wood', {{ id = 'oak' }})"
     ));
     let says = "has the identity \"oak\", as the matter \"oak\" at main.luau:1 has";
     assert_error(&error, ScriptErrorKind::Failed, Some(2), says);
-    // One that says the same is the same, and 0 is the seed of one that says none.
-    common::holds(&format!(
-        "{first}return ka.matter('oak', {{ pieces = 0.1, seed = 0 }}) ~= nil"
-    ));
+}
+
+#[test]
+fn one_matter_breaks_in_several_ways() {
+    let made = made_of(
+        "ka.part('large', { ka.box(2, 1, 0.2) }, { matter = ka.matter('brick', { id = 'red_brick', pieces = 0.5 }) }),
+		ka.part('other', { ka.box(2, 1, 0.2) }, { matter = ka.matter('brick', { id = 'red_brick', pieces = 0.1, seed = 4 }) }),
+		ka.part('raw', { ka.box(2, 1, 0.2) }, { matter = ka.matter('brick', { id = 'red_brick', pieces = 0.1, seed = 3, inside = raw }) }),
+		ka.part('whole', { ka.box(2, 1, 0.2) }, { matter = ka.matter('brick', { id = 'red_brick' }) }),
+		ka.part('plain', { ka.box(2, 1, 0.2) }, { matter = brick }),
+		ka.part('again', { ka.box(2, 1, 0.2) }, { matter = ka.matter('brick', { id = 'red_brick', pieces = 0.1, seed = 3 }) })",
+    );
+    let model = &made.reading.model;
+    let of = |name: &str| {
+        let part = model.part_at(&format!("yard/{name}")).unwrap();
+        made.made_of.matter(part).unwrap()
+    };
+    for (name, pieces, inside, seed) in [
+        ("large", Some(0.5), None, Some(0)),
+        ("other", Some(0.1), None, Some(4)),
+        ("raw", Some(0.1), Some("raw"), Some(3)),
+        ("whole", None, None, None),
+        ("plain", Some(0.1), None, Some(3)),
+        ("again", Some(0.1), None, Some(3)),
+    ] {
+        let own = of(name);
+        assert_eq!((&*own.name, &*own.id), ("brick", "red_brick"), "{name}");
+        let found = (own.pieces, own.inside.as_deref(), own.seed);
+        assert_eq!(found, (pieces, inside, seed), "{name}");
+    }
+    // Two calls that say the same are one: that of the yard, and the five of the brick.
+    assert_eq!(made.made_of.matters.len(), 6);
+    let facts = MatterFacts::of(made.made_of.matters.iter());
+    let said: Vec<_> = facts.iter().map(|it| (&*it.id, it.breaks.len())).collect();
+    assert_eq!(said, [("concrete", 1), ("red_brick", 4)]);
 }
 
 #[test]
@@ -301,5 +316,61 @@ fn a_part_that_is_broken_is_one_closed_shape() {
     ] {
         let part = model.part_at(path).unwrap();
         assert_eq!(made.made_of.not_broken[part], wanted, "{path}");
+    }
+}
+
+/// Why each of these parts of a yard of concrete is not broken. The yard places a crate that says no matter.
+#[track_caller]
+fn not_broken(things: &str, wanted: &[(&str, Option<NotBroken>)]) {
+    let crate_script = "\
+return ka.model({ version = 1, make = function()
+	return ka.part('crate', { ka.box(1, 1, 1) })
+end })
+";
+    let locals = "local crate = require('./crate.kasset')\n";
+    let project = Project::new(&[
+        ("yard.kasset", &format!("{locals}{}", yard(things))),
+        ("crate.kasset", crate_script),
+    ]);
+    let made = made(&project, "yard.kasset");
+    for (path, wanted) in wanted {
+        let part = made.reading.model.part_at(path).unwrap();
+        assert_eq!(made.made_of.not_broken[part], *wanted, "{path}: {things}");
+    }
+}
+
+#[test]
+fn a_matter_on_placed_models_alone_breaks_nothing() {
+    let placed = Some(NotBroken::Placed);
+    not_broken("crate:make()", &[("yard", placed), ("yard/crate", None)]);
+    // It goes down to the parts of the yard, and none of them has a shape.
+    let row = "ka.part('row', { crate:make() })";
+    not_broken(row, &[("yard", placed), ("yard/row", None)]);
+    let of_another = "crate:make(), ka.part('post', { ka.box(0.1, 1, 0.1) }, { matter = lamp })";
+    not_broken(of_another, &[("yard", placed), ("yard/post", None)]);
+    // A shape of its own, in it or in a part that it holds, is broken.
+    not_broken("crate:make(), ka.box(1, 1, 1)", &[("yard", None)]);
+    let beside = "crate:make(), ka.part('row', { ka.part('wall', { ka.box(1, 1, 1) }) })";
+    not_broken(beside, &[("yard", None)]);
+    // One that holds nothing asks for nothing.
+    not_broken("ka.point('gate')", &[("yard", None)]);
+}
+
+#[test]
+fn pieces_as_large_as_a_part_leave_it_whole() {
+    let large = "{ matter = ka.matter('large', { pieces = 3 }) }";
+    let legs = "ka.extruded({ { 0, 0, 0 }, { 1, 0, 0 }, { 1, 0, 1 }, { 0.8, 0, 1 }, { 0.8, 0, 0.2 }, \
+                { 0.2, 0, 0.2 }, { 0.2, 0, 1 }, { 0, 0, 1 } }, 0.2)";
+    let whole = Some(NotBroken::Whole(3.0));
+    for (shape, wanted) in [
+        ("ka.box(2, 1, 0.2)".to_owned(), whole),
+        // Two squares.
+        ("ka.box(5, 1, 0.2)".to_owned(), None),
+        (legs.to_owned(), whole),
+        // What is left of it is its two legs: a piece each.
+        (format!("{legs}:cut({{ 0, 0, 0.5 }}, {{ 0, 0, -1 }})"), None),
+    ] {
+        let part = format!("ka.part('it', {{ {shape} }}, {large})");
+        not_broken(&part, &[("yard/it", wanted)]);
     }
 }

@@ -81,7 +81,8 @@ return ka.model({
 - **A part is what somebody would point at**: a seat, a leg, a door, a drawer. What is never alone is a shape in it.
 - **What a part is made of is its matter**, whatever it is painted with, when a game asks for it:
   `ka.matter("concrete", { pieces = 0.25, inside = raw })`, given as `{ matter = concrete }` to `ka.part`. What the part
-  holds has it too, but for a model that is placed, whose own script says its own. A wall that is to be broken is one closed
+  holds has it too, but for a model that is placed, whose own script says its own. One name is one matter for the game, and
+  each call says how it breaks: with `seed` or `pieces` a setting, two walls break in two ways. A wall that is to be broken is one closed
   shape in one part, and its coping another part. The project turns it on, with `destruction = true` under `[modules]` in
   `kassets.toml`: ask before writing that line. `ka api matter` has a wall. Once it is on, `ka inspect chest.kasset --pieces`
   says how many pieces each part gives, or why it is not broken, and `ka render` draws them

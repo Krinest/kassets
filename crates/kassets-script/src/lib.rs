@@ -26,7 +26,7 @@ mod writing;
 
 use std::cell::OnceCell;
 use std::collections::BTreeMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
@@ -556,15 +556,18 @@ impl Ran<'_> {
         });
         let ran = self.scripts.ran();
         let mut made_of = sources::made_of(&noted, &ran, self.bench)?;
-        made_of.matters = matters;
+        let line_of = |at: Option<(usize, u32)>| -> Option<(Arc<Path>, u32)> {
+            let (script, line) = at?;
+            Some((Arc::from(ran.get(script)?.path.as_path()), line))
+        };
+        for (matter, at) in matters {
+            made_of.matters.push(matter);
+            made_of.matter_lines.push(line_of(at));
+        }
         for look in looks {
-            let at = look.at;
-            let at = at.and_then(|(script, line)| Some((ran.get(script)?.path.as_path(), line)));
             made_of.materials.push(look.id);
             made_of.material_files.push(look.of_file);
-            made_of
-                .material_lines
-                .push(at.map(|(script, line)| (Arc::from(script), line)));
+            made_of.material_lines.push(line_of(look.at));
         }
         let root = self.folder.root();
         let unlike = making

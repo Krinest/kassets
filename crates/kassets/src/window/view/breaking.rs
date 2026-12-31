@@ -470,6 +470,8 @@ fn in_words(why: NotBroken) -> SharedString {
         NotBroken::Shapes(count) => format!("{count} shapes").into(),
         NotBroken::Open => "open".into(),
         NotBroken::File => "a file".into(),
+        NotBroken::Placed => "no shape".into(),
+        NotBroken::Whole(_) => "one piece".into(),
     }
 }
 

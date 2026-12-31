@@ -14,7 +14,7 @@ use serde_json::Value;
 use crate::changes::Given;
 use crate::folder::Folder;
 use crate::made_of::{MadeOf, MadeWith, PartKind, Source, ValueFrom, path_from};
-use crate::matters::Matter;
+use crate::matters::MatterFacts;
 use crate::model::{Found, Map, Material, Model, TextureSource, Transparency, Volume};
 use crate::report::{Finding, ReadError, ReadErrorKind};
 use crate::solids::Detail;
@@ -39,7 +39,7 @@ pub struct Facts {
     /// What the parts of a script came from, each after the one it is in. None for a file.
     pub sources: Option<Vec<SourceFacts>>,
     /// What the parts of a script are made of, each once. Empty for a file.
-    pub matters: Vec<Matter>,
+    pub matters: Vec<MatterFacts>,
     pub materials: Vec<MaterialFacts>,
     pub textures: Vec<TextureFacts>,
     pub findings: Vec<Finding>,
@@ -409,7 +409,7 @@ impl Facts {
             meshes: held.len(),
             parts,
             sources,
-            matters: matters.map(|(_, matter)| matter.clone()).collect(),
+            matters: MatterFacts::of(matters.map(|(_, matter)| matter)),
             materials: (0..model.materials.len())
                 .map(|index| MaterialFacts {
                     id: of.material_identity(model, index, root),

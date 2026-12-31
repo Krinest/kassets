@@ -80,6 +80,10 @@ kassets/build: 1 new, 1 changed, 2 the same, 1 not asked for any more
   followed by its nodes, which keep their identities, against the descriptions of the last build. Two are of one model
   when their `id` is the same before `~` and `#`: another model in the place of the first is none of these, even when one
   script holds the two. After a build that was stopped, nothing is said of it.
+- **The parts that went, that came and that have other pieces are said**, for each output that changed: `in site, wall_a is
+  gone; wall_front is new`. What an engine gave a part, and what a game noted of its pieces, go by its `id`, and are lost
+  with it: a part that is renamed keeps them with [`id`](assemblies.md#the-identity). One that is moved or painted again is
+  the same, and is not said. The build says it too, as a warning when something is lost.
 - **The files of pieces that go while their outputs stay are said**, as when the project turns `destruction` off: what an
   engine has of them is not taken away in silence. The outputs that have pieces are said too. The plan makes them, as the
   build does: only then are they known to be the same, or refused. A window keeps those of what did not change.
@@ -240,8 +244,9 @@ It passes over a field that it does not know: one that is added does not make an
   there is one, by the first `id`.
 - **Two materials of one identity that are not the same are refused, in the whole project**, with the two lines that say
   them. Their names do not count: the index has the first of them in the order of their letters.
-- All the pictures of a material lie in one way, on the only coordinates of the FBX. One that lies in another way is
-  left out, and it is said.
+- All the pictures of a material lie in one way, on the first coordinates of the FBX. One that lies in another way is
+  left out, and it is said. A shape that has [a sign with a material of its
+  own](scripts.md#a-sign-with-a-material-of-its-own) has a second set, in metres: no picture of the build is read on it.
 
 ### `outputs/<name>.json`
 
@@ -272,7 +277,7 @@ It passes over a field that it does not know: one that is added does not make an
 | `source` | What it was made from, to read. `script` is its path without its extension, or `null` for a file that `ka.file` places: its path is then in `file`, which only such a one has. `settings` are those that its script read |
 | `model` | Its FBX, from the folder of the build. `null` when it draws nothing itself |
 | `pieces` | [What is broken of it](pieces.md), only there when something is: `file`, from the folder of the build, and `content`, the SHA-256 of its bytes. So the `content` of the output changes with its pieces, and this one says that they did |
-| `not_broken` | The `id` of each part whose matter asks for pieces and that [has none](pieces.md#what-is-not-broken), the empty text for the root. Only there when there is one: a game then knows it, whatever the other parts have |
+| `not_broken` | The `id` of each part whose matter asks for pieces and that [has none](pieces.md#what-is-not-broken), the empty text for the root. One may be an `occurrence`, a file that is placed: its node has no `matter`, which is that of the node that holds it. Only there when there is one: a game then knows it, whatever the other parts have |
 | `nodes` | Its root first, whose `id` is the empty text, then each one after the one that holds it |
 | `nodes[].id`, `parent` | [Its identity](assemblies.md#the-identity) in this output, and that of the node that holds it |
 | `nodes[].name`, `label` | The name and [the text to read](assemblies.md#the-label) that the script gives, or `null` for the second |

@@ -7,6 +7,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::thread;
 use std::time::SystemTime;
 
+use kassets_core::engine::parts::PartsOf;
 use kassets_core::engine::plan::{Choices, Plan};
 use kassets_core::engine::{
     Added, Build, Building, Common, EngineError, MadeFrom, Moves, Moving, Output, Place, Ran,
@@ -28,6 +29,7 @@ use crate::export::{line_of, say};
 use crate::inspect::not_misnamed;
 use crate::output::{self, Code, Failure, shown};
 use crate::picture;
+use crate::planned::of_parts;
 use crate::script::Script;
 use crate::validate::listable;
 use crate::{trust, wanted};
@@ -43,6 +45,8 @@ struct Report<'a> {
     /// The files that were written now, and those of before that were taken away, from the folder.
     written: &'a [String],
     removed: &'a [String],
+    /// The parts that went, that came and that have other pieces since the build of before.
+    parts: &'a [PartsOf],
     /// What the build does not say as the models do.
     lost: &'a [String],
 }
@@ -106,9 +110,11 @@ pub fn run(models: &[PathBuf], folder: Option<&Path>, json: bool) -> Result<Code
         making.add(script, None)?;
     }
     let (build, lost) = making.end()?;
+    // Before the build of before is taken away.
+    let parts = place.parts_of(&build);
     let written = place.write(&build);
     let written = written.map_err(|error| refused(None, &error))?;
-    Ok(said(&place, (&build, &written), &lost, json))
+    Ok(said(&place, (&build, &written), (&parts, &lost), json))
 }
 
 /// A build while its models are run.
@@ -162,7 +168,7 @@ impl<'a> Making<'a> {
         let (opened, unmet) = asked.open_script_unsaid(script)?;
         // Off by choice, it is said of each output. With no line, nobody chose.
         if self.modules.destruction.is_none()
-            && let Some(unsaid) = matters::not_said(&opened.made_of)
+            && let Some(unsaid) = matters::not_said(&opened.made_of, project::root_of(self.project))
         {
             let kind = "module_not_said";
             let failure = Failure::of_kind(Code::ModelErrors, kind, Some(model), unsaid.what);
@@ -426,8 +432,18 @@ fn on_threads<J: Send, T: Send>(jobs: Vec<J>, most: usize, work: impl Fn(J) -> T
 }
 
 /// Says what a build wrote.
-fn said(place: &Place, (build, written): (&Build, &Written), lost: &[String], json: bool) -> Code {
+fn said(
+    place: &Place,
+    (build, written): (&Build, &Written),
+    (parts, lost): (&[PartsOf], &[String]),
+    json: bool,
+) -> Code {
     let Written { written, removed } = written;
+    let (losing, gaining): (Vec<&PartsOf>, Vec<&PartsOf>) =
+        parts.iter().partition(|it| it.is_lost());
+    for of in losing {
+        output::message_line("warning", None, None, &of_parts(of));
+    }
     for what in lost {
         output::message_line("warning", None, None, what);
     }
@@ -438,15 +454,20 @@ fn said(place: &Place, (build, written): (&Build, &Written), lost: &[String], js
             outputs: build.outputs.iter().map(OutputFacts::of).collect(),
             written,
             removed,
+            parts,
             lost,
         };
         return output::print_document(&report, Code::Done);
     }
-    let mut line = format!(
+    let gaining = gaining.into_iter();
+    let mut line: String = gaining
+        .map(|of| format!("{}\n", shown(&of_parts(of))))
+        .collect();
+    line.push_str(&format!(
         "{}: {}, ",
         shown(place.said()),
         count(build.outputs.len(), "output")
-    );
+    ));
     if written.is_empty() {
         line.push_str("up to date already");
     } else {
@@ -622,7 +643,7 @@ pub fn run_all(folder: Option<&Path>, trust: bool, json: bool) -> Result<Code, F
     Ok(said(
         &made.place,
         (&made.build, &written),
-        &made.plan.lost,
+        (&made.plan.parts, &made.plan.lost),
         json,
     ))
 }

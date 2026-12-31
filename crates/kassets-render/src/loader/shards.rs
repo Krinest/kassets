@@ -9,7 +9,7 @@ use std::sync::{Arc, Mutex};
 
 use kassets_core::Sources;
 use kassets_core::changes::{Changes, Places};
-use kassets_core::engine::breaks::{Break, Breaks, OfPart, Taken, Together, Unbroken};
+use kassets_core::engine::breaks::{Break, Breaks, OfPart, Taken, Together, Unbroken, too_much};
 use kassets_core::matters::Breakable;
 use kassets_core::zones::{self, Worked};
 
@@ -266,9 +266,14 @@ fn broken(
                 let its = match together.pieces(own, go_on) {
                     Ok(its) => Ok(Arc::new(InPieces::worn(Arc::new(its), &own.breakable))),
                     Err(Unbroken::Alone(why)) => Err(why.to_string()),
-                    Err(Unbroken::Together(why)) => {
+                    Err(Unbroken::Together(_)) => {
+                        let parts = Arc::clone(&lock(made).parts);
+                        let to_break = || parts.iter().flatten().flatten();
+                        let is_done = |at: &&usize| all.get(**at).is_some_and(Broken::is_ok);
+                        let why = too_much(to_break().filter(is_done).count(), to_break().count());
                         let what = format!(
-                            "its parts are broken into too many pieces, all together: {why}"
+                            "its parts are broken into too many pieces, all together: {why}. A larger size \
+                             makes fewer"
                         );
                         return Some(Err(what));
                     }

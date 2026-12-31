@@ -824,7 +824,8 @@ pub fn xyz(lua: &Lua, _: &Desk, call: Call) -> Answer {
 
 // The matters.
 
-/// What parts are made of, whatever they are painted with. Those of one name are one, as the materials are.
+/// What parts are made of, whatever they are painted with. Those of one name are one for a game, by one
+/// identity: how it is broken is of each call.
 pub fn matter(lua: &Lua, desk: &Desk, call: Call) -> Answer {
     let name = call.text("name").unwrap_or_default();
     desk.bench.keep(ONE)?;
@@ -852,21 +853,20 @@ pub fn matter(lua: &Lua, desk: &Desk, call: Call) -> Answer {
     };
 
     let mut matters = desk.bench.matters.borrow_mut();
-    if let Some(known) = matters.get(name) {
-        let Some(other) = known.differs(&matter) else {
-            return give(lua, Stuff(Rc::clone(known)));
-        };
+    let known = matters.get(name);
+    if let Some(known) = known.filter(|known| known.matter.id != matter.id) {
         let place = known
             .at
             .map(|(script, line)| format!(" at @{script}:{line}: "));
         let place = place.unwrap_or_else(|| ": ".to_owned());
         let name = quoted(name);
         return Err(Said::failed(format!(
-            "there is another matter {name}{place}{other:?} is not the same. One of them needs another name"
+            "there is another matter {name}{place}\"id\" is not the same. One of them needs another name"
         )));
     }
     let mut identities = desk.bench.matter_identities.borrow_mut();
-    if let Some(other) = identities.get(&matter.id) {
+    let other = identities.get(&matter.id);
+    if let Some(other) = other.filter(|other| other.matter.name != name) {
         let place = other
             .at
             .map(|(script, line)| format!(" at @{script}:{line}"));
@@ -880,14 +880,24 @@ pub fn matter(lua: &Lua, desk: &Desk, call: Call) -> Answer {
             "the matter {name} has the identity {identity}, as the matter {other} has: one of them says another with id"
         )));
     }
+    let mut ways = desk.bench.ways.borrow_mut();
+    let way = matter.way();
+    if let Some(known) = ways.get(&way) {
+        return give(lua, Stuff(Rc::clone(known)));
+    }
     let at = place_in(lua);
     let substance = Rc::new(Substance {
         matter,
         inside: inside.map(|Paint(look)| look),
         at,
     });
-    matters.insert(name.to_owned(), Rc::clone(&substance));
-    identities.insert(substance.matter.id.clone(), Rc::clone(&substance));
+    ways.insert(way, Rc::clone(&substance));
+    // An error names the first of them.
+    let first = || Rc::clone(&substance);
+    matters.entry(name.to_owned()).or_insert_with(first);
+    identities
+        .entry(substance.matter.id.clone())
+        .or_insert_with(first);
     give(lua, Stuff(substance))
 }
 

@@ -74,8 +74,8 @@ fn inspect_says_the_matter_of_each_part() {
     assert_eq!(
         found["matters"],
         json!([
-            {"name": "concrete", "id": "concrete", "pieces": 0.25, "inside": "raw", "seed": 0},
-            {"name": "tin", "id": "tin", "pieces": null, "inside": null, "seed": null},
+            {"name": "concrete", "id": "concrete", "breaks": [{"pieces": 0.25, "inside": "raw", "seed": 0}]},
+            {"name": "tin", "id": "tin", "breaks": []},
         ])
     );
     assert_eq!(found["destruction"], true);
@@ -207,6 +207,7 @@ fn a_script_that_asks_for_a_module_that_is_off_says_it() {
             panic!("{findings:#}")
         };
         assert!(message.contains("destruction = true under [modules]"));
+        assert!(message.starts_with("yard.kasset:2 asks for the module"));
     }
     // Nothing breaks them: what cannot be is not said.
     assert!(said(checked, "cannot_break").is_empty(), "{checked:#}");
@@ -262,4 +263,53 @@ fn an_unknown_module_is_an_error() {
         panic!("{found:#}")
     };
     assert!(message.contains("line 3"), "{message}");
+}
+
+#[test]
+fn validate_says_a_matter_that_breaks_nothing() {
+    let crate_script = "return ka.model({ version = 1, make = function()
+	return ka.part('crate', { ka.box(1, 1, 1) }) end })";
+    let yard = "\
+local crate = require('./crate.kasset')
+return ka.model({ version = 1, make = function()
+	return ka.part('yard', { crate:make() }, { matter = ka.matter('concrete', { pieces = 0.3 }) })
+end })
+";
+    let fence = "\
+return ka.model({ version = 1, make = function()
+	local all = { ka.part('wall', { ka.box(9, 1, 0.2) }) }
+	for at = 1, 12 do
+		all[at + 1] = ka.part('post_' .. at, { ka.box(0.1, 1, 0.1) }):move(at, 0, 1)
+	end
+	return ka.part('fence', all, { matter = ka.matter('concrete', { pieces = 3 }) })
+end })
+";
+    let folder = project(&[
+        ("crate.kasset", crate_script),
+        ("yard.kasset", yard),
+        ("fence.kasset", fence),
+        ("kassets.toml", ON),
+    ]);
+    let found = |script: &str| {
+        let output = run(folder.path(), &["validate", script, "--json"]);
+        assert_eq!(output.status.code(), Some(0), "{}", text(&output.stderr));
+        document(&output)["models"][0]["findings"].clone()
+    };
+    let findings = found("yard.kasset");
+    let [(Some("yard"), message)] = said(&findings, "cannot_break")[..] else {
+        panic!("{findings:#}")
+    };
+    assert!(message.contains("a model that is placed keeps its own matter"));
+    assert!(message.contains("in the script of that model"));
+
+    // Twelve posts are one line, and the wall that breaks is none.
+    let findings = found("fence.kasset");
+    let [(Some("fence/post_1"), message)] = said(&findings, "cannot_break")[..] else {
+        panic!("{findings:#}")
+    };
+    assert!(message.contains("pieces of 3 m are too large for it"));
+    assert!(message.contains("Write a smaller size"));
+    let mut all = findings.as_array().unwrap().iter();
+    let posts = all.find(|it| it["kind"] == "cannot_break").unwrap();
+    assert_eq!(posts["count"], 12);
 }

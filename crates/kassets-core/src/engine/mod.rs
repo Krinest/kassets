@@ -8,6 +8,7 @@
 pub mod breaks;
 mod cut;
 mod disk;
+pub mod parts;
 mod pieces;
 pub mod plan;
 mod same;
@@ -27,7 +28,7 @@ use glam::{Mat4, Quat, Vec3};
 pub(crate) use self::disk::is_build;
 pub use self::disk::{BUILD, Place, Written};
 
-use self::breaks::{Together, Unbroken, broken_as, is_changed, is_gone, is_symmetric};
+use self::breaks::{Together, Unbroken, broken_as, changed_in, is_gone, is_symmetric, too_much};
 use self::cut::{Cut, cut, end_of, flipped, is_occurrence, with_textures};
 use self::pieces::{Breaking, Pieces};
 use self::same::{Worn, number_of};
@@ -544,6 +545,11 @@ impl<'a> Building<'a> {
             false => key.clone(),
         };
         let from = self.from(ran, at, source);
+        // Whoever asked for the model names it before what is refused.
+        let of = match at {
+            0 => String::new(),
+            _ => format!("{from}: "),
+        };
         // One in itself would never end: they are two models of one key.
         if let Some((_, other)) = cutting.around.iter().find(|(id, _)| *id == asked_as) {
             return Err(two_of(&asked_as, other, &from));
@@ -553,7 +559,7 @@ impl<'a> Building<'a> {
         let name = name.map_or_else(|| model.parts[at].name.clone(), |name| name.to_string());
         let cut = cut(model, made_of, at, &name);
         if cut.model.parts[0].volume.is_some() {
-            let what = format!("{from}: its root is a volume: hold it in a part");
+            let what = format!("{of}its root is a volume: hold it in a part");
             return Err(EngineError::Model(what));
         }
         let looks = Places::of(&cut.model).looks(&Changes::default());
@@ -562,7 +568,7 @@ impl<'a> Building<'a> {
         let variants: Vec<&str> = variants.filter_map(|it| it.variant.as_deref()).collect();
         let mut shown = self.shown(cutting, &cut, &looks, &variants, &from)?;
         if shown.model.parts.is_empty() {
-            let what = format!("{from}: its variant hides all of it");
+            let what = format!("{of}its variant hides all of it");
             return Err(EngineError::Model(what));
         }
 
@@ -610,7 +616,7 @@ impl<'a> Building<'a> {
         ];
         let mut text = document(&fields);
         if text.len() > MOST_TEXT {
-            let what = format!("{from}: its description takes more than {MOST_TEXT} bytes");
+            let what = format!("{of}its description takes more than {MOST_TEXT} bytes");
             return Err(EngineError::Model(what));
         }
 
@@ -637,7 +643,12 @@ impl<'a> Building<'a> {
                 return Ok(id);
             }
         }
-        let pieces = self.pieces(ran, &breaking, (&mut shown, &mut not_broken), &from)?;
+        let pieces = self.pieces(
+            ran,
+            &breaking,
+            (&mut shown, &mut not_broken),
+            (from.as_str(), of.as_str()),
+        )?;
         if let Some(bytes) = &pieces {
             let mut number = content::Number::default();
             number.add(bytes);
@@ -915,9 +926,10 @@ impl<'a> Building<'a> {
         ran: &Ran,
         breaking: &[Breaking],
         (shown, refused): (&mut Shown, &mut Vec<String>),
-        from: &str,
+        (from, of): (&str, &str),
     ) -> Result<Option<Vec<u8>>, EngineError> {
         let (mut pieces, mut together) = (Pieces::default(), Together::default());
+        let mut done = 0;
         // Those that the output has inside alone: no variant changes them.
         let mut alone: BTreeMap<Option<usize>, pieces::Worn> = BTreeMap::new();
         for part in breaking {
@@ -925,10 +937,10 @@ impl<'a> Building<'a> {
             let (broken, drawn) = match together.drawn(&part.made, ran.go_on) {
                 Ok(made) => made,
                 Err(Unbroken::Stopped) => return Err(EngineError::Stopped),
-                Err(Unbroken::Together(why)) => {
-                    let path = quoted(&part.path);
+                Err(Unbroken::Together(_)) => {
+                    let (path, why) = (quoted(&part.path), too_much(done, breaking.len()));
                     return Err(EngineError::Model(format!(
-                        "{from}: its parts are broken into too many pieces, all together. At the part {path}, {why}. A larger size makes fewer pieces, and a part that is a model of its own is counted alone"
+                        "{of}its parts are broken into too many pieces, all together: {why}, and {path} goes past them. A larger size makes fewer pieces, and a part that is a model of its own is counted alone"
                     )));
                 }
                 Err(Unbroken::Alone(why)) => {
@@ -937,6 +949,7 @@ impl<'a> Building<'a> {
                     continue;
                 }
             };
+            done += 1;
             let breakable = &part.made.breakable;
             let materials = breakable.faces.iter().map(|it| it.material);
             let inside = breakable.inside.or(breakable.paint);
@@ -1426,6 +1439,8 @@ fn to_break<'a>(
 ) -> (Vec<Breaking<'a>>, Vec<String>) {
     let made_of = ran.made_of;
     let (mut breaking, mut refused) = (Vec::new(), Vec::new());
+    // By the size of the pieces that are too large: the first of the parts that they leave whole, and how many.
+    let mut whole_ones: BTreeMap<u64, (String, usize)> = BTreeMap::new();
     if !ran.destruction {
         return (breaking, refused);
     }
@@ -1453,13 +1468,19 @@ fn to_break<'a>(
         if is_gone(looks, own, before.iter().copied()) {
             continue;
         }
-        let is_changed = is_changed(looks, own, before.iter().copied());
-        let made = match broken_as(made_of, whole, &id, is_changed, || is_folded) {
+        let changed = changed_in(looks, own, before.iter().copied(), &cut.model);
+        let made = match broken_as(made_of, whole, &id, changed, || is_folded) {
             None => continue,
             Some(Ok(made)) => made,
-            Some(Err(why)) => {
-                shown.lost.push(not_broken(&path, &why));
+            Some(Err(said)) => {
                 refused.push(id);
+                match why {
+                    Some(NotBroken::Whole(size)) => {
+                        let first = whole_ones.entry(size.to_bits());
+                        first.or_insert((not_broken(&path, &said), 0)).1 += 1;
+                    }
+                    _ => shown.lost.push(not_broken(&path, &said)),
+                }
                 continue;
             }
         };
@@ -1483,6 +1504,13 @@ fn to_break<'a>(
             worn,
         });
     }
+    let whole_ones = whole_ones.into_values();
+    shown
+        .lost
+        .extend(whole_ones.map(|(what, count)| match count {
+            1 => what,
+            count => format!("{what} (in {count} places)"),
+        }));
     (breaking, refused)
 }
 

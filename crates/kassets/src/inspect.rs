@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 use clap::Args;
 use kassets_core::changes::{Changes, Known, Places};
 use kassets_core::distances::{self, Distances};
-use kassets_core::engine::breaks::{Breaks, Together, Unbroken};
+use kassets_core::engine::breaks::{Breaks, Together, Unbroken, too_much};
 use kassets_core::export::one::Drawn;
 use kassets_core::facts::{
     self, Facts, MaterialFacts, Memory, PartFacts, PiecesFacts, SourceFacts, TextureFacts,
@@ -621,7 +621,7 @@ pub(crate) fn destruction(folder: &Folder, made_of: &MadeOf) -> (bool, Option<Fi
     match project::modules(folder) {
         Ok(modules) => match modules.destruction {
             Some(is_on) => (is_on, None),
-            None => (false, matters::not_said(made_of)),
+            None => (false, matters::not_said(made_of, project::root_of(folder))),
         },
         Err(error) => {
             let what = format!("{}: {error}. No module is on", project::FILE);
@@ -672,6 +672,8 @@ fn count_pieces(
     // The first part of each break, with what is said of it.
     let mut known: Vec<Option<(String, PiecesFacts)>> = vec![None; all.breaks.len()];
     let (mut together, mut stopped) = (Together::default(), None);
+    let to_break = all.parts.iter().flatten().filter(|it| it.is_ok()).count();
+    let mut done = 0;
     for (before, asked) in all.parts.into_iter().enumerate() {
         let now = became.map_or(Some(before), |became| became[before]);
         let (Some(now), Some(asked)) = (now, asked) else {
@@ -684,23 +686,30 @@ fn count_pieces(
                 ..PiecesFacts::default()
             },
             Ok(own) => match &known[own.at] {
-                Some((first, said)) => PiecesFacts {
-                    same_as: said.count.map(|_| first.clone()),
-                    ..said.clone()
-                },
+                Some((first, said)) => {
+                    done += usize::from(said.count.is_some());
+                    PiecesFacts {
+                        same_as: said.count.map(|_| first.clone()),
+                        ..said.clone()
+                    }
+                }
                 None if stopped.is_some() => PiecesFacts::default(),
                 None => {
                     let said = match together.pieces(&all.breaks[own.at], &|| true) {
-                        Ok(broken) => PiecesFacts {
-                            count: Some(broken.pieces.len()),
-                            mean: Some((broken.mean_size() * 1e6).round() / 1e6),
-                            ..PiecesFacts::default()
-                        },
+                        Ok(broken) => {
+                            done += 1;
+                            PiecesFacts {
+                                count: Some(broken.pieces.len()),
+                                mean: Some((broken.mean_size() * 1e6).round() / 1e6),
+                                ..PiecesFacts::default()
+                            }
+                        }
                         Err(Unbroken::Alone(why)) => PiecesFacts {
                             why: Some(why.to_string()),
                             ..PiecesFacts::default()
                         },
-                        Err(Unbroken::Together(why)) => {
+                        Err(Unbroken::Together(_)) => {
+                            let why = too_much(done, to_break);
                             stopped = Some(PiecesStopped {
                                 at: part.path.clone(),
                                 why: format!("the parts are too much, all together: {why}"),

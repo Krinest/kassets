@@ -289,21 +289,6 @@ pub struct Substance {
     pub at: Option<(usize, u32)>,
 }
 
-impl Substance {
-    /// The first thing that another one of its name does not say alike.
-    pub fn differs(&self, other: &Matter) -> Option<&'static str> {
-        let own = &self.matter;
-        [
-            ("id", own.id == other.id),
-            ("pieces", own.pieces == other.pieces),
-            ("inside", own.inside == other.inside),
-            ("seed", own.seed == other.seed),
-        ]
-        .into_iter()
-        .find_map(|(name, is_same)| (!is_same).then_some(name))
-    }
-}
-
 #[derive(Clone)]
 pub struct Stuff(pub Rc<Substance>);
 

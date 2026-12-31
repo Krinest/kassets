@@ -66,6 +66,7 @@ pub fn model(root: &Part, bench: &Bench, breaks: bool) -> Result<Assembled, Said
         engines: BTreeMap::new(),
         looks: Vec::new(),
         matters: Vec::new(),
+        matters_at: Vec::new(),
         matter_at: HashMap::new(),
         insides: Vec::new(),
         to_break: breaks.then(Vec::new),
@@ -87,12 +88,17 @@ pub fn model(root: &Part, bench: &Bench, breaks: bool) -> Result<Assembled, Said
         assembly.engines,
         signs,
         looks,
-        assembly.matters,
+        assembly
+            .matters
+            .into_iter()
+            .zip(assembly.matters_at)
+            .collect(),
     ))
 }
 
 /// A model, what led to each part, what is noted of each, the numbers for the engine, the images laid
-/// with `:sign`, by their materials, what is noted of each material, and the matters of the parts.
+/// with `:sign`, by their materials, what is noted of each material, and the matters of the parts, each with
+/// the script and the line that said it first.
 pub type Assembled = (
     Model,
     Vec<Lead>,
@@ -100,7 +106,7 @@ pub type Assembled = (
     BTreeMap<String, f32>,
     Signs,
     Vec<NotedLook>,
-    Vec<Matter>,
+    Vec<(Matter, Option<(usize, u32)>)>,
 );
 
 /// What is said of a material, and that the model does not hold.
@@ -112,6 +118,14 @@ pub struct NotedLook {
     pub at: Option<(usize, u32)>,
     /// The real path of the file that it is from, and the key that it has in that file.
     pub of_file: Option<(Arc<Path>, String)>,
+}
+
+/// What a part holds in its own model, itself among them.
+struct Holds {
+    /// A shape that has the matter of the part.
+    shape: bool,
+    /// Another model, that a script makes.
+    model: bool,
 }
 
 struct Assembly<'a> {
@@ -157,6 +171,8 @@ struct Assembly<'a> {
     looks: Vec<NotedLook>,
     /// Those that a part has, in the order they are met, and the place of each.
     matters: Vec<Matter>,
+    /// The script and the line that said each first.
+    matters_at: Vec<Option<(usize, u32)>>,
     matter_at: HashMap<*const Substance, usize>,
     /// For each of them, the material that it has inside.
     insides: Vec<Option<Rc<Look>>>,
@@ -170,12 +186,14 @@ impl Assembly<'_> {
     ///
     /// No part of the model is itself mirrored: many tools turn such an object inside out, and its
     /// picture would be reversed. The mirror goes down into the shapes.
+    ///
+    /// Gives what it holds that its matter may break.
     fn add(
         &mut self,
         part: &Part,
         holder: Option<(usize, Place)>,
         mirrored: bool,
-    ) -> Result<(), Said> {
+    ) -> Result<Holds, Said> {
         self.bench.go_on()?;
         let local = if mirrored {
             part.place.mirrored(Axis::X)
@@ -235,12 +253,29 @@ impl Assembly<'_> {
             mirrored,
         });
         self.dress(part, index)?;
+        let mut holds = Holds {
+            shape: mesh.is_some(),
+            model: false,
+        };
         for thing in &part.content.things {
             if let Held::Part(part) = thing {
-                self.add(part, Some((index, world)), mirrored)?;
+                let its = self.add(part, Some((index, world)), mirrored)?;
+                match part.given_by.as_ref().and_then(|all| all.first()) {
+                    // A file is said by itself.
+                    Some(given) => holds.model |= given.home.file.is_none(),
+                    None => {
+                        holds.shape |= its.shape && part.matter.is_none();
+                        holds.model |= its.model;
+                    }
+                }
             }
         }
-        Ok(())
+        let own = matter.filter(|_| part.matter.is_some());
+        let is_asked = own.is_some_and(|at| self.matters[at].pieces.is_some());
+        if is_asked && holds.model && !holds.shape {
+            self.noted[index].not_broken = Some(NotBroken::Placed);
+        }
+        Ok(holds)
     }
 
     /// What a part is made of: what it says, or else what the part that holds it is made of. It does not go
@@ -258,6 +293,7 @@ impl Assembly<'_> {
         let at = *self.matter_at.entry(Rc::as_ptr(said)).or_insert(next);
         if at == next {
             self.matters.push(said.matter.clone());
+            self.matters_at.push(said.at);
             self.insides.push(said.inside.clone());
         }
         Some(at)
@@ -289,7 +325,12 @@ impl Assembly<'_> {
         let shapes: Vec<&Shape> = shapes.collect();
         match shapes[..] {
             [] => None,
-            [shape] => shape.solid.is_open().then_some(NotBroken::Open),
+            [shape] if shape.solid.is_open() => Some(NotBroken::Open),
+            [shape] => {
+                let size = matter.and_then(|at| self.matters[at].pieces)?;
+                let is_whole = shape.solid.stays_whole(size);
+                is_whole.then_some(NotBroken::Whole(size))
+            }
             _ => Some(NotBroken::Shapes(shapes.len())),
         }
     }
