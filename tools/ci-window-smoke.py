@@ -4022,8 +4022,9 @@ def lost_text(binary, folder, home, environment, mouse, theme=""):
     chair = opened / "seats/chair.kasset"
     # The two buttons at the head of what is over the window, from its right side.
     give_up, save = (WIDTH - 200, 66), (WIDTH - 118, 66)
-    # The button of each message: it is in the middle of the top, under the line of the model.
-    see, undo = (WIDTH // 2 + 140, 120), (WIDTH // 2 + 114, 111)
+    # The button of each message, in the middle of the top: under the line of the model, then at the very
+    # top, once something is over the window.
+    see, undo = (WIDTH // 2 + 140, 120), (WIDTH // 2 + 112, 36)
 
     with Kassets(binary, folder, environment, opened) as window:
         window.shot(f"lost-said{theme}")
