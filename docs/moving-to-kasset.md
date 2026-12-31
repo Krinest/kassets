@@ -13,6 +13,10 @@ In the window first, before anything is renamed:
   ended is kept by the path of its model, and is given to the new one [after step 3](#what-is-tried-on-the-models);
 - close it. The tabs and the favourites of the models are to be chosen again after.
 
+Then note what there is, to compare with it at the end: `ka validate . --trust` with the version of before 1.4, which counts
+the models and says what was wrong already, and `ka export --all --check` for a project that has exports. When that
+version is gone, the list of step 1 is the count.
+
 The project of the examples, invented:
 
 ```text
@@ -28,15 +32,20 @@ kassets/exports/chair-9d1c.toml     script = "seats/chair.luau", and its sources
 
 ## 1. The files
 
-The models are the `.luau` files that end with `return ka.model(…)`. They are listed in a file, which the next steps
-read:
+Kassets says which `.luau` files are models, as they end with `return ka.model(…)`. They are listed in a file, which the
+next steps read:
 
 ```sh
-git grep -lE 'return[[:space:]]+ka\.model[[:space:]]*[({]' -- '*.luau' >models.txt
+ka validate . --json | jq -r '.misnamed[].file | select(endswith(".luau"))' >models.txt
+ka validate . --json | jq -r '.helpers[]'
 ```
 
-Read that list before going on. It has only the files that Git follows: `git add` the others first. A helper that makes models in one of its functions has the line too: take it out. A
-model that ends otherwise, with what a helper gives (`return common.model(…)`), is not found: add it.
+It is the end of the file that tells: a helper that makes models in one of its functions is not in that list. Without `jq`,
+both are in the JSON, `misnamed` and `helpers`.
+
+**The second command lists the helpers: read it.** A model that ends otherwise, with what a helper gives
+(`return common.model(…)`) or with a name (`return chair`), is among them, and nothing else says so. Add each to
+`models.txt`.
 
 ```sh
 while read -r file; do git mv "$file" "${file%.luau}.kasset"; done <models.txt
@@ -55,7 +64,16 @@ while read -r file; do
 done <models.txt
 ```
 
-It changes each `require` of that name, in any folder: a helper of the same name elsewhere would be changed too. `git
+**A path that the script puts together is not changed**: `require("./" .. name)`. This lists what is left to do by hand, each
+`require` that is not of one text:
+
+```sh
+git grep -nE 'require' -- '*.luau' '*.kasset' | grep -vE "require *\(? *['\"][^'\"]*['\"] *(\)|$)"
+```
+
+Where it asks for a model, the extension goes at its end: `require("./" .. name .. ".kasset")`.
+
+The loop changes each `require` of that name, in any folder: a helper of the same name elsewhere would be changed too. `git
 diff` shows it, and step 4 says it.
 
 ## 3. The paths in the files of the project
@@ -103,10 +121,12 @@ and what is wrong inside them is not said. It says what is left:
 - a `require` without the extension of a model, on its line: `"./caster.luau": the file is not found, and a model is
   asked for with its extension: require("./caster.kasset")`.
 
+It cannot say that a model is still taken for a helper: compare the number of models with that of before.
+
 Then, for the editors, the two lines of [`In an editor`](scripts.md#in-an-editor).
 
 ## What was tried
 
-Steps 1 to 3 were run on the project above, with Git 2 and GNU sed: they gave the files, the `require` and the paths
+The commands were run on the project above, with Git 2, GNU sed and jq 1.8: they gave the files, the `require` and the paths
 that this page says. The whole page was then followed on several real projects with 1.4: step 4 had nothing left to say,
 and each model gave the export of before.

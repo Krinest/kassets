@@ -390,6 +390,7 @@ fn what_is_made_without_end_is_stopped() {
         project.limits.shapes = Budget {
             triangles: 100_000,
             bytes: 32 << 20,
+            ..Budget::default()
         };
         project.limits.time = Duration::from_secs(3);
         let start = Instant::now();

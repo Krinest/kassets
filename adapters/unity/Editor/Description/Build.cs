@@ -193,6 +193,18 @@ namespace Kassets
             return build;
         }
 
+        // For a project that makes nothing of the pieces: what they alone wear goes, the inside, with its pictures. A part
+        // that wears it by itself keeps it.
+        public void LeaveOutInside()
+        {
+            if (Outputs.All(o => o.Pieces == null)) return;
+            var worn = new HashSet<string>(Outputs.SelectMany(o => o.Nodes).Where(n => n.Materials != null).SelectMany(n => n.Materials));
+            var maps = Materials.ToLookup(m => worn.Contains(m.Id), m => new[] { m.ColorMap, m.NormalMap, m.OrmMap, m.EmissiveMap });
+            var read = new HashSet<string>(maps[false].SelectMany(m => m).Except(maps[true].SelectMany(m => m)));
+            Materials.RemoveAll(m => !worn.Contains(m.Id));
+            Pictures.RemoveAll(p => read.Contains(p.Id));
+        }
+
         // The pieces of an output that has some, held against its nodes and the materials of the build. They are read
         // when they are asked for: they are most of a build, and are often the same as before.
         public PiecesFile PiecesOf(Output output)

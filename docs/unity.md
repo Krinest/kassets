@@ -70,7 +70,7 @@ For each output of the build, one model, one base and one variant:
 | `<generated>/Models/<name>.fbx` | Kassets | Copied when its bytes change. The importer makes no material of it, and [plays its clips as they are written](#movements-points-and-volumes) |
 | `<generated>/Pictures/<name>.png` | Kassets | Copied when its bytes change: the same file, the same `guid`. Only those that a material reads as its colour, normal or emission |
 | `<generated>/Pictures/<material> metal.png` | Kassets | [Made by Unity](#the-metal-the-roughness-and-the-occlusion) for a material that has an `orm` picture, again only when what it is made from changes |
-| `<generated>/Materials/<name>.mat` | Kassets | Made from the description, changed only where it changed |
+| `<generated>/Materials/<name>.mat` | Kassets | Made from the description, changed only where it changed. One that nothing but [the pieces](#the-pieces-of-what-is-broken) wears, that of their inside, only with the second package |
 | `<generated>/Pieces/<name>.asset` | Kassets | Only for an output that has [pieces](#the-pieces-of-what-is-broken), [matters](#what-a-part-is-made-of), [fixings](#what-holds-two-parts) or [ropes](#the-ropes), with the second package: written when they change |
 | `<generated>/Bases/<name>.base.prefab`, **the base** | Kassets | Opened with `PrefabUtility.LoadPrefabContents`, changed in place, saved only when something changed |
 | `<variants>/<name>.prefab`, **the variant** | The project | **Made once, right after the first base, empty. Never written again, never made a second time, never taken away** |

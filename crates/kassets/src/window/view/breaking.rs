@@ -14,8 +14,8 @@ use std::time::Instant;
 
 use gpui_design_system::motion::{HOVER, Motion, PANEL};
 use gpui_design_system::{
-    Button, CutText, Icon, NumberChange, ProgressRing, Segmented, Slider, Toast, Tooltip, Type,
-    fade, hoverable, icon, palette, presence, toast,
+    Button, CutText, Icon, NumberChange, Presence, ProgressRing, Segmented, Slider, Toast, Tooltip,
+    Type, fade, hoverable, icon, palette, presence, toast,
 };
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::{
@@ -781,7 +781,6 @@ impl ModelView {
     fn draw_apart(&mut self, change: NumberChange, cx: &mut Context<Self>) {
         let to = (change.value() / 100.0).clamp(0.0, 1.0) as f32;
         let at = moment(cx);
-        self.see_pieces(true, cx);
         match change {
             NumberChange::Changing(_) => self.breaking.apart = Motion::settled(to),
             NumberChange::Done(_) => {
@@ -793,7 +792,6 @@ impl ModelView {
     }
 
     fn colour_pieces(&mut self, in_colours: bool, cx: &mut Context<Self>) {
-        self.see_pieces(true, cx);
         self.breaking.in_colours = in_colours;
         let at = moment(cx);
         let to = f32::from(u8::from(in_colours));
@@ -1194,8 +1192,8 @@ impl ModelView {
         })
     }
 
-    /// How far they are, and what tells them apart.
-    fn pieces_controls(&self, cx: &mut Context<Self>) -> Div {
+    /// How far they are, and what tells them apart, while they are looked at.
+    fn pieces_controls(&self, cx: &mut Context<Self>) -> Presence {
         let (view, told) = (cx.weak_entity(), cx.weak_entity());
         let breaking = &self.breaking;
         let apart = f64::from(breaking.apart.target() * 100.0).round();
@@ -1218,11 +1216,12 @@ impl ModelView {
         .on_choose(move |at, _, cx| {
             let _ = told.update(cx, |view, cx| view.colour_pieces(at == 1, cx));
         });
-        div()
+        let lines = div()
             .flex()
             .flex_col()
             .child(control_line("Apart", breaking.is_on, slider, cx))
-            .child(control_line("Show", breaking.is_on, shows, cx))
+            .child(control_line("Show", breaking.is_on, shows, cx));
+        presence("pieces-controls-there", breaking.is_on, lines)
     }
 
     fn all_pieces(
@@ -1234,7 +1233,9 @@ impl ModelView {
         let breaking = &self.breaking;
         let to_break = breaking.changed.as_ref().map_or(0, |it| it.seen);
         let known = &breaking.known;
-        let note = match (known.parts.is_empty(), breaking.is_making()) {
+        // Let go of before all of them were made, they were not counted.
+        let is_cut = !breaking.is_making() && known.made() < known.counts.len();
+        let note = match (known.parts.is_empty() || is_cut, breaking.is_making()) {
             (true, _) => match to_break {
                 0 => None,
                 1 => Some("1 part to break".to_owned()),
@@ -1314,7 +1315,7 @@ impl ModelView {
         let mut said = Vec::new();
         if let Some(Err(why)) = &breaking.known.end {
             said.push(wrong("pieces-wrong", why, cx));
-        } else if let Some((_, why)) = &breaking.refused {
+        } else if let Some((_, why)) = breaking.refused.as_ref().filter(|_| breaking.is_on) {
             said.push(wrong("pieces-wrong", why, cx));
         }
         let changed = breaking.changed.as_ref();

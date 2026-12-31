@@ -1168,7 +1168,7 @@ fn a_build_says_which_parts_went_and_which_have_other_pieces() {
     workshop.put("site.kasset", none);
     let output = workshop.run(&["export", "site.kasset", "--engine"]);
     let warned = text(&output.stderr);
-    let line = "in site, wall_front, post have no pieces any more";
+    let line = "in site, wall_front and post have no pieces any more";
     assert!(warned.contains(line), "{warned}");
 }
 
@@ -1359,7 +1359,7 @@ end })
         (
             "fence.kasset",
             "\"fence/east\"",
-            "its longest side (in 2 places)",
+            "its longest side or less (in 2 places)",
             json!(["east", "west"]),
         ),
     ] {

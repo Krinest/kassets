@@ -329,6 +329,16 @@ impl ModelView {
             }
         })
         .detach();
+        let focus = cx.focus_handle().tab_stop(true);
+        // What had the keyboard is not drawn any more, as a line whose click shows something else: the
+        // keys would go to nobody.
+        cx.on_focus_out(&focus, window, |view, out, window, cx| {
+            let now = window.focused(cx);
+            if now.is_some_and(|now| out.blurred == now && !now.is_rendered(window)) {
+                window.focus(&view.focus, cx);
+            }
+        })
+        .detach();
         Self {
             current,
             wake: Arc::new(|| {}),
@@ -391,7 +401,7 @@ impl ModelView {
             asked: None,
             outlined: (Vec::new(), 0.0),
             pointed: (Vec::new(), 0.0),
-            focus: cx.focus_handle().tab_stop(true),
+            focus,
             fields: cx.focus_handle(),
             now: cx.background_executor().now(),
             beat: None,
@@ -1022,7 +1032,10 @@ impl ModelView {
 
     /// Whether the keys are for a field of the bar or of the panel.
     pub fn is_typed(&self, window: &Window, cx: &App) -> bool {
-        self.fields.contains_focused(window, cx)
+        // The context of every field of GPUI Kit, as that of the number of a slider.
+        let is_field = || window.context_stack().iter().any(|it| it.contains("Input"));
+        self.focus.contains_focused(window, cx) && is_field()
+            || self.fields.contains_focused(window, cx)
             || self.panel.is_typed(window, cx)
             || self.deciding.is_typed(window, cx)
             || self.by_hand.is_typed(window, cx)

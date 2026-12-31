@@ -450,6 +450,33 @@ namespace Kassets.Tests
             PiecesRefused(PiecesTests.Crate("post", "marble"), "the material \"marble\"", "index.json");
         }
 
+        public static void the_material_of_the_inside_is_only_made_for_the_pieces()
+        {
+            string Ids(Build of) => string.Join(",", of.Materials.Select(m => m.Id)) + " " + string.Join(",", of.Pictures.Select(p => p.Id));
+            const string Bump = "textures/bump_normal.png~as_normal";
+            Build With(Action<Build> change)
+            {
+                var build = Build.Read(Data("broken/build"));
+                change(build);
+                build.LeaveOutInside();
+                return build;
+            }
+            Check.Equal("plaster,stone " + Bump, Ids(With(b => { })), "nothing but the pieces wears the inside");
+            Check.Equal("plaster,raw,stone " + Bump, Ids(With(b => b.Outputs[0].Nodes.First(n => n.Materials != null).Materials.Add("raw"))), "a part wears it by itself");
+            // Its picture goes with it, and one that another material reads too stays.
+            Check.Equal("plaster,stone " + Bump, Ids(With(b =>
+            {
+                b.Pictures.Add(new Picture { Id = "gravel", File = "pictures/gravel.png", Holds = "color" });
+                var raw = b.Materials.Single(m => m.Id == "raw");
+                (raw.ColorMap, raw.NormalMap) = ("gravel", Bump);
+            })), "the pictures of the inside");
+            // Without pieces, there is no inside: what no part wears is as it was.
+            var whole = Build.Read(Data());
+            var before = Ids(whole);
+            whole.LeaveOutInside();
+            Check.Equal(before, Ids(whole), "a build without pieces");
+        }
+
         public static void two_materials_or_two_pictures_of_one_id_are_refused()
         {
             var material = Refused(With("index.json", "\"id\": \"glass\"", "\"id\": \"steel\""));

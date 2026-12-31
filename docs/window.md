@@ -603,6 +603,7 @@ They are drawn in place of the model: with its cracks, then away from each other
 | Choose a piece, with its part | Click on it in the picture | ↑ ↓, with the keyboard in the line of the piece |
 | Let go of the piece | The cross of its line | Escape |
 
+- **`Apart` and `Show` are there while the pieces are.** How far apart they were is kept for when they come back.
 - **Everything goes away from the foot of the model**, what is not broken too: nothing goes through anything. When the
   hand is off, the camera steps back if they left the picture. It goes back to where it was once they are together or
   let go of, out of [what is seen alone](#seen-alone) and in a tab that was left too, unless it was moved since. The
@@ -2316,6 +2317,9 @@ checks and the exports go on.
 ## Keyboards
 
 The digits of a French keyboard work without Shift, but for 6, whose key is the minus.
+
+The keys of the view work from its panel too, but in a field. When the line or the button that has the keyboard goes, the
+picture takes it.
 
 ## The times
 
