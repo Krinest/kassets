@@ -74,7 +74,7 @@ impl Bench {
     }
 
     /// Lets the messages go.
-    fn waits_for_silence(&mut self) {
+    pub(super) fn waits_for_silence(&mut self) {
         for _ in 0..12 {
             self.pass(1_000);
         }

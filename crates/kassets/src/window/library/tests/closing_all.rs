@@ -291,6 +291,8 @@ fn one_undo_brings_back_the_tabs_and_their_trials(cx: &mut TestAppContext) {
     bench.opens("bench", None);
     bench.opens("lamp", Some(1.0));
     let on_lamp = bench.tried();
+    // A message is over the tabs for a while, with an `Undo` where the click would be.
+    bench.waits_for_silence();
     // The one in front is not the last one, and is seen from somewhere else.
     let at = bench.at_tab(1);
     bench.cx.simulate_click(at, Modifiers::none());
