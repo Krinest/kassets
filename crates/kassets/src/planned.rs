@@ -335,12 +335,17 @@ pub fn of_parts(parts: &PartsOf) -> String {
         said(&parts.gone, "is gone", "are gone"),
         said(&parts.came, "is new", "are new"),
         said(&parts.other_pieces, "has other pieces", "have other pieces"),
+        said(
+            &parts.no_pieces,
+            "has no pieces any more",
+            "have no pieces any more",
+        ),
     ];
     let all: Vec<String> = all.into_iter().flatten().collect();
     let mut text = format!("in {}, {}", parts.output, all.join("; "));
     if parts.is_lost() {
         text.push_str(
-            ". What was noted of a part that is gone, or of pieces that are others, is lost. A part that is \
+            ". What was noted of a part that is gone, or of pieces that are not the same, is lost. A part that is \
              renamed stays the same with `id`",
         );
     }

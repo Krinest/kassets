@@ -130,6 +130,9 @@ impl Shattered {
                             Ok(Arc::new(InPieces::worn(Arc::new(broken), &own.breakable)))
                         }
                         Err(Unbroken::Alone(why)) => Err(why.to_string()),
+                        Err(Unbroken::Heavy(why)) => {
+                            return Err(Unshattered::TooMuch { part, why });
+                        }
                         Err(Unbroken::Together(why)) => {
                             let to_break = all.parts.iter().flatten().filter(|it| it.is_ok());
                             let why = Refusal {

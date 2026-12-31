@@ -97,6 +97,9 @@ pub enum NotBroken {
     Placed,
     /// Pieces of this size, in metres, leave it in one.
     Whole(f64),
+    /// It is larger than the pieces that its matter asks for, and all that would come off it is too small to be
+    /// one. Known once it is broken.
+    Joined(f64),
 }
 
 impl fmt::Display for NotBroken {
@@ -119,7 +122,12 @@ impl fmt::Display for NotBroken {
             Self::Whole(size) => write!(
                 f,
                 "pieces of {size} m are too large for it, and leave it in one. Write a smaller size, as half of \
-                 its longest side"
+                 its longest side or less"
+            ),
+            Self::Joined(size) => write!(
+                f,
+                "in pieces of {size} m, what would come off is too small to be a piece, and it stays in one. Write \
+                 a smaller size"
             ),
         }
     }

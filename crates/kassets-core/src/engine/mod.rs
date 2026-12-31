@@ -937,6 +937,10 @@ impl<'a> Building<'a> {
             let (broken, drawn) = match together.drawn(&part.made, ran.go_on) {
                 Ok(made) => made,
                 Err(Unbroken::Stopped) => return Err(EngineError::Stopped),
+                Err(Unbroken::Heavy(why)) => {
+                    let path = quoted(&part.path);
+                    return Err(EngineError::Model(format!("{of}{path}: {why}")));
+                }
                 Err(Unbroken::Together(_)) => {
                     let (path, why) = (quoted(&part.path), too_much(done, breaking.len()));
                     return Err(EngineError::Model(format!(

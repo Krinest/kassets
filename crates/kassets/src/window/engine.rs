@@ -20,6 +20,7 @@ use kassets_script::Stop as Stopping;
 use super::said::sentence;
 use crate::engine::{self, Memory};
 use crate::output::shown;
+use crate::planned::of_parts;
 
 /// The one of a main thread, where the command runs the same scripts.
 const STACK: usize = 8 << 20;
@@ -615,6 +616,22 @@ pub fn notes(plan: &Plan) -> Vec<Note> {
             stop: None,
         }
     });
+    let losing: Vec<_> = plan.parts.iter().filter(|it| it.is_lost()).collect();
+    let parts = (!losing.is_empty()).then(|| {
+        let said = losing.iter().take(MOST);
+        let mut said: Vec<String> = said
+            .map(|it| format!("{}.", shown(&of_parts(it))))
+            .collect();
+        if let Some(more) = losing.len().checked_sub(MOST).filter(|more| *more > 0) {
+            said.push(format!("And {} more.", many(more)));
+        }
+        Note {
+            title: "Parts, or their pieces, are not those of before".into(),
+            text: Some(said.join("\n").into()),
+            rows: Vec::new(),
+            stop: None,
+        }
+    });
     let lost = (!plan.lost.is_empty()).then(|| {
         let mut said: Vec<String> = plan
             .lost
@@ -632,7 +649,8 @@ pub fn notes(plan: &Plan) -> Vec<Note> {
             stop: None,
         }
     });
-    stops.chain(shared).chain(pieces).chain(lost).collect()
+    let losses = pieces.into_iter().chain(parts).chain(lost);
+    stops.chain(shared).chain(losses).collect()
 }
 
 /// Whether something is said of this identity.

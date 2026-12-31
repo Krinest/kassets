@@ -65,8 +65,12 @@ impl Break {
         let (size, seed) = (self.size, self.seed);
         let broken = self.shape.broken_while(size, seed, INSIDE, budget, go_on)?;
         if broken.pieces.len() == 1 {
+            let why = match self.shape.stays_whole(size) {
+                true => NotBroken::Whole(size),
+                false => NotBroken::Joined(size),
+            };
             return Err(Refusal {
-                what: NotBroken::Whole(size).to_string(),
+                what: why.to_string(),
                 over_budget: false,
             });
         }
@@ -82,11 +86,12 @@ impl Break {
         Ok((broken, drawn))
     }
 
-    /// Why it does not fit in the whole of a budget: its shape is said when no size of its pieces makes it fit.
-    /// Its triangles are looked at, shared out, filled and drawn, each time counted.
+    /// Why it does not fit in the whole of a budget: its shape is said when it takes most of it whatever the size
+    /// of the pieces. Its triangles are looked at and drawn, and those that are not in one plane shared out and
+    /// filled too, each time counted.
     fn blamed(&self, why: Refusal, whole: &Budget) -> Refusal {
         let own = self.shape.triangle_count() as u64;
-        if own * 4 < whole.triangles {
+        if own * 2 < whole.triangles {
             return why;
         }
         let (own, most) = (grouped(own), grouped(whole.triangles));
@@ -119,6 +124,8 @@ pub enum Unbroken {
     Alone(Refusal),
     /// It is too much with those that were broken before it: nothing says which of them to leave out.
     Together(Refusal),
+    /// It is too much, as many before it were alone, and it was not looked at alone: the sentence says it whole.
+    Heavy(Refusal),
     /// Whoever asked for it stopped it.
     Stopped,
 }
@@ -204,7 +211,15 @@ impl Together {
             Ok(made) => return Ok(made),
             Err(_) if !go_on() => return Err(Unbroken::Stopped),
             Err(why) if !why.over_budget => return Err(Unbroken::Alone(why)),
-            Err(why) if self.heavy == Self::MOST_HEAVY => return Err(Unbroken::Together(why)),
+            Err(why) if self.heavy == Self::MOST_HEAVY => {
+                let what = format!(
+                    "{} of the parts before it are each too much to be broken, and no more of them are looked \
+                     at. This one is too much too: {}",
+                    Self::MOST_HEAVY,
+                    own.blamed(why.clone(), &self.whole)
+                );
+                return Err(Unbroken::Heavy(Refusal { what, ..why }));
+            }
             Err(why) => why,
         };
         let alone = match before == self.whole {
@@ -541,7 +556,9 @@ mod tests {
             assert!(is_alone(together.pieces(&heavy, &go_on)));
         }
         let last = together.pieces(&heavy, &go_on);
-        assert!(matches!(last, Err(Unbroken::Together(_))));
+        assert!(
+            matches!(last, Err(Unbroken::Heavy(why)) if why.what.starts_with("8 of the parts"))
+        );
     }
 
     #[test]
@@ -586,14 +603,14 @@ mod tests {
                 other => panic!("{other:?}"),
             }
         };
-        // It has twelve triangles: whatever the size of its pieces, they do not fit in forty.
-        let why = refused(40);
+        // It has twelve triangles: whatever the size of its pieces, most of these go for them.
+        let why = refused(24);
         assert!(why.starts_with("its shape has 12 triangles"), "{why}");
         assert!(
-            why.contains("up to 40") && why.contains(":divided"),
+            why.contains("up to 24") && why.contains(":divided"),
             "{why}"
         );
-        assert!(!refused(50).contains("its shape"));
+        assert!(!refused(25).contains("its shape"));
     }
 
     #[test]

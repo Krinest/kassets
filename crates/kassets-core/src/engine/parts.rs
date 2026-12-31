@@ -1,7 +1,7 @@
 //! What became of the parts of each output since the last build. What an engine gave a part, and what a game
 //! noted of its pieces, are held by its identity: what goes with it is said before it is lost.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::io::Cursor;
 
 use serde::Serialize;
@@ -19,14 +19,17 @@ pub struct PartsOf {
     pub output: String,
     pub gone: Vec<String>,
     pub came: Vec<String>,
-    /// Those that are there in both, and whose pieces are others now, or that have none any more.
+    /// Those that are there in both, and whose pieces are others now.
     pub other_pieces: Vec<String>,
+    /// Those that are there in both, and that have no pieces any more.
+    pub no_pieces: Vec<String>,
 }
 
 impl PartsOf {
     /// Whether something that was noted of them is lost.
     pub fn is_lost(&self) -> bool {
-        !self.gone.is_empty() || !self.other_pieces.is_empty()
+        let lost = [&self.gone, &self.other_pieces, &self.no_pieces];
+        lost.iter().any(|ids| !ids.is_empty())
     }
 }
 
@@ -52,22 +55,18 @@ impl Place {
             let (was, now) = (parts(&was), parts(&now));
             let [had, has]: [HashSet<&str>; 2] =
                 [&was, &now].map(|it| it.iter().copied().collect());
-            // An output whose file of pieces goes is said by itself.
-            let bytes = output
-                .pieces
-                .as_ref()
-                .and_then(|file| build.files.get(file));
-            let pieces = bytes.and_then(|bytes| {
-                let now = made_from(&mut Cursor::new(bytes))?;
-                Some((self.made_from(&output.id)?, now))
-            });
-            let is_other = |id: &&str| {
-                let pieces = pieces.as_ref().filter(|_| had.contains(id));
-                pieces.is_some_and(|(was, now)| {
-                    let own = was.get(*id);
-                    own.is_some() && own != now.get(*id)
-                })
+            // Nothing is said of those of a file that is not understood.
+            let of_before = self.made_from(&output.id).unwrap_or_default();
+            let of_now = match &output.pieces {
+                Some(file) => made_from(&mut Cursor::new(build.files.get(file)?))?,
+                None => HashMap::new(),
             };
+            let had_pieces = |id: &&str| had.contains(id) && of_before.contains_key(*id);
+            let is_other = |id: &&str| {
+                let own = of_now.get(*id);
+                had_pieces(id) && own.is_some() && own != of_before.get(*id)
+            };
+            let has_none = |id: &&str| had_pieces(id) && !of_now.contains_key(*id);
             let owned = |id: &&str| (*id).to_owned();
             let of = PartsOf {
                 output: output.id.clone(),
@@ -82,6 +81,7 @@ impl Place {
                     .map(owned)
                     .collect(),
                 other_pieces: now.iter().filter(|id| is_other(id)).map(owned).collect(),
+                no_pieces: now.iter().filter(|id| has_none(id)).map(owned).collect(),
             };
             (of.is_lost() || !of.came.is_empty()).then_some(of)
         };

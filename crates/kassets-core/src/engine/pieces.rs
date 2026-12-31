@@ -331,7 +331,7 @@ pub(super) fn made_from(file: &mut (impl Read + Seek)) -> Option<HashMap<String,
     let table = |at: usize| Some((number(&head, 12 + 8 * at)?, number(&head, 16 + 8 * at)?));
     let ((first, rows), (texts, _)) = (table(0)?, table(TEXTS)?);
     let rows = read(first, rows * PART as u64)?;
-    let parts = rows.chunks_exact(PART).map(|row| {
+    let parts = rows.as_chunks::<PART>().0.iter().map(|row| {
         let id = read(texts + number(row, 0)?, number(row, 4)?)?;
         let from: [u8; 32] = row[24..].try_into().ok()?;
         Some((String::from_utf8(id).ok()?, from))
@@ -378,5 +378,18 @@ mod tests {
             other[at..at + 4].copy_from_slice(&whole(word));
             assert_eq!(read(&other), None, "{at}");
         }
+    }
+
+    #[test]
+    fn many_parts_of_one_long_name_are_not_read_for_ever() {
+        let mut pieces = Pieces::default();
+        let [start, length] = pieces.text(&"a".repeat(1 << 20));
+        for _ in 0..=MOST_TEXT >> 20 {
+            let mut row = [[0; 4]; 14];
+            row[0] = whole(start);
+            row[1] = whole(length);
+            pieces.parts.add(row);
+        }
+        assert_eq!(made_from(&mut Cursor::new(pieces.bytes())), None);
     }
 }

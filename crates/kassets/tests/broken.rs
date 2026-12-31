@@ -1061,7 +1061,7 @@ fn a_build_says_which_parts_went_and_which_have_other_pieces() {
     let workshop = Workshop::new(&all);
     let plan = ["export", "--all", "--plan", "--trust", "--json"];
     let build = ["export", "--all", "--engine", "--trust", "--json"];
-    let of = |gone: &[&str], came: &[&str], other: &[&str]| json!([{ "output": "site", "gone": gone, "came": came, "other_pieces": other }]);
+    let of = |gone: &[&str], came: &[&str], other: &[&str]| json!([{ "output": "site", "gone": gone, "came": came, "other_pieces": other, "no_pieces": [] }]);
     let wall = "'wall_a', { ka.box(2, 1, 0.2) }";
     let front = "'wall_front', { ka.box(2, 1, 0.2) }";
     workshop.put("site.kasset", site(wall, "", 3));
@@ -1103,6 +1103,23 @@ fn a_build_says_which_parts_went_and_which_have_other_pieces() {
     let said = text(&output.stdout);
     assert!(said.starts_with("in site, post is new\n"), "{said}");
     assert!(!text(&output.stderr).contains("post"));
+
+    // One that breaks no more, while another does; then none.
+    let whole = site(wider, post, 3).replace(
+        "ka.box(1, 1, 0.2) })",
+        "ka.box(1, 1, 0.2) }, { matter = ka.matter('concrete') })",
+    );
+    assert_ne!(whole, site(wider, post, 3));
+    workshop.put("site.kasset", &whole);
+    let said = workshop.builds("site.kasset");
+    assert_eq!(said["parts"][0]["no_pieces"], json!(["wall_b"]));
+    assert_eq!(said["parts"][0]["other_pieces"], json!([]));
+    let none = whole.replace("matter = concrete", "matter = ka.matter('concrete')");
+    workshop.put("site.kasset", none);
+    let output = workshop.run(&["export", "site.kasset", "--engine"]);
+    let warned = text(&output.stderr);
+    let line = "in site, wall_front, post have no pieces any more";
+    assert!(warned.contains(line), "{warned}");
 }
 
 #[test]

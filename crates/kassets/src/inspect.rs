@@ -708,6 +708,13 @@ fn count_pieces(
                             why: Some(why.to_string()),
                             ..PiecesFacts::default()
                         },
+                        Err(Unbroken::Heavy(why)) => {
+                            stopped = Some(PiecesStopped {
+                                at: part.path.clone(),
+                                why: why.to_string(),
+                            });
+                            PiecesFacts::default()
+                        }
                         Err(Unbroken::Together(_)) => {
                             let why = too_much(done, to_break);
                             stopped = Some(PiecesStopped {

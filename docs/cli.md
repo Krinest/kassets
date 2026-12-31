@@ -1618,7 +1618,7 @@ With `--engine`:
 | `project` | The same |
 | `outputs` | All that the build has, each after those it places: `id`, `name`, `file`, `model` and `pieces` (from `folder`; `model` is `null` for one that draws nothing itself, and `pieces` for one that has [nothing broken](pieces.md)), `asked` (`always` or `needed`) and `needed_by` |
 | `written`, `removed` | The files that were written now, in that order, and those of the build of before that were taken away, from `folder`. Both are empty when all was the same already |
-| `parts` | What became of the parts of each output since the last build, for those where something did: `output`, its identity, then `gone`, `came` and `other_pieces` (those that are there still, and whose [pieces](pieces.md) are others), each a list of the `id` of parts in it, the empty text for its root |
+| `parts` | What became of the parts of each output since the last build, for those where something did: `output`, its identity, then `gone`, `came`, `other_pieces` (those that are there still, and whose [pieces](pieces.md) are others) and `no_pieces` (those that have none any more), each a list of the `id` of parts in it, the empty text for its root. A model that is placed is one part: that it is another output now is not said here |
 | `lost` | What the build does not say as the models do: sentences |
 
 With `--all --plan`, what the text says, and more. Nothing in it is cut:
