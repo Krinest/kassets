@@ -6,30 +6,34 @@
 //! The movements of the models that are placed are noted from their scripts alone, once for a reading. Until
 //! they are known, what is known already is said.
 
+use std::collections::{HashMap, HashSet};
+use std::iter;
+use std::mem;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 use gpui_design_system::motion::HOVER;
-use gpui_design_system::{Button, Icon, fade, icon, palette, space};
+use gpui_design_system::{Button, Icon, fade, icon, palette};
 use gpui_kit::{
-    AnyElement, AppContext, Context, EventEmitter, InteractiveElement, IntoElement, ParentElement,
-    Role, SharedString, StatefulInteractiveElement, Styled, Task, TestSupportExt, Window, div, px,
+    AnyElement, AppContext, ClickEvent, Context, EventEmitter, InteractiveElement, IntoElement,
+    ParentElement, Role, SharedString, StatefulInteractiveElement, Styled, Task, TestSupportExt,
+    Window, div, px,
 };
 use kassets_core::by_hand::standing::{Placer, Puts};
 use kassets_core::by_hand::writing::Gesture;
 use kassets_core::by_hand::{Does, Piece};
 use kassets_core::changes::{Looks, Tint};
 use kassets_core::engine::{Moves, Moving};
-use kassets_core::facts::Facts;
-use kassets_core::meets::{Looked, Moved, OnTheWay, Put};
+use kassets_core::meets::{Looked, Moved, OnTheWay, Put, once_put};
 use kassets_core::motions::Noted;
 use kassets_core::{Finding, FindingKind};
 use kassets_render::{Loaded, Noting, Scripts};
 use kassets_script::Stop;
 
 use super::super::{ModelView, moment};
-use super::{does, name_of};
+use super::name_of;
+use super::swept::Swept;
 use crate::script::Script;
 use crate::tries::{LONGEST, OfPlacedModels};
 use crate::window::said::floating;
@@ -39,13 +43,13 @@ const REST: Duration = Duration::from_millis(100);
 
 /// The most that the line takes of the width.
 const WIDTH: f32 = 560.0;
-/// How far down the line goes for another one that is there already.
-const UNDER: f32 = 44.0;
+/// The least that its buttons leave to its words: they go under them before that.
+const LEAST: f32 = 150.0;
 
 /// Of a piece that goes through another one, and of one that meets something else. Not colours of the theme:
 /// the background of the picture never changes.
 const THROUGH: Tint = Tint([217, 51, 38]);
-const MEETS: Tint = Tint([242, 158, 26]);
+pub(super) const MEETS: Tint = Tint([242, 158, 26]);
 
 /// The movements of the models that the script places are to be noted.
 pub struct FindMoves;
@@ -65,6 +69,8 @@ pub struct Met {
     /// The movements of the models that are placed, by the number of the reading.
     placed: Option<(u64, PlacedMoves)>,
     seen: Option<Seen>,
+    /// The way of what the line speaks of.
+    pub(super) swept: Swept,
     worn: Option<Worn>,
     /// What the line says, still read while it goes away.
     line: Option<Line>,
@@ -75,6 +81,7 @@ impl Met {
     fn leave(&mut self) {
         *self = Self {
             line: self.line.take(),
+            swept: mem::take(&mut self.swept),
             ..Self::default()
         };
     }
@@ -109,30 +116,40 @@ impl Drop for Looking {
     }
 }
 
-struct Found {
+pub(super) struct Found {
     of: Of,
     findings: Vec<Finding>,
-    moves: Arc<OfMoves>,
+    pub(super) moves: Arc<OfMoves>,
+}
+
+impl Found {
+    /// The pieces that it was found with.
+    pub(super) fn pieces(&self) -> &Arc<[Piece]> {
+        &self.of.pieces
+    }
 }
 
 /// All that moves in a model, as far as it is known.
-struct OfMoves {
+pub(super) struct OfMoves {
     own: Option<Moves>,
     has_unknown: bool,
     placed: Arc<OfPlacedModels>,
+    /// Why those of the models that are placed could not be asked for.
+    refused: Option<String>,
 }
 
 impl OfMoves {
-    fn all(&self) -> Vec<Moved<'_>> {
-        self.placed.moved(self.own.as_ref(), self.has_unknown)
+    /// Without what is `gone`: the parts that a hand took away, in their order.
+    pub(super) fn all(&self, gone: &[usize]) -> Vec<Moved<'_>> {
+        self.placed.moved(self.own.as_ref(), self.has_unknown, gone)
     }
 }
 
 enum PlacedMoves {
     Asked,
     Coming(Coming),
-    /// None when the scripts could not be asked.
-    Known(Option<Arc<OfPlacedModels>>),
+    /// Or why the scripts could not be asked.
+    Known(Result<Arc<OfPlacedModels>, String>),
 }
 
 /// Scripts that run for their movements. Dropped, they stop.
@@ -149,6 +166,8 @@ impl Drop for Coming {
 
 /// A movement that is played up to the moment when a piece is in its way, and that stays there.
 struct Seen {
+    /// The number of the reading that it is of.
+    read: u64,
     way: OnTheWay,
     moves: Arc<OfMoves>,
     since: Instant,
@@ -191,29 +210,42 @@ fn rank(kind: FindingKind) -> u8 {
     }
 }
 
-/// Whether a path is that of a piece, or of something in it.
-fn is_in(path: &str, key: &str) -> bool {
-    let rest = path.strip_prefix(key);
-    rest.is_some_and(|rest| rest.is_empty() || rest.starts_with('/'))
+/// What is still true of what was found with the pieces of `then`: nothing is said of a piece that is another
+/// one `now`, nor of what it met.
+fn still_true<'a>(findings: &'a [Finding], then: &[Piece], now: &[Piece]) -> Vec<&'a Finding> {
+    fn by_key(pieces: &[Piece]) -> HashMap<&str, &Piece> {
+        pieces.iter().map(|it| (&*it.key, it)).collect()
+    }
+    if findings.is_empty() {
+        return Vec::new();
+    }
+    let (then, now) = (by_key(then), by_key(now));
+    // Itself, or what holds it.
+    let has_moved = |path: &str| {
+        let mut holders = iter::successors(Some(path), |path| Some(path.rsplit_once('/')?.0));
+        holders.any(|key| then.get(key).map(|it| &it.does) != now.get(key).map(|it| &it.does))
+    };
+    let is_true = |finding: &&Finding| {
+        let key = finding.object.as_deref().unwrap_or_default();
+        let word = finding.meeting.as_ref().map(|it| &it.word);
+        let is_right = word.is_some_and(|word| {
+            let piece = now.get(key);
+            piece.is_some_and(|it| it.meant.contains(word))
+        });
+        !is_right && !has_moved(key) && word.is_none_or(|word| !has_moved(word))
+    };
+    findings.iter().filter(is_true).collect()
 }
 
-fn meant<'a>(pieces: &'a [Piece], key: &str) -> &'a [String] {
-    let piece = pieces.iter().find(|it| it.key == key);
-    piece.map_or(&[], |it| &*it.meant)
-}
-
-/// What `ka validate` says of these pieces, in the text of this name. None once it is not wanted any more.
+/// What `ka validate` says of these pieces, in the text of this name, once they are put on the model. None
+/// once it is not wanted any more.
 fn judged(
     looked: &mut Looked,
-    (placer, facts): (&Placer, &Facts),
-    (pieces, file): (&[Piece], &str),
+    (placer, read): (&Placer, &Loaded),
+    (pieces, puts, file): (&[Piece], &Puts, &str),
     moves: &OfMoves,
     wanted: &Arc<AtomicBool>,
 ) -> Option<Vec<Finding>> {
-    // The script is to run again for them: what it gives is looked at then.
-    let Ok(puts) = placer.put(pieces) else {
-        return Some(Vec::new());
-    };
     let is_there = |piece: &&Piece| {
         let part = placer.at(&piece.key, pieces).map(|it| it.0);
         let before = part.and_then(|part| placer.before(part));
@@ -232,27 +264,33 @@ fn judged(
     if put.is_empty() {
         return Some(Vec::new());
     }
-    let mut found = moves.placed.found.clone();
-    found.extend(looked.look(&puts, (facts, &put[..]), &moves.all(), wanted)?);
+    let mut found = moves.placed.found(&read.model, &puts.gone);
+    found.extend(moves.refused.as_ref().map(|why| {
+        let what = format!("the movements of the models that are placed are not looked at: {why}");
+        Finding::new(FindingKind::NotTried, "", what)
+    }));
+    let of_text = (&*read.facts, &put[..]);
+    found.extend(looked.look(puts, of_text, &moves.all(&puts.gone), wanted)?);
     Some(found)
 }
 
 impl ModelView {
     /// Before each image: the pieces are looked at when they are not those of the last look. Never while a
-    /// hand holds one, nor out of the mode.
+    /// hand holds one, nor out of the mode. A hand on a setting makes many models: only the last one is
+    /// looked at.
     pub(super) fn settle_met(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if !self.by_hand.is_on {
             self.by_hand.met.leave();
             return;
         }
-        if self.is_piece_held() {
+        if self.is_piece_held() || self.is_setting_moved() {
             self.by_hand.met.looking = None;
             self.by_hand.met.seen = None;
             return;
         }
         self.ask_for_moves(cx);
         let Some(of) = self.to_look_at() else { return };
-        let is_moved = self.moved_by().is_some() || self.is_setting_moved();
+        let is_moved = self.moved_by().is_some();
         let met = &mut self.by_hand.met;
         let is_known = met.found.as_ref().is_some_and(|found| found.of == of);
         if !is_known || is_moved {
@@ -284,9 +322,9 @@ impl ModelView {
     }
 
     /// The movements of the models that are placed, once they are known.
-    fn placed_moves(&self, read: u64) -> Option<&Arc<OfPlacedModels>> {
+    fn placed_moves(&self, read: u64) -> Option<&Result<Arc<OfPlacedModels>, String>> {
         match self.by_hand.met.placed.as_ref()? {
-            (of, PlacedMoves::Known(known)) if *of == read => known.as_ref(),
+            (of, PlacedMoves::Known(known)) if *of == read => Some(known),
             _ => None,
         }
     }
@@ -297,7 +335,11 @@ impl ModelView {
         let Some(placer) = self.placer() else { return };
         let read = self.shown.as_ref().and_then(|shown| shown.read.clone());
         let Some(read) = read else { return };
-        let moves = Arc::new(self.moves_of(of.read, &read));
+        // The script is to run again for them, or a place is refused: what was found before stays.
+        let Ok(puts) = placer.put(&of.pieces) else {
+            return;
+        };
+        let moves = Arc::new(self.moves_of((of.read, &read), &placer, (&*of.pieces, &puts)));
         let file = self.places_file().map(|file| name_of(&file));
         let known = self.by_hand.met.looked.as_ref();
         let known = known.filter(|(id, _)| *id == of.read);
@@ -313,14 +355,8 @@ impl ModelView {
             let mut looked = looked.lock().unwrap_or_else(PoisonError::into_inner);
             let looked = looked.get_or_insert_with(|| Looked::new(&read.model));
             let file = file.unwrap_or_default();
-            let of_text = (&*pieces, &*file);
-            judged(
-                looked,
-                (&*placer, &*read.facts),
-                of_text,
-                &moving,
-                &still_wanted,
-            )
+            let of_text = (&*pieces, &puts, &*file);
+            judged(looked, (&*placer, &read), of_text, &moving, &still_wanted)
         });
         let task = cx.spawn(async move |view, cx| {
             // None once it is not wanted any more.
@@ -345,8 +381,14 @@ impl ModelView {
         });
     }
 
-    /// Those of the model that is shown, which its last run noted, and those of what it places.
-    fn moves_of(&self, id: u64, read: &Loaded) -> OfMoves {
+    /// Those of the model that is shown, which its last run noted, as they are with these pieces, and those of
+    /// what it places.
+    fn moves_of(
+        &self,
+        (id, read): (u64, &Loaded),
+        placer: &Placer,
+        (pieces, puts): (&[Piece], &Puts),
+    ) -> OfMoves {
         let motions = &read.script.motions;
         let noted = motions.iter().filter_map(|motion| {
             let Some(Noting::Noted(noted)) = read.noting(&motion.name) else {
@@ -359,14 +401,33 @@ impl ModelView {
             })
         });
         let movements: Vec<Moving> = noted.collect();
-        let placed = self.placed_moves(id).cloned();
-        OfMoves {
-            has_unknown: movements.len() < motions.len() || placed.is_none(),
-            own: (!movements.is_empty()).then(|| Moves {
+        let (placed, refused) = match self.placed_moves(id) {
+            Some(Ok(placed)) => (Some(placed.clone()), None),
+            Some(Err(why)) => (None, Some(why.clone())),
+            None => (None, None),
+        };
+        let has_unknown = movements.len() < motions.len() || placed.is_none();
+        let own = (!movements.is_empty()).then(|| {
+            let mut own = Moves {
                 rest: read.model.parts.clone(),
                 movements,
-            }),
+            };
+            let has_at = |piece: &&Piece| match &piece.does {
+                Does::Moves(moved) => moved.at.is_some(),
+                Does::Adds(added) => added.at.is_some(),
+                Does::TakesAway => false,
+            };
+            let fixed = pieces.iter().filter(has_at);
+            let fixed = fixed.filter_map(|piece| Some(placer.at(&piece.key, &[])?.0));
+            let fixed: HashSet<usize> = fixed.collect();
+            once_put(&mut own, puts, &fixed);
+            own
+        });
+        OfMoves {
+            own,
+            has_unknown,
             placed: placed.unwrap_or_default(),
+            refused,
         }
     }
 
@@ -392,7 +453,7 @@ impl ModelView {
         });
         let now = match has_some {
             true => PlacedMoves::Asked,
-            false => PlacedMoves::Known(Some(Arc::default())),
+            false => PlacedMoves::Known(Ok(Arc::default())),
         };
         met.placed = Some((id, now));
         if has_some {
@@ -418,12 +479,15 @@ impl ModelView {
         let asked = stop.clone();
         let finding = cx.background_spawn(async move {
             // It ran already, but its project may be taken from the list meanwhile.
-            let trusted = scripts.ask(&folder).ok()?;
-            let script = trusted.script(&path).ok()?;
+            let trusted = scripts.ask(&folder).map_err(|project| {
+                let why = project.why;
+                why.unwrap_or_else(|| "the scripts of this project may not run".to_owned())
+            })?;
+            let script = trusted.script(&path).map_err(|why| why.to_string())?;
             let script = script.with(read.script.with.typed.clone());
             let script = Script::of(script, &path).beside(scripts, asked);
             let of = (&*read.model, &*read.script.made_of);
-            Some(Arc::new(OfPlacedModels::of(&script, of, LONGEST)))
+            Ok::<_, String>(Arc::new(OfPlacedModels::of(&script, of, LONGEST)))
         });
         let task = cx.spawn(async move |view, cx| {
             let found = finding.await;
@@ -437,52 +501,38 @@ impl ModelView {
         self.by_hand.met.placed = Some((id, PlacedMoves::Coming(coming)));
     }
 
-    /// What is still true of what was found: nothing is said of a piece that changed since, nor of what it
-    /// met, until it is looked at again.
-    fn met_now(&self) -> Vec<&Finding> {
-        let Some(found) = self
-            .by_hand
-            .met
-            .found
-            .as_ref()
-            .filter(|_| self.is_placing())
-        else {
-            return Vec::new();
-        };
-        let held = self.by_hand.held.as_ref().filter(|held| held.is_far);
-        let Some(now) = held
-            .map(|held| &held.pieces)
-            .or(self.by_hand.there.as_ref())
-        else {
-            return Vec::new();
-        };
-        let then = &found.of.pieces;
-        let is_same = Arc::ptr_eq(now, then);
-        let keys = now.iter().chain(then.iter()).map(|piece| &*piece.key);
-        let changed = keys.filter(|key| !is_same && does(now, key) != does(then, key));
-        let changed: Vec<&str> = changed.collect();
-        let is_true = |finding: &&Finding| {
-            let key = finding.object.as_deref().unwrap_or_default();
-            let is_right = match &finding.meeting {
-                Some(meeting) => meant(now, key).contains(&meeting.word),
-                None => meant(now, key) != meant(then, key),
-            };
-            let has_moved = changed.iter().any(|changed| {
-                let mut words = finding.meeting.iter().map(|it| it.word.as_str());
-                is_in(key, changed) || words.any(|word| is_in(word, changed))
-            });
-            !is_right && !has_moved
-        };
-        found.findings.iter().filter(is_true).collect()
+    /// What was found in the model that is shown. What was found in another one is not said of it.
+    pub(super) fn found_there(&self) -> Option<&Found> {
+        let id = self.shown.as_ref()?.read_id();
+        let found = self.by_hand.met.found.as_ref();
+        found.filter(|found| found.of.read == id)
     }
 
-    /// The finding that the line is about: the worst one, and of two as bad that of the piece that is chosen.
-    /// With how many there are.
-    fn worst_met(&mut self) -> Option<(Finding, usize)> {
+    /// What is still true of what was found, until the pieces are looked at again. Nothing while a movement is
+    /// played: the pieces are then seen where the last run had them.
+    fn met_now(&self) -> Vec<&Finding> {
+        if !self.is_placing() || self.moved_by().is_some() {
+            return Vec::new();
+        }
+        let held = self.by_hand.held.as_ref().filter(|held| held.is_far);
+        let now = held.map(|held| &held.pieces);
+        let now = now.or(self.by_hand.there.as_ref());
+        let (Some(found), Some(now)) = (self.found_there(), now) else {
+            return Vec::new();
+        };
+        match Arc::ptr_eq(now, &found.of.pieces) {
+            true => found.findings.iter().collect(),
+            false => still_true(&found.findings, &found.of.pieces, now),
+        }
+    }
+
+    /// The finding that the line is about: the worst one of the piece that is chosen, or of all when nothing is
+    /// said of it. With how many there are.
+    pub(super) fn worst_met(&mut self) -> Option<(Finding, usize)> {
         self.by_hand.met.found.as_ref()?;
         let chosen = self.chosen_piece().map(|(_, key)| key);
         let all = self.met_now();
-        let order = |it: &&&Finding| (rank(it.kind), it.object.is_none() || it.object != chosen);
+        let order = |it: &&&Finding| (it.object.is_none() || it.object != chosen, rank(it.kind));
         let worst = all.iter().min_by_key(order)?;
         Some(((*worst).clone(), all.len()))
     }
@@ -589,14 +639,16 @@ impl ModelView {
         let finding = self.worst_met().map(|(finding, _)| finding);
         let meeting = finding.and_then(|it| it.meeting);
         let way = meeting.and_then(|it| it.on_the_way);
-        let moves = self.by_hand.met.found.as_ref().map(|it| it.moves.clone());
-        let (Some(way), Some(moves)) = (way, moves) else {
+        let found = self.found_there();
+        let found = found.map(|found| (found.of.read, found.moves.clone()));
+        let (Some(way), Some((read, moves))) = (way, found) else {
             return;
         };
         self.stop_playing(cx);
         self.stop_motion(cx);
         let at = moment(cx);
         self.by_hand.met.seen = Some(Seen {
+            read,
             way,
             moves,
             since: at.now,
@@ -623,7 +675,8 @@ impl ModelView {
     /// Where the parts are at the moment that `See it` shows for this image, over the places of the hand. None
     /// when nothing is seen.
     pub(in crate::window::view) fn seen_met(&mut self) -> Option<Arc<Puts>> {
-        self.by_hand.met.seen.as_ref()?;
+        let id = self.shown.as_ref()?.read_id();
+        self.by_hand.met.seen.as_ref().filter(|it| it.read == id)?;
         let now = self.now;
         let by_hand = self.placed_now().unwrap_or_default();
         let seen = self.by_hand.met.seen.as_mut()?;
@@ -635,7 +688,7 @@ impl ModelView {
             return Some(puts.clone());
         }
         let model = &self.shown.as_ref()?.read.as_ref()?.model;
-        let (way, all) = (&seen.way, seen.moves.all());
+        let (way, all) = (&seen.way, seen.moves.all(&[]));
         let mut of_part = all.iter().filter(|moved| moved.part == way.of);
         let puts = of_part.find_map(|it| it.puts(model, &by_hand, &way.movement, seconds))?;
         let puts = Arc::new(puts);
@@ -656,6 +709,7 @@ impl ModelView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
+        self.settle_swept(window, cx);
         let line = self.line_of_met();
         let is_there = line.is_some();
         if is_there {
@@ -665,11 +719,11 @@ impl ModelView {
         let line = self.by_hand.met.line.clone().filter(|_| there > 0.0)?;
         let is_seen = self.by_hand.met.seen.is_some();
         let see = line.has_way.then(|| {
-            let what = match is_seen {
-                true => "Back at rest (Escape)",
-                false => "Play the movement up to there",
+            let (name, what) = match is_seen {
+                true => ("Back at rest", "Escape does it too"),
+                false => ("See it", "Play the movement up to there"),
             };
-            Button::secondary("met-see", "See it")
+            Button::secondary("met-see", name)
                 .tooltip(what)
                 .disabled(!is_there)
                 .on_click(cx.listener(|view, _, _, cx| view.see_met(cx)))
@@ -678,7 +732,11 @@ impl ModelView {
             Button::secondary("met-right", "It is right so")
                 .tooltip("It is not said again. Ctrl Z takes it back")
                 .disabled(!is_there)
-                .on_click(cx.listener(|view, _, window, cx| {
+                .on_click(cx.listener(|view, event: &ClickEvent, window, cx| {
+                    // The second one of two that are fast would be for the next line, which nobody read.
+                    if event.click_count() > 1 {
+                        return;
+                    }
                     view.mean_met(cx);
                     // The button goes away: the keys are for the picture again.
                     window.focus(&view.focus, cx);
@@ -696,18 +754,21 @@ impl ModelView {
                 .child(line.how.clone())
         });
         let words = div()
+            .id("met-words")
             .flex_1()
-            .min_w_0()
+            .min_w(px(LEAST))
             .flex()
             .flex_col()
             .child(line.what.clone())
-            .children(how);
+            .children(how)
+            .test_support();
         let mark = icon(Icon::Warning).flex_none().size(px(13.0));
         let card = floating(cx)
             .id("met")
             .role(Role::Status)
             .aria_label(label)
             .items_center()
+            .flex_wrap()
             .w(px(WIDTH))
             .max_w_full()
             .py(px(8.0))
@@ -729,24 +790,6 @@ impl ModelView {
         )
     }
 
-    /// Where the line is when no other message is there: in the middle of the top, under what is said there
-    /// already.
-    pub(in crate::window::view) fn over_middle(
-        &self,
-        card: AnyElement,
-    ) -> impl IntoElement + use<> {
-        let is_under = self.lonely.is_on() || self.by_hand.told.is_over();
-        let down = if is_under { UNDER } else { 0.0 };
-        div()
-            .absolute()
-            .top(space::MD + px(down))
-            .left(space::MD)
-            .right(space::MD)
-            .flex()
-            .justify_center()
-            .child(card)
-    }
-
     /// What is said of the pieces, in the order in which it was found.
     #[cfg(test)]
     pub fn met_by_hand(&self) -> Vec<String> {
@@ -758,5 +801,101 @@ impl ModelView {
     #[cfg(test)]
     pub fn is_looking_at_pieces(&self) -> bool {
         self.by_hand.met.looking.is_some()
+    }
+
+    /// Whether all that there is to look at was looked at, with all the movements.
+    #[cfg(test)]
+    pub fn is_met_known(&self) -> bool {
+        let Some(of) = self.to_look_at() else {
+            return false;
+        };
+        let is_empty = of.pieces.is_empty();
+        let has_moves = is_empty || self.placed_moves(of.read).is_some();
+        has_moves && self.found_there().is_some_and(|found| found.of == of)
+    }
+
+    /// Whether the movements of what the model that is shown places were asked for.
+    #[cfg(test)]
+    pub fn has_asked_for_moves(&self) -> bool {
+        let id = self.shown.as_ref().map(|shown| shown.read_id());
+        let placed = self.by_hand.met.placed.as_ref();
+        placed.is_some_and(|(of, _)| Some(*of) == id)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use kassets_core::by_hand;
+    use kassets_core::meets::Meeting;
+
+    use super::*;
+
+    fn piece(key: String, at: f64) -> Piece {
+        Piece {
+            line: 0,
+            key,
+            does: Does::Moves(by_hand::Moved {
+                at: Some([at, 0.0, 0.0]),
+                turn: 0.0,
+                was: None,
+            }),
+            meant: Arc::default(),
+        }
+    }
+
+    fn through(key: &str, word: &str) -> Finding {
+        let finding = Finding::new(FindingKind::GoesThrough, "", key);
+        Finding {
+            meeting: Some(Box::new(Meeting {
+                word: word.to_owned(),
+                on_the_way: None,
+            })),
+            ..finding.about(Some(key.to_owned()), None)
+        }
+    }
+
+    #[test]
+    fn what_was_said_of_a_piece_goes_with_it_and_with_what_it_met() {
+        let pieces = |gate: f64, lamp: f64| {
+            let all = [
+                ("yard/crate", 0.0),
+                ("yard/gate", gate),
+                ("yard/lamp", lamp),
+            ];
+            all.map(|(key, at)| piece(key.to_owned(), at))
+        };
+        let findings = [
+            through("yard/crate", "yard/gate/leaf"),
+            through("yard/crate", "yard/gate_2"),
+            through("yard/lamp", "yard/slab"),
+        ];
+        let words = |now: &[Piece]| {
+            let still = still_true(&findings, &pieces(0.0, 0.0), now).into_iter();
+            let words = still.map(|it| it.meeting.as_ref().unwrap().word.clone());
+            words.collect::<Vec<_>>()
+        };
+        assert_eq!(words(&pieces(0.0, 0.0)).len(), 3);
+        assert_eq!(words(&pieces(1.0, 0.0)), ["yard/gate_2", "yard/slab"]);
+        assert_eq!(words(&pieces(0.0, 1.0)), ["yard/gate/leaf", "yard/gate_2"]);
+        // What is right now is not said either.
+        let mut now = pieces(0.0, 0.0);
+        now[0].meant = ["yard/gate_2".to_owned()].into();
+        assert_eq!(words(&now), ["yard/gate/leaf", "yard/slab"]);
+    }
+
+    #[test]
+    fn many_pieces_that_move_are_compared_in_time() {
+        let all = |at: f64| {
+            let pieces = (0..20_000).map(|rank| piece(format!("yard/crate_{rank}"), at));
+            pieces.collect::<Vec<_>>()
+        };
+        let (then, now) = (all(0.0), all(1.0));
+        let findings = then.iter().map(|it| through(&it.key, "yard/slab"));
+        let findings: Vec<Finding> = findings.collect();
+        let start = Instant::now();
+        assert!(still_true(&findings, &then, &now).is_empty());
+        assert_eq!(still_true(&findings, &then, &then).len(), findings.len());
+        let took = start.elapsed();
+        assert!(took < Duration::from_secs(2), "{took:?}");
     }
 }

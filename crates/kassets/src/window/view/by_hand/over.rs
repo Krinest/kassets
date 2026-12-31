@@ -142,11 +142,6 @@ pub struct Told {
 }
 
 impl Told {
-    /// Whether it is over the picture, and not where the pointer was.
-    pub fn is_over(&self) -> bool {
-        self.is_there && self.at.is_none()
-    }
-
     pub fn hush(&mut self) {
         self.is_there = false;
         self._timer = None;
@@ -277,12 +272,12 @@ impl ModelView {
         grip.at.filter(|_| grip.is_there)
     }
 
-    /// Why nothing moves, where the hand is.
+    /// Why nothing moves, where the hand is, or to be put among what is said over the picture: whether it is.
     pub(in crate::window::view) fn told_over(
         &mut self,
         window: &mut Window,
         cx: &mut Context<Self>,
-    ) -> Option<AnyElement> {
+    ) -> Option<(bool, AnyElement)> {
         let told = &self.by_hand.told;
         let there = fade("place-told-there", told.is_there, HOVER, window, cx);
         if there <= 0.0 {
@@ -292,16 +287,6 @@ impl ModelView {
         let picture = self.hand.picture;
         let free = f32::from(picture.size.width) - self.taken(window);
         let from = told.at.map(|at| at - picture.origin);
-        let (left, top) = match from {
-            Some(at) => {
-                let highest = f32::from(picture.size.height) - TALL;
-                let left = f32::from(at.x) - WIDTH / 2.0;
-                (left, (f32::from(at.y) + UNDER).min(highest))
-            }
-            None => ((free - WIDTH) / 2.0, f32::from(space::MD)),
-        };
-        let edge = f32::from(space::MD);
-        let left = left.min(free - WIDTH - edge).max(edge);
         let card = floating(cx)
             .id("place-told")
             .role(Role::Status)
@@ -311,6 +296,15 @@ impl ModelView {
             .py(px(7.0))
             .child(div().min_w_0().child(words))
             .test_support();
+        let Some(at) = from else {
+            let card = div().max_w_full().opacity(there).child(card);
+            return Some((true, card.into_any_element()));
+        };
+        let highest = f32::from(picture.size.height) - TALL;
+        let top = (f32::from(at.y) + UNDER).min(highest);
+        let edge = f32::from(space::MD);
+        let left = f32::from(at.x) - WIDTH / 2.0;
+        let left = left.min(free - WIDTH - edge).max(edge);
         let place = div()
             .absolute()
             .left(px(left))
@@ -320,7 +314,7 @@ impl ModelView {
             .justify_center()
             .opacity(there)
             .child(card);
-        Some(place.into_any_element())
+        Some((false, place.into_any_element()))
     }
 
     /// The places were changed on the disk by something else, and those of the hand are not saved: which of

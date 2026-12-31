@@ -1,19 +1,21 @@
 //! What a piece that a hand put meets, by its triangles: `crates/kassets/tests/meets.rs` says it of the
 //! scripts.
 
+use std::collections::HashSet;
 use std::f32::consts::{FRAC_PI_4, PI, TAU};
 use std::path::Path;
 use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
 use std::time::Instant;
 
-use kassets_core::by_hand::standing::{self, Puts};
+use kassets_core::by_hand::standing::{self, Puts, Stand, put_by_hand};
 use kassets_core::engine::{Moves, Moving};
 use kassets_core::facts::Facts;
 use kassets_core::glam::{Mat4, Quat, Vec3};
-use kassets_core::meets::{self, Looked, Moved, Put};
+use kassets_core::meets::{self, Looked, Moved, Put, once_put};
 use kassets_core::model::{Mesh, Model, Part, Surface};
-use kassets_core::motions::{Noted, Track};
+use kassets_core::motions::{self, Noted, Track};
+use kassets_core::solids::{Axis, Place};
 use kassets_core::{FindingKind, Folder, Reading};
 
 use FindingKind::{GoesThrough, InTheWay, NotTried, TouchesNothing};
@@ -596,4 +598,137 @@ fn a_moment_goes_on_from_where_a_hand_put_the_parts() {
     let worlds: Vec<_> = puts.moved.iter().map(|put| (put.part, put.world)).collect();
     assert_eq!(worlds, [(2, at(1.0, 0.0, 0.0))]);
     assert!(moved.puts(&yard, &by_hand, "open", 0.5).is_none());
+}
+
+#[test]
+fn a_piece_that_its_own_script_moves_goes_as_a_run_has_it() {
+    // A cart that its script turns by 30 degrees, then slides by 2 m along X, and turns on the way.
+    let by_script = |share: f64| {
+        let turned = Place::HERE.turned(Axis::Y, 30.0 + 40.0 * share).unwrap();
+        turned.moved([2.0 * share, 0.0, 0.0]).unwrap()
+    };
+    let local = |place: &Place| Stand::of(place, None).local.matrix();
+    let cart = |world: Mat4| {
+        let [holder, held] = holding(0, "yard", "cart", Mat4::IDENTITY);
+        let held = Part {
+            local: world,
+            world,
+            ..held
+        };
+        vec![holder, held]
+    };
+    let noted = |places: Vec<Mat4>| {
+        let places: Vec<_> = (places.iter())
+            .map(|it| motions::Place::of(it).unwrap())
+            .collect();
+        Moves {
+            rest: cart(local(&by_script(0.0))),
+            movements: vec![Moving {
+                name: "slide".to_owned(),
+                seconds: 1.0,
+                noted: Noted {
+                    times: vec![0.0, 1.0],
+                    values: vec![0.0, 1.0],
+                    tracks: vec![Track {
+                        part: 1,
+                        translations: places.iter().map(|it| it.translation).collect(),
+                        rotations: places.iter().map(|it| it.rotation).collect(),
+                        scales: vec![Vec3::ONE],
+                    }],
+                },
+            }],
+        }
+    };
+    let at = Some([1.0, 0.0, 3.0]);
+    for (at, turn) in [(at, 0.0), (at, 50.0), (None, 50.0)] {
+        // A run puts the piece by hand at each value of the setting.
+        let run = |share: f64| local(&put_by_hand(&by_script(share), at, turn).unwrap());
+        let by_hand = puts(&[(1, run(0.0))]);
+        let mut moves = noted([0.0, 1.0].map(|share| local(&by_script(share))).to_vec());
+        let fixed: HashSet<usize> = at.map(|_| 1).into_iter().collect();
+        once_put(&mut moves, &by_hand, &fixed);
+        let yard = Model {
+            parts: cart(local(&by_script(0.0))),
+            ..Model::default()
+        };
+        for share in [0.0, 1.0] {
+            let seen = itself(&moves).puts(&yard, &by_hand, "slide", share as f32);
+            let seen = seen.unwrap().moved[0].world;
+            let ran = run(share);
+            let what = format!("{at:?}, turned by {turn}, at {share}: {seen}, and not {ran}");
+            assert!(seen.abs_diff_eq(ran, 1e-4), "{what}");
+        }
+    }
+}
+
+#[test]
+fn a_piece_that_a_hand_put_is_not_slid_into_another() {
+    let yard = |cart: Mat4| {
+        let mut yard = model(vec![
+            ("cart", vec![around(0.25)], Mat4::IDENTITY),
+            ("crate", vec![around(0.25)], at(2.0, 0.0, 1.0)),
+        ]);
+        let [holder, mut held] = holding(0, "yard", "cart", Mat4::IDENTITY);
+        (held.local, held.world) = (cart, cart);
+        let last = yard.parts.pop();
+        yard.parts = [holder, held].into_iter().chain(last).collect();
+        yard
+    };
+    let there = at(0.0, 0.0, 1.0);
+    let places = [Vec3::ZERO, Vec3::new(4.0, 0.0, 0.0)];
+    let mut moves = slid(yard(Mat4::IDENTITY).parts, 1, places, vec![Vec3::ONE]);
+    // As the script slides it, the crate would be in its way.
+    let found = said_of_moves(yard(there), &["crate"], &[itself(&moves)]);
+    assert_eq!(found.len(), 1);
+    once_put(&mut moves, &puts(&[(1, there)]), &HashSet::from([1]));
+    let found = said_of_moves(yard(there), &["crate"], &[itself(&moves)]);
+    assert!(found.is_empty(), "{found:?}");
+}
+
+#[test]
+fn the_way_of_a_part_goes_from_its_start_to_its_end() {
+    let mut gate = model(vec![("leaf", vec![around(0.5)], Mat4::IDENTITY)]);
+    gate.parts = holding(0, "gate", "leaf", at(0.0, 0.0, 5.0)).to_vec();
+    let moves = slid(
+        gate.parts.clone(),
+        1,
+        [Vec3::ZERO, Vec3::X],
+        vec![Vec3::ONE],
+    );
+    let way = |part: usize| {
+        let moved = itself(&moves);
+        moved.sweeps(&gate, &Puts::default(), ("slide", part), 2)
+    };
+    let boxes = way(1).unwrap();
+    let firsts: Vec<Vec3> = boxes.iter().map(|corners| corners[0]).collect();
+    let first = Vec3::new(-0.5, -0.5, 4.5);
+    assert_eq!(firsts, [0.0, 0.5, 1.0].map(|by| first + Vec3::X * by));
+    assert_eq!(boxes[2][7], first + Vec3::new(2.0, 1.0, 1.0));
+    // What the movement does not move has no way.
+    assert!(way(0).is_none());
+}
+
+#[test]
+fn what_is_meant_for_nothing_is_left_to_the_check() {
+    let reading = Reading {
+        model: model(vec![
+            ("wall", vec![wall()], Mat4::IDENTITY),
+            ("ball", vec![ball(0.25, 32)], at(0.0, 0.0, 3.0)),
+        ]),
+        findings: Vec::new(),
+    };
+    let folder = Folder::open(Path::new(env!("CARGO_MANIFEST_DIR"))).unwrap();
+    let facts = Facts::of(Path::new("yard.glb"), &reading, &folder).unwrap();
+    let meant = ["wall".to_owned(), "air".to_owned()];
+    let put = [Put {
+        key: "ball",
+        place: "yard.placed.toml:3".to_owned(),
+        meant: &meant,
+    }];
+    let checked = meets::of(&reading.model, &facts, &put, &[]);
+    assert_eq!(checked.len(), 1, "{checked:?}");
+    let mut looked = Looked::new(&reading.model);
+    let wanted = Arc::new(AtomicBool::new(true));
+    let found = looked.look(&Puts::default(), (&facts, &put[..]), &[], &wanted);
+    assert!(found.unwrap().is_empty());
 }

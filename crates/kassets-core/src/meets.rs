@@ -29,7 +29,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use glam::{DMat4, DVec3, Mat4, Vec3};
 
-pub use self::on_the_way::Moved;
+pub use self::on_the_way::{Moved, once_put};
 
 use self::on_the_way::{Found, Hit, Ways, corners_of};
 
@@ -96,7 +96,7 @@ pub struct OnTheWay {
 /// of the model, and `moved` its own movements and those of the models that it places.
 pub fn of(model: &Model, facts: &Facts, put: &[Put<'_>], moved: &[Moved<'_>]) -> Vec<Finding> {
     let work = Work::of(LOOKS);
-    said(model, facts, put, moved, work, &mut Trees::new())
+    said(model, facts, (put, true), moved, work, &mut Trees::new())
 }
 
 /// The trees of the bodies that were looked at, by the parts of each: the one that names it, then those
@@ -140,7 +140,8 @@ impl Looked {
     }
 
     /// The same as [`of`], once these places are put on the model: `put` are the pieces of the text that
-    /// gave them. None as soon as `wanted` says no.
+    /// gave them. What is meant and changes nothing is left out: it is a finding of the text, and not of what
+    /// is met. None as soon as `wanted` says no.
     pub fn look(
         &mut self,
         puts: &Puts,
@@ -157,7 +158,14 @@ impl Looked {
             wanted: Some(wanted.clone()),
             ..Work::of(LOOKS)
         };
-        let found = said(&self.model, facts, put, moved, work, &mut self.trees);
+        let found = said(
+            &self.model,
+            facts,
+            (put, false),
+            moved,
+            work,
+            &mut self.trees,
+        );
         for (part, mesh) in gone {
             self.model.parts[part].mesh = mesh;
         }
@@ -166,11 +174,12 @@ impl Looked {
     }
 }
 
-/// `trees` are those of the last look, and then those of this one.
+/// `tells_useless` is for what is meant and changes nothing. `trees` are those of the last look, and then
+/// those of this one.
 fn said(
     model: &Model,
     facts: &Facts,
-    put: &[Put<'_>],
+    (put, tells_useless): (&[Put<'_>], bool),
     moved: &[Moved<'_>],
     work: Work,
     trees: &mut Trees,
@@ -318,7 +327,7 @@ fn said(
             let mut paths = paths.iter();
             paths.find(|it| is_in(it, word) || is_in(word, it))
         };
-        for word in piece.meant {
+        for word in piece.meant.iter().filter(|_| tells_useless) {
             let what = match word.as_str() {
                 AIR if met.touches => {
                     format!(
@@ -1110,7 +1119,8 @@ mod tests {
         put: &[Put<'_>],
         moved: &[Moved<'_>],
     ) -> Vec<Finding> {
-        said(model, facts, put, moved, Work::of(looks), &mut Trees::new())
+        let work = Work::of(looks);
+        said(model, facts, (put, true), moved, work, &mut Trees::new())
     }
 
     #[test]

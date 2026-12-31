@@ -10,6 +10,7 @@ mod new;
 mod over;
 mod said;
 mod side;
+mod swept;
 
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
@@ -40,6 +41,7 @@ pub use over::Ring;
 use over::{Grip, Told};
 pub use said::FindMoves;
 use said::Met;
+pub use swept::Sweep;
 
 /// A text, and the pieces that it says.
 type Said = (Arc<str>, Arc<[Piece]>);

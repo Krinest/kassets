@@ -4795,25 +4795,29 @@ def met(binary, folder, home, environment, mouse, theme=""):
             fail("the crate has another colour while it is held")
         mouse.left(0)
         mouse.move(WIDTH - 1, HEIGHT - 1)
-        time.sleep(2)
-        inside = window.shot(f"met-through{theme}")
-        red = middle(inside, 0)
-        if not red or middle(inside, 2):
-            fail("the crate that goes through the shed is not red")
+
+        def is_red():
+            picture = window.now(f"met-through{theme}")
+            return middle(picture, 0) and not middle(picture, 2)
+
+        until("the crate that goes through the shed is red", 30, is_red)
+        red = middle(window.shot(f"met-through{theme}"), 0)
 
         beside = (round(crate[0] - 1.9 * metre), crate[1])
         carry(mouse, red, beside)
         mouse.left(0)
         mouse.move(WIDTH - 1, HEIGHT - 1)
+
+        def is_amber():
+            wide, pixels = window.now(f"met-in-the-way{theme}")
+            at = 3 * (beside[1] * wide + beside[0])
+            colour = tuple(pixels[at : at + 3])
+            print(f"the crate in front of the gate is {colour}")
+            return colour[0] > colour[1] > colour[2] and colour[0] >= colour[2] + 60
+
         # The script of the gate runs alone for its movement.
-        time.sleep(5)
-        closed = window.shot(f"met-in-the-way{theme}")
-        wide, pixels = closed
-        at = 3 * (beside[1] * wide + beside[0])
-        colour = tuple(pixels[at : at + 3])
-        print(f"the crate in front of the gate is {colour}")
-        if not colour[0] > colour[1] > colour[2] or colour[0] < colour[2] + 60:
-            fail("the crate in the way of the gate is not amber")
+        until("the crate in the way of the gate is amber", 60, is_amber)
+        wide, pixels = window.shot(f"met-in-the-way{theme}")
 
         def moved(picture):
             """How many pixels around the gate are not as when it is closed."""
@@ -4825,11 +4829,29 @@ def met(binary, folder, home, environment, mouse, theme=""):
             print(f"around the gate: {count} pixels changed")
             return count
 
-        # `See it` is the first button at the right of the words.
+        def middle_of_line():
+            """The middle of the line, by what it has at the left of its words: one colour from top to bottom."""
+            x, top = (WIDTH - PANEL) // 2 - 272, TABS + LINE + 30
+            of = [pixels[3 * (y * wide + x) :][:3] for y in range(HEIGHT // 2)]
+            first = next(y for y in range(top, 0, -1) if of[y - 1] != of[top])
+            last = next(y for y in range(top, HEIGHT // 2 - 1) if of[y + 1] != of[top])
+            print(f"the line is from {first} to {last}")
+            return (first + last) // 2
+
+        def opens():
+            """Whether the gate opens, in the second that its movement takes."""
+            end = time.monotonic() + 1.5
+            while time.monotonic() < end:
+                if moved(window.now(f"met-seen{theme}")) > 200:
+                    return True
+            return False
+
+        # `See it` is the first button at the right of the words. Its colours are those of the theme, so it is
+        # looked for by what it does.
+        high = middle_of_line()
         for x in range(550, 880, 14):
-            click(mouse, x, TABS + LINE + 38)
-            time.sleep(1.5)
-            if moved(window.now(f"met-seen{theme}")) > 200:
+            click(mouse, x, high)
+            if opens():
                 break
         else:
             fail("the gate does not open")

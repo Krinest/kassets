@@ -32,7 +32,7 @@ end })
 const FRONT: Vec3 = Vec3::new(0.0, 0.4, 0.4);
 
 /// The first of these scripts in its tab, in the mode.
-fn placing_in(files: &[(&str, &str)], cx: &mut TestAppContext) -> (Bench, PathBuf) {
+pub(super) fn placing_in(files: &[(&str, &str)], cx: &mut TestAppContext) -> (Bench, PathBuf) {
     let (mut bench, folder) = trusted(files, cx);
     let name = files[0].0.trim_end_matches(".kasset");
     bench.wait("the model", |bench| bench.shown().as_deref() == Some(name));
@@ -43,12 +43,12 @@ fn placing_in(files: &[(&str, &str)], cx: &mut TestAppContext) -> (Bench, PathBu
     (bench, folder)
 }
 
-fn piles(cx: &mut TestAppContext) -> (Bench, PathBuf) {
+pub(super) fn piles(cx: &mut TestAppContext) -> (Bench, PathBuf) {
     placing_in(&[("yard.kasset", PILES), ("yard_crate.kasset", CRATE)], cx)
 }
 
 /// Drags the lowest crate by its front, for its pivot to go so far.
-fn drags_low(bench: &mut Bench, by: Vec3, held: Modifiers) {
+pub(super) fn drags_low(bench: &mut Bench, by: Vec3, held: Modifiers) {
     let [from, to] = [FRONT, FRONT + by].map(|place| in_window(bench, place));
     leads(bench, from, to, held);
     (bench.cx).simulate_mouse_up(to, MouseButton::Left, held);

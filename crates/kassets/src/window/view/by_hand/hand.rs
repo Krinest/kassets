@@ -493,8 +493,10 @@ impl ModelView {
     fn part_under(&mut self, trees: &Trees, line: (Vec3, Vec3)) -> Option<usize> {
         // While a movement plays, the pieces are seen where the last run had them.
         let is_moving = self.moment_now().is_some();
-        let puts = self.by_hand.put.as_ref().filter(|_| !is_moving);
-        let puts = puts.map(|put| put.puts.clone());
+        // The gate that `See it` opens is taken where it is seen.
+        let seen = self.seen_met();
+        let puts = self.by_hand.put.as_ref().map(|put| put.puts.clone());
+        let puts = seen.or(puts).filter(|_| !is_moving);
         let looks = self.trials.looks();
         let alone = self.lonely.is_on().then(|| {
             let pieces = self.alone_pieces().into_iter();

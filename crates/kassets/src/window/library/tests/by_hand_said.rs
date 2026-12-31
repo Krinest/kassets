@@ -1,10 +1,12 @@
 //! What the pieces that a hand placed meet, said once it let go: the line over the picture, the colour of the
 //! piece, the moment of a door, and what is right so.
 
+use kassets_core::FindingKind;
 use kassets_core::changes::Tint;
 use kassets_core::limits::ModelLimits;
 use kassets_render::PieceKey;
 
+use super::more::{drags_low, piles, placing_in};
 use super::*;
 use crate::script::Script;
 use crate::tries;
@@ -63,18 +65,59 @@ fn met(bench: &Bench) -> Vec<String> {
     of_view(bench, ModelView::met_by_hand)
 }
 
-/// Lets time go by until so many things are said: the script of the gate runs alone before the last of them.
+/// Lets time go by until all is looked at, with the movements of the gate, whose script runs alone: so many
+/// things are then said.
 #[track_caller]
 fn says(bench: &mut Bench, count: usize) -> Vec<String> {
-    for _ in 0..100 {
-        let met = met(bench);
-        if met.len() == count {
-            return met;
-        }
+    let start = Instant::now();
+    while !of_view(bench, ModelView::is_met_known) {
+        let took = start.elapsed();
+        assert!(took < Duration::from_secs(60), "{:?}", met(bench));
         thread::sleep(Duration::from_millis(5));
+        bench.library.update(&mut bench.cx, Library::woken);
         bench.settle();
     }
-    panic!("{count} are to be said: {:?}", met(bench));
+    let met = met(bench);
+    assert_eq!(met.len(), count, "{met:?}");
+    met
+}
+
+/// What `ka validate` says of the pieces of the yard, as the disk has it.
+fn checked(folder: &Path) -> Vec<String> {
+    let script = Script::named(&folder.join("yard.kasset"), None).unwrap();
+    let (none, mut variants) = (ModelLimits::default(), OfFolder::default());
+    let tried = tries::check(&script, &none, &mut variants, tries::LONGEST).unwrap();
+    let met = tried.findings.into_iter();
+    let met = met.filter(|it| it.meeting.is_some() || it.kind == FindingKind::NotTried);
+    met.map(|it| it.what).collect()
+}
+
+/// Another model is read, and nothing of it is looked at yet: no time of the window goes by.
+fn reads(bench: &mut Bench, file: &Path, text: &str) {
+    let before = reading(bench);
+    bench.save(file, text);
+    bench.wait("the run", |bench| reading(bench) != before);
+}
+
+/// A click on the lid of a crate.
+fn chooses(bench: &mut Bench, name: &str) {
+    let lid = in_window(bench, pivot(bench, name) + Vec3::Y * 0.8);
+    presses_at(bench, lid);
+    lets_go(bench, lid);
+}
+
+/// Goes from a control to the next by the keyboard, until this one has it.
+#[track_caller]
+fn tabs_to(bench: &mut Bench, id: &str) {
+    let is_there = (0..200).any(|_| {
+        bench.tap("tab");
+        let id = SharedString::from(id.to_owned());
+        bench.cx.update(|window, _| {
+            let found = window.try_find(id);
+            found.is_some_and(|it| it.try_focused() == Ok(Some(true)))
+        })
+    });
+    assert!(is_there, "Tab never goes to {id}");
 }
 
 /// The colour that the picture gives to a piece.
@@ -162,15 +205,8 @@ at = [2, 0.3, 1]
 meant = [\"air\"]
 ";
     let (mut bench, folder) = gated(Some(places), cx);
-    let checked = || {
-        let script = Script::named(&folder.join("yard.kasset"), None).unwrap();
-        let (none, mut variants) = (ModelLimits::default(), OfFolder::default());
-        let tried = tries::check(&script, &none, &mut variants, tries::LONGEST).unwrap();
-        let met = tried.findings.into_iter().filter(|it| it.meeting.is_some());
-        met.map(|it| it.what).collect::<Vec<_>>()
-    };
     let said = says(&mut bench, 3);
-    assert_eq!(said, checked());
+    assert_eq!(said, checked(&folder));
     for (said, what) in said.iter().zip([
         "crate_1 is in the way of \"yard/gate/leaf\", from ",
         "crate_2 goes through \"yard/shed\" by ",
@@ -184,15 +220,16 @@ meant = [\"air\"]
     assert_eq!(label, line);
 
     // And so once a hand changed something: a crate that is lowered, then turned.
-    let lid = in_window(&bench, pivot(&bench, "crate_3") + Vec3::Y * 0.8);
-    presses_at(&mut bench, lid);
-    lets_go(&mut bench, lid);
+    chooses(&mut bench, "crate_3");
     for key in ["pagedown", "r", "ctrl-s"] {
         bench.press(key);
     }
     let said = says(&mut bench, 3);
     assert!(said[2].contains("200 mm over"), "{said:?}");
-    assert_eq!(said, checked());
+    assert_eq!(said, checked(&folder));
+    // The run that follows changes nothing of it.
+    runs_again(&mut bench, &folder.join("yard.placed.toml"));
+    assert_eq!(says(&mut bench, 3), said);
 }
 
 #[gpui_kit::test]
@@ -216,10 +253,12 @@ fn a_piece_in_the_way_of_a_door_shows_the_moment(cx: &mut TestAppContext) {
     assert_eq!(shown_at(&bench, "crate_2"), there);
     bench.settle();
     assert_eq!(shown_at(&bench, "leaf").0, open);
+    assert_eq!(bench.label("met-see"), "Back at rest");
 
     // Escape closes it, and the mode stays.
     bench.press("escape");
     assert_eq!(shown_at(&bench, "leaf"), closed);
+    assert_eq!(bench.label("met-see"), "See it");
     assert_eq!(shown_at(&bench, "crate_2"), there);
     assert_eq!(met(&bench), said);
     // So does a gesture.
@@ -282,4 +321,412 @@ fn a_piece_taken_again_stops_what_was_looked_at(cx: &mut TestAppContext) {
     lets_go(&mut bench, ends[1]);
     assert_eq!(met(&bench).len(), 1);
     assert!(!is_looked_at(&bench));
+}
+
+#[gpui_kit::test]
+fn a_run_that_gives_fewer_parts_takes_away_what_was_said(cx: &mut TestAppContext) {
+    // The gate comes after the crates: its number is another one when there are fewer.
+    let yard = "\
+local crate = require('./yard_crate.kasset')
+local gate = require('./yard_gate.kasset')
+return ka.model({
+version = 1,
+placed = './yard.placed.toml',
+make = function()
+local things = { ka.part('slab', { ka.box(10, 0.1, 6):move(0, -0.05, 0) }) }
+for i = 1, 4 do
+table.insert(things, crate:make():move(i * 1.5 - 4, 0, 1):named('crate_' .. i))
+end
+table.insert(things, gate:make():move(-2, 0, -1.5):named('gate'))
+return ka.part('yard', things)
+end,
+})
+";
+    let places = "version = 1\n\n[[placed]]\nkey = \"yard/crate_1\"\nat = [-1.4, 0, -0.9]\n";
+    let files = [
+        ("yard.kasset", yard),
+        ("yard_crate.kasset", CRATE),
+        ("yard_gate.kasset", GATE),
+        ("yard.placed.toml", places),
+    ];
+    let (mut bench, folder) = placing_in(&files, cx);
+    let said = says(&mut bench, 1);
+    assert!(said[0].starts_with("crate_1 is in the way of \"yard/gate/leaf\", from "));
+
+    let fewer = yard.replace("i = 1, 4", "i = 1, 1");
+    reads(&mut bench, &folder.join("yard.kasset"), &fewer);
+    assert!(met(&bench).is_empty());
+    assert_eq!(says(&mut bench, 1), said);
+    let how = "The movement is one that yard_gate.kasset declares.";
+    assert_eq!(bench.label("met"), format!("{}. {how}", said[0]));
+}
+
+#[gpui_kit::test]
+fn what_was_found_in_the_model_before_is_not_said_of_the_new_one(cx: &mut TestAppContext) {
+    let places = "version = 1\n\n[[placed]]\nkey = \"yard/crate_2\"\nat = [3, 0, -0.6]\n";
+    let (mut bench, folder) = yard_with(Some(places), cx);
+    enters(&mut bench);
+    let said = says(&mut bench, 1);
+    assert!(said[0].starts_with("crate_2 goes through \"yard/shed\""));
+    // The shed goes back by 0.7 m, and the crate stays.
+    let script = folder.join("yard.kasset");
+    let text = fs::read_to_string(&script).unwrap();
+    let text = text.replace("move(3, 0, -1.5)", "move(3, 0, -2.2)");
+    reads(&mut bench, &script, &text);
+    assert!(met(&bench).is_empty());
+    says(&mut bench, 0);
+    assert!(!bench.sees("met"));
+    assert_eq!(colour(&bench, "crate_2"), None);
+}
+
+#[gpui_kit::test]
+fn a_gate_that_is_taken_away_is_not_said_any_more(cx: &mut TestAppContext) {
+    // Its shape itself turns, which no movement may do: it is not looked at.
+    let gate = "\
+return ka.model({ version = 1,
+settings = { ka.angle('open', 0, { min = 0, max = 90 }) },
+motions = { ka.motion('open', 'open', 0, 90, { seconds = 1 }) },
+make = function(s)
+return ka.part('gate', { ka.box(1.2, 1, 0.1):turn('y', -s.open):move(0, 0.5, 0) })
+end })
+";
+    let yard = YARD.replace(
+        "}\nfor i",
+        "gate:make():move(-3, 0, 2.6):named('gate_1'),\n\
+         gate:make():move(1, 0, 2.6):named('gate_2'),\n}\nfor i",
+    );
+    let yard = yard.replace(
+        "local shed",
+        "local gate = require('./yard_gate.kasset')\nlocal shed",
+    );
+    let yard = yard.replace(
+        "version = 1,\n",
+        "version = 1,\nplaced = './yard.placed.toml',\n",
+    );
+    let places = "version = 1\n\n[[placed]]\nkey = \"yard/crate_3\"\nat = [0.5, 0.3, 1]\n";
+    let files = [
+        ("yard.kasset", &*yard),
+        ("yard_crate.kasset", CRATE),
+        ("yard_gate.kasset", gate),
+        ("yard_shed.kasset", SHED),
+        ("yard.placed.toml", places),
+    ];
+    let (mut bench, folder) = placing_in(&files, cx);
+    let said = says(&mut bench, 2);
+    assert!(said[0].starts_with("the movements of \"yard/gate_1\" are not looked at: "));
+    assert_eq!(said, checked(&folder));
+
+    // By its top. The other one is then the first that is there, as for a run.
+    let top = in_window(&bench, Vec3::new(-3.0, 1.0, 2.6));
+    presses_at(&mut bench, top);
+    lets_go(&mut bench, top);
+    bench.press("delete");
+    let said = says(&mut bench, 2);
+    assert!(said[0].starts_with("the movements of \"yard/gate_2\" are not looked at: "));
+    bench.press("ctrl-s");
+    assert_eq!(said, checked(&folder));
+}
+
+#[gpui_kit::test]
+fn a_hand_on_a_setting_looks_at_no_piece(cx: &mut TestAppContext) {
+    let yard = "\
+local crate = require('./yard_crate.kasset')
+local gate = require('./yard_gate.kasset')
+return ka.model({
+version = 1,
+placed = './yard.placed.toml',
+settings = { ka.length('far', 0, { min = 0, max = 1 }) },
+make = function(s)
+return ka.part('yard', {
+ka.part('slab', { ka.box(10, 0.1, 6):move(0, -0.05, 0) }),
+crate:make():move(3 + s.far, 0, 1):named('crate_1'),
+crate:make():named('crate_2'),
+gate:make():move(-2, 0, -1.5):named('gate'),
+})
+end,
+})
+";
+    let places = "version = 1\n\n[[placed]]\nkey = \"yard/crate_2\"\nat = [-1.4, 0, -0.9]\n";
+    let files = [
+        ("yard.kasset", yard),
+        ("yard_crate.kasset", CRATE),
+        ("yard_gate.kasset", GATE),
+        ("yard.placed.toml", places),
+    ];
+    let (mut bench, _) = placing_in(&files, cx);
+    let said = says(&mut bench, 1);
+    if !bench.sees("setting-far-track") {
+        bench.press("p");
+    }
+    let before = reading(&bench);
+    bench.takes("far", 0.2);
+    for share in [0.5, 0.8] {
+        bench.moves("far", share);
+        bench.rests();
+        assert_ne!(reading(&bench), before);
+        let asked = of_view(&bench, |view| {
+            (view.is_looking_at_pieces(), view.has_asked_for_moves())
+        });
+        assert_eq!(asked, (false, false));
+        // Nor is what was found before said of it.
+        assert!(met(&bench).is_empty());
+    }
+    bench.lets_go("far", 0.8);
+    bench.rests();
+    assert_eq!(says(&mut bench, 1), said);
+}
+
+#[gpui_kit::test]
+fn the_way_of_a_door_is_drawn_while_the_line_speaks_of_it(cx: &mut TestAppContext) {
+    let (mut bench, _) = gated(None, cx);
+    let way = |bench: &Bench| of_view(bench, |view| view.swept_by_hand().to_vec());
+    assert!(way(&bench).is_empty());
+    drags_second(&mut bench, BY_THE_GATE);
+    says(&mut bench, 1);
+    bench.settle();
+    // From the leaf that is closed, along X, to the one that is open, along Z.
+    let boxes = way(&bench);
+    let ends = [&boxes[0], &boxes[boxes.len() - 1]].map(|corners| corners[7]);
+    assert!(ends[0].distance(Vec3::new(-0.8, 1.1, -1.47)) < 0.01);
+    assert!(ends[1].distance(Vec3::new(-2.03, 1.1, -0.3)) < 0.01);
+    // What goes through a shed is on the way of nothing.
+    bench.press("ctrl-z");
+    says(&mut bench, 0);
+    bench.settle();
+    assert!(way(&bench).is_empty());
+    drags_second(&mut bench, IN_THE_SHED);
+    says(&mut bench, 1);
+    assert!(way(&bench).is_empty());
+}
+
+#[gpui_kit::test]
+fn a_run_that_fails_leaves_what_was_found(cx: &mut TestAppContext) {
+    let (mut bench, folder) = placing(cx);
+    drags_second(&mut bench, IN_THE_SHED);
+    let said = says(&mut bench, 1);
+    let before = reading(&bench);
+    chooses(&mut bench, "crate_3");
+    // One more crate asks for a run, and its script is not understood any more.
+    fs::write(folder.join("yard_crate.kasset"), "return ka.nothing(").unwrap();
+    bench.press("ctrl-d");
+    bench.wait("the error", |bench| {
+        of_view(bench, |view| view.wrong().is_some())
+    });
+    bench.settle();
+    let text = unsaved(&bench, &folder).unwrap();
+    assert!(text.contains("model = "), "{text}");
+    assert_eq!(reading(&bench), before);
+    assert_eq!(met(&bench), said);
+    assert_eq!(colour(&bench, "crate_2"), Some(RED));
+}
+
+#[gpui_kit::test]
+fn what_is_meant_for_nothing_is_not_on_the_line(cx: &mut TestAppContext) {
+    let (mut bench, folder) = gated(None, cx);
+    drags_second(&mut bench, BY_THE_GATE);
+    says(&mut bench, 1);
+    bench.click("met-right");
+    let far = Vec3::new(-1.3, 0.0, 2.3);
+    let ends = [BY_THE_GATE, far].map(|place| in_window(&bench, place + Vec3::Y * 0.8));
+    drags(&mut bench, ends[0], ends[1]);
+    says(&mut bench, 0);
+    assert!(!bench.sees("met"));
+    // The word stays in the text, where the check says it.
+    let text = unsaved(&bench, &folder).unwrap();
+    assert!(text.contains("meant = [\"yard/gate/leaf\"]\n"), "{text}");
+}
+
+#[gpui_kit::test]
+fn two_fast_clicks_make_one_thing_right(cx: &mut TestAppContext) {
+    let (mut bench, folder) = gated(None, cx);
+    drags_second(&mut bench, BY_THE_GATE);
+    bench.press("pageup");
+    says(&mut bench, 2);
+    let right = bench.bounds("met-right");
+    bench.double_clicks(right.center());
+    bench.settle();
+    // That of the next line came under the pointer between the two.
+    assert!(bench.bounds("met-right").contains(&right.center()));
+    let text = unsaved(&bench, &folder).unwrap();
+    assert!(text.contains("meant = [\"yard/gate/leaf\"]\n"), "{text}");
+    says(&mut bench, 1);
+}
+
+#[gpui_kit::test]
+fn the_buttons_leave_room_to_the_words(cx: &mut TestAppContext) {
+    let (mut bench, _) = gated(None, cx);
+    drags_second(&mut bench, BY_THE_GATE);
+    says(&mut bench, 1);
+    bench.resize(260.0, 900.0);
+    let card = bench.bounds("met");
+    assert!(card.size.width < px(300.0), "{card:?}");
+    let words = bench.bounds("met-words");
+    assert!(words.size.width >= px(149.0), "{words:?}");
+    for id in ["met-words", "met-see", "met-right"] {
+        let own = bench.bounds(id);
+        let is_across = own.left() >= card.left() && own.right() <= card.right();
+        let is_down = own.top() >= card.top() && own.bottom() <= card.bottom();
+        assert!(is_across && is_down, "{id}: {own:?} in {card:?}");
+    }
+}
+
+#[gpui_kit::test]
+fn the_messages_over_the_picture_are_one_under_the_other(cx: &mut TestAppContext) {
+    let (mut bench, folder) = gated(Some("version = 1\n"), cx);
+    drags_second(&mut bench, BY_THE_GATE);
+    says(&mut bench, 1);
+    // The slab is chosen in the list, and a key does not move it: that is said in two lines.
+    let slab = Target::Object("yard/slab".to_owned());
+    bench.library.update(&mut bench.cx, |library, cx| {
+        library.view.update(cx, |view, cx| {
+            let row = view.parts.tree().places()[&slab];
+            view.parts.choose_all(&[row]);
+            cx.notify();
+        });
+    });
+    bench.settle();
+    bench.press("right");
+    let [told, line] = ["place-told", "met"].map(|id| bench.bounds(id));
+    assert!(told.bottom() <= line.top(), "{told:?} over {line:?}");
+    // What another tool wrote is asked at the left, over both.
+    let other = "version = 1\n\n[[placed]]\nkey = \"yard/crate_4\"\nat = [2, 0, 2]\n";
+    bench.save(&folder.join("yard.placed.toml"), other);
+    bench.rests();
+    says(&mut bench, 1);
+    let [asked, line] = ["places-moved", "met"].map(|id| bench.bounds(id));
+    assert!(asked.bottom() <= line.top(), "{asked:?} over {line:?}");
+}
+
+#[gpui_kit::test]
+fn movements_that_cannot_be_asked_for_are_said(cx: &mut TestAppContext) {
+    let (mut bench, folder) = gated(None, cx);
+    // Nobody told the window yet.
+    fs::remove_file(folder.join("yard.kasset")).unwrap();
+    drags_second(&mut bench, Vec3::new(-1.3, 0.0, 2.3));
+    let said = says(&mut bench, 1);
+    let start = "the movements of the models that are placed are not looked at: ";
+    assert!(said[0].starts_with(start), "{said:?}");
+    assert_eq!(bench.label("met"), said[0]);
+}
+
+#[gpui_kit::test]
+fn nothing_is_said_while_a_movement_is_played(cx: &mut TestAppContext) {
+    let yard = "\
+local crate = require('./yard_crate.kasset')
+local shed = require('./yard_shed.kasset')
+return ka.model({
+version = 1,
+placed = './yard.placed.toml',
+settings = { ka.length('open', 0, { min = 0, max = 1 }) },
+motions = { ka.motion('open', 'open', 0, 1, { seconds = 5 }) },
+make = function(s)
+return ka.part('yard', {
+ka.part('slab', { ka.box(10, 0.1, 6):move(0, -0.05, 0) }),
+crate:make():move(-3 + s.open, 0, 1):named('crate_1'),
+crate:make():named('crate_2'),
+shed:make():move(3, 0, -1.5):named('shed'),
+})
+end,
+})
+";
+    let places = "version = 1\n\n[[placed]]\nkey = \"yard/crate_2\"\nat = [3, 0, -0.6]\n";
+    let files = [
+        ("yard.kasset", yard),
+        ("yard_crate.kasset", CRATE),
+        ("yard_shed.kasset", SHED),
+        ("yard.placed.toml", places),
+    ];
+    let (mut bench, _) = placing_in(&files, cx);
+    let said = says(&mut bench, 1);
+    assert_eq!(colour(&bench, "crate_2"), Some(RED));
+    if !bench.sees("motion-open-play") {
+        bench.press("p");
+    }
+    bench.presses("motion-open-play");
+    bench.pass(100);
+    assert!(of_view(&bench, |view| view.moved_by().is_some()));
+    assert!(met(&bench).is_empty());
+    assert_eq!(colour(&bench, "crate_2"), None);
+    // It stops, and the pieces are where the hand has them.
+    bench.presses("motion-open-play");
+    bench.settle();
+    assert_eq!(says(&mut bench, 1), said);
+    assert_eq!(colour(&bench, "crate_2"), Some(RED));
+}
+
+#[gpui_kit::test]
+fn a_leaf_that_is_open_is_taken_where_it_is_seen(cx: &mut TestAppContext) {
+    let (mut bench, folder) = gated(None, cx);
+    drags_second(&mut bench, BY_THE_GATE);
+    says(&mut bench, 1);
+    bench.click("met-see");
+    let (leaf, is_moved) = shown_at(&bench, "leaf");
+    assert!(is_moved);
+    // Where its end was, there is nothing of it any more.
+    let was = in_window(&bench, Vec3::new(-0.9, 1.1, -1.5));
+    presses_at(&mut bench, was);
+    lets_go(&mut bench, was);
+    assert_eq!(shown_at(&bench, "leaf"), (leaf, true));
+    // By its top, near its end.
+    let top = in_window(&bench, leaf.transform_point3(Vec3::new(1.1, 1.1, 0.0)));
+    presses_at(&mut bench, top);
+    lets_go(&mut bench, top);
+    bench.press("delete");
+    let text = unsaved(&bench, &folder).unwrap();
+    assert!(text.contains("key = \"yard/gate\"\n"), "{text}");
+}
+
+#[gpui_kit::test]
+fn the_line_is_about_the_piece_that_is_chosen(cx: &mut TestAppContext) {
+    let places = "\
+version = 1
+
+[[placed]]
+key = \"yard/crate_2\"
+at = [3, 0, -0.6]
+
+[[placed]]
+key = \"yard/crate_3\"
+at = [0.5, 0.3, 1]
+";
+    let (mut bench, _) = yard_with(Some(places), cx);
+    enters(&mut bench);
+    says(&mut bench, 2);
+    // The worst, as long as nothing is chosen.
+    let label = bench.label("met");
+    assert!(label.starts_with("crate_2 goes through "), "{label}");
+    chooses(&mut bench, "crate_3");
+    let label = bench.label("met");
+    assert!(label.starts_with("crate_3 touches nothing: "), "{label}");
+    assert!(label.ends_with(" 1 more to know."), "{label}");
+    // Nothing is said of this one.
+    chooses(&mut bench, "crate_4");
+    let label = bench.label("met");
+    assert!(label.starts_with("crate_2 goes through "), "{label}");
+}
+
+#[gpui_kit::test]
+fn the_buttons_of_the_line_are_reached_by_the_keyboard(cx: &mut TestAppContext) {
+    let (mut bench, folder) = gated(None, cx);
+    drags_second(&mut bench, BY_THE_GATE);
+    says(&mut bench, 1);
+    tabs_to(&mut bench, "met-see");
+    bench.press("enter");
+    assert!(shown_at(&bench, "leaf").1);
+    tabs_to(&mut bench, "met-right");
+    bench.press("enter");
+    let text = unsaved(&bench, &folder).unwrap();
+    assert!(text.contains("meant = [\"yard/gate/leaf\"]\n"), "{text}");
+    says(&mut bench, 0);
+}
+
+#[gpui_kit::test]
+fn a_pile_that_is_dragged_into_a_crate_is_said_once(cx: &mut TestAppContext) {
+    let (mut bench, _) = piles(cx);
+    // What stands on the lowest one goes with it, and rests on the lid of the other.
+    drags_low(&mut bench, Vec3::X * 2.4, Modifiers::alt());
+    let said = says(&mut bench, 1);
+    assert!(said[0].starts_with("low goes through \"yard/other\" by "));
+    assert_eq!(colour(&bench, "low"), Some(RED));
+    assert_eq!(colour(&bench, "middle"), None);
 }

@@ -11,18 +11,54 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::iter;
 
-use glam::{DMat3, DMat4, DVec3, Mat4, Quat, Vec3};
+use glam::{DMat3, DMat4, DVec3, Mat3, Mat4, Quat, Vec3};
 
 use super::{Body, LET, PASSED, Space};
 use crate::apart::{Cut, gap};
 use crate::by_hand::standing::{Put, Puts};
 use crate::engine::{Moves, Moving, end_of, flipped};
 use crate::model::{Bounds, Model};
-use crate::motions::{Noted, Track};
+use crate::motions::{Noted, Place, Track};
 
 /// No point goes farther between two moments whose triangles are looked at, in metres. What goes through a
 /// piece by [`LET`] and half of it, at any moment, is seen.
 const STEP: f64 = 2.0 * LET;
+
+/// The movements that a script gives to its own pieces, once a hand put some elsewhere, as a run would note
+/// them: it puts a piece at every value of a setting, over what the script does with it. `fixed` are the
+/// parts of those that have an `at`: they stay there, and only their turn and their size are left. One that
+/// is only turned goes the way that it went, and not the one that it is turned to.
+pub fn once_put(moves: &mut Moves, by_hand: &Puts, fixed: &HashSet<usize>) {
+    for put in &by_hand.moved {
+        let Some(rest) = moves.rest.get(put.part).map(|part| part.local) else {
+            continue;
+        };
+        // From where the hand turned it to what its script says.
+        let back = Mat3::from_mat4(rest) * Mat3::from_mat4(put.local).inverse();
+        // What it holds is where it was in it. What is flat is not followed.
+        if put.local == rest || !back.is_finite() {
+            continue;
+        }
+        let from = rest.w_axis.truncate();
+        for moving in &mut moves.movements {
+            let tracks = &mut moving.noted.tracks;
+            let Ok(at) = tracks.binary_search_by_key(&put.part, |track| track.part) else {
+                continue;
+            };
+            for place in &mut tracks[at].translations {
+                *place = match fixed.contains(&put.part) {
+                    true => from,
+                    false => from + back * (*place - from),
+                };
+            }
+            let rest = Place::of(&rest);
+            // Nothing moves it any more.
+            if rest.is_some_and(|rest| tracks[at].changes(&rest) == [false; 3]) {
+                tracks.remove(at);
+            }
+        }
+    }
+}
 
 /// The movements of a model, where it is in the whole one.
 pub struct Moved<'a> {
@@ -88,6 +124,44 @@ impl Moved<'_> {
             moved: places.into_values().collect(),
             gone: by_hand.gone.clone(),
         })
+    }
+
+    /// The way of a part along one of its movements: the corners of a box around it with all it holds, at
+    /// its start, at its end and at moments between them, `steps` in all after the first. In the order of
+    /// their bits: along X, along Y, then along Z. None when it draws nothing, or is not moved.
+    pub fn sweeps(
+        &self,
+        model: &Model,
+        by_hand: &Puts,
+        (movement, part): (&str, usize),
+        steps: usize,
+    ) -> Option<Vec<[Vec3; 8]>> {
+        let back = model.parts.get(part)?.world.as_dmat4().inverse();
+        let (mut low, mut high) = (DVec3::INFINITY, DVec3::NEG_INFINITY);
+        for own in &model.parts[part..end_of(model, part)] {
+            let bounds = own.mesh.and_then(|mesh| model.meshes[mesh].bounds());
+            let Some(Bounds { min, max }) = bounds else {
+                continue;
+            };
+            let to_own = back * own.world.as_dmat4();
+            for corner in corners_of([min.as_dvec3(), max.as_dvec3()]) {
+                let place = to_own.transform_point3(corner);
+                (low, high) = (low.min(place), high.max(place));
+            }
+        }
+        if !back.is_finite() || low.cmpgt(high).any() {
+            return None;
+        }
+        let corners = corners_of([low, high]).map(|corner| corner.as_vec3());
+        let mut movements = self.moves?.movements.iter();
+        let length = movements.find(|it| it.name == movement)?.noted.seconds();
+        let at = |step: usize| {
+            let seconds = length * step as f32 / steps as f32;
+            let puts = self.puts(model, by_hand, movement, seconds)?;
+            let put = puts.moved.iter().find(|put| put.part == part)?;
+            Some(corners.map(|corner| put.world.transform_point3(corner)))
+        };
+        (0..=steps).map(at).collect()
     }
 }
 
