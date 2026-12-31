@@ -21,7 +21,7 @@ numbers of chance, where that page says 192, 564 and 3,968. What is reckoned oth
 ## In a script
 
 ```lua
--- crate.kasset: an open crate, each board a part.
+-- crate.kasset: an open crate, each board a part. They may be the shapes of one part too.
 local pine = ka.material("pine", { tint = "#b98f5d" })
 local raw = ka.material("pine_raw", { tint = "#d8b98a", roughness = 1 })
 local timber = ka.matter("timber", { pieces = 0.04, into = "splinters", inside = raw })
@@ -81,7 +81,7 @@ What is done to a shape, and its grain, as long as nothing says another one:
 | `:warp` | It is the longest side of what `:warp` gave, along the axes of the part where it was called, and no more those of the shape as it was made: bend a board along an axis, then turn it |
 | `:divided`, `:sign`, `:lay`, `:paint` | They move no point: it stays |
 | A hole of `ka.extruded` | It takes nothing off the box: the grain goes on on both sides of it |
-| Several shapes in one part | [They are not broken](pieces.md#what-is-not-broken): each its own part, with its own grain |
+| Several shapes in one part | [Each breaks alone](broken.md#several-shapes), with its own grain |
 | The light detail | It is another shape, with its own pieces, as for lumps. Where two sides of a round shape are nearly as long, as those of a disc, the grain may go along the other one |
 | A node that a game gives a size | The pieces are in the space of the part, as [those of a lump](pieces.md#where-it-is): they are made larger with it, and are not broken again |
 

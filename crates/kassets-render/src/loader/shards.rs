@@ -342,6 +342,7 @@ fn as_worn(pieces: &Arc<InPieces>, worn: &Breakable) -> Arc<InPieces> {
 mod tests {
     use std::cell::Cell;
 
+    use kassets_core::matters::Painted;
     use kassets_core::solids::{Budget, Detail, Solid, cuboid};
 
     use super::*;
@@ -352,7 +353,7 @@ mod tests {
         Break {
             breakable: painted(&shape, 0),
             from: shape.broken_from(0.5, seed),
-            shape,
+            shapes: vec![shape],
             size: 0.5,
             into: None,
             seed,
@@ -361,9 +362,11 @@ mod tests {
 
     fn painted(shape: &Solid, paint: usize) -> Arc<Breakable> {
         Arc::new(Breakable {
-            shape: shape.clone(),
-            faces: Vec::new(),
-            paint: Some(paint),
+            shapes: vec![Painted {
+                shape: shape.clone(),
+                faces: Vec::new(),
+                paint: Some(paint),
+            }],
             inside: None,
         })
     }
@@ -374,7 +377,7 @@ mod tests {
         let part = |at: usize| {
             Some(Ok(OfPart {
                 at: 0,
-                breakable: painted(&own.shape, at % colours),
+                breakable: painted(&own.shapes[0], at % colours),
             }))
         };
         Breaks {
@@ -434,7 +437,7 @@ mod tests {
         let all = cubes(1, 1);
         let own = Arc::new(InPieces::of(&all.breaks[0]).unwrap());
         let pieces = own.broken.pieces.iter();
-        let triangles: usize = pieces.map(|it| it.shape.triangle_count()).sum();
+        let triangles: usize = pieces.map(|it| it.triangle_count()).sum();
         let broken = [Ok(own)];
         let asked = Cell::new(0);
         let go_on = || {
@@ -454,7 +457,7 @@ mod tests {
         };
         assert!(Arc::ptr_eq(&one.1, &third.1) && !Arc::ptr_eq(&one.1, &other.1));
         assert!(Arc::ptr_eq(&one.1.broken, &other.1.broken));
-        let inside = [one, other].map(|(_, own)| own.faces.last().unwrap().material);
+        let inside = [one, other].map(|(_, own)| own.faces[0].last().unwrap().material);
         assert_eq!(inside, [Some(0), Some(1)]);
         // And it can be stopped there.
         assert!(dressed(&cubes(4, 2), &broken, &go_on).is_none());

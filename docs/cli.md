@@ -258,7 +258,7 @@ same pieces. The script is run once more for it. Without the line in `kassets.to
 line to write. With `false`, nothing is broken nor said.
 
 ```text
-pieces     88, each part once
+pieces     112, each part once
 ...
 parts (7)
   part        triangles  materials  matter    pieces
@@ -268,7 +268,7 @@ parts (7)
     corner    0                     concrete
       wall    32         paint      concrete  78, 0.22 m
       coping  12         slate      stone     10, 0.23 m
-      steps   24         paint      concrete  not broken: it holds 2 shapes, and one is broken at a time. Give each its own part
+      steps   24         paint      concrete  24, 0.23 m
 ```
 
 Parts that have the same pieces, as those of a wall that is placed ten times, are broken once: the count is on the
@@ -508,11 +508,11 @@ error: chair.kasset
   part that is drawn, or the first model that is placed, and how many they are. The code is 1.
 - A part that [its matter](scripts.md#what-a-part-is-made-of) breaks into pieces, and that cannot be, is a warning,
   `cannot_break`, in a project that turns [`destruction`](kassets-toml.md#modules) on. It says why and what to do: the
-  part holds more than one shape, its shape is open, a file gives it, it holds only models that are placed, which keep
-  their own matter, or its pieces, or its splinters, are too large and leave it in one. Those that one size leaves so
-  have one line, with how many they are. **Nothing is broken for it**, so a script that is right here may be refused by
-  a build, when all its parts together have [too many pieces](pieces.md#what-is-not-broken): `ka export --all --plan`
-  tells. A size that gives too many pieces is said by [`inspect --pieces`](#inspect). In a project that has no line for
+  part has an open shape, a file gives it, it holds only models that are placed, which keep their own matter, or it is
+  of one shape, and its pieces, or its splinters, are too large for it. Those that one size leaves so have one line, with how
+  many they are. **Nothing is broken for it**, so a script that is right here may be refused by a build, when all its parts
+  together have [too many pieces](pieces.md#what-is-not-broken): `ka export --all --plan` tells. A size that gives too many
+  pieces, or shapes that stay in one piece as they go far into each other, are said by [`inspect --pieces`](#inspect). In a project that has no line for
   it, a script that asks for pieces has one warning, `module_not_said`, with the line to write. With `false`, nothing is
   said.
 - A [fixing](fixings.md#how-far-a-part-may-be) whose point is more than 0.01 m from one of its parts has an error,

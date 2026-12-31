@@ -17,13 +17,15 @@ use crate::made_of::{MadeOf, Source};
 use crate::matters::{Breakable, NotBroken};
 use crate::model::Surface;
 use crate::report::quoted;
-use crate::solids::{Axis, Broken, Budget, Form, Pieces, Refusal, SIGNS, Solid, grouped, seed_of};
+use crate::solids::{
+    Axis, BrokenPart, Budget, Form, Pieces, Refusal, SIGNS, Solid, grouped, seed_of,
+};
 use crate::{Limits, Model, project};
 
 /// The mark of the faces inside. No cut has one so high, and those of the signs come after it.
 pub const INSIDE: u32 = SIGNS - 1;
 
-/// What each piece draws: its surfaces, by their marks.
+/// What each bit of each piece draws, in their order: its surfaces, by their marks.
 pub(super) type Drawn = Vec<Vec<(u32, Surface)>>;
 
 /// How a part is broken in the output that an engine has of it. Nothing is broken before
@@ -32,29 +34,29 @@ pub(super) type Drawn = Vec<Vec<(u32, Surface)>>;
 pub struct Break {
     /// What its faces wear, those inside too.
     pub breakable: Arc<Breakable>,
-    /// Where it is in its part: not in a mirror when the output is not.
-    pub shape: Solid,
+    /// Those of [`Breakable::shapes`], where they are in their part: not in a mirror when the output is not.
+    pub shapes: Vec<Solid>,
     pub size: f64,
     /// None for lumps.
     pub into: Option<Form>,
     pub seed: u64,
-    /// See [`Solid::broken_from`].
+    /// See [`Solid::broken_from`]. That of several shapes counts each of them.
     pub from: [u8; 32],
 }
 
 impl Break {
     /// Two that have the same have the same pieces to the last bit, whatever they wear.
     pub fn key(&self) -> [[u8; 32]; 2] {
-        [self.from, self.shape.looks_from()]
+        [self.from, BrokenPart::looks_from(&self.shapes)]
     }
 
     /// Breaks it, which may take seconds.
-    pub fn pieces(&self) -> Result<Broken, Refusal> {
+    pub fn pieces(&self) -> Result<BrokenPart, Refusal> {
         self.pieces_while(&|| true)
     }
 
     /// The same, for whoever may stop it: see [`Solid::broken_while`].
-    pub fn pieces_while(&self, go_on: &dyn Fn() -> bool) -> Result<Broken, Refusal> {
+    pub fn pieces_while(&self, go_on: &dyn Fn() -> bool) -> Result<BrokenPart, Refusal> {
         Ok(self.drawn(&mut Budget::default(), go_on)?.0)
     }
 
@@ -63,34 +65,38 @@ impl Break {
         &self,
         budget: &mut Budget,
         go_on: &dyn Fn() -> bool,
-    ) -> Result<(Broken, Drawn), Refusal> {
+    ) -> Result<(BrokenPart, Drawn), Refusal> {
         let (size, into) = (self.size, self.into);
         let pieces = Pieces { size, into };
-        let shape = &self.shape;
-        let broken = shape.broken_while(pieces, self.seed, INSIDE, budget, go_on)?;
+        let shapes = &self.shapes[..];
+        let broken = BrokenPart::of(shapes, pieces, self.seed, INSIDE, budget, go_on)?;
         if broken.pieces.len() == 1 {
-            let why = match shape.stays_whole(pieces) {
-                true => NotBroken::too_large(shape, pieces),
-                false => NotBroken::Joined(pieces),
+            let why = match shapes {
+                [shape] if shape.stays_whole(pieces) => NotBroken::too_large(shape, pieces),
+                [_] => NotBroken::Joined(pieces),
+                _ => NotBroken::Tied(pieces),
             };
             return Err(Refusal {
                 what: why.to_string(),
                 over_budget: false,
             });
         }
-        // That of the faces under a sign, which may hide all of them.
-        let pattern = |under: u32| {
-            let mut faces = self.breakable.faces.iter();
-            let found = faces.find(|it| self.shape.under(it.mark) == under);
-            found.and_then(|it| it.pattern)
-        };
-        let drawn = broken.pieces.iter();
-        let drawn = drawn.map(|piece| match go_on() {
-            true => piece.shape.surfaces(pattern, budget),
-            false => Err(Refusal {
-                what: "it was stopped".to_owned(),
-                over_budget: false,
-            }),
+        let drawn = broken.pieces.iter().flat_map(|piece| &piece.bits);
+        let drawn = drawn.map(|bit| {
+            if !go_on() {
+                return Err(Refusal {
+                    what: "it was stopped".to_owned(),
+                    over_budget: false,
+                });
+            }
+            let own = &self.breakable.shapes[bit.of as usize];
+            // That of the faces under a sign, which may hide all of them.
+            let pattern = |under: u32| {
+                let mut faces = own.faces.iter();
+                let found = faces.find(|it| bit.shape.under(it.mark) == under);
+                found.and_then(|it| it.pattern)
+            };
+            bit.shape.surfaces(pattern, budget)
         });
         let drawn = drawn.collect::<Result<_, _>>()?;
         Ok((broken, drawn))
@@ -100,15 +106,19 @@ impl Break {
     /// of the pieces. Its triangles are looked at and drawn, and those that are not in one plane shared out and
     /// filled too, each time counted.
     fn blamed(&self, why: Refusal, whole: &Budget) -> Refusal {
-        let own = self.shape.triangle_count() as u64;
+        let own = self.shapes.iter().map(Solid::triangle_count).sum::<usize>() as u64;
         if own * 2 < whole.triangles {
             return why;
         }
         let (own, most) = (grouped(own), grouped(whole.triangles));
+        let (has, it) = match self.shapes.len() {
+            1 => ("its shape has", "it"),
+            _ => ("its shapes have", "them"),
+        };
         Refusal {
             what: format!(
-                "its shape has {own} triangles, and to break it counts each several times, up to {most} in \
-                 all. Make it of fewer, as with a larger length in :divided"
+                "{has} {own} triangles, and to break {it} counts each several times, up to {most} in \
+                 all. Make {it} of fewer, as with a larger length in :divided"
             ),
             ..why
         }
@@ -178,7 +188,11 @@ impl Together {
     }
 
     /// Breaks one more, which may take seconds. `go_on` is as in [`Solid::broken_while`].
-    pub fn pieces(&mut self, own: &Break, go_on: &dyn Fn() -> bool) -> Result<Broken, Unbroken> {
+    pub fn pieces(
+        &mut self,
+        own: &Break,
+        go_on: &dyn Fn() -> bool,
+    ) -> Result<BrokenPart, Unbroken> {
         Ok(self.drawn(own, go_on)?.0)
     }
 
@@ -215,7 +229,7 @@ impl Together {
         &mut self,
         own: &Break,
         go_on: &dyn Fn() -> bool,
-    ) -> Result<(Broken, Drawn), Unbroken> {
+    ) -> Result<(BrokenPart, Drawn), Unbroken> {
         let before = self.left.clone();
         let why = match own.drawn(&mut self.left, go_on) {
             Ok(made) => return Ok(made),
@@ -265,15 +279,17 @@ pub(super) fn broken_as(
         return Some(Err(changed));
     }
     // The plain one is taken in its place once it is there: the two have the same pieces.
-    let shape = match is_folded() {
-        true => breakable.shape.mirrored(Axis::X),
-        false => breakable.shape.clone(),
-    };
+    let is_folded = is_folded();
+    let shapes = breakable.shapes.iter().map(|own| match is_folded {
+        true => own.shape.mirrored(Axis::X),
+        false => own.shape.clone(),
+    });
+    let shapes: Vec<Solid> = shapes.collect();
     let seed = seed_of(matter.seed.unwrap_or_default(), id);
     Some(Ok(Break {
-        from: shape.broken_from(pieces, seed),
+        from: BrokenPart::made_from(&shapes, pieces, seed),
         breakable: Arc::clone(breakable),
-        shape,
+        shapes,
         size: pieces.size,
         into: pieces.into,
         seed,
@@ -413,8 +429,7 @@ impl Breaks {
             all.parts.push(own.map(|own| {
                 let own = own?;
                 let next = all.breaks.len();
-                let key = (own.from, own.shape.looks_from());
-                let place = *known.entry(key).or_insert(next);
+                let place = *known.entry(own.key()).or_insert(next);
                 let breakable = Arc::clone(&own.breakable);
                 if place == next {
                     all.breaks.push(own);
@@ -532,6 +547,7 @@ mod tests {
     use glam::Mat4;
 
     use super::*;
+    use crate::matters::Painted;
     use crate::model::Part;
     use crate::solids::{Detail, cuboid, turned};
 
@@ -545,13 +561,15 @@ mod tests {
         let Pieces { size, into } = pieces;
         Break {
             breakable: Arc::new(Breakable {
-                shape: shape.clone(),
-                faces: Vec::new(),
-                paint: None,
+                shapes: vec![Painted {
+                    shape: shape.clone(),
+                    faces: Vec::new(),
+                    paint: None,
+                }],
                 inside: None,
             }),
             from: shape.broken_from(pieces, 1),
-            shape,
+            shapes: vec![shape],
             size,
             into,
             seed: 1,
@@ -573,7 +591,7 @@ mod tests {
         let (light, heavy) = (cube(0.5), cube(0.2));
         let whole = enough_for(2, &light);
         let go_on = || true;
-        let is_alone = |found: Result<Broken, Unbroken>| matches!(found, Err(Unbroken::Alone(why)) if why.over_budget);
+        let is_alone = |found: Result<BrokenPart, Unbroken>| matches!(found, Err(Unbroken::Alone(why)) if why.over_budget);
         let mut together = Together::new(whole.clone());
         // The first, and after another one: it is the same part.
         assert!(is_alone(together.pieces(&heavy, &go_on)));
@@ -650,7 +668,8 @@ mod tests {
     #[test]
     fn one_piece_is_no_break() {
         let whole = cube(3.0);
-        assert!(whole.shape.stays_whole(3.0) && !whole.shape.stays_whole(0.5));
+        let shape = &whole.shapes[0];
+        assert!(shape.stays_whole(3.0) && !shape.stays_whole(0.5));
         // Whoever breaks it without having looked is told too.
         let Err(Unbroken::Alone(why)) = Together::default().pieces(&whole, &|| true) else {
             panic!("it is broken");
@@ -702,7 +721,7 @@ mod tests {
             asked.set(asked.get() + 1);
             true
         };
-        let shape = &own.shape;
+        let shape = &own.shapes[0];
         shape
             .broken_while(own.size, own.seed, INSIDE, &mut Budget::default(), &count)
             .unwrap();

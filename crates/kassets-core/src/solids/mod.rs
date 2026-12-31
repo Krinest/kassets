@@ -34,6 +34,7 @@ use mesh::{Cut, ON};
 use crate::model::Surface;
 use crate::shape::Groups;
 pub(crate) use broken::seed_of;
+pub use broken::several::{Bit, BrokenPart, Inside, PartPiece};
 pub use broken::{Broken, Contact, Form, Piece, Pieces};
 pub use forms::{Bar, Open, Outline, cuboid, extruded, flipped_skin, ring, skin, swept, turned};
 pub use place::{Axis, Place};

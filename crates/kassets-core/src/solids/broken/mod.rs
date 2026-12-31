@@ -14,6 +14,7 @@
 mod cells;
 mod flats;
 mod settled;
+pub(super) mod several;
 
 use std::cmp::Ordering;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
@@ -30,7 +31,7 @@ use self::flats::{FLAT, Flats};
 use super::mesh::{Loop, MOST_CUT, Mesh, ON, Unfilled, filled, rings};
 use super::skin::{Face, Plane, Sets, Source, Vertex};
 use super::{Budget, Made, Refusal, Said, Solid, grouped, rounded};
-use crate::model::{self, MOST_CORNERS, NotConvex, SHARP_DEGREES, Surface, convex, edges};
+use crate::model::{self, MOST_CORNERS, NotConvex, Surface, convex};
 
 /// The smallest size of the pieces, in metres: points nearer than a hundredth of it are made one.
 const LEAST: f64 = 0.001;
@@ -44,9 +45,6 @@ const NOTHING: f64 = 1e-15;
 /// under the least cell of a box, which is about a half of it. The volume of a whole square of the grid is
 /// no measure: no bit of a thin pipe would be large enough.
 const SPLINTER: f64 = 0.05;
-/// Two faces of an envelope that meet at less than this angle, in degrees, are one: it is found with some
-/// rounding.
-const ONE_FACE: f32 = 5.0;
 
 /// How many times as long as it is wide a splinter is, about. **It is judged on a render before it ships.**
 /// Another one gives other splinters, and by itself another [`Solid::broken_from`]. What is left to do by hand is
@@ -60,7 +58,8 @@ const LONG: f64 = 8.0;
 const AS_LONG: f64 = 0.01;
 
 /// How shapes are broken. It goes up when the same shape, size and number give other pieces, so that what
-/// noted some of them is not matched with others: see [`Solid::broken_from`].
+/// noted some of them is not matched with others: see [`Solid::broken_from`]. What changes the pieces of several
+/// shapes alone has a word of its own: `SETTLED`, in `several.rs`.
 const WAY: u32 = 2;
 
 /// The number of chance of a shape among all those that one number was given for, by its name: that of
@@ -160,53 +159,6 @@ pub struct Contact {
     pub cracks: Vec<[Vec3; 2]>,
 }
 
-impl Broken {
-    /// The side of a cube of the mean volume of the pieces, in metres.
-    pub fn mean_size(&self) -> f64 {
-        let whole: f64 = self.pieces.iter().map(|piece| piece.volume).sum();
-        (whole / self.pieces.len() as f64).cbrt()
-    }
-}
-
-impl Piece {
-    /// Its width, height and depth, along the axes of its part.
-    pub fn size(&self) -> Vec3 {
-        let corners = || self.envelope.positions.iter().copied();
-        let ends = corners().reduce(Vec3::max).zip(corners().reduce(Vec3::min));
-        ends.map_or(Vec3::ZERO, |(high, low)| high - low)
-    }
-
-    /// The edges that are drawn of it: the sides of its contacts, and what is not smooth of its outside.
-    /// `inside` is the mark that the faces inside were given.
-    pub fn outline(&self, inside: u32) -> Vec<[Vec3; 2]> {
-        // A piece is less than the shape, which was in such a budget.
-        let surfaces = self.shape.surfaces(|_| None, &mut Budget::default());
-        let surfaces = surfaces.unwrap_or_default();
-        let triangles = surfaces.iter().flat_map(move |(mark, surface)| {
-            let triangles = surface.triangles.iter().enumerate();
-            triangles.map(move |(at, triangle)| {
-                let contact = self.contacts.get(at).copied().flatten();
-                let contact = contact.filter(|_| *mark == inside);
-                let corners = triangle.map(|index| surface.positions[index as usize]);
-                (corners, contact.map_or(0, |contact| contact + 1))
-            })
-        });
-        edges(triangles, Some(SHARP_DEGREES))
-    }
-
-    /// The edges of its envelope.
-    pub fn envelope_outline(&self) -> Vec<[Vec3; 2]> {
-        let Surface {
-            positions,
-            triangles,
-            ..
-        } = &self.envelope;
-        let triangles = triangles.iter();
-        let triangles = triangles.map(|it| (it.map(|index| positions[index as usize]), 0));
-        edges(triangles, Some(ONE_FACE))
-    }
-}
-
 impl Solid {
     /// Breaks a closed shape into the pieces that are asked for, by a number of chance. Side by side they
     /// are the shape: two that touch have the same points there, to the last bit. What was outside keeps
@@ -237,22 +189,8 @@ impl Solid {
         go_on: &dyn Fn() -> bool,
     ) -> Result<Broken, Refusal> {
         let pieces = pieces.into();
-        let size = super::size(format_args!("the size of the pieces"), pieces.size)?;
-        if size < LEAST {
-            let size = Said(size);
-            return Err(Refusal::new(format!(
-                "the size of the pieces is {size}: a millimetre at least"
-            )));
-        }
-        let [low, high] = self.ends();
-        let grid = Grid::new(low, high, pieces);
-        if grid.count() > f64::from(cells::MOST) {
-            let (size, count) = (Said(size), grouped(grid.count() as u64));
-            let most = grouped(cells::MOST.into());
-            return Err(Refusal::new(format!(
-                "pieces of {size} m would be {count}, and {most} are made at most: a larger size makes fewer"
-            )));
-        }
+        let grid = self.grid(pieces)?;
+        fits(pieces, grid.count())?;
         if !go_on() {
             return Err(stopped());
         }
@@ -294,6 +232,19 @@ impl Solid {
             }
         }
         Err(first.unwrap_or_else(|| crossed().why))
+    }
+
+    /// The squares that it is broken by. It breaks nothing.
+    fn grid(&self, pieces: Pieces) -> Result<Grid, Refusal> {
+        let size = super::size(format_args!("the size of the pieces"), pieces.size)?;
+        if size < LEAST {
+            let size = Said(size);
+            return Err(Refusal::new(format!(
+                "the size of the pieces is {size}: a millimetre at least"
+            )));
+        }
+        let [low, high] = self.ends();
+        Ok(Grid::new(low, high, pieces))
     }
 
     /// The lowest and the highest corner of its box as it was made, before it was moved or turned.
@@ -484,15 +435,7 @@ impl Solid {
             name: String::new(),
             surfaces: vec![surface],
         };
-        let form = convex(&points, go_on).map_err(|why| match why {
-            NotConvex::TooManyCorners(count) => Failed::from(Refusal::new(format!(
-                "the envelope of a piece has {count} corners, and an engine takes {MOST_CORNERS} at most: give the shape fewer sides, or the pieces a smaller size"
-            ))),
-            NotConvex::Flat => {
-                Failed::by_chance("a piece is so thin that it has no envelope")
-            }
-            NotConvex::Stopped => stopped().into(),
-        })?;
+        let form = convex(&points, go_on).map_err(no_envelope)?;
         let mut envelope = form.surfaces.into_iter().next().unwrap_or_default();
         for position in &mut envelope.positions {
             *position = rounded(centre + position.as_dvec3());
@@ -523,6 +466,28 @@ impl From<Refusal> for Failed {
             why,
             is_by_chance: false,
         }
+    }
+}
+
+/// Refuses more cells than are made at most.
+fn fits(pieces: Pieces, count: f64) -> Result<(), Refusal> {
+    if count <= f64::from(cells::MOST) {
+        return Ok(());
+    }
+    let (size, count) = (Said(pieces.size), grouped(count as u64));
+    let most = grouped(cells::MOST.into());
+    Err(Refusal::new(format!(
+        "pieces of {size} m would be {count}, and {most} are made at most: a larger size makes fewer"
+    )))
+}
+
+fn no_envelope(why: NotConvex) -> Failed {
+    match why {
+        NotConvex::TooManyCorners(count) => Failed::from(Refusal::new(format!(
+            "the envelope of a piece has {count} corners, and an engine takes {MOST_CORNERS} at most: give the shape fewer sides, or the pieces a smaller size"
+        ))),
+        NotConvex::Flat => Failed::by_chance("a piece is so thin that it has no envelope"),
+        NotConvex::Stopped => stopped().into(),
     }
 }
 

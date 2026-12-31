@@ -1,0 +1,404 @@
+//! A part in its pieces, whatever it holds: a piece is made of bits, each of one of the shapes of the part.
+//!
+//! Each shape is broken alone, then the pieces of all of them are [`settled`]: some are one piece from there
+//! on, with a new envelope. What is drawn of them stays as their shapes gave it.
+
+use std::mem;
+
+use glam::{DVec3, Vec3};
+use sha2::{Digest, Sha256};
+
+use super::super::{Budget, Refusal, Solid};
+use super::settled::{Loose, Settled, Touch, settled};
+use super::{Broken, Contact, Piece, Pieces, cells, fits, no_envelope, stopped};
+use crate::model::{SHARP_DEGREES, Surface, edges};
+
+/// How the pieces of several shapes are settled. The number goes up when the same shapes, size and number of
+/// chance give other pieces, as with another share or another distance in `settled.rs`: see
+/// [`BrokenPart::made_from`]. A part of one shape has none of it.
+const SETTLED: &str = "several 1";
+
+/// Two faces of an envelope that meet at less than this angle, in degrees, are one: it is found with some
+/// rounding.
+const ONE_FACE: f32 = 5.0;
+
+/// A part in pieces. The same shapes, size and number give the same ones, in the same order.
+#[derive(Clone, Debug)]
+pub struct BrokenPart {
+    /// In the order of the shapes, then as [`Broken::pieces`]. One of several bits is where its first one is.
+    pub pieces: Vec<PartPiece>,
+    /// By their two pieces.
+    pub contacts: Vec<Contact>,
+}
+
+#[derive(Clone, Debug)]
+pub struct PartPiece {
+    /// In the order of the shapes, then as [`Broken::pieces`]. There is one in a part of one shape.
+    pub bits: Vec<Bit>,
+    /// Convex, where it is.
+    pub envelope: Surface,
+    /// In cubic metres.
+    pub volume: f64,
+    pub centre: [f64; 3],
+}
+
+/// What a piece has of a shape.
+#[derive(Clone, Debug)]
+pub struct Bit {
+    /// The rank of that shape in the part.
+    pub of: u32,
+    /// Closed, and where it was in the shape.
+    pub shape: Solid,
+    /// What each triangle of the mark of the inside is, in the order of [`Solid::surfaces`].
+    pub inside: Vec<Inside>,
+}
+
+/// What a triangle inside a shape is a part of.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Inside {
+    /// A contact, by its number in the part.
+    Contact(u32),
+    /// What was between two bits that are one piece: nobody sees it.
+    Joined,
+    /// Too thin to be a contact, or a face that the shape had before it was broken.
+    Other,
+}
+
+impl From<Broken> for BrokenPart {
+    fn from(broken: Broken) -> Self {
+        Self {
+            pieces: broken.pieces.into_iter().map(PartPiece::from).collect(),
+            contacts: broken.contacts,
+        }
+    }
+}
+
+impl From<Piece> for PartPiece {
+    fn from(piece: Piece) -> Self {
+        let inside = piece.contacts.into_iter();
+        let inside = inside.map(|contact| contact.map_or(Inside::Other, Inside::Contact));
+        Self {
+            bits: vec![Bit {
+                of: 0,
+                shape: piece.shape,
+                inside: inside.collect(),
+            }],
+            envelope: piece.envelope,
+            volume: piece.volume,
+            centre: piece.centre,
+        }
+    }
+}
+
+impl BrokenPart {
+    /// Breaks the shapes of a part, each alone, as [`Solid::broken_while`] says, then settles their pieces. One
+    /// shape gives what it gives there. The cells of all of them have one limit, known before any is broken.
+    pub(crate) fn of(
+        shapes: &[Solid],
+        pieces: Pieces,
+        seed: u64,
+        inside: u32,
+        budget: &mut Budget,
+        go_on: &dyn Fn() -> bool,
+    ) -> Result<Self, Refusal> {
+        if let [shape] = shapes {
+            let broken = shape.broken_while(pieces, seed, inside, budget, go_on)?;
+            return Ok(broken.into());
+        }
+        let mut count = 0.0;
+        for shape in shapes {
+            count += shape.grid(pieces)?.count();
+        }
+        fits(pieces, count)?;
+        let mut all = Vec::with_capacity(shapes.len());
+        for (rank, shape) in shapes.iter().enumerate() {
+            let seed = seed_in(seed, rank);
+            all.push(shape.broken_while(pieces, seed, inside, budget, go_on)?);
+        }
+        let loose = (0_u32..).zip(&all).flat_map(|(shape, broken)| {
+            let is_whole = broken.pieces.len() == 1;
+            broken.pieces.iter().map(move |piece| Loose {
+                shape,
+                is_whole,
+                envelope: &piece.envelope,
+                volume: piece.volume,
+                centre: piece.centre,
+            })
+        });
+        let loose: Vec<Loose> = loose.collect();
+        let settled = settled(&loose, go_on).ok_or_else(stopped)?;
+        let settled = settled.map_err(|why| no_envelope(why).why)?;
+        Ok(Self::joined(all, settled))
+    }
+
+    /// The pieces of each shape of a part, in the order of the shapes, once it is known which of them are one.
+    fn joined(mut all: Vec<Broken>, settled: Settled) -> Self {
+        // Of each of them, as they follow each other.
+        let mut piece_of = vec![0; all.iter().map(|own| own.pieces.len()).sum()];
+        for (piece, its) in (0_u32..).zip(&settled.pieces) {
+            for &at in its {
+                piece_of[at as usize] = piece;
+            }
+        }
+
+        // Those of the shapes first, each with its place among them all, then what touches across two shapes.
+        let mut contacts: Vec<(usize, Contact)> = Vec::new();
+        let (mut first, mut count) = (0, 0);
+        // The place of the first one of each shape.
+        let mut firsts = Vec::with_capacity(all.len());
+        for own in &mut all {
+            firsts.push(count);
+            let its = &piece_of[first..];
+            for contact in mem::take(&mut own.contacts) {
+                let pieces = contact.pieces.map(|piece| its[piece as usize]);
+                if pieces[0] != pieces[1] {
+                    contacts.push((count, in_order(Contact { pieces, ..contact })));
+                }
+                count += 1;
+            }
+            first += own.pieces.len();
+        }
+        contacts.extend(settled.touches.into_iter().map(|touch| {
+            let Touch {
+                pieces,
+                area,
+                centre,
+                way,
+            } = touch;
+            let contact = Contact {
+                pieces,
+                area,
+                centre,
+                way,
+                cracks: Vec::new(),
+            };
+            (count, in_order(contact))
+        }));
+        contacts.sort_by_key(|(_, contact)| contact.pieces);
+        // What is not found again was between two that are one. No triangle is of what touches.
+        let mut became = vec![Inside::Joined; count];
+        for (number, (at, _)) in (0_u32..).zip(&contacts) {
+            if let Some(it) = became.get_mut(*at) {
+                *it = Inside::Contact(number);
+            }
+        }
+
+        let envelopes = settled.envelopes.into_iter();
+        let pieces = envelopes.map(|envelope| PartPiece {
+            bits: Vec::new(),
+            envelope,
+            volume: 0.0,
+            centre: [0.0; 3],
+        });
+        let mut pieces: Vec<PartPiece> = pieces.collect();
+        let mut piece_of = piece_of.into_iter();
+        for ((of, own), first) in (0_u32..).zip(all).zip(firsts) {
+            for (piece, to) in own.pieces.into_iter().zip(piece_of.by_ref()) {
+                let inside = piece.contacts.into_iter();
+                let inside = inside.map(|contact| {
+                    contact.map_or(Inside::Other, |contact| became[first + contact as usize])
+                });
+                let bit = Bit {
+                    of,
+                    shape: piece.shape,
+                    inside: inside.collect(),
+                };
+                pieces[to as usize].take(bit, piece.volume, piece.centre);
+            }
+        }
+        let contacts = contacts.into_iter().map(|(_, contact)| contact).collect();
+        Self { pieces, contacts }
+    }
+
+    /// What the pieces of [`Self::of`] are made from, in a number, as [`Solid::broken_from`] says it. That of one
+    /// shape is its own.
+    pub(crate) fn made_from(shapes: &[Solid], pieces: Pieces, seed: u64) -> [u8; 32] {
+        if let [shape] = shapes {
+            return shape.broken_from(pieces, seed);
+        }
+        let own = shapes.iter().enumerate();
+        let own = own.map(|(rank, shape)| shape.broken_from(pieces, seed_in(seed, rank)));
+        number_of(SETTLED, own)
+    }
+
+    /// What they look like, in the same way: see [`Solid::looks_from`].
+    pub(crate) fn looks_from(shapes: &[Solid]) -> [u8; 32] {
+        number_of("", shapes.iter().map(Solid::looks_from))
+    }
+
+    /// The side of a cube of the mean volume of the pieces, in metres.
+    pub fn mean_size(&self) -> f64 {
+        let whole: f64 = self.pieces.iter().map(|piece| piece.volume).sum();
+        (whole / self.pieces.len() as f64).cbrt()
+    }
+}
+
+/// The number of chance of a shape of a part that has several, by its rank: two that are the same break in two ways.
+fn seed_in(seed: u64, rank: usize) -> u64 {
+    cells::whole(seed, &rank.to_string())
+}
+
+/// One number for those of several shapes, in their order.
+fn number_of(word: &str, all: impl Iterator<Item = [u8; 32]>) -> [u8; 32] {
+    let mut hash = Sha256::new();
+    hash.update(word);
+    for own in all {
+        hash.update(own);
+    }
+    let mut number = [0; 32];
+    number.copy_from_slice(&hash.finalize());
+    number
+}
+
+/// The lower of its two pieces first: they may not be in the order that they had in their shape.
+fn in_order(mut contact: Contact) -> Contact {
+    if contact.pieces[0] > contact.pieces[1] {
+        contact.pieces.reverse();
+        contact.way = contact.way.map(|along| -along);
+    }
+    contact
+}
+
+impl PartPiece {
+    /// Adds a bit, after those that it has.
+    fn take(&mut self, bit: Bit, volume: f64, centre: [f64; 3]) {
+        self.volume += volume;
+        // All of it for the first one, whose centre stays to the last bit.
+        let share = volume / self.volume;
+        let (before, own) = (DVec3::from_array(self.centre), DVec3::from_array(centre));
+        self.centre = (before * (1.0 - share) + own * share).to_array();
+        self.bits.push(bit);
+    }
+
+    /// Its width, height and depth, along the axes of its part.
+    pub fn size(&self) -> Vec3 {
+        let corners = || self.envelope.positions.iter().copied();
+        let ends = corners().reduce(Vec3::max).zip(corners().reduce(Vec3::min));
+        ends.map_or(Vec3::ZERO, |(high, low)| high - low)
+    }
+
+    pub fn triangle_count(&self) -> usize {
+        self.bits.iter().map(|bit| bit.shape.triangle_count()).sum()
+    }
+
+    /// The edges that are drawn of it: the sides of its contacts, and what is not smooth of its outside.
+    /// `inside` is the mark that the faces inside were given.
+    pub fn outline(&self, inside: u32) -> Vec<[Vec3; 2]> {
+        let mut lines = Vec::new();
+        // Two bits of one shape go on into each other, and have no side there.
+        for bits in self.bits.chunk_by(|one, other| one.of == other.of) {
+            let mut triangles = Vec::new();
+            for bit in bits {
+                // A bit is less than the shape, which was in such a budget.
+                let surfaces = bit.shape.surfaces(|_| None, &mut Budget::default());
+                for (mark, surface) in surfaces.unwrap_or_default() {
+                    for (at, triangle) in surface.triangles.iter().enumerate() {
+                        let group = match bit.inside.get(at).filter(|_| mark == inside) {
+                            Some(Inside::Joined) => continue,
+                            Some(Inside::Contact(contact)) => contact + 1,
+                            Some(Inside::Other) | None => 0,
+                        };
+                        let corners = triangle.map(|index| surface.positions[index as usize]);
+                        triangles.push((corners, group));
+                    }
+                }
+            }
+            lines.extend(edges(triangles.into_iter(), Some(SHARP_DEGREES)));
+        }
+        lines
+    }
+
+    /// The edges of its envelope.
+    pub fn envelope_outline(&self) -> Vec<[Vec3; 2]> {
+        let Surface {
+            positions,
+            triangles,
+            ..
+        } = &self.envelope;
+        let triangles = triangles.iter();
+        let triangles = triangles.map(|it| (it.map(|index| positions[index as usize]), 0));
+        edges(triangles, Some(ONE_FACE))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::solids::{Detail, cuboid};
+
+    const INSIDE: u32 = 7;
+
+    #[test]
+    fn pieces_that_are_one_keep_their_bits_and_lose_what_was_between_them() {
+        let cube = cuboid([1.0; 3], 0.0, Detail::Fine, &mut Budget::default()).unwrap();
+        let broken = |seed: u64| {
+            let broken = cube.broken(0.5, seed, INSIDE, &mut Budget::default());
+            broken.unwrap()
+        };
+        let all = vec![broken(1), broken(2)];
+        assert!(all.iter().all(|own| own.pieces.len() == 8));
+        // Two of the first cube, with one of the other. The others are alone.
+        let alone = (2..16).filter(|at| *at != 8).map(|at| vec![at]);
+        let pieces: Vec<Vec<u32>> = [vec![0, 1, 8]].into_iter().chain(alone).collect();
+        let settled = Settled {
+            envelopes: vec![Surface::default(); pieces.len()],
+            pieces,
+            touches: vec![Touch {
+                pieces: [9, 2],
+                area: 0.5,
+                centre: [0.0; 3],
+                way: [1.0, 0.0, 0.0],
+            }],
+        };
+        let found = BrokenPart::joined(all.clone(), settled);
+        assert_eq!(found.pieces.len(), 14);
+        let of = found.pieces[0].bits.iter().map(|bit| bit.of);
+        assert_eq!(of.collect::<Vec<_>>(), [0, 0, 1]);
+
+        // Each contact has its two pieces in order, and its triangles in both, but for what touches.
+        let pairs = found.contacts.iter().map(|contact| contact.pieces);
+        assert!(pairs.clone().is_sorted() && pairs.clone().all(|[one, other]| one < other));
+        for (number, contact) in (0_u32..).zip(&found.contacts) {
+            let has = |piece: &PartPiece| {
+                let mut inside = piece.bits.iter().flat_map(|bit| &bit.inside);
+                inside.any(|it| *it == Inside::Contact(number))
+            };
+            let with = (0_u32..)
+                .zip(&found.pieces)
+                .filter(|&(_, piece)| has(piece));
+            let with: Vec<u32> = with.map(|(at, _)| at).collect();
+            match contact.area == 0.5 {
+                true => {
+                    assert!(with.is_empty(), "{with:?}");
+                    assert_eq!((contact.pieces, contact.way), ([2, 9], [-1.0, -0.0, -0.0]));
+                }
+                false => assert_eq!(with, contact.pieces),
+            }
+        }
+        let was_between = |bit: &Bit| bit.inside.contains(&Inside::Joined);
+        let bits = found.pieces.iter().flat_map(|piece| &piece.bits);
+        let joined: Vec<bool> = bits.map(was_between).collect();
+        assert!(joined[..2] == [true, true] && !joined[2..].contains(&true));
+
+        // The volumes and the middles are those of the bits, to the last bit for one alone.
+        assert_eq!(found.pieces[1].centre, all[0].pieces[2].centre);
+        let volume = |pieces: &[f64]| pieces.iter().sum::<f64>();
+        let before: Vec<f64> = all
+            .iter()
+            .flat_map(|own| own.pieces.iter().map(|it| it.volume))
+            .collect();
+        let now: Vec<f64> = found.pieces.iter().map(|it| it.volume).collect();
+        assert!((volume(&before) - volume(&now)).abs() < 1e-12);
+        let own = [&all[0].pieces[0], &all[0].pieces[1], &all[1].pieces[0]];
+        for axis in 0..3 {
+            let sum: f64 = own.iter().map(|it| it.volume * it.centre[axis]).sum();
+            let middle = found.pieces[0].centre[axis];
+            assert!((sum / now[0] - middle).abs() < 1e-12, "{axis}");
+        }
+
+        // The two that are of one cube have no line between them.
+        let lines = found.pieces[0].outline(INSIDE).len();
+        let apart = own.map(|piece| PartPiece::from(piece.clone()).outline(INSIDE).len());
+        assert!(lines < apart.iter().sum::<usize>(), "{lines} {apart:?}");
+    }
+}

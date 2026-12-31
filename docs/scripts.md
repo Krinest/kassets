@@ -648,7 +648,7 @@ return ka.part("wall", { body, sign }, { matter = concrete })
   it](ways-of-breaking.md#the-grain-is-of-the-shape).
 - **Not all wood is for splinters.** Plywood would fall in planks, and the grain of a stump that is wider than high lies
   down: leave `into` out for both. For a pole or a leg, write half of its width, or it breaks in lengths of its whole
-  thickness. Make a door of a part for each board, or its splinters go across the joints.
+  thickness. Make a door of a shape for each board, or its splinters go across the joints.
 - **What a part holds has its matter**, unless it says its own. A point and a volume have none.
 - **Nothing says that a part has none.** To keep one whole in a part that is broken, give it the matter without `pieces`,
   `ka.matter("concrete")`: it is still concrete for the game.
@@ -671,9 +671,9 @@ return ka.part("wall", { body, sign }, { matter = concrete })
 - `ka inspect` says the matter of each part.
 
 **The pieces are for a project that turns `destruction` on**, in [`kassets.toml`](kassets-toml.md#modules). A script is
-understood either way. Where it is on, [the build for an engine](engine.md#what-is-broken) has them, and `ka validate` says which parts cannot be broken, but for too many pieces: `ka inspect --pieces` says that. A part that is broken is one closed
-shape that a script makes. Two boxes in one part are two shapes: give each its own part. A [sign](#a-sign) is no shape
-more, as it is cut in the faces of the one it lies on.
+understood either way. Where it is on, [the build for an engine](engine.md#what-is-broken) has them, and `ka validate` says which parts cannot be broken, but for too many pieces: `ka inspect --pieces` says that. A part that is broken holds closed
+shapes that a script makes. [Each breaks alone](broken.md#several-shapes), and those that go far into each other come off
+together. A size larger than all of them takes a crate apart board by board, each whole. A [sign](#a-sign) is no shape more, as it is cut in the faces of the one it lies on.
 
 A wall with a window is one shape: an outline with a hole, drawn on the ground, made thick, then stood up.
 
@@ -695,8 +695,8 @@ return ka.model({
 })
 ```
 
-- **What is of several parts is held together by the game.** A crate of six boards is six parts, each with its pieces,
-  and [no contact goes from one to another](pieces.md#contacts). A point says that [two of them hold](fixings.md), and where.
+- **What is of several parts is held together by the game.** The boards of a crate are one part: what touches there is
+  known. A lid that opens is another one, and [no contact goes from one to another](pieces.md#contacts). A point says that [two of them hold](fixings.md), and where.
 - **It breaks as concrete does unless `into` says otherwise, whatever its name**: `timber` is in lumps without the word,
   and a wall of bricks does not break along its joints. For that, each brick is a part.
 

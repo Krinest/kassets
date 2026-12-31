@@ -9,8 +9,8 @@ use std::time::{Duration, Instant};
 use kassets_core::glam::{DVec2, DVec3, Vec3};
 use kassets_core::model::Surface;
 use kassets_core::solids::{
-    Axis, Broken, Budget, Contact, Detail, Form, Open, Outline, Piece, Pieces, Refusal, Solid,
-    cuboid, extruded, ring, skin, turned,
+    Axis, Broken, Budget, Contact, Detail, Form, Open, Outline, PartPiece, Piece, Pieces, Refusal,
+    Solid, cuboid, extruded, ring, skin, turned,
 };
 use sha2::{Digest, Sha256};
 
@@ -555,10 +555,11 @@ fn an_envelope_holds_its_piece() {
 fn a_piece_is_outlined_where_its_faces_meet() {
     let slab = cuboid([2.0, 1.5, 0.2], 0.0, Detail::Fine, &mut Budget::default());
     // One piece in its depth.
-    for piece in &broken(&slab.unwrap(), 0.5, 1).pieces {
+    for piece in broken(&slab.unwrap(), 0.5, 1).pieces {
+        let piece = PartPiece::from(piece);
         let lines = piece.outline(INSIDE);
         // The sides that are inside of a flat face are left out.
-        let all = piece.shape.triangle_count() * 3 / 2;
+        let all = piece.triangle_count() * 3 / 2;
         assert!((6..all).contains(&lines.len()), "{} of {all}", lines.len());
         // The lines go all around: none ends alone.
         let mut ends: HashMap<Place, usize> = HashMap::new();
@@ -828,7 +829,7 @@ fn plank() -> Solid {
 /// Whether each piece is more than twice as long along an axis as along the two others.
 fn is_along(broken: &Broken, axis: usize) -> bool {
     broken.pieces.iter().all(|piece| {
-        let size = piece.size();
+        let size = PartPiece::from(piece.clone()).size();
         let mut others = (0..3).filter(|&other| other != axis);
         others.all(|other| size[axis] > 2.0 * size[other])
     })

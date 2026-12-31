@@ -10,7 +10,7 @@ use kassets_core::Role;
 use kassets_core::glam::{Affine2, Vec2, Vec3};
 use kassets_core::layout::{Signed, Signs};
 use kassets_core::made_of::{End, Ends};
-use kassets_core::matters::{Breakable, Faces, Matter, NotBroken, cover};
+use kassets_core::matters::{Breakable, Faces, Matter, NotBroken, Painted, cover};
 use kassets_core::model::{
     BYTES_A_POINT, Channel, Dressed, Found, MOST_CORNERS, Map, Material, Mesh, NotConvex,
     Part as ModelPart, Ranks, Surface, Texture, TextureSource, Transparency, Volume, VolumeShape,
@@ -416,12 +416,16 @@ impl Assembly<'_> {
             [] => None,
             [shape] if shape.solid.is_rope() => Some(NotBroken::Rope),
             [shape] if shape.solid.is_open() => Some(NotBroken::Open),
+            _ if shapes.iter().any(|shape| shape.solid.is_open()) => {
+                Some(NotBroken::OneOpen(shapes.len()))
+            }
             [shape] => {
                 let pieces = matter.and_then(|at| self.matters[at].breaks_into())?;
                 let is_whole = shape.solid.stays_whole(pieces);
                 is_whole.then(|| NotBroken::too_large(&shape.solid, pieces))
             }
-            _ => Some(NotBroken::Shapes(shapes.len())),
+            // Each of them is a piece at least.
+            _ => None,
         }
     }
 
@@ -430,32 +434,39 @@ impl Assembly<'_> {
     fn keep_breakable(&mut self) -> Result<(), Said> {
         for (index, content, mirrored) in self.to_break.take().into_iter().flatten() {
             self.bench.go_on()?;
-            let shape = content.things.iter().find_map(|thing| match thing {
-                Held::Shape(shape) => Some(shape),
-                Held::Part(_) | Held::Mesh(_) => None,
-            });
-            let Some(shape) = shape else {
+            let mut shapes = Vec::new();
+            for thing in &content.things {
+                let Held::Shape(shape) = thing else {
+                    continue;
+                };
+                self.bench.go_on()?;
+                let marks = shape.solid.marks();
+                self.bench
+                    .keep(size_of::<Painted>() + marks.len() * size_of::<Faces>())?;
+                let faces = marks.into_iter().map(|mark| Faces {
+                    mark,
+                    material: self.material_of(shape, mark),
+                    pattern: pattern_on(shape, shape.solid.under(mark)),
+                    cover: match sign_on(shape, mark) {
+                        Some(Sign::Material(look)) => Some(covering(look)),
+                        Some(Sign::Image(_)) | None => None,
+                    },
+                });
+                let faces = faces.collect();
+                let paint = shape.paint.as_ref().map(|look| self.material(look));
+                shapes.push(Painted {
+                    shape: placed(shape, mirrored),
+                    faces,
+                    paint,
+                });
+            }
+            if shapes.is_empty() {
                 continue;
-            };
-            let marks = shape.solid.marks();
-            self.bench.keep(marks.len() * size_of::<Faces>())?;
-            let faces = marks.into_iter().map(|mark| Faces {
-                mark,
-                material: self.material_of(shape, mark),
-                pattern: pattern_on(shape, shape.solid.under(mark)),
-                cover: match sign_on(shape, mark) {
-                    Some(Sign::Material(look)) => Some(covering(look)),
-                    Some(Sign::Image(_)) | None => None,
-                },
-            });
-            let faces = faces.collect();
-            let paint = shape.paint.as_ref().map(|look| self.material(look));
+            }
             let matter = self.noted[index].matter;
             let inside = matter.and_then(|at| self.insides[at].clone());
             let breakable = Breakable {
-                shape: placed(shape, mirrored),
-                faces,
-                paint,
+                shapes,
                 inside: inside.map(|look| self.material(&look)),
             };
             self.noted[index].breakable = Some(Arc::new(breakable));

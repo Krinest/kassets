@@ -21,7 +21,7 @@ use kassets_core::engine::breaks::{Break, Breaks, INSIDE, Together, Unbroken, to
 use kassets_core::glam::Vec3;
 use kassets_core::matters::{Breakable, Faces, cover};
 use kassets_core::model::{Bounds, Surface};
-use kassets_core::solids::{self, Budget, Refusal};
+use kassets_core::solids::{self, Budget, Inside, Refusal};
 
 use crate::camera;
 use crate::gpu::with_support;
@@ -59,11 +59,12 @@ const WHOLE: [u8; 3] = [150, 150, 150];
 #[derive(Clone, Debug)]
 pub struct InPieces {
     /// In the space of its part. Those that wear something else share it.
-    pub broken: Arc<solids::Broken>,
+    pub broken: Arc<solids::BrokenPart>,
     /// The mark that [`Solid::broken`](solids::Solid::broken) was given for the faces inside.
     pub inside: u32,
-    /// What the faces of each mark show, those inside too. A mark that is not there is neutral.
-    pub faces: Vec<Faces>,
+    /// Of each shape of the part, what the faces of each mark show, those inside too. A mark that is not there is
+    /// neutral.
+    pub faces: Vec<Vec<Faces>>,
     /// Whether a matter says what the faces inside show: no change of the model is then on them. Without it,
     /// they are as the shape, and change with it.
     pub is_inside_said: bool,
@@ -87,19 +88,24 @@ pub enum Unshattered {
     Stopped,
 }
 
-/// What the faces of a shape wear, to the last bit.
-pub(crate) type Worn = (
+/// What the faces of a shape wear, to the last bit, and its paint.
+type WornShape = (
     Vec<(u32, Option<usize>, Option<u64>, Option<u32>)>,
-    Option<usize>,
     Option<usize>,
 );
 
+/// The same of each shape of a part, and what the matter gives the faces inside.
+pub(crate) type Worn = (Vec<WornShape>, Option<usize>);
+
 pub(crate) fn worn(own: &Breakable) -> Worn {
-    let faces = own.faces.iter().map(|it| {
-        let (pattern, cover) = (it.pattern.map(f64::to_bits), it.cover.map(f32::to_bits));
-        (it.mark, it.material, pattern, cover)
+    let shapes = own.shapes.iter().map(|own| {
+        let faces = own.faces.iter().map(|it| {
+            let (pattern, cover) = (it.pattern.map(f64::to_bits), it.cover.map(f32::to_bits));
+            (it.mark, it.material, pattern, cover)
+        });
+        (faces.collect(), own.paint)
     });
-    (faces.collect(), own.paint, own.inside)
+    (shapes.collect(), own.inside)
 }
 
 impl Shattered {
@@ -233,14 +239,14 @@ pub(crate) fn foot(bounds: &Bounds) -> Vec3 {
 }
 
 impl InPieces {
-    /// Breaks the shape of a part alone, which may take seconds. Its faces wear what those of a build do. For
+    /// Breaks a part alone, which may take seconds. Its faces wear what those of a build do. For
     /// all those of a model, [`Shattered::of`] has one limit.
     pub fn of(made: &Break) -> Result<Self, Refusal> {
         Ok(Self::worn(Arc::new(made.pieces()?), &made.breakable))
     }
 
     /// The pieces of a part that wears this.
-    pub(crate) fn worn(broken: Arc<solids::Broken>, worn: &Breakable) -> Self {
+    pub(crate) fn worn(broken: Arc<solids::BrokenPart>, worn: &Breakable) -> Self {
         Self {
             broken,
             inside: INSIDE,
@@ -249,15 +255,18 @@ impl InPieces {
         }
     }
 
-    /// What its faces show, those inside last.
-    fn faces_of(worn: &Breakable) -> Vec<Faces> {
-        let inside = Faces {
-            mark: INSIDE,
-            material: worn.inside.or(worn.paint),
-            pattern: None,
-            cover: None,
-        };
-        worn.faces.iter().copied().chain([inside]).collect()
+    /// What the faces of each shape show, those inside last.
+    fn faces_of(worn: &Breakable) -> Vec<Vec<Faces>> {
+        let shapes = worn.shapes.iter().map(|own| {
+            let inside = Faces {
+                mark: INSIDE,
+                material: worn.inside.or(own.paint),
+                pattern: None,
+                cover: None,
+            };
+            own.faces.iter().copied().chain([inside]).collect()
+        });
+        shapes.collect()
     }
 
     /// The same pieces for a part that wears this. None when it is what they wear.
@@ -265,19 +274,24 @@ impl InPieces {
         let seen = |it: &Faces| (it.mark, it.material, it.pattern, it.cover);
         let faces = Self::faces_of(worn);
         let is_same = self.is_inside_said == worn.inside.is_some()
-            && faces.iter().map(seen).eq(self.faces.iter().map(seen));
+            && faces
+                .iter()
+                .flatten()
+                .map(seen)
+                .eq(self.faces.iter().flatten().map(seen));
         (!is_same).then(|| Self::worn(self.broken.clone(), worn))
     }
 
     fn triangles(&self) -> u64 {
         let pieces = self.broken.pieces.iter();
-        pieces
-            .map(|piece| piece.shape.triangle_count() as u64)
-            .sum()
+        pieces.map(|piece| piece.triangle_count() as u64).sum()
     }
 
-    fn of_mark(&self, mark: u32) -> Option<&Faces> {
-        self.faces.iter().find(|faces| faces.mark == mark)
+    /// What the faces of a shape show, by its rank.
+    fn faces_on(&self, shape: u32) -> &[Faces] {
+        self.faces
+            .get(shape as usize)
+            .map_or(&[][..], Vec::as_slice)
     }
 
     /// The faces of all the pieces, those outside first.
@@ -289,16 +303,20 @@ impl InPieces {
         };
         let mut joined = Vec::new();
         let pieces = self.broken.pieces.iter().zip(colours(&self.broken));
-        for (number, (piece, colour)) in pieces.enumerate() {
+        let bits = pieces.enumerate().flat_map(|(number, (piece, colour))| {
             let corner = (Corner::new(middle(piece), HUES[colour]), number as u32);
+            piece.bits.iter().map(move |bit| (bit, corner))
+        });
+        for (bit, corner) in bits {
+            let shown = self.faces_on(bit.of);
             // That of the faces under a sign, which may hide all of them.
             let pattern = |under: u32| {
-                let mut faces = self.faces.iter();
-                let found = faces.find(|it| piece.shape.under(it.mark) == under);
+                let mut faces = shown.iter();
+                let found = faces.find(|it| bit.shape.under(it.mark) == under);
                 found.and_then(|it| it.pattern)
             };
-            for (mark, mut surface) in piece.shape.surfaces(pattern, &mut budget)? {
-                let faces = self.of_mark(mark);
+            for (mark, mut surface) in bit.shape.surfaces(pattern, &mut budget)? {
+                let faces = shown.iter().find(|faces| faces.mark == mark);
                 surface.material = faces.and_then(|it| it.material);
                 if let Some(pattern) = faces.and_then(|it| it.cover) {
                     cover(&mut surface, pattern);
@@ -309,8 +327,8 @@ impl InPieces {
                 }
                 // A cut may have given that mark to a face that was outside before.
                 let is_new = |triangle: &u32| {
-                    let contact = piece.contacts.get(*triangle as usize);
-                    contact.is_some_and(Option::is_some)
+                    let inside = bit.inside.get(*triangle as usize);
+                    inside.is_some_and(|it| *it != Inside::Other)
                 };
                 let all = 0..surface.triangles.len() as u32;
                 let (new, old): (Vec<u32>, Vec<u32>) = all.partition(is_new);
@@ -326,13 +344,16 @@ impl InPieces {
     }
 }
 
-fn middle(piece: &solids::Piece) -> Vec3 {
+fn middle(piece: &solids::PartPiece) -> Vec3 {
     Vec3::from(piece.centre.map(|value| value as f32))
 }
 
 /// The middle of each piece that a shape has faces of. Those of the faces inside, or of one material, may
 /// be out of the box around these faces.
-pub(crate) fn middles(broken: &solids::Broken, numbers: &Numbers) -> impl Iterator<Item = Vec3> {
+pub(crate) fn middles(
+    broken: &solids::BrokenPart,
+    numbers: &Numbers,
+) -> impl Iterator<Item = Vec3> {
     let numbers = numbers.iter();
     numbers.map(|(_, number)| middle(&broken.pieces[*number as usize]))
 }
@@ -389,7 +410,7 @@ impl Joined {
 
 /// The place of the colour of each piece among [`HUES`]: one that none of those it touches has, or the one
 /// that the fewest of them have. The same pieces always have the same.
-fn colours(broken: &solids::Broken) -> Vec<usize> {
+fn colours(broken: &solids::BrokenPart) -> Vec<usize> {
     let mut near = vec![Vec::new(); broken.pieces.len()];
     for contact in &broken.contacts {
         let [one, other] = contact.pieces.map(|piece| piece as usize);
@@ -457,7 +478,7 @@ impl Apart {
     }
 
     /// Gives their place among [`Self::cracks`].
-    pub fn add_cracks(&mut self, broken: &solids::Broken) -> usize {
+    pub fn add_cracks(&mut self, broken: &solids::BrokenPart) -> usize {
         let lines = broken.contacts.iter().flat_map(|contact| {
             let middle = middle(&broken.pieces[contact.pieces[0] as usize]).to_array();
             let cracks = contact.cracks.iter();
