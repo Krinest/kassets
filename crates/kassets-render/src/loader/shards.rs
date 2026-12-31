@@ -21,6 +21,9 @@ use crate::{InPieces, Prepared};
 /// What a break gives, or why it gives nothing, in a sentence.
 type Broken = Result<Arc<InPieces>, String>;
 
+/// The parts that are broken, each with its pieces as it wears them.
+type Dressed = Vec<(usize, Arc<InPieces>)>;
+
 /// The pieces of a model, on their way or there. Each clone is about the same ones.
 #[derive(Clone, Default)]
 pub struct Shards(Arc<Inner>);
@@ -287,13 +290,13 @@ fn dressed(
     all: &Breaks,
     broken: &[Broken],
     go_on: &dyn Fn() -> bool,
-) -> Option<Result<Vec<(usize, Arc<InPieces>)>, String>> {
+) -> Option<Result<Dressed, String>> {
     let parts = all.parts.iter().enumerate();
     let parts = parts.filter_map(|(part, own)| {
         let own = own.as_ref()?.as_ref().ok()?;
         Some((part, broken[own.at].as_ref().ok()?.clone()))
     });
-    let mut parts: Vec<(usize, Arc<InPieces>)> = parts.collect();
+    let mut parts: Dressed = parts.collect();
     if parts.is_empty() {
         // Nothing is said of a part that is hidden.
         let why = match all.parts.iter().any(Option::is_some) {
