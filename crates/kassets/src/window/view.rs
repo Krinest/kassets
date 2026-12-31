@@ -1472,16 +1472,17 @@ impl ModelView {
     /// Takes the keyboard back once what had it, of the view, is not drawn any more, as a line whose
     /// click shows something else: the keys would go to nobody.
     fn settle_keys(&self, window: &mut Window, cx: &mut Context<Self>) {
-        if !self.focus.contains_focused(window, cx) {
+        // It was drawn in the image before.
+        let had = window.focused(cx);
+        let Some(had) = had.filter(|had| self.focus.contains(had, window)) else {
             return;
-        }
+        };
         // Once this image is made. No listener of the focus says it: in a window that is behind, or once
         // what had the keyboard is forgotten, none is called.
-        cx.defer_in(window, |view, window, cx| {
-            if window
-                .focused(cx)
-                .is_none_or(|now| !now.is_rendered(window))
-            {
+        cx.defer_in(window, move |view, window, cx| {
+            // What was given the keyboard since is only drawn in the next image.
+            let now = window.focused(cx);
+            if now.is_none_or(|now| now == had && !had.is_rendered(window)) {
                 window.focus(&view.focus, cx);
             }
         });
