@@ -1447,6 +1447,40 @@ pub const FUNCTIONS: &[Function] = &[
         does: library::divided,
     },
     Function {
+        name: "lay",
+        on: On::Shape,
+        group: Group::Things,
+        takes: &[],
+        options: &[
+            or(
+                "at",
+                Kind::Way,
+                Without::Says("where the shape starts it"),
+                "Where the pattern starts, on the shape: a corner, for the faces that share it to start there whatever the lengths are",
+            ),
+            or(
+                "turn",
+                ANGLE,
+                Without::Says("0"),
+                "Degrees, around where the pattern starts, the other way to a clock as each face is seen",
+            ),
+        ],
+        gives: Gives::Shape,
+        says: "The same shape, with the pattern of its material moved and turned on it: nothing is stretched, and no point is made. One of the two options is needed, and a second call takes the place of the first.",
+        errors: &[
+            mistake(
+                "ka.box(1, 1, 1):lay()",
+                ":lay: nothing is asked: give where the pattern starts, as { at = { 0, 0, 0 } }, how it is turned, as { turn = 90 }, or both",
+            ),
+            mistake(
+                "ka.box(1, 1, 1):lay({ at = 0.5 })",
+                "\"at\" of :lay is a number: { x, y, z } is asked for",
+            ),
+        ],
+        example: include_str!("api/examples/lay.kasset"),
+        does: library::lay,
+    },
+    Function {
         name: "named",
         on: On::Part,
         group: Group::Things,
@@ -1464,7 +1498,7 @@ pub const FUNCTIONS: &[Function] = &[
         errors: &[
             mistake(
                 "ka.box(1, 1, 1):named(\"lid\")",
-                "a shape has no \"named\": there are \"move\", \"turn\", \"mirror\", \"paint\", \"warp\", \"cut\", \"sign\", \"divided\"",
+                "a shape has no \"named\": there are \"move\", \"turn\", \"mirror\", \"paint\", \"warp\", \"cut\", \"sign\", \"divided\", \"lay\"",
             ),
             mistake(
                 "ka.point(\"lamp\"):named(\"lamp_1\", { label = \"\" })",

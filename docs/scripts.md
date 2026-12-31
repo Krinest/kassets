@@ -294,6 +294,7 @@ two. What is done is done in the order it is written.
 | `:cut(point, way, { inside })`, on a shape | What is on the side that `way` points to is taken off, by the plane through `point`: [a cut](#a-cut). `nil` when nothing is left |
 | `:sign(image, point, way, width, { height, turn })`, on a shape | The same shape, with [an image laid](#a-sign) at `point`, seen from `way`, `width` metres wide. A [material](#a-sign-with-a-material-of-its-own) in place of the image has a `height` |
 | `:divided(length)`, on a shape | The same shape, with points enough for `:warp` to bend it: [no side of a triangle is longer](#a-shape-divided) than `length` |
+| `:lay({ at, turn })`, on a shape | The same shape, with the pattern of its material [starting](#where-the-pattern-starts) at a point, and turned |
 | `:named(name, { label, id })`, on a part | The same under another name, for a copy. [`label`](assemblies.md#the-label) is a text to read beside it, and [`id`](assemblies.md#the-identity) the name it had |
 | `:point(path)`, on a part | [The point](#a-piece-on-a-point) of that name that the part holds, where the part is as it is placed |
 | `:onto(name, point, { facing })`, on a part | The same, placed so that its own point of that name is on the other. `facing = true` turns it by half a circle, for two faces that look at each other |
@@ -307,6 +308,7 @@ two. What is done is done in the order it is written.
   thinks of the way a ring turns. A skin that is left open [keeps its own](#the-outside-of-an-open-skin).
 - **The picture is in metres on every shape**, so `pattern = 0.128` is 12.8 cm on the seat and on the
   armrest. After `:warp`, it is laid again on the shape as it became, except on what is left of a cut.
+  [`:lay`](#where-the-pattern-starts) says where a pattern starts.
 - **A number that makes nothing is an error**, and is never replaced by another one: a radius larger than
   its corner says how much room there is.
 - **A cushion is not a function.** It is some forty lines of Luau over `ring`, `skin` and `warp`, in the chair.
@@ -436,6 +438,33 @@ that it holds a whole number of times, by a half at most: no seam is seen there.
 quarters of a pattern go round**, as on a thin bar with a pattern of 1 m, the picture keeps its metres. It then
 has a seam, along the line where the shape starts. What goes round is the mean of the rings that are laid
 together: a cone is laid in one way from end to end.
+
+#### Where the pattern starts
+
+The shape chooses where a pattern starts, often its middle: when a length changes, the joints of the planks slide under
+a rim that did not move. `shape:lay({ at, turn })` says it:
+
+```lua
+local top = ka.box(s.width, 0.02, 0.40):lay({ at = { -s.width / 2, 0.01, 0.20 } })
+```
+
+- **`at` is a point of the shape, where it is now. Each piece of the picture is moved whole, for a pattern to start at
+  its place that is the nearest to that point**: at a corner, the faces that share it all start there, and what is so far
+  from it is the same of the pattern whatever the lengths are. A piece is what is laid together: what goes round, an
+  end, the face of a cut.
+- **`turn` is in degrees, the other way to a clock as each face is seen from outside**, around where the pattern starts,
+  or where the shape starts it without `at`. On a box, the pattern lies along X on the four faces that have X, and
+  `turn = 90` makes the grain go across. A plank is best made along X, laid, then turned.
+- **Nothing is stretched, and no point is made**: it is the pattern that moves. A shape that never calls `:lay` is as
+  before, to the byte. One of the two is needed; given both ways, in two calls, the last call is right and is not added
+  to the first.
+- **Round a shape, the pattern still meets itself** wherever it starts, and once turned by 90, 180 or 270 degrees. With
+  any other `turn`, it has a seam along the line where the shape starts, which a box has on an edge.
+- **What is done afterwards keeps it.** The pattern goes with a shape that is moved or turned; in a mirror, it leans as the
+  shape does, and is not reversed. What is left of a cut keeps its pattern, and the face of the cut is laid by the same
+  rule. `:warp`, which lays the picture again, lays it from where its function moves `at`: the function is asked for that
+  point too.
+- A [sign](#a-sign) stays where it is: only the pattern under it moves.
 
 #### A cut
 
@@ -656,7 +685,6 @@ to know that the model is no longer the right one.
 | Unions, and one shape taken from another | The demo chair needs none: shapes go into one another. They need a library of solids, and give poor edges on a light model. A cut by a plane is there |
 | Boxes for collisions | A box for each part is easy to compute, and each engine wants it in its own way. With the first who needs it |
 | `:smooth(degrees)` | Until 40 is wrong for something |
-| `:lay({ turn, move })`, how a picture lies on a shape | The chair does not need it. The grain of a plank will |
 | Settings that are a text or a colour | The colour of a part is changed in the window already |
 | Bones, animation, scenes | |
 
