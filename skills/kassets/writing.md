@@ -70,7 +70,7 @@ return ka.model({
 - **Shapes go into each other by 1 or 2 mm** where they meet. Two faces in the same plane flicker, and a gap is seen.
 - **Real sizes.** A seat is at 0.45 m, a table at 0.74, a door is 2.04 high, a board is 18 to 22 mm thick, a tube 20 to
   30. When you do not know one, say so.
-- **A material is what the thing is made of**, by its name: `oak`, not `brown`. Use those of the project when they
+- **A material has the name of a real one**: `oak`, not `brown`. Use those of the project when they
   exist, written in the same words: two materials of one name that say other things are an error.
 - **A picture on a surface is in metres**: `pattern` is how long it is in reality.
 - **Planks keep their joints at a corner**, however long a tray or a bench becomes: `:lay({ at = corner })` starts the
@@ -79,6 +79,14 @@ return ka.model({
 ## Parts and names
 
 - **A part is what somebody would point at**: a seat, a leg, a door, a drawer. What is never alone is a shape in it.
+- **What a part is made of is its matter**, whatever it is painted with, when a game asks for it:
+  `ka.matter("concrete", { pieces = 0.25, inside = raw })`, given as `{ matter = concrete }` to `ka.part`. What the part
+  holds has it too, but for a model that is placed, whose own script says its own. One name is one matter for the game, and
+  each call says how it breaks: with `seed` or `pieces` a setting, two walls break in two ways. A wall that is to be broken is one closed
+  shape in one part, and its coping another part. The project turns it on, with `destruction = true` under `[modules]` in
+  `kassets.toml`: ask before writing that line. `ka api matter` has a wall. Once it is on, `ka inspect chest.kasset --pieces`
+  says how many pieces each part gives, or why it is not broken, and `ka render` draws them
+  away from each other with `--broken 0.3`. The window draws them apart by hand, under `Pieces`.
 - **Names last.** A tint that is put on a part, and what a game attaches to it, are found by its name. Do not rename a
   part of a script that is used, and never give a name that was used to something else.
 - A number in a name is that of a place, not a count of what is left: with one less, the others keep theirs.

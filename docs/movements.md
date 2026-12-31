@@ -58,8 +58,8 @@ the movement "on" goes along "lit", a switch: a movement goes along a length, an
 ```
 
 **When it is noted, only places change.** The parts, their names, their order and who holds whom, their meshes, their
-materials and what they carry are the same at each value as at rest, to the last bit. The first that is not stops it,
-with the value where it is seen, to three decimals, or to a thousandth of a movement shorter than 1, and an end as it
+materials, their matters and what they carry are the same at each value as at rest, to the last bit. The first that is
+not stops it, with the value where it is seen, to three decimals, or to a thousandth of a movement shorter than 1, and an end as it
 was typed:
 
 ```text
@@ -215,12 +215,17 @@ its movements are not written: clips = "file" in ka.model writes them in the fil
 What the window plays is made of two things.
 
 **The loader notes the movements of the model that is shown**, when it is asked to: once the model rests, at once
-in a tab and after a second in the list, or when one of them is asked to be played. It runs on a thread of its own, one
-movement after the other, with the settings as they are, and lets the models that are looked at run first. It
-leaves at once when anything else is asked of it: a model, a hand on a setting, a stop; the movement it was on waits
-to be asked again. Each movement of a model is then **waiting**, **on its way**, **noted**, or **refused**, with its
-sentence, which it keeps.
+in a tab and after a second in the list, or when one of them is asked to be played, or its setting is held. It runs
+on a thread of its own, one movement after the other, with the settings as they are, and lets the models that are
+looked at run first. The model at rest is run once for all of them. It leaves at once when anything else is asked of
+it: a model, a hand on another setting, a stop; the movement it was on waits to be asked again. Each movement of a
+model is then **waiting**, **on its way**, **noted**, or **refused**, with its sentence, which it keeps.
 
+- **The one that is waited for goes first**: that of the setting that a hand holds, or that is played over its range;
+  then the one that is played; then those of the settings that have the keyboard and the pointer; then the others, in
+  the order of the script. The one that is on its way ends before. What is noted is the same, whatever the order.
+- **Under a hand, only the movement of its setting is noted**, and it goes on while the hand moves: the other values of
+  that setting change nothing of it. The others wait for the hand to be off, as another value forgets them.
 - **The model as it was asked is where a movement starts from.** A setting of the movement that is not at its
   default is the rest all the same: the noted places are of the parts that move, relative to what holds them, and
   the others are those of the model.
@@ -242,7 +247,8 @@ the byte.
   moments reaches further. So the light, its shadows on the ground and the near side of the camera do not move with
   each image; at rest they are those of the model again. The ground that the window gives goes on being its own.
 - **The light** is drawn again at each moment: from one direction of four while the scene is held, as under a hand,
-  from a few for a very large model; then the exact one once it is let go.
+  from a few for a very large model; then the exact one once it is let go. Those few take several images: the pieces
+  may move meanwhile, and the light is then drawn once more where they stop.
 - **What waits for the hand to rest**: the masks of the layers on the edges and in the hollows, which are looked for
   again for the moment where it stops, and are those of the model again at rest; how far the pieces are from each
   other, which the window measures on the model. The patches of a layer keep the size of the model at rest.

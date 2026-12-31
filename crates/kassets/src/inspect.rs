@@ -7,21 +7,23 @@ use std::path::{Path, PathBuf};
 use clap::Args;
 use kassets_core::changes::{Changes, Known, Places};
 use kassets_core::distances::{self, Distances};
+use kassets_core::engine::breaks::{Breaks, Together, Unbroken, too_much};
 use kassets_core::export::one::Drawn;
 use kassets_core::facts::{
-    self, Facts, MaterialFacts, Memory, PartFacts, SourceFacts, TextureFacts,
+    self, Facts, MaterialFacts, Memory, PartFacts, PiecesFacts, SourceFacts, TextureFacts,
 };
 use kassets_core::folder::FolderError;
 use kassets_core::glam::{DMat2, DVec2};
 use kassets_core::layout::{Picture, Signs, Texels};
-use kassets_core::made_of::{ModelKind, PartKind, own_identity};
+use kassets_core::made_of::{MadeOf, ModelKind, PartKind, own_identity};
+use kassets_core::matters;
 use kassets_core::model::Material;
 use kassets_core::project;
 use kassets_core::same::Same;
 use kassets_core::scripts::{self, is_script};
 use kassets_core::sizes::Correction;
 use kassets_core::solids::{Detail, grouped};
-use kassets_core::{Finding, Folder, Limits, Model, Reading, read_model};
+use kassets_core::{Finding, FindingKind, Folder, Limits, Model, Reading, read_model, zones};
 use kassets_render::{memory, memory_in_picture};
 use kassets_script::motions::note;
 use kassets_script::{Chosen, Shared, Sleeping, Stop, plain};
@@ -56,6 +58,10 @@ pub struct Options {
     /// why it is refused. The script is run again along each of them
     #[arg(long)]
     motions: bool,
+    /// With the parts of a script broken as their matters ask, in a project that turns `destruction` on: how
+    /// many pieces each one gives, or why it is not broken. The script is run once more
+    #[arg(long)]
+    pieces: bool,
 }
 
 #[derive(Serialize)]
@@ -87,6 +93,10 @@ struct Inspection {
     variant: Option<Named>,
     /// What is tried on it was asked for.
     trial: bool,
+    /// Whether the project turns on the module that its matters ask for. None when they ask for none.
+    destruction: Option<bool>,
+    /// Where the pieces stopped being counted. None when they all were, or when it was not asked.
+    pieces_stopped: Option<PiecesStopped>,
     #[serde(flatten)]
     facts: Facts,
     /// On a graphics card.
@@ -95,6 +105,15 @@ struct Inspection {
     /// By name.
     variants: Vec<Entry>,
     unread_variants: Vec<Unread>,
+}
+
+/// The part that was too much with those before it. Those after it have a count only when they break as one of
+/// these does.
+#[derive(Serialize)]
+struct PiecesStopped {
+    /// By its path.
+    at: String,
+    why: String,
 }
 
 /// A movement that a script declares.
@@ -365,7 +384,7 @@ pub fn run(options: &Options, json: bool) -> Result<Code, Failure> {
         variant: options.variant.as_deref(),
         trial: options.trial,
     };
-    let inspection = inspect(&asked, options.motions)?;
+    let inspection = inspect(&asked, options.motions, options.pieces)?;
     let findings = &inspection.facts.findings;
     let code = if findings.iter().any(|finding| finding.kind.is_error()) {
         Code::ModelErrors
@@ -387,8 +406,8 @@ pub fn run(options: &Options, json: bool) -> Result<Code, Failure> {
     Ok(output::print_document(&inspection, code))
 }
 
-/// `noting` is `--motions`.
-fn inspect(asked: &Asked, noting: bool) -> Result<Inspection, Failure> {
+/// `noting` is `--motions`, and `breaking` is `--pieces`.
+fn inspect(asked: &Asked, noting: bool, breaking: bool) -> Result<Inspection, Failure> {
     let model = asked.model;
     let script = is_script(model).then(|| Script::named(model, asked.folder));
     let script = script.transpose()?;
@@ -475,6 +494,25 @@ fn inspect(asked: &Asked, noting: bool) -> Result<Inspection, Failure> {
         None => Facts::of(model, &reading, &opened.folder)?,
     };
     facts.findings.extend(of_motions);
+    let destruction = made_of.asks_for_destruction().then(|| {
+        let (is_on, found) = destruction(&opened.folder, &made_of);
+        facts.findings.extend(found);
+        is_on
+    });
+    let mut pieces_stopped = None;
+    if breaking {
+        // As a build does: nobody chose.
+        let mut findings = facts.findings.iter();
+        if let Some(unsaid) = findings.find(|it| it.kind == FindingKind::ModuleNotSaid) {
+            return Err(module_not_said(model, unsaid));
+        }
+        if let (Some(true), Some(script), Some(run_with)) = (destruction, &script, &opened.run_with)
+        {
+            let changed = (&opened.changes, became.as_deref());
+            let parts = &mut facts.parts;
+            pieces_stopped = count_pieces(script, run_with, &opened.folder, changed, parts)?;
+        }
+    }
     // What its export takes, in its one picture when it is laid.
     let laid = picture.as_ref().and_then(|it| it.width.zip(it.height));
     let memory_bytes = match laid {
@@ -499,6 +537,8 @@ fn inspect(asked: &Asked, noting: bool) -> Result<Inspection, Failure> {
         variant: opened.variant.map(Named::from),
         trial: asked.trial,
         same: Groups::of(&same, became.as_deref(), &facts.parts),
+        destruction,
+        pieces_stopped,
         facts,
         memory_bytes,
         variants: of_model.variants,
@@ -532,7 +572,7 @@ pub(crate) fn said(model: &Path) -> String {
         variant: None,
         trial: false,
     };
-    text(&inspect(&asked, false).unwrap())
+    text(&inspect(&asked, false, false).unwrap())
 }
 
 /// The movements of a script, each noted along its way when `noting`, as the script was run, and what
@@ -586,6 +626,127 @@ fn motions_of(
     });
     let facts = facts.collect();
     Ok((facts, said))
+}
+
+/// Whether the project of a script that asks for pieces turns `destruction` on, and what is to be said when
+/// nobody chose.
+pub(crate) fn destruction(folder: &Folder, made_of: &MadeOf) -> (bool, Option<Finding>) {
+    match project::modules(folder) {
+        Ok(modules) => match modules.destruction {
+            Some(is_on) => (is_on, None),
+            None => (false, matters::not_said(made_of, project::root_of(folder))),
+        },
+        Err(error) => {
+            let what = format!("{}: {error}. No module is on", project::FILE);
+            let found = Finding::new(FindingKind::ModuleNotSaid, "", what);
+            (false, Some(found))
+        }
+    }
+}
+
+pub(crate) fn module_not_said(model: &Path, unsaid: &Finding) -> Failure {
+    let (kind, what) = ("module_not_said", unsaid.what.clone());
+    Failure::of_kind(Code::ModelErrors, kind, Some(model), what)
+}
+
+/// What the parts of a script break into, once the changes are put on them. The model is as its run gave it,
+/// with the shapes that are broken, and without its zones.
+pub(crate) fn breaks_of(
+    given: &Path,
+    folder: &Folder,
+    (model, made_of): (&Model, &MadeOf),
+    changes: &Changes,
+) -> Result<Breaks, Failure> {
+    let (with_zones, _) = zones::on(model, changes);
+    let looks = Places::of(&with_zones).looks(changes);
+    Breaks::of(model, made_of, &looks, folder, &|| true).map_err(|error| {
+        let what = error.to_string();
+        Failure::of_kind(Code::ModelErrors, "too_large", Some(given), what)
+    })
+}
+
+/// Breaks the parts of a script, and says of each what it gives. The script is run again with the shapes of
+/// those parts, which a model does not keep. `became` is what each part is now, once the changes are put on it.
+/// All of them have one limit: it gives where it stopped.
+fn count_pieces(
+    script: &Script,
+    run_with: &kassets_script::Asked,
+    folder: &Folder,
+    (changes, became): (&Changes, Option<&[Option<usize>]>),
+    parts: &mut [PartFacts],
+) -> Result<Option<PiecesStopped>, Failure> {
+    let asked = kassets_script::Asked {
+        breaks: true,
+        ..run_with.clone()
+    };
+    let (made, _) = script.run(&asked).map_err(|error| script.failure(error))?;
+    let model = &made.reading.model;
+    let all = breaks_of(script.given(), folder, (model, &made.made_of), changes)?;
+    // The first part of each break, with what is said of it.
+    let mut known: Vec<Option<(String, PiecesFacts)>> = vec![None; all.breaks.len()];
+    let (mut together, mut stopped) = (Together::default(), None);
+    let to_break = all.parts.iter().flatten().filter(|it| it.is_ok()).count();
+    let mut done = 0;
+    for (before, asked) in all.parts.into_iter().enumerate() {
+        let now = became.map_or(Some(before), |became| became[before]);
+        let (Some(now), Some(asked)) = (now, asked) else {
+            continue;
+        };
+        let part = &mut parts[now];
+        part.pieces = Some(match asked {
+            Err(why) => PiecesFacts {
+                why: Some(why),
+                ..PiecesFacts::default()
+            },
+            Ok(own) => match &known[own.at] {
+                Some((first, said)) => {
+                    done += usize::from(said.count.is_some());
+                    PiecesFacts {
+                        same_as: said.count.map(|_| first.clone()),
+                        ..said.clone()
+                    }
+                }
+                None if stopped.is_some() => PiecesFacts::default(),
+                None => {
+                    let said = match together.pieces(&all.breaks[own.at], &|| true) {
+                        Ok(broken) => {
+                            done += 1;
+                            PiecesFacts {
+                                count: Some(broken.pieces.len()),
+                                mean: Some((broken.mean_size() * 1e6).round() / 1e6),
+                                ..PiecesFacts::default()
+                            }
+                        }
+                        Err(Unbroken::Alone(why)) => PiecesFacts {
+                            why: Some(why.to_string()),
+                            ..PiecesFacts::default()
+                        },
+                        Err(Unbroken::Heavy(why)) => {
+                            stopped = Some(PiecesStopped {
+                                at: part.path.clone(),
+                                why: why.to_string(),
+                            });
+                            PiecesFacts::default()
+                        }
+                        Err(Unbroken::Together(_)) => {
+                            let why = too_much(done, to_break);
+                            stopped = Some(PiecesStopped {
+                                at: part.path.clone(),
+                                why: format!("the parts are too much, all together: {why}"),
+                            });
+                            PiecesFacts::default()
+                        }
+                        Err(Unbroken::Stopped) => unreachable!("nobody stops it"),
+                    };
+                    if stopped.is_none() {
+                        known[own.at] = Some((part.path.clone(), said.clone()));
+                    }
+                    said
+                }
+            },
+        });
+    }
+    Ok(stopped)
 }
 
 /// Refuses a file that is meant to be a model and is not named so: nothing reads it as the model it was
@@ -713,6 +874,32 @@ fn text(inspection: &Inspection) -> String {
             let apart: Vec<String> = apart.collect();
             lines.push(format!("apart      {}", apart.join(", ")));
         }
+    }
+
+    let broken = facts.parts.iter().filter_map(|part| part.pieces.as_ref());
+    let mut broken = broken.peekable();
+    if broken.peek().is_some() {
+        let once = broken.filter(|pieces| pieces.same_as.is_none());
+        let count: usize = once.filter_map(|pieces| pieces.count).sum();
+        let count = grouped(count as u64);
+        lines.push(match &inspection.pieces_stopped {
+            None => format!("pieces     {count}, each part once"),
+            Some(PiecesStopped { at, why }) => format!(
+                "pieces     more than {count}: they are not counted from {} on, as {}",
+                shown(at),
+                shown(why)
+            ),
+        });
+    }
+
+    // Without a line in the project, a warning says it.
+    let mut findings = facts.findings.iter();
+    let is_warned = findings.any(|finding| finding.kind == FindingKind::ModuleNotSaid);
+    if inspection.destruction == Some(false) && !is_warned {
+        lines.push(format!(
+            "modules    destruction is off in {}: no part is broken into pieces",
+            project::FILE
+        ));
     }
 
     // What is wrong comes before the lists, which may be long.
@@ -1074,8 +1261,16 @@ fn tree(parts: &[PartFacts], same: &Groups) -> Vec<String> {
 
     let some_have_the_same = parts.iter().any(|part| part.same_corners != Some(0));
     let some_carry_one = parts.iter().any(|part| part.volume.is_some());
+    let some_have_a_matter = parts.iter().any(|part| part.matter.is_some());
     let some_are_points = parts.iter().any(|part| part.kind == PartKind::Point);
     let some_are_the_same = !same.groups.is_empty();
+    let some_are_broken = parts.iter().any(|part| part.pieces.is_some());
+    let mut times: HashMap<&str, usize> = HashMap::new();
+    for part in parts {
+        if let Some(first) = broken_as(part) {
+            *times.entry(first).or_default() += 1;
+        }
+    }
     let more = cut(&mut shown_at);
     let rows = shown_at.into_iter().map(|(at, depth)| {
         let part = &parts[at];
@@ -1093,6 +1288,9 @@ fn tree(parts: &[PartFacts], same: &Groups) -> Vec<String> {
             };
             row.insert(2, same);
         }
+        if some_have_a_matter {
+            row.push(part.matter.as_deref().map(shown).unwrap_or_default());
+        }
         if some_carry_one {
             row.push(volume(part));
         }
@@ -1102,6 +1300,12 @@ fn tree(parts: &[PartFacts], same: &Groups) -> Vec<String> {
         if let Some(group) = group_of[at].filter(|&group| firsts[group] == Some(at)) {
             let twins = &same.groups[group];
             row.push(others(parts, twins, at, &is_inside));
+        } else if some_are_the_same && some_are_broken {
+            row.push(String::new());
+        }
+        // Last: why a part is not broken is a sentence.
+        if some_are_broken {
+            row.push(pieces(part, &times));
         }
         row
     });
@@ -1113,6 +1317,9 @@ fn tree(parts: &[PartFacts], same: &Groups) -> Vec<String> {
     if some_have_the_same {
         titles.insert(2, "same corners");
     }
+    if some_have_a_matter {
+        titles.push("matter");
+    }
     if some_carry_one {
         titles.push("volume");
     }
@@ -1121,6 +1328,9 @@ fn tree(parts: &[PartFacts], same: &Groups) -> Vec<String> {
     }
     if some_are_the_same {
         titles.push("the same");
+    }
+    if some_are_broken {
+        titles.push("pieces");
     }
     rows.insert(0, titles.into_iter().map(str::to_owned).collect());
     let mut lines = table(rows);
@@ -1150,12 +1360,44 @@ fn what_is_said(
             part.triangles,
             part.same_corners,
             &part.materials,
+            &part.matter,
             volume(part),
+            broken_as(part),
+            part.pieces.as_ref().and_then(|it| it.why.as_deref()),
         );
         let new = known.len();
         says[at] = *known.entry((group_of[at], row, held)).or_insert(new);
     }
     says
+}
+
+/// The path of the first part that has the pieces of this one: its own when it is that one. None when it is not
+/// broken.
+fn broken_as(part: &PartFacts) -> Option<&str> {
+    let pieces = part.pieces.as_ref().filter(|it| it.count.is_some())?;
+    Some(pieces.same_as.as_deref().unwrap_or(&part.path))
+}
+
+/// How many pieces a part gives and their mean size, why it is not broken, or that it was not counted. `times` is
+/// how many parts have those of each first one.
+fn pieces(part: &PartFacts, times: &HashMap<&str, usize>) -> String {
+    let Some(pieces) = &part.pieces else {
+        return String::new();
+    };
+    if let Some(why) = &pieces.why {
+        return format!("not broken: {}", shown(why));
+    }
+    if pieces.count.is_none() {
+        return "not counted".to_owned();
+    }
+    let (Some(count), Some(mean), None) = (pieces.count, pieces.mean, &pieces.same_as) else {
+        return "the same".to_owned();
+    };
+    let said = format!("{}, {mean:.2} m", grouped(count as u64));
+    match times.get(part.path.as_str()) {
+        Some(&times) if times > 1 => format!("{said}, ×{times}"),
+        _ => said,
+    }
 }
 
 /// How many are the same as the part of this row, and the names of the others: the path of those
@@ -1332,6 +1574,8 @@ mod tests {
             id: String::new(),
             kind: PartKind::Part,
             role: None,
+            matter: None,
+            pieces: None,
             name: "stool".into(),
             label: None,
             parent: None,

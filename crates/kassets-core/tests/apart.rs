@@ -179,6 +179,43 @@ fn a_handle_that_floats_is_said() {
 }
 
 #[test]
+fn two_pieces_that_would_have_the_same_line_say_where_they_are() {
+    // Two studs of one part, as far from the drawer on each side of it, and a third one farther.
+    let stud = |min: f32| block([min, 0.05, -0.01], [min + 0.02, 0.07, 0.01]);
+    let studs = vec![drawer(), stud(-0.225), stud(0.205)];
+    let line = |place: &str, far: u32| {
+        format!(
+            "a piece of the part \"drawer\"{place} is {far} mm away from the rest of it, 2 mm at most"
+        )
+    };
+    let left = line(", around (-0.215, 0.06, 0),", 5);
+    let right = line(", around (0.215, 0.06, 0),", 5);
+    let found = judged(LIMIT, None, model(vec![("drawer", studs.clone())]));
+    assert_eq!(said(&found), [("drawer", &*left), ("drawer", &*right)]);
+
+    // One that its words tell from the others says no more.
+    let above = block([-0.01, 0.16, -0.01], [0.01, 0.18, 0.01]);
+    let all = [studs.clone(), vec![above]].concat();
+    let found = judged(LIMIT, None, model(vec![("drawer", all)]));
+    let other = line("", 10);
+    let wanted = [&*left, &*right, &*other].map(|it| ("drawer", it));
+    assert_eq!(said(&found), wanted);
+
+    // In a model that is placed twice, each has its line, with how many places it is in.
+    let mut parts: Vec<Placed> = vec![("room", None, Vec::new(), Some(0))];
+    for name in ["one", "two"] {
+        parts.push((name, Some(0), studs.clone(), Some(1)));
+    }
+    let (mut placed, made_of) = room(parts);
+    placed.parts[2].world = Mat4::from_translation(Vec3::X * 2.0);
+    let found = judged_in_room(placed, &made_of);
+    let of_room = |line: &str| line.replace("\"drawer\"", "\"room/one\"");
+    let [left, right] = [left, right].map(|line| of_room(&line));
+    assert_eq!(said(&found), [("room/one", &*left), ("room/one", &*right)]);
+    assert_eq!([found[0].count, found[1].count], [2, 2]);
+}
+
+#[test]
 fn what_touches_through_another_holds() {
     // The handle is 1 cm from the drawer, and on its front, which is on the drawer.
     let front = block([-0.2, 0.0, 0.2], [0.2, 0.15, 0.21]);
@@ -514,19 +551,20 @@ fn a_model_that_places_nothing_is_judged_as_before() {
     ];
     let (model, made_of) = room(parts);
     let found = judged_in_room(model.clone(), &made_of);
-    let what =
-        "a piece of the part \"chest/drawer\" is 5 mm away from the rest of it, 2 mm at most";
-    assert_eq!(
-        said(&found),
-        [("chest/drawer", what), ("chest/drawer", what)]
-    );
+    let what = ["(0, 0.07, 0.215)", "(-0.125, 0.11, 0.215)"].map(|place| {
+        format!(
+            "a piece of the part \"chest/drawer\", around {place}, is 5 mm away from the rest of it, 2 mm at most"
+        )
+    });
+    let wanted = what.each_ref().map(|it| ("chest/drawer", &**it));
+    assert_eq!(said(&found), wanted);
     assert!(found.iter().all(|it| it.count == 1));
     // The same as a file.
     let file: Vec<_> = judged(LIMIT, None, model)
         .into_iter()
         .map(|it| it.what)
         .collect();
-    assert_eq!(file, [what, what]);
+    assert_eq!(file, what);
 }
 
 /// A car: a body of a metre, and a wheel that holds a rim, `gap` metres from the body. The parts say how

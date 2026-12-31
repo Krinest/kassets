@@ -14,7 +14,7 @@ use crate::report::quoted;
 const FEW_TRIANGLES: usize = 64;
 /// Two faces that meet at more than this angle make an edge that is drawn: the one under which the
 /// faces of a script are smooth.
-const SHARP_DEGREES: f32 = 40.0;
+pub(crate) const SHARP_DEGREES: f32 = 40.0;
 /// The edges of one outline. Those that bend most are kept: a shape of ten thousand triangles does not
 /// make the window slow.
 const MOST_EDGES: usize = 2_000;
@@ -246,50 +246,72 @@ struct Edge {
     /// The cosine of the largest angle between that face and another one.
     bend: f32,
     faces: u32,
+    /// The group of the first face it is on, and whether it is between two of them.
+    group: u32,
+    is_between: bool,
 }
 
 fn outline(mesh: &Mesh) -> Vec<[Vec3; 2]> {
     let is_few = mesh.triangle_count() <= FEW_TRIANGLES;
+    let triangles = mesh.surfaces.iter().flat_map(|surface| {
+        let corners = move |triangle: &[u32; 3]| {
+            let corners = triangle.map(|index| surface.positions.get(index as usize).copied());
+            let [Some(a), Some(b), Some(c)] = corners else {
+                return None;
+            };
+            Some(([a, b, c], 0))
+        };
+        surface.triangles.iter().filter_map(corners)
+    });
+    edges(triangles, (!is_few).then_some(SHARP_DEGREES))
+}
+
+/// The edges of triangles that are each in a group: those that bend by more than so many degrees, the open
+/// ones, and those between two groups. All of them without a number of degrees.
+pub(crate) fn edges(
+    triangles: impl Iterator<Item = ([Vec3; 3], u32)>,
+    degrees: Option<f32>,
+) -> Vec<[Vec3; 2]> {
     // Sorted, so that the same mesh has the same outline.
     let mut edges: BTreeMap<([u32; 3], [u32; 3]), Edge> = BTreeMap::new();
     let bits = |point: Vec3| point.to_array().map(f32::to_bits);
-    for surface in &mesh.surfaces {
-        for triangle in &surface.triangles {
-            let corners = triangle.map(|index| surface.positions.get(index as usize).copied());
-            let [Some(a), Some(b), Some(c)] = corners else {
+    for ([a, b, c], group) in triangles {
+        let normal = (b - a).cross(c - a).normalize_or_zero();
+        for (from, to) in [(a, b), (b, c), (c, a)] {
+            let (one, other) = (bits(from), bits(to));
+            if one == other {
                 continue;
+            }
+            let key = if one < other {
+                (one, other)
+            } else {
+                (other, one)
             };
-            let normal = (b - a).cross(c - a).normalize_or_zero();
-            for (from, to) in [(a, b), (b, c), (c, a)] {
-                let (one, other) = (bits(from), bits(to));
-                if one == other {
-                    continue;
-                }
-                let key = if one < other {
-                    (one, other)
-                } else {
-                    (other, one)
-                };
-                let edge = edges.entry(key).or_insert(Edge {
-                    ends: [from, to],
-                    normal,
-                    bend: 1.0,
-                    faces: 0,
-                });
-                edge.faces += 1;
-                if edge.faces > 1 {
-                    edge.bend = edge.bend.min(edge.normal.dot(normal));
-                }
+            let edge = edges.entry(key).or_insert(Edge {
+                ends: [from, to],
+                normal,
+                bend: 1.0,
+                faces: 0,
+                group,
+                is_between: false,
+            });
+            edge.faces += 1;
+            edge.is_between |= edge.group != group;
+            if edge.faces > 1 {
+                edge.bend = edge.bend.min(edge.normal.dot(normal));
             }
         }
     }
-    let sharp = SHARP_DEGREES.to_radians().cos();
+    let sharp = degrees.map(|degrees| degrees.to_radians().cos());
     let mut kept: Vec<(f32, [Vec3; 2])> = edges
         .into_values()
         .filter_map(|edge| {
-            // An open edge is the sharpest of all.
-            let bend = if edge.faces == 1 { -1.0 } else { edge.bend };
-            (is_few || bend < sharp).then_some((bend, edge.ends))
+            // An open edge is the sharpest of all, with one between two groups.
+            let is_sure = edge.faces == 1 || edge.is_between;
+            let bend = if is_sure { -1.0 } else { edge.bend };
+            sharp
+                .is_none_or(|sharp| bend < sharp)
+                .then_some((bend, edge.ends))
         })
         .collect();
     // Stable: those that bend as much keep their order.

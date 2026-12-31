@@ -80,6 +80,13 @@ kassets/build: 1 new, 1 changed, 2 the same, 1 not asked for any more
   followed by its nodes, which keep their identities, against the descriptions of the last build. Two are of one model
   when their `id` is the same before `~` and `#`: another model in the place of the first is none of these, even when one
   script holds the two. After a build that was stopped, nothing is said of it.
+- **The parts that went, that came and that have other pieces are said**, for each output that changed: `in site, wall_a is
+  gone; wall_front is new`. What an engine gave a part, and what a game noted of its pieces, go by its `id`, and are lost
+  with it: a part that is renamed keeps them with [`id`](assemblies.md#the-identity). One that is moved or painted again is
+  the same, and is not said. The build says it too, as a warning when something is lost.
+- **The files of pieces that go while their outputs stay are said**, as when the project turns `destruction` off: what an
+  engine has of them is not taken away in silence. The outputs that have pieces are said too. The plan makes them, as the
+  build does: only then are they known to be the same, or refused. A window keeps those of what did not change.
 - **What nobody asks for any more is said**: it leaves the build. An adapter never takes its files away by itself. When
   no model at all is asked for, nothing leaves: the build is refused.
 - What is not made is at the end, by the identity that its path gives: its script may write another one. Its reason is
@@ -98,6 +105,7 @@ kassets/build/
   outputs/parts.lamp.json
   models/yard.fbx            what it draws itself
   models/parts.lamp.fbx
+  pieces/yard.pieces         what is broken of it before the game runs, when something is
   pictures/textures.oak.png
 ```
 
@@ -111,7 +119,8 @@ kassets/build/
   then show its models as others of the project, and the window sees them come. A build that is stopped keeps its index, which
   says so: the folder is still one.
 - **What the build of before had and this one has not is taken away**, when its `index.json` names it: a file directly in
-  `outputs/`, `models/` or `pictures/`, and nothing else, whatever the index says. A file that somebody put there stays.
+  `outputs/`, `models/`, `pictures/` or `pieces/`, and nothing else, whatever the index says. A file that somebody put there stays.
+  The folder `pieces/` goes with its last file, when nothing else is in it.
 - **What is the same already is not written.** When all is, nothing is, and `index.json` keeps its date.
 - **When something is written, `index.json` is written first and last.** First it is the one of before, or an empty one,
   with `"unfinished": true`, and it names what this build writes too. Then come the files, and last the index of the
@@ -137,7 +146,7 @@ and those that they place, however deep. Its `id` is the key of the configuratio
 - **Two models of one key that are not the same are refused**, with where both are from: an engine would hold one for the
   other. They are two that stay in one script and whose parts have one name, or one that something else than its
   settings changes, as a value that a function around it holds. An `id` in one of them tells them apart. Two that are the
-  same are one: by all that the description says, and by the faces of their shapes.
+  same are one: by all that the description says, the faces of their shapes, and what their pieces are made from.
 - **A variant is in what it was given to.** One that changes something inside of a model that is placed there is refused:
   that model would be another one there only. Place it with a variant of its own. The variant is named, with three of
   the pieces that it changes and how many more there are.
@@ -155,6 +164,18 @@ place of the occurrence.
   engine gives to [a sign](scripts.md#a-sign-with-a-material-of-its-own) counts too. A model with movements has always
   two.
 
+### What is broken
+
+What [a matter](scripts.md#what-a-part-is-made-of) breaks into pieces is broken here, before the game runs, for a project
+that [turns `destruction` on](kassets-toml.md#modules). It is in a file of its own, one for each output, whose form is in
+[`pieces.md`](pieces.md). The model and its nodes are as they were: nothing is there for each piece.
+
+| `destruction` | |
+|---|---|
+| `true` | The pieces are there, and the matters are in the description and the index. What cannot be broken is said, and the build is made without it, but for [too many pieces in one output](pieces.md#what-is-not-broken), all its parts together, which stop it |
+| `false` | The build of a project without matters, but for `left_out` in the index. What is left out is said, for each output |
+| No line | A script that asks for pieces stops the build and the plan, with the line to write. Nothing is written |
+
 ## The names of the files
 
 By the `id` alone, whatever else is in the build, so that they stay:
@@ -165,7 +186,7 @@ By the `id` alone, whatever else is in the build, so that they stay:
   `parts/slab#long=6` is `parts-slab-long-6-` and those digits.
 - A picture has the extension of what it holds, once: `textures/oak.png` is `textures.oak.png`.
 
-Two files of one name are refused. An FBX has the name of its description.
+Two files of one name are refused. An FBX and a file of pieces have the name of their description.
 
 ## The format, version 1
 
@@ -192,6 +213,9 @@ It passes over a field that it does not know: one that is added does not make an
   ],
   "pictures": [
     { "id": "textures/oak.png", "file": "pictures/textures.oak.png", "content": "…", "holds": "color" }
+  ],
+  "matters": [
+    { "id": "concrete", "name": "concrete" }
   ]
 }
 ```
@@ -212,6 +236,8 @@ It passes over a field that it does not know: one that is added does not make an
 | `pictures` | Each once for the project, by `id` |
 | `pictures[].content` | The SHA-256 of its bytes |
 | `pictures[].holds` | `color`, `normal` (towards +Y, as in glTF) or `data`: only a colour is read as one |
+| `matters` | [What the parts are made of](scripts.md#what-a-part-is-made-of), each once for the project, by `id`: a game finds its own numbers by it. Only there when `destruction` is on and a part has one |
+| `left_out` | What the project chose not to have: `{ "destruction": ["yard"] }`, the outputs with a part that asks for pieces. Only there when there is one. So an output that has no pieces any more, and is not there, has nothing to break any more |
 
 - **A picture is a PNG or a JPEG**, as its extension says. Any other, as a TGA or a WebP, is made a PNG.
 - **A picture keeps its name when what it holds changes.** One that a script names, and that is used as it is, goes by its
@@ -220,8 +246,9 @@ It passes over a field that it does not know: one that is added does not make an
   there is one, by the first `id`.
 - **Two materials of one identity that are not the same are refused, in the whole project**, with the two lines that say
   them. Their names do not count: the index has the first of them in the order of their letters.
-- All the pictures of a material lie in one way, on the only coordinates of the FBX. One that lies in another way is
-  left out, and it is said.
+- All the pictures of a material lie in one way, on the first coordinates of the FBX. One that lies in another way is
+  left out, and it is said. A shape that has [a sign with a material of its
+  own](scripts.md#a-sign-with-a-material-of-its-own) has a second set, in metres: no picture of the build is read on it.
 
 ### `outputs/<name>.json`
 
@@ -232,11 +259,12 @@ It passes over a field that it does not know: one that is added does not make an
   "name": "yard",
   "source": { "script": "yard", "variant": null, "settings": { "long": 8 }, "detail": "fine" },
   "model": "models/yard.fbx",
+  "pieces": { "file": "pieces/yard.pieces", "content": "…" },
   "nodes": [
     { "id": "", "parent": null, "name": "yard", "label": null, "kind": "part",
       "position": [0, 0, 0], "rotation": [0, 0, 0, 1], "scale": [1, 1, 1] },
     { "id": "slab", "parent": "", "name": "slab", "label": null, "kind": "part",
-      "position": [0, 0, 0], "rotation": [0, 0, 0, 1], "scale": [1, 1, 1],
+      "matter": "concrete", "position": [0, 0, 0], "rotation": [0, 0, 0, 1], "scale": [1, 1, 1],
       "mesh": { "node": "yard/slab", "materials": ["oak"], "bounds": [-4, 0, -2, 4, 0.2, 2] } },
     { "id": "lamp_left", "parent": "", "name": "lamp_west", "label": "By the door", "kind": "occurrence",
       "output": "parts/lamp", "position": [-4, 0.2, 0], "rotation": [0, 1, 0, 0], "scale": [1, 1, 1] }
@@ -250,6 +278,8 @@ It passes over a field that it does not know: one that is added does not make an
 | `name` | To read, with units: it identifies nothing |
 | `source` | What it was made from, to read. `script` is its path without its extension, or `null` for a file that `ka.file` places: its path is then in `file`, which only such a one has. `settings` are those that its script read |
 | `model` | Its FBX, from the folder of the build. `null` when it draws nothing itself |
+| `pieces` | [What is broken of it](pieces.md), only there when something is: `file`, from the folder of the build, and `content`, the SHA-256 of its bytes. So the `content` of the output changes with its pieces, and this one says that they did |
+| `not_broken` | The `id` of each part whose matter asks for pieces and that [has none](pieces.md#what-is-not-broken), the empty text for the root. One may be an `occurrence`, a file that is placed: its node has no `matter`, which is that of the node that holds it. Only there when there is one: a game then knows it, whatever the other parts have |
 | `nodes` | Its root first, whose `id` is the empty text, then each one after the one that holds it |
 | `nodes[].id`, `parent` | [Its identity](assemblies.md#the-identity) in this output, and that of the node that holds it |
 | `nodes[].name`, `label` | The name and [the text to read](assemblies.md#the-label) that the script gives, or `null` for the second |
@@ -260,6 +290,7 @@ It passes over a field that it does not know: one that is added does not make an
 | `nodes[].box` | Of a volume that is a box: its three sides, around the place of the node. It has no mesh in the FBX |
 | `nodes[].role` | Of a point and of a volume: the word that its script gives with `role`, or `null`. Kassets reads no meaning in it |
 | `nodes[].output` | Of an occurrence: the `id` of what is placed there |
+| `nodes[].matter` | Of a part: the `id` of [what it is made of](scripts.md#what-a-part-is-made-of), whether it is broken or not. Only there when `destruction` is on and it is made of something |
 | `movements` | [Those](movements.md) that the model declares: `name`, `seconds`, `clip` (the name of its animation in the FBX) and `nodes` (the `id` of those that it moves) |
 
 - **The FBX has all the nodes of its output**, an occurrence being an empty one: [as any that Kassets
@@ -279,4 +310,9 @@ before. No file has a date, nor a path of the machine.
 
 It is said, a sentence each: the place of a root that is asked for by itself, the [layers](changes.md), the light that goes through a material, a strength of bumps or of
 occlusion that is not whole, a picture that is not repeated past its edges, [the one picture](one-picture.md) of a
-script and its numbers for the engine.
+script and its numbers for the engine, and the pieces of a part that [cannot be broken](pieces.md#what-is-not-broken), or of
+all those of an output when `destruction` is `false`.
+
+So is what a variant changes on a part that is not in its model any more, in the words of `ka export --variant`:
+`the variant old.toml of parts/lamp.kasset: gone: object …; it may be …`. It is said once for each variant, wherever it is
+placed, and the build is made without that change.

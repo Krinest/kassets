@@ -643,7 +643,7 @@ fn a_model_whose_trial_breaks_it_is_shown_as_written(cx: &mut TestAppContext) {
 
 impl Bench {
     /// Whether the model that is shown has its exact light, and whether its masks were looked for.
-    fn is_whole(&self) -> [bool; 2] {
+    pub(super) fn is_whole(&self) -> [bool; 2] {
         self.library.read_with(&self.cx, |library, cx| {
             let view = library.view.read(cx);
             let id = view.shown().expect("a model").id();
@@ -714,6 +714,53 @@ fn the_exact_light_comes_at_rest(cx: &mut TestAppContext) {
     let draws = bench.draws();
     bench.settle();
     assert_eq!(bench.draws(), draws);
+}
+
+/// Crates that are all different: their exact light is more draws than an image may ask for.
+const YARD: &str = "return ka.model({ version = 1, make = function()
+    local all = {}
+    for i = 1, 130 do
+        local crate = ka.part('crate_' .. i, { ka.box(0.1 + i * 0.001, 0.1, 0.1) })
+        all[i] = crate:move(i % 12 * 0.3, 0, i // 12 * 0.3)
+    end
+    return ka.part('yard', all)
+end })";
+
+#[gpui_kit::test]
+fn a_large_model_is_opened_before_its_light_is_exact(cx: &mut TestAppContext) {
+    let (mut bench, _) = trusted(&[("yard.kasset", YARD)], cx);
+    bench.wait("the model", |bench| bench.draws() > 0);
+    assert!(!bench.is_whole()[0], "it waited for its exact light");
+    bench.settle();
+    assert!(bench.is_whole()[0], "no exact light at rest");
+}
+
+#[gpui_kit::test]
+fn the_same_picture_is_not_drawn_again_while_the_light_comes(cx: &mut TestAppContext) {
+    let (mut bench, _) = stool(STOOL, cx);
+    bench.calm(true);
+    // Narrower than it was: the camera has not to step back once it is let go, over several images.
+    bench.stays(0.1);
+    bench.lets_go("width", 0.1);
+    let draws = bench.draws();
+    // One image alone: the light of a stool takes two or three.
+    bench.pass(16);
+    assert!(!bench.is_whole()[0], "it came at once");
+    assert_eq!(bench.draws(), draws, "the same picture");
+    bench.settle();
+    assert!(bench.is_whole()[0], "no exact light at rest");
+
+    // What changes meanwhile is drawn: here, the outline of what is chosen. The images of a click are
+    // enough for the light of a stool to end among them.
+    bench.stays(0.05);
+    bench.lets_go("width", 0.05);
+    let draws = bench.draws();
+    bench
+        .cx
+        .update(|window, cx| window.click(("part", 1_usize), cx));
+    assert!(bench.draws() > draws, "the outline waits for the light");
+    bench.settle();
+    assert!(bench.is_whole()[0], "no exact light at rest");
 }
 
 /// Of the chair of the project: a move, then the picture of its shape.

@@ -91,6 +91,7 @@ fn a_point_of_a_very_large_model_is_answered_without_waiting() {
             request,
             at,
             piece,
+            broken: None,
         };
         assert_eq!(answer, expected);
     }
@@ -128,6 +129,7 @@ fn a_box_around_the_eye_is_never_left_out() {
         is_away(
             &std::array::from_fn(|index| center + corner(index) * half),
             &view,
+            WIDER,
         )
     };
     assert!(!away(Vec3::ZERO, Vec3::splat(0.1)));

@@ -15,6 +15,9 @@ A model can go out with [one picture](docs/one-picture.md) and one
 material, that all its settings share, and a sign or a number is laid on it pixel for pixel. A script says
 [what moves](docs/movements.md), and a door that opens is a clip of the file.
 
+A script says what a part is made of, and [how it breaks](docs/broken.md): the pieces that a game needs for it fit
+together, and are seen before it has them.
+
 [A game engine](docs/engine.md) reads a whole project at once, and nothing that is made there is lost when a model
 changes. The package for [Unity](docs/unity.md) is a trial.
 
@@ -77,6 +80,7 @@ desktop: xkbcommon and its X11 part, xcb, fontconfig, freetype, and the C++ libr
 - [Assemblies: an object made of others](docs/assemblies.md)
 - [One picture: a model and its settings in one picture and one material](docs/one-picture.md)
 - [What an engine reads: the build of a project, and its format](docs/engine.md)
+- [A shape broken into pieces](docs/broken.md), and [the file that an engine reads them from](docs/pieces.md)
 - [Movements: what a script declares moves, and the places noted along it](docs/movements.md)
 - [Unity: a base that follows and a variant that is the project's, a trial](docs/unity.md)
 - [How textures are found](docs/textures.md)

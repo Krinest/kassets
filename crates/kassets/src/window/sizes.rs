@@ -405,6 +405,7 @@ fn lines(camera: &Camera, model: &model::Bounds) -> [Line; 3] {
 }
 
 /// The picture, as something that points and lines fall in.
+#[derive(PartialEq)]
 pub struct Seen {
     eye: Vec3,
     axes: [Vec3; 3],

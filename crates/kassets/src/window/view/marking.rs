@@ -16,7 +16,7 @@ use gpui_kit::{
 use kassets_core::glam::{Vec2, Vec3};
 use kassets_core::model::Part;
 
-use super::ModelView;
+use super::{ModelView, moment};
 use crate::window::sizes::{Framing, Seen};
 
 /// The key that shows them, or no longer, with Shift.
@@ -94,6 +94,10 @@ impl Marking {
         self.pivot.0 = None;
         self.over.0 = None;
         self.spots.clear();
+    }
+
+    pub fn is_on(&self) -> bool {
+        self.is_on
     }
 
     /// The row of the point whose mark or name is there.
@@ -233,12 +237,16 @@ impl ModelView {
 
     /// Says, before each image, how much of them is there.
     pub(super) fn settle_marks(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        // They are where the model has its parts, which its pieces leave. By the time of this image: no other
+        // one may come after it.
+        let is_apart = self.breaking.is_apart(moment(cx).now);
         // Nothing is around what is compared, and a zone is chosen on the shape alone.
         let is_there = self.marking.is_on
             && self.shown.is_some()
+            && !is_apart
             && !self.comparing.is_on()
             && !self.choosing.is_open();
-        let on = self.parts.on();
+        let on = self.parts.on().filter(|_| !is_apart);
         let object = on.and_then(|row| self.parts.tree().object_of(row));
         let over = self.marking.at(window.mouse_position());
         let marking = &mut self.marking;
@@ -262,6 +270,26 @@ impl ModelView {
         self.marking.at(at)
     }
 
+    /// The picture as what is over it falls in it, and what may be painted of it.
+    pub(super) fn seen_over(
+        &self,
+        bounds: Bounds<Pixels>,
+        window: &Window,
+    ) -> (Seen, Bounds<Pixels>) {
+        let (camera, across) = self.pose.seen(self.now);
+        let cut = self.cut();
+        let across = across + cut.map_or(0.0, |cut| cut.host);
+        let taken = self.taken(window);
+        let seen = Seen::new(&Framing::new((camera, across), bounds.size, taken));
+        // The model only has the columns that it does not leave to another one.
+        let last = cut.map_or(1.0, |cut| cut.line);
+        let mask = Bounds {
+            origin: bounds.origin,
+            size: size(bounds.size.width * last, bounds.size.height),
+        };
+        (seen, mask)
+    }
+
     /// Lays them out over a picture that is there in the window.
     pub(super) fn lay_marks(
         &mut self,
@@ -282,19 +310,10 @@ impl ModelView {
         let read = model.read.as_ref()?.model.clone();
 
         let (width, height) = (f32::from(bounds.size.width), f32::from(bounds.size.height));
-        let (camera, across) = self.pose.seen(self.now);
-        let cut = self.cut();
-        let across = across + cut.map_or(0.0, |cut| cut.host);
-        let taken = self.taken(window);
-        let seen = Seen::new(&Framing::new((camera, across), bounds.size, taken));
-        // The model only has the columns that it does not leave to another one.
-        let last = cut.map_or(width, |cut| width * cut.line);
+        let (seen, mask) = self.seen_over(bounds, window);
+        let last = f32::from(mask.size.width);
         // What the panel covers is not under the pointer.
-        let free = last.min(width - taken);
-        let mask = Bounds {
-            origin: bounds.origin,
-            size: size(px(last), bounds.size.height),
-        };
+        let free = last.min(width - self.taken(window));
         let growth = self.growth(self.now);
         let grown = |place: Vec3| growth.to + (place - growth.from) * growth.by;
         // A part that a movement moved is where the picture shows it.

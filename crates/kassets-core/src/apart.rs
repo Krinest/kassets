@@ -77,6 +77,8 @@ struct Piece {
     /// How far it may be from the nearest piece, when a part that draws it says so, or one around it:
     /// the longest of them.
     allows: Option<Allows>,
+    /// Of the box around it, in the model.
+    middle: Vec3,
 }
 
 /// A length that a part says, in metres.
@@ -106,6 +108,8 @@ enum Unseen {
 pub(crate) struct Floating {
     /// The part of the largest of them.
     pub part: usize,
+    /// The middle of the box around that one, in the model.
+    pub middle: Vec3,
     /// How far they are from the nearest other piece, in metres.
     pub far: f64,
     /// The part of that piece.
@@ -289,6 +293,7 @@ impl Apart {
             let (allowed, by) = self.reach(way.pieces, most);
             Some(Floating {
                 part: part(one.largest),
+                middle: self.pieces[one.largest as usize].middle,
                 far: way.far,
                 nearest: part(way.pieces[1]),
                 object: (object != NONE).then_some(object as usize),
@@ -402,6 +407,7 @@ pub(crate) fn measure(model: &Model, facts: &Facts) -> Apart {
             area: 0.0,
             object: NONE,
             allows: None,
+            middle: Vec3::ZERO,
         };
         count
     ];
@@ -450,12 +456,18 @@ pub(crate) fn measure(model: &Model, facts: &Facts) -> Apart {
     };
     let of_piece: Vec<u32> = pieces.iter().map(|piece| piece.object).collect();
     match space.join(&starts, &of_piece, &mut work) {
-        Ok((ways, own)) => Apart {
-            pieces,
-            ways,
-            own,
-            unseen: None,
-        },
+        Ok((ways, own)) => {
+            for (index, piece) in (0..).zip(&mut pieces) {
+                let [low, high] = space.bounds_of(index);
+                piece.middle = (low + high) / 2.0;
+            }
+            Apart {
+                pieces,
+                ways,
+                own,
+                unseen: None,
+            }
+        }
         Err(Cut) => Apart::not_looked_at(Unseen::Work),
     }
 }

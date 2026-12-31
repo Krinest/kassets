@@ -14,7 +14,7 @@ use std::{fs, io, mem, thread};
 use gpui_kit::SharedString;
 use kassets_core::facts::{self, Facts};
 use kassets_core::limits::ModelLimits;
-use kassets_core::project::{self, LeftOut, ProjectError};
+use kassets_core::project::{self, LeftOut, Modules, ProjectError};
 use kassets_core::scripts::is_script;
 use kassets_core::search::{Index, Query};
 use kassets_core::sizes::{Correction, Sizes};
@@ -98,6 +98,8 @@ struct Judged {
     limits: ModelLimits,
     size: Option<Correction>,
     left_out: Arc<LeftOut>,
+    /// For a script alone.
+    modules: Option<Modules>,
 }
 
 /// What there is to say of the project itself.
@@ -106,6 +108,7 @@ pub struct Whole {
     not_corrected: Option<String>,
     not_judged: Option<String>,
     not_left_out: Option<String>,
+    modules_not_known: Option<String>,
     unseen: Vec<String>,
     unread: Vec<Unread>,
     without_model: Vec<WithoutModel>,
@@ -255,6 +258,8 @@ struct Round {
     sizes: Option<Sizes>,
     limits: Judges,
     left_out: Arc<LeftOut>,
+    /// None when they are not understood.
+    modules: Option<Modules>,
     variants: OfFolder,
     scripts: Scripts,
 }
@@ -272,6 +277,7 @@ impl Round {
         let (sizes, not_corrected) = apart(project::sizes(&folder));
         let (limits, not_judged) = apart(Judges::read(&folder, &found.files));
         let (left_out, not_left_out) = apart(project::left_out(&folder));
+        let (modules, modules_not_known) = apart(project::modules(&folder));
         let mut variants = OfFolder::list(&folder);
         let mut without_model = mem::take(&mut variants.without_model);
         without_model.extend(crate::variants::others_without_model(&folder));
@@ -280,6 +286,7 @@ impl Round {
             not_corrected,
             not_judged,
             not_left_out,
+            modules_not_known,
             unseen: validate::unseen(&folder, &found),
             helpers: validate::helpers(&folder, &misnamed),
             misnamed,
@@ -306,6 +313,7 @@ impl Round {
             sizes,
             limits: limits.unwrap_or_default(),
             left_out: Arc::new(left_out.unwrap_or_default()),
+            modules,
             variants,
             scripts,
         };
@@ -321,6 +329,7 @@ impl Round {
             limits: self.limits.of(at),
             size: sizes.and_then(|sizes| sizes.of(&self.folder.locate(file).ok()?)),
             left_out: self.left_out.clone(),
+            modules: self.modules.filter(|_| is_script(file)),
         }
     }
 
@@ -376,7 +385,13 @@ impl Round {
                     let script = Script::of(script, &file);
                     let script = script.beside(self.scripts.clone(), stop.clone());
                     let limits = &judged.limits;
-                    let tried = tries::check(&script, limits, &mut self.variants, tries::LONGEST);
+                    let tried = tries::check(
+                        &script,
+                        limits,
+                        self.modules,
+                        &mut self.variants,
+                        tries::LONGEST,
+                    );
                     sources = sources_of(script.used(), script.path());
                     tried.map(Found::from)
                 })
@@ -630,6 +645,10 @@ impl Whole {
             let title = "The materials left out are not understood: none is";
             say(title.to_owned(), sentence(why), false);
         }
+        if let Some(why) = &self.modules_not_known {
+            let title = "The modules are not understood: none is on";
+            say(title.to_owned(), sentence(why), true);
+        }
         for what in &self.unseen {
             say(headed(what), String::new(), false);
         }
@@ -682,6 +701,7 @@ pub fn document(
         not_corrected: whole.not_corrected.clone(),
         not_judged: whole.not_judged.clone(),
         not_left_out: whole.not_left_out.clone(),
+        modules_not_known: whole.modules_not_known.clone(),
         unread_variants: whole.unread_with(records.iter()),
         without_model: whole.without_model.clone(),
         scripts_not_run: locked.map(|locked| NotRun {

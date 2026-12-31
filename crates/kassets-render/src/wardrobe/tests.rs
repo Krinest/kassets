@@ -138,13 +138,18 @@ impl Bench {
 
     /// All the parts wear a texture.
     fn point(&mut self, index: usize) -> Dressed {
+        self.point_on(Target::Model, index)
+    }
+
+    /// The same for a target alone.
+    fn point_on(&mut self, target: Target, index: usize) -> Dressed {
         let file = TextureFile::inside(Path::new(&format!("{index}.png"))).unwrap();
         let settings = Settings {
             texture: Worn::new([(Role::Colour, file)].into()).map(Said::To),
             ..Settings::default()
         };
         let mut changes = Changes::default();
-        changes.put(Target::Model, settings);
+        changes.put(target, settings);
         let looks = self.places.looks(&changes);
         self.wardrobe.dress(&mut self.scene, &self.folder, &looks)
     }
@@ -241,6 +246,42 @@ fn the_view_does_not_wait_for_a_texture() {
     bench.gate.open();
     bench.wear(3);
     assert!(bench.picture() != last);
+}
+
+#[test]
+fn what_wears_a_texture_is_drawn_alone() {
+    let mut bench = Bench::new(1 << 20);
+    bench.gate.open();
+    let draws = |bench: &mut Bench| {
+        bench.scene.asked.take();
+        bench.picture();
+        bench.scene.asked.take()[0]
+    };
+    // The nine of them, for their depth then for their light.
+    assert_eq!(draws(&mut bench), 2);
+    bench.wear(3);
+    assert_eq!(draws(&mut bench), 18);
+    let bare = bench.places.looks(&Changes::default());
+    bench.wardrobe.dress(&mut bench.scene, &bench.folder, &bare);
+    assert_eq!(draws(&mut bench), 2);
+}
+
+#[test]
+fn a_piece_that_wears_a_texture_leaves_the_order_as_it_was() {
+    let mut bench = Bench::new(1 << 20);
+    bench.gate.open();
+    let order = bench.scene.order.clone();
+    let middle = Target::Object("tile#5".to_owned());
+    while bench.point_on(middle.clone(), 3).is_waiting {
+        bench.woken.recv_timeout(TOO_LONG).expect("it never comes");
+    }
+    let worn = (0..9).filter(|at| bench.scene.pieces[*at].worn.is_some());
+    assert_eq!(worn.collect::<Vec<_>>(), [4]);
+    assert_eq!(bench.scene.order, order);
+    // Those before it, itself and those after it, for their depth then for their light.
+    bench.scene.asked.take();
+    bench.picture();
+    assert_eq!(bench.scene.asked.take()[0], 6);
 }
 
 #[test]

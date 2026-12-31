@@ -10,6 +10,7 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 
 use gpui_kit::SharedString;
+use kassets_core::engine::parts::PartsOf;
 use kassets_core::engine::plan::{self, Needer, Plan, Planned, State, Stopped, Wanted, Why};
 use kassets_core::scripts::is_script;
 use kassets_core::solids::grouped;
@@ -20,12 +21,16 @@ use kassets_script::Stop as Stopping;
 use super::said::sentence;
 use crate::engine::{self, Memory};
 use crate::output::shown;
+use crate::planned::{LOST, fates};
 
 /// The one of a main thread, where the command runs the same scripts.
 const STACK: usize = 8 << 20;
 
 /// More than this are only counted, in a message and in what it lists.
 const MOST: usize = 10;
+
+/// What is said of the parts of an output, in lines: more than this are folded under the first.
+const MOST_UNFOLDED: usize = 2;
 
 pub const NOBODY: &str = "No model is asked for";
 
@@ -230,6 +235,24 @@ pub enum Line {
         /// Empty for what is not made.
         state: &'static str,
     },
+    /// What became of some parts of the output over it since the last build.
+    Parts {
+        output: SharedString,
+        /// Its place among those of its output.
+        at: usize,
+        said: SharedString,
+        /// Whether something that was noted is lost with them.
+        is_lost: bool,
+        /// On the first one, when the others can be folded.
+        fold: Option<Fold>,
+    },
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Fold {
+    pub is_open: bool,
+    /// How many lines it hides.
+    pub more: usize,
 }
 
 impl Line {
@@ -431,9 +454,11 @@ pub fn summary(plan: &Plan) -> String {
 }
 
 /// The lines, by group: what is to write comes first. `is_open` is for those that are the same, which
-/// are there anyway when there is nothing else to see.
-pub fn lines(plan: &Plan, is_open: bool) -> Vec<Line> {
+/// are there anyway when there is nothing else to see. `unfolded` are the outputs whose parts are all said.
+pub fn lines(plan: &Plan, is_open: bool, unfolded: &HashSet<String>) -> Vec<Line> {
     let names = names_of(plan);
+    let parts = plan.parts.iter().map(|it| (it.output.as_str(), it));
+    let parts: HashMap<&str, &PartsOf> = parts.collect();
     let line = |output: &Planned| Line::Output {
         id: output.id.clone().into(),
         name: text(&output.name),
@@ -443,6 +468,13 @@ pub fn lines(plan: &Plan, is_open: bool) -> Vec<Line> {
             State::Changed => "Changed",
             State::Same => "The same",
         },
+    };
+    let with_parts = |output: &Planned| {
+        let mut all = vec![line(output)];
+        if let Some(of) = parts.get(output.id.as_str()) {
+            all.extend(parts_lines(of, unfolded.contains(output.id.as_str())));
+        }
+        all
     };
     let (same, mut write): (Vec<&Planned>, Vec<&Planned>) =
         plan.outputs.iter().partition(|output| is_same(output));
@@ -480,18 +512,60 @@ pub fn lines(plan: &Plan, is_open: bool) -> Vec<Line> {
         }
         lines.push(Line::Heading {
             name,
-            count: all.len(),
+            count: all
+                .iter()
+                .filter(|it| matches!(it, Line::Output { .. }))
+                .count(),
             is_open,
         });
         if is_open != Some(false) {
             lines.extend(all);
         }
     };
-    group("To write", None, write.into_iter().map(&line).collect());
+    group(
+        "To write",
+        None,
+        write.into_iter().flat_map(&with_parts).collect(),
+    );
     group("No longer asked for", None, gone.collect());
     let is_open = (!is_bare).then_some(is_open);
-    group("The same", is_open, same.into_iter().map(&line).collect());
+    group(
+        "The same",
+        is_open,
+        same.into_iter().flat_map(&with_parts).collect(),
+    );
     group("Not made", None, left);
+    lines
+}
+
+/// What became of the parts of an output, as the command says it. What is lost comes first: folded, it is what is
+/// seen.
+fn parts_lines(of: &PartsOf, is_open: bool) -> Vec<Line> {
+    let [gone, came, other_pieces, no_pieces] = fates(of);
+    let lost = [gone, other_pieces, no_pieces].into_iter().flatten();
+    let why = of.is_lost().then(|| format!("{LOST}."));
+    let lost = lost.chain(why).map(|said| (said, true));
+    let all = lost.chain(came.map(|said| (said, false)));
+    let mut lines: Vec<Line> = all
+        .enumerate()
+        .map(|(at, (said, is_lost))| Line::Parts {
+            output: of.output.clone().into(),
+            at,
+            said: text(&said),
+            is_lost,
+            fold: None,
+        })
+        .collect();
+    let count = lines.len();
+    if count > MOST_UNFOLDED {
+        if let Some(Line::Parts { fold, .. }) = lines.first_mut() {
+            let more = count - 1;
+            *fold = Some(Fold { is_open, more });
+        }
+        if !is_open {
+            lines.truncate(1);
+        }
+    }
     lines
 }
 
@@ -599,6 +673,22 @@ pub fn notes(plan: &Plan) -> Vec<Note> {
             stop: None,
         }
     });
+    let pieces = (!plan.pieces_gone.is_empty()).then(|| {
+        let mut said: Vec<String> = (plan.pieces_gone.iter())
+            .take(MOST)
+            .map(|it| shown(it))
+            .collect();
+        let more = plan.pieces_gone.len().checked_sub(MOST);
+        if let Some(more) = more.filter(|more| *more > 0) {
+            said.push(format!("And {} more.", many(more)));
+        }
+        Note {
+            title: "Pieces leave the build".into(),
+            text: Some(said.join("\n").into()),
+            rows: Vec::new(),
+            stop: None,
+        }
+    });
     let lost = (!plan.lost.is_empty()).then(|| {
         let mut said: Vec<String> = plan
             .lost
@@ -616,7 +706,8 @@ pub fn notes(plan: &Plan) -> Vec<Note> {
             stop: None,
         }
     });
-    stops.chain(shared).chain(lost).collect()
+    let losses = pieces.into_iter().chain(lost);
+    stops.chain(shared).chain(losses).collect()
 }
 
 /// Whether something is said of this identity.
@@ -724,7 +815,7 @@ fn of_model(plan: &Plan, id: &str) -> Option<Said> {
     })
 }
 
-/// The plan once it is written: nothing of it waits any more.
+/// The plan once it is written: nothing of it waits any more. What became of the parts is said until the next one.
 pub fn written(mut plan: Plan) -> Plan {
     for output in &mut plan.outputs {
         output.state = State::Same;
@@ -733,6 +824,7 @@ pub fn written(mut plan: Plan) -> Plan {
     plan.gone.clear();
     plan.worn.clear();
     plan.damaged.clear();
+    plan.pieces_gone.clear();
     plan.is_index_same = true;
     plan
 }

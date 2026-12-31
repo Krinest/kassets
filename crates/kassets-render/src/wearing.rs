@@ -93,9 +93,20 @@ impl Scene {
         let mut is_moved = false;
         // The first that is not the same, and the last one.
         let mut changed: Option<(usize, usize)> = None;
+        let apart = self.apart.as_ref();
+        // The last part whose outside is seen: its faces inside come after.
+        let mut seen = None;
         let pieces = self.pieces.iter_mut().zip(&mut self.changed.values);
         for (index, (piece, value)) in pieces.enumerate() {
-            let own = look(piece.key);
+            let own = if apart.is_some_and(|apart| apart.is_said(piece)) {
+                // They are there with their part, and as its matter says.
+                Look {
+                    hidden: seen != Some(piece.key.part),
+                    ..Look::default()
+                }
+            } else {
+                look(piece.key)
+            };
             // Its triangles were taken from another piece, which would have a hole there.
             let look = match piece.instead_of {
                 Some(under) if own.hidden => look(under),
@@ -103,6 +114,9 @@ impl Scene {
             };
             is_moved |= piece.is_hidden != look.hidden;
             piece.is_hidden = look.hidden;
+            if !look.hidden {
+                seen = Some(piece.key.part);
+            }
             if piece.asked != look.texture || piece.asked_layers != look.layers {
                 self.dressed = None;
             }

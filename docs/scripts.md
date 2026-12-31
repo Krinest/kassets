@@ -268,9 +268,10 @@ two. What is done is done in the order it is written.
 |---|---|
 | `ka.model({ version, id, settings, kind, standalone, motions, clips, picture, make })` | The model. `id = "parts/lamp"` is the path its script had, once it is moved or renamed: [its identity](assemblies.md#the-identity), which an engine holds it by. `make` takes the settings and gives one part. `motions` are [its movements](movements.md), in their order. `clips = "file"` writes them as [the clips of its GLB or its FBX](movements.md#the-clips-of-an-export) when it is exported: without it, none is written. `kind` is `"asset"` or `"assembly"`: [what it says it is](assemblies.md#what-a-script-says-it-is), which is checked. `standalone = true` says that it is [of use alone](assemblies.md#what-a-script-says-it-is) though others place it. `picture = { density = 512, settings = { { lid = true } } }` asks for [one picture](one-picture.md) of so many texels by metre, that the script as written shares with those settings: `ka inspect` lays it, `ka validate` judges it, and a GLB or an FBX is written in it, with the picture of its distances beside. `distances = 32` gives the texels by metre of [its distances](one-picture.md#how-far-from-an-edge-and-a-hollow), from 1 to 4096: a quarter of `density` without it. A file placed with `ka.file`, in the script as written or in one of those settings, gives no picture |
 | `ka.motion(name, setting, from, to, { seconds })` | [A movement](movements.md): the setting, a length, an angle or a number, goes evenly from one value to the other in so many seconds, and only the places of the parts change |
-| `ka.part(name, list, { apart, id })` | A part, and what it holds: shapes and parts. `id` is the name it had, once it is renamed: [its identity](assemblies.md#the-identity). `apart = 0.03` is how far, in metres, a piece of it, or of what it holds, may be [from the nearest one](kassets-toml.md#pieces-that-touch-nothing), where the project has a limit `apart`: a wheel with its play. A copy says the same, and no export does |
+| `ka.part(name, list, { apart, id, matter })` | A part, and what it holds: shapes and parts. `id` is the name it had, once it is renamed: [its identity](assemblies.md#the-identity). `apart = 0.03` is how far, in metres, a piece of it, or of what it holds, may be [from the nearest one](kassets-toml.md#pieces-that-touch-nothing), where the project has a limit `apart`: a wheel with its play. A copy says the same, and no export does. `matter` is [what it is made of](#what-a-part-is-made-of) |
 | `ka.point(name, { id, role })` | A part that holds nothing: a place to attach something to. `role = "socket"` is [what it is for](assemblies.md#points-pivots-what-comes-off-volumes), in a word of the project |
 | `ka.volume(name, shape, options)` | A point that carries a shape, which is [not drawn](assemblies.md#points-pivots-what-comes-off-volumes). `convex = true` carries [the convex form around it](assemblies.md#the-convex-form). Given three lengths, `ka.volume(name, width, height, depth)`, a box around it. `id` as for a part, `role` as for a point |
+| `ka.matter(name, { id, pieces, inside, seed })` | [What a part is made of](#what-a-part-is-made-of), which is no material |
 | `ka.material(name, options)` | `id`, `texture`, `pattern`, `tint`, `roughness`, `metallic`, `opacity`, `cutout`, `glow`, `strength`, `engine` |
 
 | Shapes | |
@@ -700,6 +701,72 @@ return ka.model({
 - `turn` goes around the +Y of the point. A hinge that lies along another way is a point whose +Y is along it: that of a
   lid that opens upwards is `ka.point("hinge"):turn("z", 90)`, in the box and in the lid.
 - [The movement](movements.md) is declared as any other: only the door moves along it.
+
+### What a part is made of
+
+A material is how a surface looks. **A matter is what a part is made of**: a wall is concrete, painted or not.
+
+```lua
+local raw = ka.material("raw", { tint = "#8c8379", roughness = 1 })
+local concrete = ka.matter("concrete", { pieces = 0.25, inside = raw })
+
+return ka.part("wall", { body, sign }, { matter = concrete })
+```
+
+- **The name is what a game finds its own numbers by.** Kassets knows no strength, no damage and no weight.
+- **`pieces` is the size of the pieces that the part is broken into**, in metres, 0.01 at least: smaller ones are dust.
+  `inside` is the material of the faces that a break shows, that of the shape without it. `seed`, a whole number as that
+  of [`ka.random`](#a-number-of-chance), gives other pieces: without it, it is 0, so they are always the same. Without
+  `pieces`, a matter is a name only, and `inside` or `seed` is then an error: it would do nothing.
+- **What a part holds has its matter**, unless it says its own. A point and a volume have none.
+- **Nothing says that a part has none.** To keep one whole in a part that is broken, give it the matter without `pieces`,
+  `ka.matter("concrete")`: it is still concrete for the game.
+- **It stops at a model that is placed**, a file too: that model is one output for an engine, the same wherever it is
+  placed, so what places it cannot change what it is made of. Say it in the script of that model. `matter` given to
+  `:make` is an error that says so, and a matter with `pieces` on a part that holds nothing but such models is a warning.
+- **Pieces that are too large leave a part in one**, as those of 3 m do of a wall of 2 m: it is a warning, as nothing of it
+  can come off. Half of its longest side or less gives several. A crumb is
+  no piece, so a thin pole on a disc may stay in one all the same: the build says it, and `ka validate`, which breaks
+  nothing, does not.
+- It is written once, in a `.luau` that several scripts ask for with `require`, as the materials are. `id` is the name it
+  had, once it is renamed, as for a material. One name has one `id`, and one `id` has one name, or it is an error with the
+  line of the first.
+- **How it breaks is of each call.** `pieces`, `inside` and `seed` may differ from one `ka.matter("concrete", …)` to
+  another: it is one matter for the game. So a wall whose `seed` or `pieces` is a setting is placed twice in a street, and
+  each breaks in its own way.
+- **It changes nothing else**: neither a shape, a picture, [a key](assemblies.md#the-key), nor an export of one model. A
+  [movement](movements.md) does not change it.
+- `ka inspect` says the matter of each part.
+
+**The pieces are for a project that turns `destruction` on**, in [`kassets.toml`](kassets-toml.md#modules). A script is
+understood either way. Where it is on, [the build for an engine](engine.md#what-is-broken) has them, and `ka validate` says which parts cannot be broken, but for too many pieces: `ka inspect --pieces` says that. A part that is broken is one closed
+shape that a script makes. Two boxes in one part are two shapes: give each its own part. A [sign](#a-sign) is no shape
+more, as it is cut in the faces of the one it lies on.
+
+A wall with a window is one shape: an outline with a hole, drawn on the ground, made thick, then stood up.
+
+```lua
+-- window.kasset
+local concrete = ka.matter("concrete", { pieces = 0.25 })
+
+return ka.model({
+	version = 1,
+
+	make = function()
+		-- 4 m wide and 3 m high. The third number of a corner is its height once the wall stands.
+		local wall = { { 0, 0, 0 }, { 4, 0, 0 }, { 4, 0, 3 }, { 0, 0, 3 } }
+		local window = { { 1.5, 0, 1 }, { 2.5, 0, 1 }, { 2.5, 0, 2.2 }, { 1.5, 0, 2.2 } }
+		-- 0.2 m thick. Turned so, its foot is on the ground, its front at 0 and its back behind.
+		local standing = ka.extruded(wall, 0.2, { holes = { window } }):turn("x", -90)
+		return ka.part("wall", { standing }, { matter = concrete })
+	end,
+})
+```
+
+- **What is of several parts is held together by the game.** A crate of six boards is six parts, each with its pieces,
+  and [no contact goes from one to another](pieces.md#contacts).
+- **It breaks as concrete does, whatever its name**: a wall of bricks does not break along its joints. For that, each
+  brick is a part.
 
 ### A number of chance
 
@@ -1323,7 +1390,7 @@ triangles, made then warped), and the star 4 ms. The whole chair takes 80 ms the
 until the model can be sent to the card, of which 31 in the scripts, 46 in the shapes, and 215 to prepare its
 geometry. In `Light`: 89 ms, of which 13, 10 and 66. From the move of the hand to the picture there is 1 s, as the CI
 draws with its processor. When the pictures were decoded and sent for each value, and all the light looked for, these
-were 580 ms, 330 ms and 3 s. A memory of shapes would save little.
+were 580 ms, 330 ms and 3 s. A memory of shapes would save little there.
 
 1. **At first, everything is made again.** In the background, one run at a time. While a setting is dragged,
    the last value wins, and each model that is finished is shown: the hand sees whole models, a little late,
@@ -1333,10 +1400,21 @@ were 580 ms, 330 ms and 3 s. A memory of shapes would save little.
    leaves with the last of them.
 3. **What is known to change is not computed during the gesture**: the small pictures, the masks of the layers,
    what is checked and measured of the model, and how far each piece is from the others wait for the hand to rest. So does the exact light: under the hand, one direction of four lights the model,
-   and the others come over the images that follow.
-4. **Then a memory of shapes, if it is needed.** The same function with the same numbers gives the same
-   shape: a wheel does not change when the back leans. `:warp` is left out, as its function cannot be
-   compared. To be decided on figures, not before.
+   or of eight when it is very large, and the others come over the images that follow.
+4. **A shape made from the same numbers is not made again**: a wheel does not change when the back leans. The
+   window keeps what `ka.box`, `ka.turned`, `ka.swept`, `ka.extruded` and `ka.skin` gave to the model that is looked at, by
+   all that they were given, to the last bit, and by the detail. What it keeps [is bounded](window.md#the-memory) and
+   never on the disk. A shape that is taken counts in the [limits](closed-scripts.md#what-bounds-it) of the run as if it
+   was made. Only the time differs: a model that takes too long from nothing, as for an export, may be made in the
+   window. Past some 380,000 triangles of shapes that are all different, fewer and fewer are kept from a run to the
+   next. `:warp` is left out, as its function cannot be compared, and so is what starts from another shape, as
+   `:cut`. **Each `make` still runs, each time**: it may read what is around it, as a counter or a table of a module, and
+   nothing says so from outside. The command line and the exports make all from nothing.
+   **A part whose shapes are all taken so is not laid again either**, when it has the same name, its shapes are at the
+   same places in it, and their materials have the same patterns and the same places in the list of the model: its mesh
+   is that of the run before. It may be moved, turned, or there four hundred times. A new material that comes before
+   the others moves them all, and their parts are laid again once. One shape that is warped, cut, divided or signed, or
+   whose pattern is laid with `:lay`, and its whole part is laid each time.
 5. The camera does not move while a setting is dragged. It steps back at the end, if the model left the
    picture.
 6. Small pictures of the library are made from the light one, once the project is trusted.

@@ -92,9 +92,8 @@ impl Script {
 
     /// Whether it is not to run any more.
     pub fn is_stopped(&self) -> bool {
-        self.beside
-            .as_ref()
-            .is_some_and(|(_, stop)| stop.is_asked())
+        let beside = self.beside.as_ref();
+        beside.map_or(&self.alone, |(_, stop)| stop).is_asked()
     }
 
     /// What it used, over all its runs, those that failed too.

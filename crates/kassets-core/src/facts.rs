@@ -15,6 +15,7 @@ use crate::changes::Given;
 use crate::engine::one_way;
 use crate::folder::Folder;
 use crate::made_of::{MadeOf, MadeWith, PartKind, Source, ValueFrom, path_from};
+use crate::matters::MatterFacts;
 use crate::model::{Found, Map, Material, Model, TextureSource, Transparency, Volume};
 use crate::motions::Place;
 use crate::report::{Finding, ReadError, ReadErrorKind};
@@ -39,6 +40,8 @@ pub struct Facts {
     pub parts: Vec<PartFacts>,
     /// What the parts of a script came from, each after the one it is in. None for a file.
     pub sources: Option<Vec<SourceFacts>>,
+    /// What the parts of a script are made of, each once. Empty for a file.
+    pub matters: Vec<MatterFacts>,
     pub materials: Vec<MaterialFacts>,
     pub textures: Vec<TextureFacts>,
     pub findings: Vec<Finding>,
@@ -79,6 +82,11 @@ pub struct PartFacts {
     /// What its script says that a point or a volume is for: a word of the project, that means nothing
     /// here.
     pub role: Option<String>,
+    /// The name of what it is made of, in [`Facts::matters`].
+    pub matter: Option<String>,
+    /// What it breaks into. None unless whoever asks for the facts breaks it, and for a part of which nothing asks
+    /// it.
+    pub pieces: Option<PiecesFacts>,
     pub name: String,
     /// What a script wrote beside the name, for whoever reads. It identifies nothing.
     pub label: Option<String>,
@@ -117,6 +125,20 @@ pub struct PartFacts {
     /// metres, when its script says so. It judges the limit `apart`: the command line does not say it.
     #[serde(skip)]
     pub apart: Option<f64>,
+}
+
+/// What a part breaks into: see `docs/broken.md`. All None for one that was not counted, as those before it took
+/// all that there is.
+#[derive(Clone, Debug, Default, Serialize)]
+pub struct PiecesFacts {
+    /// None when it is not broken.
+    pub count: Option<usize>,
+    /// The side of a cube of the mean volume of the pieces, in metres, to the micrometre.
+    pub mean: Option<f64>,
+    /// The path of the first part that has the same pieces. None for that one.
+    pub same_as: Option<String>,
+    /// Why it is not broken.
+    pub why: Option<String>,
 }
 
 /// A model of a script, with the settings it was given: what is repeated.
@@ -345,6 +367,7 @@ impl Facts {
             facts.id = id;
             facts.kind = of.kind_of(model, at);
             facts.role = of.roles.get(at).cloned().flatten().map(|it| it.to_string());
+            facts.matter = of.matter(at).map(|it| it.name.clone());
         }
         let sources = match made_of {
             Some(made_of) => {
@@ -382,6 +405,10 @@ impl Facts {
                 }),
             }
         });
+        // Those of the parts that are left: a variant may hide the only one of a matter.
+        let had: HashSet<usize> = of.matter_of.iter().copied().flatten().collect();
+        let matters = of.matters.iter().enumerate();
+        let matters = matters.filter(|(at, _)| had.contains(at));
         // As those of the sources.
         let root = project::root_of(folder);
         let size_m = model.bounds().map(|bounds| size(bounds.size()));
@@ -394,6 +421,7 @@ impl Facts {
             meshes: held.len(),
             parts,
             sources,
+            matters: MatterFacts::of(matters.map(|(_, matter)| matter)),
             materials: (0..model.materials.len())
                 .map(|index| MaterialFacts {
                     id: of.material_identity(model, index, root),
@@ -477,6 +505,8 @@ fn parts(model: &Model, left: &mut usize) -> Option<Vec<PartFacts>> {
             id: String::new(),
             kind: PartKind::Part,
             role: None,
+            matter: None,
+            pieces: None,
             name: part.name.clone(),
             label: None,
             parent,

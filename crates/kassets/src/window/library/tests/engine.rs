@@ -3,7 +3,7 @@
 
 use super::scripts::{a_box, scripts, trusted};
 use super::*;
-use crate::window::engine::tests::{many, plan_of, stopped, yards};
+use crate::window::engine::tests::{many, of_other_parts, plan_of, stopped, yards};
 use crate::window::engine::{Told, written};
 use kassets_core::engine::plan::{Plan, Stopped};
 
@@ -101,6 +101,54 @@ fn the_page_says_why_each_output_is_there(cx: &mut TestAppContext) {
     assert_eq!(bench.label("engine-why-yards/yard"), "Always");
     bench.click("engine-same");
     assert!(!bench.sees("output-yards/yard"));
+}
+
+#[gpui_kit::test]
+fn the_page_says_what_became_of_the_parts(cx: &mut TestAppContext) {
+    let mut bench = on(of_other_parts(), cx);
+    bench.cx.update(|window, _| window.activate_window());
+    assert_eq!(bench.label("engine-parts-parts/lamp-0"), "pole is gone");
+    assert_eq!(bench.label("engine-parts-gates/leaf-0"), "hinge is new");
+    // What is long is folded, and what is short is not.
+    assert!(!bench.sees("engine-parts-parts/lamp-1"));
+    assert!(!bench.sees("engine-parts-of-gates/leaf"));
+    assert_eq!(bench.label("engine-parts-of-parts/lamp"), "Show 3 more");
+    bench.click("engine-parts-of-parts/lamp");
+    let other = "its root has other pieces";
+    assert_eq!(bench.label("engine-parts-parts/lamp-1"), other);
+    let came = "foot and arm are new";
+    assert_eq!(bench.label("engine-parts-parts/lamp-3"), came);
+
+    // The keys go from an output to the next one, over what is said of its parts.
+    bench.click("output-parts/lamp");
+    bench.library.update(&mut bench.cx, |library, cx| {
+        library.takes_focus = true;
+        cx.notify();
+    });
+    bench.settle();
+    bench.press("down");
+    assert_eq!(bench.label("engine-chosen"), "leaf");
+    bench.press("up");
+    assert_eq!(bench.label("engine-chosen"), "lamp");
+
+    bench.click("engine-parts-of-parts/lamp");
+    assert!(!bench.sees("engine-parts-parts/lamp-1"));
+    // A plan without any says nothing.
+    bench.plans(yards());
+    assert!(!bench.sees("engine-parts-parts/lamp-0"));
+    assert!(!bench.sees("engine-parts-gates/leaf-0"));
+}
+
+#[gpui_kit::test]
+fn a_build_that_is_written_says_what_became_of_the_parts(cx: &mut TestAppContext) {
+    let mut bench = on(yards(), cx);
+    bench.library.update(&mut bench.cx, |library, _| {
+        let built = Told::Built(of_other_parts());
+        library.engine.told(built, true);
+    });
+    bench.until_planned("8 outputs, all as they were written");
+    assert_eq!(bench.label("engine-parts-parts/lamp-0"), "pole is gone");
+    assert_eq!(bench.label("engine-parts-gates/leaf-0"), "hinge is new");
 }
 
 #[gpui_kit::test]

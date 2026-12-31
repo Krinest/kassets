@@ -294,6 +294,7 @@ impl Wardrobe {
         drop(there);
 
         let mut before = Vec::new();
+        let mut is_worn = false;
         for piece in &mut scene.pieces {
             let new = match &piece.asked {
                 None => None,
@@ -308,7 +309,7 @@ impl Wardrobe {
                 _ => false,
             };
             if !is_same {
-                is_changed = true;
+                is_worn = true;
                 if let Some(outfit) = std::mem::replace(&mut piece.worn, new) {
                     before.push(outfit);
                 }
@@ -316,7 +317,9 @@ impl Wardrobe {
         }
         drop(outfits);
         let (is_other, layered_before) = self.put_layers(scene, layers, &mut found);
-        is_changed |= is_other;
+        if is_worn || is_other {
+            is_changed = true;
+        }
 
         let wrong = found.wrong.into_iter();
         let dressed = Dressed {

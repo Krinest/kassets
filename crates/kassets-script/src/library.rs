@@ -14,6 +14,7 @@ use kassets_core::folder::FolderError;
 use kassets_core::glam::Vec3;
 use kassets_core::layout;
 use kassets_core::made_of::ModelKind;
+use kassets_core::matters::Matter;
 use kassets_core::model::Volume;
 use kassets_core::motions::Motion;
 use kassets_core::report::FindingKind;
@@ -26,11 +27,13 @@ use crate::check::{Bench, Call, each_of, number_of, text_of};
 use crate::error::{Said, ScriptErrorKind, place_in};
 use crate::files::Used;
 use crate::points;
+use crate::remembered::Key;
 use crate::settings::{Given, Setting, SettingKind};
 use crate::shelf::Shelf;
 use crate::things::{
     Calling, Carried, Content, DETAIL, Held, Home, Image, Look, LookSaid, METHODS, Making, Model,
-    Moving, Occurrence, Paint, Part, Placed, Set, Settings, Shape, Sign, Valued, held, no_setting,
+    Moving, Occurrence, Paint, Part, Placed, Set, Settings, Shape, Sign, Stuff, Substance, Valued,
+    held, no_setting,
 };
 use crate::words::{key, kind_of, nearest, or_which, plain, quoted};
 
@@ -155,6 +158,8 @@ fn give<T: mlua::UserData + 'static>(lua: &Lua, value: T) -> Answer {
 
 // The shapes.
 
+/// `make` reads what `call` was given, the detail, and nothing else: a shape that another run made from the
+/// same is taken as it is.
 fn shape(
     lua: &Lua,
     desk: &Desk,
@@ -164,7 +169,15 @@ fn shape(
         Detail,
     ) -> std::result::Result<solids::Solid, solids::Refusal>,
 ) -> Answer {
-    let solid = desk.bench.shape(|budget, detail| Ok(make(budget, detail)?));
+    let solid = desk.bench.shape(|budget, detail| {
+        let remembered = desk.bench.remembered.as_ref();
+        let known = remembered.and_then(|it| Some((it, Key::of(call, detail)?)));
+        let solid = match known {
+            Some((remembered, key)) => remembered.shape(key, budget, |budget| make(budget, detail)),
+            None => make(budget, detail),
+        };
+        Ok(solid?)
+    });
     let solid = solid.map_err(|said| call.failed(said))?;
     let calls = desk.bench.calls(lua)?;
     let paint = None;
@@ -230,17 +243,15 @@ pub fn skin(lua: &Lua, desk: &Desk, call: Call) -> Answer {
         _ => Open::None,
     };
     let flip = call.value("flip").as_boolean();
-    let is_sure = Cell::new(true);
     let made = shape(lua, desk, &call, |budget, _| {
         let rings = call.rings("rings");
-        let made = match flip {
+        match flip {
             None => solids::skin(rings, open, budget),
             Some(flip) => solids::flipped_skin(rings, open, flip, budget),
-        };
-        is_sure.set(made.as_ref().is_ok_and(solids::Solid::is_side_sure));
-        made
+        }
     })?;
-    if !is_sure.get() {
+    // Asked of the shape, and not as it is made: one that is remembered says it too.
+    if held::<Shape>(&made).is_some_and(|it| !it.solid.is_side_sure()) {
         let kind = FindingKind::SideNotSure;
         desk.bench.warn(kind, Said {
             at: place_in(lua),
@@ -553,6 +564,14 @@ pub fn part(lua: &Lua, desk: &Desk, call: Call) -> Answer {
         None,
         call.maybe("apart"),
     )?;
+    let made = match held::<Stuff>(&call.value("matter")) {
+        Some(Stuff(matter)) => {
+            let part = held::<Part>(&made).ok_or_else(lost)?;
+            let matter = Some(matter);
+            give(lua, Part { matter, ..part })?
+        }
+        None => made,
+    };
     identified(lua, made, call.text("id"))
 }
 
@@ -708,6 +727,7 @@ fn part_of(
                 label: None,
                 id: None,
                 apart,
+                matter: None,
                 given_by: None,
             },
         );
@@ -810,6 +830,85 @@ pub fn xyz(lua: &Lua, _: &Desk, call: Call) -> Answer {
     let part = held::<Part>(&call.this).ok_or_else(lost)?;
     let at = lua.create_sequence_from(part.place.at());
     at.map(Value::Table).map_err(|error| Said::of(&error))
+}
+
+// The matters.
+
+/// What parts are made of, whatever they are painted with. Those of one name are one for a game, by one
+/// identity: how it is broken is of each call.
+pub fn matter(lua: &Lua, desk: &Desk, call: Call) -> Answer {
+    let name = call.text("name").unwrap_or_default();
+    desk.bench.keep(ONE)?;
+    let pieces = call.maybe("pieces");
+    let inside = held::<Paint>(&call.value("inside"));
+    let seed = call.maybe("seed");
+    let alone = [("inside", inside.is_some()), ("seed", seed.is_some())];
+    let alone = alone.into_iter().find(|(_, is_said)| *is_said);
+    if let (None, Some((option, _))) = (pieces, alone) {
+        return Err(Said::failed(format!(
+            "the matter {} has {option:?} and no \"pieces\": it is broken only once their size is said",
+            quoted(name)
+        )));
+    }
+    let matter = Matter {
+        name: name.to_owned(),
+        id: call.text("id").unwrap_or(name).to_owned(),
+        pieces,
+        inside: inside.as_ref().map(|Paint(look)| {
+            let id = look.said.id.as_ref();
+            id.unwrap_or(&look.name).clone()
+        }),
+        // One that says 0 is the one that says nothing.
+        seed: pieces.map(|_| seed.unwrap_or(0.0) as u64),
+    };
+
+    let mut matters = desk.bench.matters.borrow_mut();
+    let known = matters.get(name);
+    if let Some(known) = known.filter(|known| known.matter.id != matter.id) {
+        let place = known
+            .at
+            .map(|(script, line)| format!(" at @{script}:{line}: "));
+        let place = place.unwrap_or_else(|| ": ".to_owned());
+        let name = quoted(name);
+        return Err(Said::failed(format!(
+            "there is another matter {name}{place}\"id\" is not the same. One of them needs another name"
+        )));
+    }
+    let mut identities = desk.bench.matter_identities.borrow_mut();
+    let other = identities.get(&matter.id);
+    if let Some(other) = other.filter(|other| other.matter.name != name) {
+        let place = other
+            .at
+            .map(|(script, line)| format!(" at @{script}:{line}"));
+        let (name, identity) = (quoted(name), quoted(&matter.id));
+        let other = format!(
+            "{}{}",
+            quoted(&other.matter.name),
+            place.unwrap_or_default()
+        );
+        return Err(Said::failed(format!(
+            "the matter {name} has the identity {identity}, as the matter {other} has: one of them says another with id"
+        )));
+    }
+    let mut ways = desk.bench.ways.borrow_mut();
+    let way = matter.way();
+    if let Some(known) = ways.get(&way) {
+        return give(lua, Stuff(Rc::clone(known)));
+    }
+    let at = place_in(lua);
+    let substance = Rc::new(Substance {
+        matter,
+        inside: inside.map(|Paint(look)| look),
+        at,
+    });
+    ways.insert(way, Rc::clone(&substance));
+    // An error names the first of them.
+    let first = || Rc::clone(&substance);
+    matters.entry(name.to_owned()).or_insert_with(first);
+    identities
+        .entry(substance.matter.id.clone())
+        .or_insert_with(first);
+    give(lua, Stuff(substance))
 }
 
 // The materials.

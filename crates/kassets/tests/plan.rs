@@ -1165,6 +1165,47 @@ end })
 }
 
 #[test]
+fn a_change_that_has_no_effect_is_said_once_for_its_variant() {
+    let old = "version = 1\nname = \"Old\"\nmodel = \"parts/lamp.kasset\"\nengine = \"always\"\n\n\
+               [[change]]\non = { object = \"lamp_old\" }\ntint = \"#222222\"\n";
+    let placed = [("lamp", "parts/lamp.kasset", "{}, { variant = 'old' }")];
+    let workshop = Workshop::with(&[
+        ("parts/lamp.kasset", &part("lamp", "high", "3")),
+        ("gate.kasset", &placing("gate", &placed)),
+        ("yard.kasset", &placing("yard", &placed)),
+        ("kassets/variants/old.toml", old),
+    ]);
+    // An export of the variant says it.
+    let export = ["export", "parts/lamp.kasset", "--variant", "Old"];
+    let output = workshop.run(&export);
+    ended(&output, 0);
+    let said = text(&output.stderr);
+    let gone = said.lines().find_map(|it| Some(&it[it.find("gone: ")?..]));
+    let gone = gone.unwrap_or_else(|| panic!("{said}"));
+    assert!(gone.starts_with("gone: object `lamp_old`"), "{gone}");
+    let what = format!("the variant old.toml of parts/lamp.kasset: {gone}");
+
+    // So does a build that is asked for the variant, and for two scripts that place it.
+    workshop.says("gate.kasset", "always");
+    workshop.says("yard.kasset", "always");
+    assert_eq!(workshop.plan(0)["lost"], json!([what]));
+    let built = workshop.builds();
+    assert_eq!(built["lost"], json!([what]));
+    assert_eq!(built["outputs"].as_array().unwrap().len(), 3);
+    for args in [&["--all"][..], &["gate.kasset", "yard.kasset"]] {
+        let output = workshop.run(&[&["export"], args, &["--engine"]].concat());
+        ended(&output, 0);
+        let said = text(&output.stderr);
+        let line = format!("warning: {what}");
+        assert_eq!(said.lines().filter(|it| *it == line).count(), 1, "{said}");
+    }
+
+    // A change of a part that is there is not said.
+    workshop.put("kassets/variants/old.toml", old.replace("lamp_old", "lamp"));
+    assert_eq!(workshop.builds()["lost"], json!([]));
+}
+
+#[test]
 fn the_command_that_is_offered_is_of_what_places_others() {
     // The gate is first by its name, and places the lamp: the yard places it in its turn.
     let workshop = Workshop::with(&[

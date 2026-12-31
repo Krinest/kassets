@@ -1,0 +1,49 @@
+{
+  "version": 1,
+  "error": null,
+  "file": "yard.png",
+  "width": 640,
+  "height": 480,
+  "camera": {
+    "target": [
+      0.0,
+      1.6999999,
+      0.0
+    ],
+    "yaw": 35.0,
+    "pitch": 18.0,
+    "distance": 15.066601,
+    "field_of_view": 32.0
+  },
+  "light": "inside",
+  "textures": {
+    "filter": "smooth",
+    "from": "default"
+  },
+  "view": null,
+  "reference": null,
+  "model": "yard.kasset",
+  "variant": null,
+  "settings": [],
+  "motion": null,
+  "broken": null,
+  "other": null,
+  "adapter": {
+    "name": "llvmpipe (LLVM 23.1.5, 256 bits)",
+    "driver": "software",
+    "version": "llvmpipe Mesa 26.3.1-arch1.3 (LLVM 23.1.5)"
+  },
+  "findings": [
+    {
+      "kind": "cuts_nothing",
+      "place": null,
+      "message": "the material \"wire\" is cut out by a picture without alpha: nothing is cut",
+      "count": 1,
+      "object": null,
+      "material": "wire",
+      "limit": null,
+      "conflict": null
+    }
+  ],
+  "drawing_findings": []
+}

@@ -8,6 +8,7 @@ mod growing;
 mod kept;
 mod near;
 mod referred;
+mod spread;
 
 use std::time::{Duration, Instant};
 
@@ -20,6 +21,7 @@ use kassets_render::{Beside, Camera, Company, EyeLevel, FIELD_OF_VIEW, Light, Vi
 use alone::Alone;
 use aside::Aside;
 use growing::Growing;
+use spread::Spread;
 
 /// The distance after one step closer, for a distance of 1.
 pub const CLOSER: f32 = 0.87;
@@ -190,6 +192,7 @@ pub struct Pose {
     company: Option<Company>,
     /// What is seen alone, and where the camera was before.
     alone: Option<Alone>,
+    spread: Spread,
 }
 
 /// Of use once a model is shown.
@@ -231,6 +234,7 @@ impl Default for Pose {
             growing: None,
             company: None,
             alone: None,
+            spread: Spread::default(),
         }
     }
 }
@@ -241,6 +245,7 @@ impl Pose {
     pub fn show(&mut self, bounds: Bounds) {
         self.growing = None;
         self.alone = None;
+        self.gather(false);
         self.bounds = bounds;
         self.ground = bounds.min.y;
         self.was_whole = None;

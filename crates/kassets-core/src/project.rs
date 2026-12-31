@@ -6,6 +6,7 @@ mod checks;
 mod engine;
 mod export;
 mod limits;
+mod modules;
 
 use std::cell::{Cell, RefCell};
 use std::collections::{BTreeMap, HashSet};
@@ -38,6 +39,7 @@ use crate::views::VIEWS;
 
 pub use checks::LeftOut;
 pub use export::Exported;
+pub use modules::Modules;
 
 pub const FILE: &str = "kassets.toml";
 
@@ -230,6 +232,13 @@ pub fn left_out(folder: &Folder) -> Result<LeftOut, ProjectError> {
     let project = Project::of(folder)?;
     let text = Found::read(&project.folder)?.map(|found| found.text);
     checks::left_out(text.as_deref().unwrap_or_default())
+}
+
+/// The modules that the project the opened folder is in turns on, or off.
+pub fn modules(folder: &Folder) -> Result<Modules, ProjectError> {
+    let project = Project::of(folder)?;
+    let text = Found::read(&project.folder)?.map(|found| found.text);
+    modules::modules(text.as_deref().unwrap_or_default())
 }
 
 /// Where the project the opened folder is in exports the models that nobody names, and in which
