@@ -9,6 +9,8 @@
 # Or makes again the two builds that have pieces, broken/build from broken/project, and broken/second/build from the same
 # with what broken/second/project changes:
 #   KA=<kassets> make.sh broken
+# Or makes again the picture of the yard of made/project, whose outline Unity is compared with:
+#   KA=<kassets> make.sh outline
 set -euo pipefail
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 ka=$(realpath "${KA:?the kassets to use}")
@@ -27,6 +29,14 @@ whole() { # <where the build goes> <project>, then what is put over it
 }
 if [ "${1:-}" = made ]; then
   whole "$here/made/build" "$here/made/project"
+  exit
+fi
+if [ "${1:-}" = outline ]; then
+  cp -r "$here/made/project/." "$tmp/project/"
+  # By the processor: the .json says what drew, and not the card of whoever makes it.
+  (cd "$tmp/project" && "$ka" render yard.kasset --size 640x480 --background transparent --light inside --driver software --json > "$tmp/yard.json")
+  mkdir -p "$here/outline"
+  cp "$tmp/yard.json" "$tmp/project/yard.png" "$here/outline/"
   exit
 fi
 if [ "${1:-}" = broken ]; then

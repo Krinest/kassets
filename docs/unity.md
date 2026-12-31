@@ -422,6 +422,37 @@ it stops, unless `-kassetsYes` is given. What refers to `HasPieces`, in a scene,
 the base names them no more, and **their file stays**, said at each export until it is taken away by hand. When another part of
 the output still breaks, the file is written without the one that goes.
 
+## The same outline as in Kassets
+
+To see what the way to Unity changed of a shape, a prefab is drawn from the camera of a picture that Kassets made, and
+the two outlines are compared. It needs a graphics card, so not `-nographics`:
+
+```text
+ka render yard.kasset --background transparent --light inside --json > yard.json
+Unity -batchmode -projectPath <project> -logFile - -executeMethod Kassets.Compare.FromCommandLine -kassetsRender <folder>/yard.json -kassetsPrefab Assets/Prefabs/yard.prefab
+```
+
+Any other option of [`ka render`](cli.md#render) that says where to look from, or the size, goes with the first one. Both
+options are needed: with another background or another light, the picture has more than the model in it, and is refused.
+`<folder>` is the whole path of where the first one was typed: the picture is looked for beside its `.json`. In the editor,
+it is **Tools › Kassets › Compare the selected prefab with a render**.
+
+**The Console says**, in one sentence each: the share of the outline that differs; the box of the largest place that
+differs, in pixels from the top left corner, and whether Unity misses it or has it more; and, when that explains it
+better, how much the whole is moved or resized. One pixel on each side of an edge is put aside. `yard.unity.png`, written
+beside the `.json` at each time, shows it: grey for what both have, red for what Unity misses, blue for what it has more.
+
+The code is 0 once it is compared, whatever is said, and 2 when it could not be. With `-kassetsMost 0.5`, it is 1 when more than
+0.5 % differs.
+
+- **Only the shape is compared**, neither the light nor the materials: each mesh is drawn in one flat colour, the same way
+  whatever the pipeline is. What the project added on the variant is in it, but a skin, particles or a text, whose number is
+  said.
+- A material that is cut out is cut at its threshold. One that is seen through counts wherever it is not wholly clear. One
+  side is drawn, or two when the material says so with `_Cull`, as `Lit` does: `Standard` always draws one.
+- **Nothing is changed in the project**: the prefab is put in a scene of preview that is never saved. A `.json` in `Assets/`
+  is refused, since the picture beside it would be an asset.
+
 ## Not there yet
 
 - The tangents of the pieces: the game has Unity compute them. Whether a normal map is then the same in a mirror has a
@@ -488,6 +519,8 @@ From the trials of the first package, in Unity 6000.5 and 6000.7, with the built
   system of the editor, Linux with Mono there, and the test is passed over without its build support. Those of
   #624, on the pieces, are on `Data~/broken`, which Kassets makes by `Data~/make.sh broken`, and want a project that has both
   packages; `pieces_without_their_package_are_said` and `a_player_holds_nothing_of_kassets` want one that has the first
-  alone. **They did not run yet.** The
+  alone. **They did not run yet.** Those of
+  #397, on the outline, want a graphics card; the one that is on a picture of Kassets wants `Data~/outline`, which
+  `Data~/make.sh outline` makes. **They did not run yet either.** The
   editor was killed by hand on Linux at four moments of a first export of 520 outputs, and at four of a second one: each
   time it started again, every file was as before, to the byte. Nothing was run on Windows or macOS, nor with a power cut.
