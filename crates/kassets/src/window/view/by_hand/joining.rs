@@ -82,13 +82,15 @@ impl ModelView {
         let taken = named(&joined.taken, ["is as on the disk", "are as on the disk"]);
         let taken = taken.unwrap_or_else(|| "no other piece moved".to_owned());
         let name = name_of(&file);
-        let disk = self.text_on_disk(&file).cloned();
+        let files = self.by_hand.joined.as_ref();
+        let files = files.map(|([base, _, disk], _)| [base.clone(), disk.clone()]);
         self.put_joined(&file, true, cx);
-        // After a step of the history, it may be joined once more.
-        if disk == self.by_hand.joined_said {
+        // After a step of the history, it may be joined once more. The same file over another one, as after a
+        // save, was written again.
+        if files == self.by_hand.joined_said {
             return;
         }
-        self.by_hand.joined_said = disk;
+        self.by_hand.joined_said = files;
         let what = format!("{name} changed on the disk: {taken}, yours are kept");
         self.say_by_hand(what, None, cx);
     }

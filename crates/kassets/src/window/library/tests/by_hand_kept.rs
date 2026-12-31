@@ -732,6 +732,21 @@ fn an_undo_after_a_join_takes_back_the_hand_and_not_the_other_tool(cx: &mut Test
 }
 
 #[gpui_kit::test]
+fn a_tool_that_writes_the_same_again_after_a_save_is_said_again(cx: &mut TestAppContext) {
+    let (mut bench, folder, file) = nearer(cx);
+    joins(&mut bench, &folder);
+    bench.press("ctrl-s");
+    picks(&mut bench, Vec3::new(2.0, 0.0, 2.0));
+    bench.press("r");
+    assert_eq!(told(&bench), None);
+    bench.save(&file, &format!("{NEARER}{FOURTH}"));
+    let said = JOINED.replace("crate_4 is", "crate_2 and crate_3 are");
+    bench.wait("what is said of both", |bench| {
+        told(bench).as_ref() == Some(&said)
+    });
+}
+
+#[gpui_kit::test]
 fn all_undone_after_a_join_the_disk_is_as_the_other_tool_wrote_it(cx: &mut TestAppContext) {
     let (mut bench, folder, file) = nearer(cx);
     joins(&mut bench, &folder);

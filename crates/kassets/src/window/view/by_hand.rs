@@ -70,8 +70,8 @@ pub struct ByHand {
     said: [Option<Said>; 2],
     /// The text that is not saved, joined with what another tool wrote meanwhile.
     joined: Option<joining::Known>,
-    /// The file that was joined last, once it was said.
-    joined_said: Option<Arc<str>>,
+    /// The file that was joined last, over the one of before, once it was said.
+    joined_said: Option<[Arc<str>; 2]>,
     /// The last gesture is one that goes on, by a key that is held or a number that is stepped through.
     is_repeated: bool,
     /// What is asked over the picture when both placed the same pieces.
