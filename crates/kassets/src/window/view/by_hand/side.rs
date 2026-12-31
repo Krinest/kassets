@@ -20,13 +20,13 @@ use kassets_core::solids::FARTHEST;
 use super::super::ModelView;
 use super::super::script::{NOT_SAVED, Save};
 use super::super::sections::{Drawn, Section};
-use super::super::setting::SIDE;
+use super::super::setting::{LABEL, SIDE};
 use super::{ByHand, Stood, name_of, stood};
 use crate::window::parts::last_step;
 use crate::window::said::MOST_LINES;
 
 /// The height of a line of the panel.
-pub(super) const LINE: f32 = 32.0;
+const LINE: f32 = 32.0;
 
 /// What a number of a piece is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -37,9 +37,11 @@ pub enum Axis {
     Turn,
 }
 
-const AXES: [[(Axis, &str); 2]; 2] = [
-    [(Axis::X, "X"), (Axis::Y, "Y")],
-    [(Axis::Z, "Z"), (Axis::Turn, "Turn")],
+const AXES: [(Axis, &str); 4] = [
+    (Axis::X, "X"),
+    (Axis::Y, "Y"),
+    (Axis::Z, "Z"),
+    (Axis::Turn, "Turn"),
 ];
 
 impl Axis {
@@ -150,15 +152,8 @@ impl ModelView {
         match self.stood_now(&placer, &key) {
             Some(stood) => {
                 body = body.child(note("place-origin", origin, cx));
-                for row in AXES {
-                    let fields = row.map(|axis| self.place_field(axis, &key, stood, cx));
-                    let line = div()
-                        .flex()
-                        .items_center()
-                        .gap(px(10.0))
-                        .h(px(LINE))
-                        .px(px(SIDE));
-                    body = body.child(line.children(fields));
+                for axis in AXES {
+                    body = body.child(self.place_field(axis, &key, stood, cx));
                 }
                 if !chosen.of_script.is_empty() {
                     let script = self.script_name();
@@ -260,7 +255,7 @@ impl ModelView {
                 // The view may be closed.
                 let _ = view.update(cx, |view, cx| view.number_says(&key, axis, change, cx));
             });
-        named(name, field, cx)
+        named(axis.id(), name, field, cx)
     }
 
     /// A number of a piece is typed, or stepped through: all of that is one step of the history.
@@ -448,22 +443,28 @@ impl ModelView {
     }
 }
 
-/// A field after its name, one of the two of a line.
-pub(super) fn named(name: &'static str, field: NumberField, cx: &App) -> Div {
-    div()
+/// A field after its name, alone on its line: two of them would cut a number as `-12.345`.
+pub(super) fn named(id: &str, name: &'static str, field: NumberField, cx: &App) -> Div {
+    let room = div()
+        .id(SharedString::from(format!("{id}-room")))
         .flex_1()
         .min_w_0()
+        .child(field);
+    div()
         .flex()
         .items_center()
         .gap(px(6.0))
+        .h(px(LINE))
+        .px(px(SIDE))
         .child(
             div()
                 .flex_none()
+                .w(px(LABEL))
                 .text_size(px(12.0))
                 .text_color(palette(cx).mute)
                 .child(name),
         )
-        .child(div().flex_1().min_w_0().child(field))
+        .child(room.test_support())
 }
 
 fn acts(button: impl IntoElement) -> Div {

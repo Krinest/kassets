@@ -229,6 +229,15 @@ impl Placer {
         Ok(puts)
     }
 
+    /// What a text changes in the model as it was made, but for the pieces that it moves: they are where the
+    /// script puts them. None when the script has to run for the rest of it.
+    pub fn by_script(&self, pieces: &[Piece]) -> Option<Puts> {
+        let rest = pieces.iter();
+        let rest = rest.filter(|it| !matches!(it.does, Does::Moves(_)));
+        let rest: Vec<Piece> = rest.cloned().collect();
+        self.put(&rest).ok()
+    }
+
     /// The part of a piece that a hand can move, and where a text puts its pivot in what holds it, as `at`
     /// says it. None for what is not there, or is no such piece.
     pub fn at(&self, key: &str, pieces: &[Piece]) -> Option<(usize, [f64; 3])> {

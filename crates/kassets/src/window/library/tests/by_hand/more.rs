@@ -43,6 +43,27 @@ pub(super) fn placing_in(files: &[(&str, &str)], cx: &mut TestAppContext) -> (Be
     (bench, folder)
 }
 
+#[gpui_kit::test]
+fn the_numbers_of_a_piece_have_room(cx: &mut TestAppContext) {
+    let (mut bench, _) = placing(cx);
+    super::several::picks_all(&mut bench, &["yard/crate_2"]);
+    if !bench.sees("place-x-room") {
+        bench.press("p");
+    }
+    // `-12.345` with its unit and its two steps, wherever the panel is as wide as it is at first.
+    for id in [
+        "place-x",
+        "place-y",
+        "place-z",
+        "place-turn",
+        "repeat-more",
+        "repeat-gap",
+    ] {
+        let room = bench.bounds(&format!("{id}-room"));
+        assert!(room.size.width >= px(150.0), "{id}: {room:?}");
+    }
+}
+
 pub(super) fn piles(cx: &mut TestAppContext) -> (Bench, PathBuf) {
     placing_in(&[("yard.kasset", PILES), ("yard_crate.kasset", CRATE)], cx)
 }

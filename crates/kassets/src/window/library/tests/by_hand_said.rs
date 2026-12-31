@@ -262,6 +262,62 @@ meant = [\"air\"]
 }
 
 #[gpui_kit::test]
+fn what_the_script_does_already_is_not_said_in_the_window_either(cx: &mut TestAppContext) {
+    // Three crates sunk by 10 mm, and one over nothing.
+    let yard = "\
+local crate = require('./yard_crate.kasset')
+return ka.model({
+version = 1,
+placed = './yard.placed.toml',
+make = function()
+return ka.part('yard', {
+ka.part('slab', { ka.box(10, 0.1, 6):move(0, -0.05, 0) }),
+crate:make():move(-2.5, -0.01, 1):named('crate_1'),
+crate:make():move(-1, -0.01, 1):named('crate_2'),
+crate:make():move(0.5, -0.01, 1):named('crate_3'),
+crate:make():move(2, 0.5, 1):named('crate_4'),
+})
+end,
+})
+";
+    let places = "\
+version = 1
+
+[[placed]]
+key = \"yard/crate_1\"
+turn = 0
+
+[[placed]]
+key = \"yard/crate_2\"
+at = [-1, -0.01, 0.5]
+turn = 20
+
+[[placed]]
+key = \"yard/crate_4\"
+turn = 10
+";
+    let files = [
+        ("yard.kasset", yard),
+        ("yard_crate.kasset", CRATE),
+        ("yard.placed.toml", places),
+    ];
+    let (mut bench, folder) = placing_in(&files, cx);
+    says(&mut bench, 0);
+    assert!(checked(&folder).is_empty());
+    // A hand moves one that had no table when the model was made, and another one that had.
+    for (name, count) in [("crate_3", 1), ("crate_1", 2)] {
+        picks_all(&mut bench, &[&format!("yard/{name}")]);
+        bench.press("pageup");
+        let said = says(&mut bench, count);
+        let what = format!("{name} touches nothing: 90 mm over \"yard/slab\"");
+        assert!(said.contains(&what), "{said:?}");
+    }
+    bench.press("ctrl-s");
+    let said = says(&mut bench, 2);
+    assert_eq!(said, checked(&folder));
+}
+
+#[gpui_kit::test]
 fn a_piece_in_the_way_of_a_door_shows_the_moment(cx: &mut TestAppContext) {
     let (mut bench, _) = gated(None, cx);
     drags_by_the_gate(&mut bench);

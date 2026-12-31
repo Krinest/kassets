@@ -27,7 +27,7 @@ use kassets_core::by_hand::sliding::{Trees, Under};
 use kassets_core::by_hand::standing::{NotPut, Placer, Puts};
 use kassets_core::by_hand::{Does, ENDING, MOST_BYTES, Moved, Piece, is_by_hand, read};
 use kassets_core::folder::FolderError;
-use kassets_core::scripts::asking::asking;
+use kassets_core::scripts::asking::{asking, its_model};
 use kassets_core::typed::{Typed, shown as as_shown};
 use kassets_core::{Folder, project, scripts};
 
@@ -497,9 +497,11 @@ impl ModelView {
         let script = self.script_name();
         let places = self.places_file().map(|file| name_of(&file));
         let places = places.unwrap_or_default();
+        let text = self.own_places().and_then(|own| self.text_of(&own.script));
+        let model = its_model(text.map_or("", |text| &**text));
         format!(
-            "it is not sure where {script} is to ask for its places: write placed = \"./{places}\" in its \
-             ka.model first"
+            "it is not sure where {script} is to ask for its places: write placed = \"./{places}\" in {model} \
+             first"
         )
     }
 

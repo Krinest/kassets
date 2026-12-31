@@ -1376,7 +1376,8 @@ it. The script is not touched, but for the line that asks for that text, the fir
   was looked at in the library.
 - While one is waited for, or follows the pointer, a press of the left button is for it and does not turn the camera. The
   wheel, the other buttons, and the left one with Shift or Ctrl act as always.
-- **`Repeat` puts as many more of a piece in a line**, from 1 to 50. How far apart is what is left between two of them.
+- **`Repeat` puts as many more of a piece in a line**, from 1 to 50. How far apart is what is left between two of them,
+  and not from pivot to pivot as the `--by` of [`ka place`](cli.md#place).
   Each has its own key, and nothing ties them afterwards. They are seen once the script has run, and the last one is then
   chosen: the next `Repeat` goes on from it.
 - **No script runs while a piece moves, nor when it lets go**: only places change, and they are those that the script will

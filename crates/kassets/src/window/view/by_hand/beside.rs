@@ -16,7 +16,7 @@ use super::super::ModelView;
 use super::super::sections::{Drawn, Section};
 use super::super::setting::SIDE;
 use super::hand::COMING;
-use super::side::{LINE, named};
+use super::side::named;
 
 /// How many more there may be, and how far apart, in metres.
 const MOST: f64 = 50.0;
@@ -119,19 +119,19 @@ impl ModelView {
                     cx.notify();
                 });
             });
-        let line = || div().flex().items_center().gap(px(10.0)).px(px(SIDE));
-        let fields = line()
-            .h(px(LINE))
-            .child(named("More", more, cx))
-            .child(named("Gap", gap, cx));
         let body = div()
             .track_focus(&self.by_hand.focuses[1])
             .flex()
             .flex_col()
             .pb(px(6.0))
-            .child(fields)
+            .child(named("repeat-more", "More", more, cx))
+            .child(named("repeat-gap", "Gap", gap, cx))
             .child(
-                line()
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(10.0))
+                    .px(px(SIDE))
                     .py(px(4.0))
                     .child(along("repeat-x", "Along X", Along::X, cx))
                     .child(along("repeat-z", "Along Z", Along::Z, cx)),

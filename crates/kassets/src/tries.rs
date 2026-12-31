@@ -6,6 +6,7 @@ use std::mem;
 use std::time::{Duration, Instant};
 
 use kassets_core::by_hand::is_word;
+use kassets_core::by_hand::standing::Placer;
 use kassets_core::changes::{Choices, Places};
 use kassets_core::distances;
 use kassets_core::engine::{self, Moves, Moving, plan};
@@ -222,6 +223,7 @@ fn of_hand(
         key: &it.key,
         place: format!("{}:{}", it.file, it.line),
         meant: &it.meant,
+        is_added: it.given.is_none(),
     });
     let put: Vec<Put> = put.collect();
     if put.is_empty() {
@@ -237,13 +239,15 @@ fn of_hand(
     let placed = OfPlacedModels::of(script, (model, made_of), longest);
     let mut found = placed.found(model, &[]);
     let moved = placed.moved(own.as_ref(), has_unknown, &[]);
-    found.extend(meets::of(model, facts, &put, &moved));
+    let placer = Placer::new(model, made.stands.clone());
+    let by_script = placer.by_script(&made.stands.pieces);
+    found.extend(meets::of(model, facts, &put, by_script.as_ref(), &moved));
     found
 }
 
 /// What a piece that a hand put meets, by the words that `meant` takes: the paths of what it goes through
 /// or is in the way of, and [`AIR`](kassets_core::by_hand::AIR) when it touches nothing. It is looked for
-/// as `ka validate` does.
+/// as `ka validate` does, which does not say what the script does already: it is met all the same.
 pub struct Meets {
     /// All of them only when one is refused.
     pub words: Vec<String>,
@@ -293,8 +297,9 @@ pub fn met_by(
             key,
             place: place.clone(),
             meant,
+            is_added: put.given.is_none(),
         };
-        meets::of(model, &facts, &[one], &moved)
+        meets::of(model, &facts, &[one], None, &moved)
     };
     let mut is_whole = moved.iter().all(|it| it.moves.is_some());
     let mut is_ended = true;

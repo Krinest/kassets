@@ -340,6 +340,7 @@ fn judged(
         key: &piece.key,
         place: format!("{file}:{}", piece.line),
         meant: &piece.meant,
+        is_added: matches!(piece.does, Does::Adds(_)),
     });
     let put: Vec<Put> = put.collect();
     if put.is_empty() {
@@ -348,8 +349,10 @@ fn judged(
     let mut found = moves.placed.found(&read.model, &puts.gone);
     let left_out = moves.left_out.iter();
     found.extend(left_out.map(|what| Finding::new(FindingKind::NotTried, "", what.as_str())));
-    let of_text = (&*read.facts, &put[..]);
-    found.extend(looked.look(puts, of_text, &moves.all(&puts.gone), wanted)?);
+    let (of_text, moves) = ((&*read.facts, &put[..]), moves.all(&puts.gone));
+    let by_script = placer.by_script(pieces);
+    let puts = (puts, by_script.as_ref());
+    found.extend(looked.look(puts, of_text, &moves, wanted)?);
     Some(found)
 }
 
