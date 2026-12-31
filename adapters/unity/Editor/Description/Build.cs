@@ -42,10 +42,13 @@ namespace Kassets
         // What its points hold together, and what is said of each that does not hold, by its id (Fixings.cs).
         public List<Fixing> Fixings = new List<Fixing>();
         public Dictionary<string, string> FixingsLeftOut = new Dictionary<string, string>();
+        // The parts that only pull, and what its points tie them to (Ropes.cs).
+        public List<Rope> Ropes = new List<Rope>();
+        public List<Tie> Ties = new List<Tie>();
         public Dictionary<string, Node> ById = new Dictionary<string, Node>();
 
         // Whether something of it is for a game to read.
-        public bool IsForGame => Pieces != null || Fixings.Count > 0;
+        public bool IsForGame => Pieces != null || Fixings.Count + Ropes.Count + Ties.Count > 0;
 
         // The names from the root, which has none: those of the objects of the base.
         public string PathOf(Node node)
@@ -181,6 +184,7 @@ namespace Kassets
                                 : outputs.Contains(node.Output) ? "comes after it in index.json" : "is not in the build"));
                 foreach (var fixing in output.Fixings)
                     foreach (var end in fixing.Ends) build.PartOf(output, fixing, end);
+                build.CheckTies(output);
                 seen.Add(output.Id);
             }
             return build;
@@ -306,6 +310,7 @@ namespace Kassets
                     output.Movements.Add(movement);
                 }
             ReadFixings(root, output, where);
+            ReadRopes(root, output, where);
         }
 
         // A file that the build names is copied in the project of Unity, which compiles a script it finds

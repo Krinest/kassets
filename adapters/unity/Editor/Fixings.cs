@@ -42,6 +42,7 @@ namespace Kassets
             if (leftOut.Count > asked.Count)
                 found.Going.Add(Shown(output) + ": what is held by " + Counted(leftOut.Count - asked.Count, "other fixing") + " that the build leaves out: the Console says why, for each");
             foreach (var pair in output.FixingsLeftOut.Where(p => !asked.Contains(p.Key))) found.Said.Add(output.File + ": " + pair.Value + ". The game does not have it");
+            CheckRopes(found, output, asset, going);
             try
             {
                 build.CheckCarriers(output, BrokenInto);

@@ -72,11 +72,10 @@ namespace Kassets
             var e = Object(value, at);
             var end = new FixingEnd
             {
-                Path = List(e, "path", at).Select(x => x as string ?? throw new Error(at + ": a step of its path is not a text")).ToArray(),
+                Path = ReadPath(e, at),
                 Position = Numbers(e, "position", 3, at),
                 Rotation = Numbers(e, "rotation", 4, at),
             };
-            if (end.Path.Length == 0) throw new Error(at + ": its path is empty");
             if (Math.Abs(Math.Sqrt(end.Rotation.Sum(r => r * r)) - 1) > 0.01) throw new Error(at + ": its rotation is no turn, its length is not 1");
             if (!e.TryGetValue("piece", out var piece) || piece == null) return end;
             var number = Number(e, "piece", at);
@@ -86,18 +85,26 @@ namespace Kassets
             return end;
         }
 
+        static string[] ReadPath(Dictionary<string, object> e, string at)
+        {
+            var path = List(e, "path", at).Select(x => x as string ?? throw new Error(at + ": a step of its path is not a text")).ToArray();
+            return path.Length > 0 ? path : throw new Error(at + ": its path is empty");
+        }
+
         // The part that an end is on, by the ids of its path: the output that draws it, its node there, and the names of the
         // objects down to it, as Transform.Find takes them.
-        public (Output Output, Node Node, string Names) PartOf(Output output, Fixing fixing, FixingEnd end)
+        public (Output Output, Node Node, string Names) PartOf(Output output, Fixing fixing, FixingEnd end) => PartAt(output, "the fixing \"" + fixing.Id + "\"", end.Path);
+
+        (Output Output, Node Node, string Names) PartAt(Output output, string who, string[] path)
         {
             byId ??= Outputs.ToDictionary(o => o.Id);
-            var at = output.File + ": the fixing \"" + fixing.Id + "\"";
+            var at = output.File + ": " + who;
             var names = new List<string>();
             for (var step = 0; ; step++)
             {
-                var isLast = step == end.Path.Length - 1;
-                if (!output.ById.TryGetValue(end.Path[step], out var node) || (isLast ? node.MeshNode : node.Output) == null)
-                    throw new Error(at + ": an end is on \"" + string.Join("\", \"", end.Path) + "\", and \"" + end.Path[step] + "\" is " + (isLast ? "no part that " + output.File + " draws" : "no occurrence of " + output.File));
+                var isLast = step == path.Length - 1;
+                if (!output.ById.TryGetValue(path[step], out var node) || (isLast ? node.MeshNode : node.Output) == null)
+                    throw new Error(at + ": an end is on \"" + string.Join("\", \"", path) + "\", and \"" + path[step] + "\" is " + (isLast ? "no part that " + output.File + " draws" : "no occurrence of " + output.File));
                 if (node.Parent != null) names.Add(output.PathOf(node));
                 if (isLast) return (output, node, string.Join("/", names));
                 output = byId[node.Output];

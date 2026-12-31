@@ -1,0 +1,30 @@
+--!strict
+-- SPDX-License-Identifier: MIT
+-- street.kasset: a cord between two posts, a lamp in the middle of it, and a second rope that hangs from the first, whose
+-- other end nothing holds.
+local grey = ka.material("grey", { tint = "#8d9096", roughness = 0.4, metallic = 1 })
+local hemp = ka.material("hemp", { tint = "#b09a72", roughness = 0.9 })
+return ka.model({
+	version = 1,
+	make = function()
+		local hook = ka.point("hook", { role = "hook" })
+		local left = hook:move(-3, 4, 0):named("cord_left")
+		local middle = hook:move(0, 3.6, 0):named("cord_middle")
+		local knot = ka.point("knot", { role = "knot" }):move(1.5, 3.7, 0)
+		local right = hook:move(3, 4, 0):named("cord_right")
+		local post = ka.part("post", { ka.box(0.1, 4, 0.1):move(0, 2, 0):paint(grey) })
+		return ka.part("street", {
+			post:move(-3.05, 0, 0):named("post_left"),
+			post:move(3.05, 0, 0):named("post_right"),
+			ka.part("cord", {
+				ka.rope({ left:xyz(), middle:xyz(), knot:xyz(), right:xyz() }, { width = 0.012, length = 6.1 }):paint(hemp),
+			}),
+			ka.part("pull", { ka.rope({ knot:xyz(), { 1.5, 2.7, 0 } }, { width = 0.012 }):paint(hemp) }),
+			ka.part("lamp", { ka.box(0.2, 0.3, 0.2):move(0, -0.15, 0):paint(grey) }):move(0, 3.6, 0),
+			left:holds("post_left", "cord"),
+			middle:holds("lamp", "cord"),
+			knot:holds("cord", "pull"),
+			right:holds("post_right", "cord"),
+		})
+	end,
+})

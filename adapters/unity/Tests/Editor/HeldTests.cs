@@ -367,7 +367,7 @@ namespace Kassets.Tests
             }
         }
 
-        // The mark of the version that had no fixings is put back on an asset, whose bytes it does not change.
+        // The mark of the version that had no ropes is put back on an asset, whose bytes it does not change.
         [Test]
         public void an_asset_of_the_form_of_before_is_written_once_more()
         {
@@ -378,8 +378,8 @@ namespace Kassets.Tests
             {
                 var importer = AssetImporter.GetAtPath(Asset(name));
                 var mark = Fingerprint.Get(importer.userData, "made_of");
-                Assert.That(mark, Does.StartWith("kassets pieces 2\n"), name);
-                importer.userData = Fingerprint.With(importer.userData, "made_of", mark.Replace("kassets pieces 2\n", "kassets pieces 1\n"));
+                Assert.That(mark, Does.StartWith("kassets pieces 3\n"), name);
+                importer.userData = Fingerprint.With(importer.userData, "made_of", mark.Replace("kassets pieces 3\n", "kassets pieces 2\n"));
                 importer.SaveAndReimport();
             }
 
@@ -463,7 +463,7 @@ namespace Kassets.Tests
 
             var e = Assert.Throws<Build.Error>(() => Export.Run(folders, question => true));
 
-            Assert.That(Said(Root + "/holder.asset", "the HasPieces of gate", Base("gate"), "or have its script break it, or say what holds it, again").IsMatch(e.Message), e.Message);
+            Assert.That(Said(Root + "/holder.asset", "the HasPieces of gate", Base("gate"), "or have its script break it, say what holds it, or draw its rope, again").IsMatch(e.Message), e.Message);
             NothingWritten(files);
             // Taken away there first, they go.
             Assert.That(AssetDatabase.DeleteAsset(Root + "/holder.asset"));

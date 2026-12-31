@@ -27,7 +27,7 @@ namespace Kassets
         public sealed class Findings
         {
             public readonly List<string> Stops = new List<string>(), Said = new List<string>(), Asked = new List<string>();
-            // Asked too, with a head of its own: the pieces of what breaks and what holds them, that a game has, and the build no more.
+            // Asked too, with a head of its own: the pieces of what breaks, what holds them and the ropes, that a game has, and the build no more.
             public readonly List<string> Going = new List<string>();
 
             public bool Asks => Asked.Count + Going.Count > 0;
@@ -97,7 +97,7 @@ namespace Kassets
             else if (found.Code == 0) Debug.Log(Trial + ": the check has nothing to say.");
             if (found.Said.Count > 0) Debug.LogWarning(Trial + ": " + Lines("said, and the export goes on:", found.Said));
             if (found.Asked.Count > 0) Debug.LogWarning(Trial + ": " + Lines("the export asks first, and without a window it stops, unless " + YesOption + " is given:", found.Asked));
-            if (found.Going.Count > 0) Debug.LogWarning(Trial + ": " + Lines("the export asks before these pieces of what breaks, or what holds them, go, and without a window it stops, unless " + YesOption + " is given:", found.Going));
+            if (found.Going.Count > 0) Debug.LogWarning(Trial + ": " + Lines("the export asks before these pieces of what breaks, what holds them, or these ropes, go, and without a window it stops, unless " + YesOption + " is given:", found.Going));
         }
 
         static string Lines(string head, List<string> lines) => head + "\n" + string.Join("\n", lines.Select(line => "- " + line));
@@ -391,7 +391,7 @@ namespace Kassets
             {
                 var path = Existing(Ids.Guid("pieces", output.Id));
                 if (path != null)
-                    found.Said.Add(path + ": nothing of the output \"" + output.Id + "\" is in pieces nor held by a fixing in this build. This file stays. Once nothing refers to it, take it away by hand, with its .meta");
+                    found.Said.Add(path + ": nothing of the output \"" + output.Id + "\" is in pieces nor held by a fixing in this build, and it has no rope. This file stays. Once nothing refers to it, take it away by hand, with its .meta");
             }
             Fingerprints(found);
             CheckPieces(found);
@@ -636,7 +636,7 @@ namespace Kassets
                     Path = path,
                     Guid = guid,
                     From = Path.Combine(build.Folder, output.Model),
-                    Wrong = i => made || !Imported((ModelImporter)i),
+                    Wrong = i => made || !Imported((ModelImporter)i, output),
                     Set = i =>
                     {
                         var m = (ModelImporter)i;
@@ -649,6 +649,7 @@ namespace Kassets
                         m.resampleCurves = false;
                         m.animationCompression = ModelImporterAnimationCompression.Off;
                         m.removeConstantScaleCurves = false;
+                        if (IsRead(output)) m.isReadable = true;
                     },
                 });
             }
@@ -657,7 +658,7 @@ namespace Kassets
             {
                 var output = outputs[k];
                 var path = files[k].Path;
-                if (!Imported((ModelImporter)AssetImporter.GetAtPath(path)))
+                if (!Imported((ModelImporter)AssetImporter.GetAtPath(path), output))
                     Debug.LogWarning(Export.Trial + ": " + path + ": something of the project changes how this model is imported, as an OnPreprocessModel does. Its clips may not be played as they are written, "
                         + "and each export writes its .meta again. Leave the generated folder out of it");
                 var clips = new HashSet<string>(AssetDatabase.LoadAllAssetsAtPath(path).OfType<AnimationClip>().Select(c => c.name));
@@ -668,7 +669,12 @@ namespace Kassets
             }
         }
 
-        static bool Imported(ModelImporter i) =>
+        // A game that draws a rope again reads on its mesh at rest how the picture lies. The other models stay as they were: a mesh
+        // that a player reads is in its memory twice.
+        static bool IsRead(Output output) => HoldsPieces && output.Ropes.Count > 0;
+
+        static bool Imported(ModelImporter i, Output output) =>
+            (i.isReadable || !IsRead(output)) &&
             i.materialImportMode == ModelImporterMaterialImportMode.None && i.animationType == ModelImporterAnimationType.Generic && i.importAnimation
             && !i.resampleCurves && i.animationCompression == ModelImporterAnimationCompression.Off && !i.removeConstantScaleCurves;
 

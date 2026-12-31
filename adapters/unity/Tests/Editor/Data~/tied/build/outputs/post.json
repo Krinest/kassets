@@ -1,0 +1,12 @@
+{
+  "version": 1,
+  "id": "post",
+  "name": "post",
+  "source": {"script":"post","variant":null,"settings":{},"detail":"fine"},
+  "model": "models/post.fbx",
+  "nodes": [
+    {"id":"","parent":null,"name":"post","label":null,"kind":"part","position":[0,0,0],"rotation":[0,0,0,1],"scale":[1,1,1],"mesh":{"node":"post","materials":["grey"],"bounds":[-0.1,0,-0.1,0.1,1,0.1]}},
+    {"id":"ring","parent":"","name":"ring","label":null,"kind":"point","role":"ring","position":[-0.1,0.8,0],"rotation":[0,0,0,1],"scale":[1,1,1]}
+  ],
+  "movements": []
+}

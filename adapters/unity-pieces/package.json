@@ -1,8 +1,8 @@
 {
   "name": "com.kassets.unity.pieces",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "displayName": "Kassets, the pieces",
-  "description": "A trial. The pieces of what Kassets broke before the game runs, and what holds the parts together, as data that a game reads. The package com.kassets.unity makes them in the editor, once this one is installed. It breaks nothing by itself.",
+  "description": "A trial. The pieces of what Kassets broke before the game runs, what holds the parts together, and the ropes, as data that a game reads. The package com.kassets.unity makes them in the editor, once this one is installed. It breaks nothing by itself.",
   "unity": "6000.7",
   "license": "MIT",
   "documentationUrl": "https://github.com/Krinest/kassets/blob/main/docs/unity.md",
@@ -17,6 +17,11 @@
       "displayName": "Free a part",
       "description": "Which fixings go with the pieces that come off, or with a part that goes whole, and whether something still holds a part. It decides nothing of what falls.",
       "path": "Samples~/Free"
+    },
+    {
+      "displayName": "Hang a rope",
+      "description": "A rope that hangs from what it is tied to, sways, falls from what lets go of it, and is cut at so many metres, with its tube. It decides nothing of what gives way.",
+      "path": "Samples~/Rope"
     }
   ]
 }

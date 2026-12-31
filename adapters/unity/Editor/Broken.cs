@@ -36,7 +36,7 @@ namespace Kassets
             var parts = new StringBuilder();
             foreach (var node in output.Nodes.Where(n => n.MeshNode != null && n.Matter != null))
                 parts.Append(node.Id).Append('\n').Append(output.PathOf(node)).Append('\n').Append(node.Matter).Append('\n').Append(string.Join("\n", node.Materials)).Append("\n\n");
-            return "kassets pieces 2\n" + output.PiecesContent + "\n" + Hash(Encoding.UTF8.GetBytes(parts.ToString())) + FixingsMadeOf(output);
+            return "kassets pieces 3\n" + output.PiecesContent + "\n" + Hash(Encoding.UTF8.GetBytes(parts.ToString())) + FixingsMadeOf(output) + RopesMadeOf(output);
         }
 
         bool ArePieces(string path, Output output) => Fingerprint.Get(AssetImporter.GetAtPath(path)?.userData, MadeOf) == PiecesMadeOf(output);
@@ -76,7 +76,7 @@ namespace Kassets
                 else if (output.Pieces == null)
                     foreach (var part in before) found.Going.Add(Gone(output, part));
                 if (!output.IsForGame && bases.TryGetValue(output.Id, out var named) && AssetDatabase.LoadAssetAtPath<GameObject>(named).TryGetComponent<HasPieces>(out var has) && has.pieces == null)
-                    found.Going.Add(named + ": the file of its pieces or fixings, which is not there any more: the build has none for it");
+                    found.Going.Add(named + ": the file of its pieces, fixings or ropes, which is not there any more: the build has none for it");
                 if (output.Pieces == null) continue;
 
                 try
@@ -115,6 +115,8 @@ namespace Kassets
                     made.name = Path.GetFileNameWithoutExtension(path);
                     made.parts = output.Pieces == null ? new PartInPieces[0] : PartsOf(output, path);
                     made.fixings = FixingsOf(output);
+                    made.ropes = RopesOf(output);
+                    made.ties = TiesOf(output);
                     disk.Whole(made, path, guid, !Attribute.IsDefined(typeof(PiecesOfOutput), typeof(PreferBinarySerialization)));
                 }
                 finally
@@ -265,12 +267,13 @@ namespace Kassets
         // when it saves the base.
         void CheckPieces(Export.Findings found)
         {
-            foreach (var (count, what) in new[] { (build.Outputs.Count(o => o.Pieces != null), "pieces of what breaks"), (build.Outputs.Count(o => o.Fixings.Count > 0), "fixings") }.Where(p => p.Item1 > 0))
+            foreach (var (count, what) in new[] { (build.Outputs.Count(o => o.Pieces != null), "pieces of what breaks"), (build.Outputs.Count(o => o.Fixings.Count > 0), "fixings"),
+                (build.Outputs.Count(o => o.Ropes.Count + o.Ties.Count > 0), "ropes") }.Where(p => p.Item1 > 0))
                 found.Said.Add(Counted(count, "output") + (count == 1 ? " has" : " have") + " " + what + " in this build, and nothing is made of them: the package " + PiecesPackage
                     + " is not there, or is of a version that this one does not know. For a game to have them, install the one that goes with this one: " + PiecesInstall);
             foreach (var pair in bases.OrderBy(p => p.Value, StringComparer.Ordinal))
                 if (File.ReadAllText(pair.Value).Contains("guid: " + Ids.Guid("pieces", pair.Key)))
-                    found.Stops.Add(pair.Value + ": it names the pieces or the fixings of \"" + pair.Key + "\", and the package that holds them, " + PiecesPackage + ", is not there any more, or is of a version that this one does not know. Install the one that goes with this one: "
+                    found.Stops.Add(pair.Value + ": it names the pieces, the fixings or the ropes of \"" + pair.Key + "\", and the package that holds them, " + PiecesPackage + ", is not there any more, or is of a version that this one does not know. Install the one that goes with this one: "
                         + PiecesInstall + ". Or take that base away with its .meta: it is made again without them, with the same ids");
         }
 

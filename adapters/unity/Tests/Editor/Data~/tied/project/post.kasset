@@ -1,0 +1,13 @@
+--!strict
+-- SPDX-License-Identifier: MIT
+-- post.kasset: a post with a ring, whose root is the part that is drawn. It knows of no line either.
+local grey = ka.material("grey", { tint = "#8d9096", roughness = 0.4, metallic = 1 })
+return ka.model({
+	version = 1,
+	make = function()
+		return ka.part("post", {
+			ka.box(0.2, 1, 0.2):move(0, 0.5, 0):paint(grey),
+			ka.point("ring", { role = "ring" }):move(-0.1, 0.8, 0),
+		})
+	end,
+})

@@ -1,0 +1,9 @@
+# SPDX-License-Identifier: MIT
+# Nothing breaks: what a rope is tied to is in the build all the same.
+[modules]
+destruction = false
+
+[engine.models]
+"mast.kasset" = "always"
+"quay.kasset" = "always"
+"street.kasset" = "always"
