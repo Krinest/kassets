@@ -1091,3 +1091,71 @@ fn the_memory_said_for_a_script_is_the_one_of_its_export() {
     ended(&output, 0);
     assert_eq!(document(&output)["models"][0]["memory_bytes"], exported);
 }
+
+/// A material that a sign lays in place of an image is left to the engine: it is beside the one of the
+/// picture, with its own pictures, and its first set covers the whole of them.
+#[test]
+fn the_material_of_a_sign_is_kept_apart() {
+    let project = Project::new();
+    let cases = [
+        ("", 3),
+        (", { texture = { color = './pine.png' }, pattern = 0.5 }", 4),
+    ];
+    for (said, pictures) in cases {
+        let board = format!(
+            "local oak = ka.material('oak', {{ texture = {{ color = './oak.png' }} }})\n\
+             local number = ka.material('number'{said})\n\
+             return ka.model({{ version = 1, picture = {{ density = 100 }}, make = function()\n\
+             \tlocal board = ka.box(1, 0.5, 0.02):paint(oak)\n\
+             \tboard = board:sign(number, {{ 0, 0, 0.01 }}, {{ 0, 0, 1 }}, 0.2, {{ height = 0.1 }})\n\
+             \treturn ka.part('board', {{ board }})\n\
+             end }})\n"
+        );
+        project.put("board.kasset", board);
+        ended(&project.run(&["export", "board.kasset"]), 0);
+        assert_eq!(project.images("board.glb").len(), pictures, "{said}");
+        let (names, worn) = project.materials("board.glb");
+        assert_eq!(names, ["board", "number"], "{said}");
+        assert_eq!(worn, [["board", "number"]], "{said}");
+
+        let folder = Folder::open(project.folder.path()).unwrap();
+        let read = read_model(&folder, &project.at("board.glb"), &Limits::default());
+        let model = read.unwrap().model;
+        let sign = &model.meshes[0].surfaces[1];
+        let number = &model.materials[sign.material.unwrap()];
+        assert_eq!(number.base_color_map.is_some(), pictures == 4, "{said}");
+        let map = number.base_color_map.as_ref();
+        let to_picture = map.map_or(Affine2::IDENTITY, |map| map.uv_transform);
+        let extent = |spots: Vec<Vec2>| {
+            let least = spots.iter().copied().reduce(Vec2::min).unwrap();
+            let most = spots.iter().copied().reduce(Vec2::max).unwrap();
+            (least, most)
+        };
+        let spots = sign.uv_sets[0].iter();
+        let (least, most) = extent(spots.map(|it| to_picture.transform_point2(*it)).collect());
+        assert!(least.abs_diff_eq(Vec2::ZERO, 1e-4), "{said}: {least}");
+        assert!(most.abs_diff_eq(Vec2::ONE, 1e-4), "{said}: {most}");
+        let (least, most) = extent(sign.uv_sets[2].clone());
+        let size = most - least;
+        assert!(
+            size.abs_diff_eq(Vec2::new(0.2, 0.1), 1e-4),
+            "{said}: {size}"
+        );
+        // Its faces have their distances, as the others.
+        let (least, most) = extent(sign.uv_sets[1].clone());
+        assert!((most - least).min_element() > 0.0, "{said}");
+
+        let output = project.run(&["inspect", "board.kasset", "--json"]);
+        ended(&output, 0);
+        let picture = document(&output)["picture"].clone();
+        assert_eq!(picture["apart"], serde_json::json!(["number"]), "{said}");
+        let islands = picture["islands"].as_array().unwrap();
+        assert!(
+            islands.iter().all(|it| it["material"] == "oak"),
+            "{islands:#?}"
+        );
+        let output = project.run(&["inspect", "board.kasset"]);
+        let told = text(&output.stdout);
+        assert!(told.contains("apart      number"), "{told}");
+    }
+}

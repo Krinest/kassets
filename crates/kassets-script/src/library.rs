@@ -29,7 +29,7 @@ use crate::settings::{Given, Setting, SettingKind};
 use crate::shelf::Shelf;
 use crate::things::{
     Carried, Content, DETAIL, Held, Home, Image, Look, LookSaid, METHODS, Making, Model, Moving,
-    Occurrence, Paint, Part, Placed, Set, Settings, Shape, Valued, held, no_setting,
+    Occurrence, Paint, Part, Placed, Set, Settings, Shape, Sign, Valued, held, no_setting,
 };
 use crate::words::{key, kind_of, nearest, or_which, plain, quoted};
 
@@ -355,22 +355,44 @@ pub fn sign(lua: &Lua, desk: &Desk, call: Call) -> Answer {
         let what = format!("a run lays {MOST_SIGNS} signs at most");
         return Err(call.failed(Said::failed(what)));
     }
-    let written = call.text("image").unwrap_or_default();
-    // A shape has the same functions for all the scripts: the path is from the folder of the one that
-    // calls, as the others are.
-    let script = place_in(lua).and_then(|(script, _)| desk.shelf.folder_of(script));
-    let from = script.unwrap_or_else(|| desk.from.to_path_buf());
-    let image = image(desk, &from, written).map_err(|said| call.failed(said))?;
+    let shown = match held::<Paint>(&call.value("image")) {
+        Some(Paint(look)) => Sign::Material(look),
+        None => {
+            let written = call.text("image").unwrap_or_default();
+            // A shape has the same functions for all the scripts: the path is from the folder of the
+            // one that calls, as the others are.
+            let script = place_in(lua).and_then(|(script, _)| desk.shelf.folder_of(script));
+            let from = script.unwrap_or_else(|| desk.from.to_path_buf());
+            let image = image(desk, &from, written).map_err(|said| call.failed(said))?;
+            Sign::Image(Rc::new(image))
+        }
+    };
     let [point, way] = ["point", "way"].map(|name| {
         let numbers = call.numbers(name);
         [numbers[0], numbers[1], numbers[2]]
     });
     let width = call.number("width");
-    let [across, down] = image.pixels.map(f64::from);
+    let height = match (&shown, call.maybe("height")) {
+        (Sign::Image(image), None) => {
+            let [across, down] = image.pixels.map(f64::from);
+            width * down / across
+        }
+        (Sign::Material(_), Some(height)) => height,
+        (Sign::Image(_), Some(_)) => {
+            let what =
+                "the height is that of the image for its width: only a material is given one";
+            return Err(call.failed(Said::failed(what)));
+        }
+        (Sign::Material(_), None) => {
+            let what =
+                "a material has no image to read the height from: give it, as { height = 0.1 }";
+            return Err(call.failed(Said::failed(what)));
+        }
+    };
     let sign = solids::Sign {
         point,
         way,
-        size: [width, width * down / across],
+        size: [width, height],
         turn: call.number("turn"),
     };
     let solid = desk.bench.shape(|budget, _| {
@@ -378,12 +400,7 @@ pub fn sign(lua: &Lua, desk: &Desk, call: Call) -> Answer {
         made.map_err(|refusal| call.failed(refusal.into()))
     })?;
     desk.bench.signs.set(laid);
-    let signs: Vec<Rc<Image>> = shape
-        .signs
-        .iter()
-        .cloned()
-        .chain([Rc::new(image)])
-        .collect();
+    let signs: Vec<Sign> = shape.signs.iter().cloned().chain([shown]).collect();
     give(
         lua,
         Shape {

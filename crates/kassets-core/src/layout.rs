@@ -331,8 +331,15 @@ impl Picture {
 /// The islands of the parts of a model that a script made, whose first set of coordinates is in
 /// metres. A mesh that no part shows has none, and one that several show has them once. They come in
 /// the order of the meshes, of their surfaces, and of their first triangles. Those of `signs` are laid
-/// in the pixels of their images.
+/// in the pixels of their images. A material that is kept apart has none.
 pub fn islands(model: &Model, asked: Asked, signs: &Signs) -> Vec<Island> {
+    let mut found = islands_of_all(model, asked, signs);
+    found.retain(|it| !model.is_apart(model.meshes[it.mesh].surfaces[it.surface].material));
+    found
+}
+
+/// The same, with those of the materials that are kept apart: their faces have their distances too.
+pub(crate) fn islands_of_all(model: &Model, asked: Asked, signs: &Signs) -> Vec<Island> {
     let mut shown = vec![false; model.meshes.len()];
     for part in &model.parts {
         if let Some(mesh) = part.mesh
@@ -347,9 +354,7 @@ pub fn islands(model: &Model, asked: Asked, signs: &Signs) -> Vec<Island> {
             continue;
         }
         for (s, surface) in mesh.surfaces.iter().enumerate() {
-            let Some(spots) = surface.uv_sets.first() else {
-                continue;
-            };
+            let spots = model.metres(surface);
             let signed = surface.material.and_then(|at| signs.get(&at));
             let signed = signed.filter(|_| surface.uv_sets.len() > 1);
             let material = surface.material.and_then(|at| model.materials.get(at));

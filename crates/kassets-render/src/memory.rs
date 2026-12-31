@@ -5,7 +5,7 @@ use std::io::BufReader;
 use std::path::Path;
 
 use kassets_core::facts::Memory;
-use kassets_core::model::TextureSource;
+use kassets_core::model::{Material, TextureSource};
 use kassets_core::pictures::on_card;
 use kassets_core::{Folder, Limits, Model};
 
@@ -18,12 +18,17 @@ use crate::prepared::{Prepared, Shape, USUAL, is_tga, take, wanted};
 /// counted, nor what a card reduces because it is too large for it, nor the few bytes that say where the
 /// colours of the corners of each piece are.
 pub fn memory(folder: &Folder, model: &Model, limits: &Limits) -> Memory {
-    let mut memory = Memory {
+    Memory {
         shapes: shapes(model),
-        textures: 0,
-    };
+        textures: textures(folder, model, &model.materials, limits),
+    }
+}
+
+/// The bytes of the pictures of some materials of a model.
+fn textures(folder: &Folder, model: &Model, materials: &[Material], limits: &Limits) -> u64 {
+    let mut bytes = 0;
     let mut left = limits.memory;
-    for (texture, kinds) in wanted(&model.materials).0 {
+    for (texture, kinds) in wanted(materials).0 {
         let texture = &model.textures[texture];
         let found = match &texture.source {
             TextureSource::Missing(_) => None,
@@ -37,21 +42,29 @@ pub fn memory(folder: &Folder, model: &Model, limits: &Limits) -> Memory {
             continue;
         };
         if take(&mut left, &header, size, kinds.len()).is_some() {
-            memory.textures += header.on_card() * kinds.len() as u64;
+            bytes += header.on_card() * kinds.len() as u64;
         }
     }
-    memory
+    bytes
 }
 
 /// The same for the model of a script that asks for one picture, as its export holds it: its three
 /// pictures of `width` x `height`, the colour, the normals, and the occlusion, roughness and metal,
-/// each read as one kind (see `one::dress`), in place of those of its materials. The pictures are
+/// each read as one kind (see `one::dress`), in place of those of its materials, but for a material that
+/// is kept apart, which has its own. The pictures are
 /// not painted: their size is enough. The corners that the export splits for the distances are not
 /// counted.
-pub fn memory_in_picture(model: &Model, (width, height): (u32, u32)) -> Memory {
+pub fn memory_in_picture(
+    folder: &Folder,
+    model: &Model,
+    (width, height): (u32, u32),
+    limits: &Limits,
+) -> Memory {
+    let apart = model.materials.iter().filter(|it| it.is_apart);
+    let apart: Vec<Material> = apart.cloned().collect();
     Memory {
         shapes: shapes(model),
-        textures: 3 * on_card((width, height)),
+        textures: 3 * on_card((width, height)) + textures(folder, model, &apart, limits),
     }
 }
 

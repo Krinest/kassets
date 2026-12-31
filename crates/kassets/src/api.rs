@@ -191,6 +191,7 @@ fn kind(kind: &Kind) -> &'static str {
         Kind::Colours => "colours",
         Kind::Textures => "textures",
         Kind::Material => "material",
+        Kind::ImageOrMaterial => "image or material",
         Kind::ShapeOrSize { .. } => "shape or size",
         Kind::Function => "function",
         Kind::Values => "values",

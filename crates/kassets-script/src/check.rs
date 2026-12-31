@@ -565,6 +565,11 @@ fn take(kind: &Kind, value: &Value, what: &str, bench: &Bench) -> Result<Taken, 
             }
             Taken::Value(value.clone())
         }
+        Kind::ImageOrMaterial => match kind_of(value) {
+            "a text" => take(&Kind::Text, value, what, bench)?,
+            "a material" => Taken::Value(value.clone()),
+            _ => return Err(wrong()),
+        },
         Kind::ShapeOrSize { min, max } => match number_of(value) {
             Some(number) => Taken::Number(within(number, Unit::Metres, *min, *max, what)?),
             None if kind_of(value) == "a shape" => Taken::Value(value.clone()),

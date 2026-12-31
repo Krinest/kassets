@@ -7,6 +7,7 @@ use std::path::{Path, PathBuf};
 use clap::Args;
 use kassets_core::changes::{Changes, Known, Places};
 use kassets_core::distances::{self, Distances};
+use kassets_core::export::one::Drawn;
 use kassets_core::facts::{
     self, Facts, MaterialFacts, Memory, PartFacts, SourceFacts, TextureFacts,
 };
@@ -14,6 +15,7 @@ use kassets_core::folder::FolderError;
 use kassets_core::glam::{DMat2, DVec2};
 use kassets_core::layout::{Picture, Signs, Texels};
 use kassets_core::made_of::{ModelKind, own_identity};
+use kassets_core::model::Material;
 use kassets_core::project;
 use kassets_core::same::Same;
 use kassets_core::scripts::{self, is_script};
@@ -134,6 +136,8 @@ struct PictureFacts {
     own: Option<String>,
     /// Each rectangle with texels of its own, the highest first.
     islands: Vec<IslandFacts>,
+    /// The materials that are kept beside the one of the picture, by their keys.
+    apart: Vec<String>,
     /// None when the picture is not laid.
     distances: Option<DistancesFacts>,
     /// The texels of a pixel of a sign: 1, or less when the picture was halved.
@@ -276,6 +280,8 @@ impl PictureFacts {
             size: rectangle.size,
             islands: rectangle.islands,
         });
+        let is_apart = |it: &&Material| it.is_apart || Drawn::of(it) != Drawn::Opaque;
+        let apart = model.materials.iter().filter(is_apart);
         Self {
             density: picture.asked.density,
             width: laid.ok().map(|it| it.width),
@@ -286,6 +292,7 @@ impl PictureFacts {
             shared: own.is_none(),
             own,
             islands: islands.collect(),
+            apart: apart.map(Material::key).collect(),
             distances: laid.is_ok().then(|| DistancesFacts::of(models, picture)),
             by_pixel: picture.islands[picture.shown.clone()]
                 .iter()
@@ -460,7 +467,7 @@ fn inspect(asked: &Asked, noting: bool) -> Result<Inspection, Failure> {
     // What its export takes, in its one picture when it is laid.
     let laid = picture.as_ref().and_then(|it| it.width.zip(it.height));
     let memory_bytes = match laid {
-        Some(size) => memory_in_picture(&reading.model, size),
+        Some(size) => memory_in_picture(&opened.folder, &reading.model, size, &Limits::default()),
         None => memory(&opened.folder, &reading.model, &Limits::default()),
     };
     Ok(Inspection {
@@ -687,6 +694,11 @@ fn text(inspection: &Inspection) -> String {
         lines.extend(picture.halved.iter().map(|it| format!("           {it}")));
         if let Some(distances) = &picture.distances {
             lines.push(format!("distances  {}", distances_line(distances)));
+        }
+        if !picture.apart.is_empty() {
+            let apart = picture.apart.iter().map(|key| shown(key));
+            let apart: Vec<String> = apart.collect();
+            lines.push(format!("apart      {}", apart.join(", ")));
         }
     }
 
