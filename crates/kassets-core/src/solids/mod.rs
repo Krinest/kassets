@@ -10,6 +10,7 @@
 //! and what a shape costs is taken from a [`Budget`] before it is made. The same numbers give the
 //! same bits on every machine: sines and powers are those of `libm`, never those of the system.
 
+mod broken;
 mod caps;
 mod forms;
 mod holes;
@@ -29,6 +30,7 @@ use laid::Laid;
 use mesh::{Cut, ON};
 
 use crate::model::Surface;
+pub use broken::{Broken, Contact, Piece};
 pub use forms::{Bar, Open, Outline, cuboid, extruded, flipped_skin, ring, skin, swept, turned};
 pub use place::{Axis, Place};
 use sign::Frame;
