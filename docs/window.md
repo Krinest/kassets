@@ -687,7 +687,8 @@ from its start to its end: at how many metres, and the part at the other end, or
 - **An end that nothing holds is said**, `Free at its start` or `Free at its end`, as what is only known: it is right for a
   rope that hangs, and for one that is tied by what places its model. It is not said when the fixings [take too long to look
   at](hostile-files.md#what-bounds-a-reading): nobody knows then. Nor of a rope that no build has, as each of its materials
-  is hidden.
+  is hidden. While they are looked for again in a model that changed, the ties of the one before stay, and no end is said to
+  be free.
 - **The mark of a fixing on a rope is on its line**, where [the build](ropes.md#what-a-rope-is-tied-to) says its `position`:
   the point may be beside it, on the skin of a thick one.
 - **A place that is as near to two bits of the rope** is said on its line under `Fixings`, in the words of `ka inspect`, and

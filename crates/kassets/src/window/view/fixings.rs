@@ -217,9 +217,11 @@ impl Fixings {
         self.is_open || self.is_rope_open
     }
 
-    /// What holds a rope, by the path of its part. None before it is known.
-    pub(super) fn tied(&self, path: &str) -> Option<&Tied> {
-        self.found.as_ref()?.ropes.get(path)
+    /// What holds a rope, by the path of its part, and whether that was found of `model`, and not of the one before.
+    /// None before it is known.
+    pub(super) fn tied(&self, path: &str, model: u64) -> Option<(&Tied, bool)> {
+        let found = self.found.as_ref()?;
+        Some((found.ropes.get(path)?, found.of.model == model))
     }
 
     /// How many are listed.

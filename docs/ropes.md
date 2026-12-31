@@ -348,6 +348,7 @@ where it bends the most on its way its radius is 12.7 m.
 | `the_panel_of_a_rope_says_its_length_and_what_holds_it` | In the order of the metres |
 | `a_free_end_is_said_and_is_no_fault` | With a tie, with one that is too far, and without any |
 | `an_end_is_not_said_to_be_free_before_it_is_known` | While the fixings are looked for |
+| `an_end_is_not_said_to_be_free_of_the_model_before` | Free in it, tied in the one that is read again |
 | `a_tie_that_is_pressed_leads_to_its_part` | The camera, what is lit, and the rope that stays chosen |
 | `a_rope_is_said_where_the_module_is_off` | And where nothing is said of it: the others are counted alone |
 | `a_place_on_two_bits_of_a_rope_is_said_in_the_window` | Under `Fixings`, then under `Rope` |

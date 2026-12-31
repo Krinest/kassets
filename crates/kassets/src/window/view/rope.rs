@@ -77,15 +77,19 @@ impl ModelView {
     /// `Rope`, for a part that is one. What holds it comes once it is found, and stays while that is looked for again.
     pub(super) fn rope_section(&mut self, cx: &mut Context<Self>) -> Option<Drawn> {
         let part = self.part_chosen()?;
-        let read = self.shown.as_ref()?.read.as_ref()?;
+        let shown = self.shown.as_ref()?;
+        let (read, model) = (shown.read.as_ref()?, shown.id());
         let rope = read.script.made_of.ropes.get(part)?.as_ref()?;
         let length = rope.line.last().map_or(0.0, |it| it[3]);
         let (length, width) = (metres_read(length), metres_read(rope.width));
         let under = hangs(rope, &read.model.parts[part].world);
         let path = &read.facts.parts[part].path;
-        let tied = self.fixings.tied(path);
+        let tied = self.fixings.tied(path, model);
         let is_known = tied.is_some();
-        let (ties, free) = tied.map_or((&[][..], [false; 2]), |tied| (&tied.ties[..], tied.free));
+        // The ties of the model before stay while this one is looked at: what is free in it is not said of this one.
+        let (ties, free) = tied.map_or((&[][..], [false; 2]), |(tied, is_this)| {
+            (&tied.ties[..], tied.free.map(|free| free && is_this))
+        });
         let more = ties.len().saturating_sub(LISTED);
         let ties: Vec<Tie> = ties.iter().take(LISTED).cloned().collect();
         // Nothing says that the pointer left one that is not there any more.
