@@ -25,8 +25,8 @@ use kassets_core::typed::Typed;
 use kassets_core::{Folder, Limits, Model, ReadError, Reading, Sources, read_with_sources};
 use kassets_script::motions::{Unnoted, note};
 use kassets_script::{
-    Again, Asked, Chosen, Files, Inscribed, Instead, Lines, Made, ScriptError, ScriptErrorKind,
-    Sleeping, Stop, Took, Unmet, Untried, inscribe,
+    Again, Asked, Chosen, Files, Inscribed, Instead, Lines, Made, Remembered, ScriptError,
+    ScriptErrorKind, Sleeping, Stop, Took, Unmet, Untried, inscribe, model, model_after,
 };
 
 /// How often it is asked whether a model is still wanted.
@@ -41,6 +41,8 @@ struct Inner {
     /// None when nothing can be trusted: no script is run.
     trust: Option<Trust>,
     limits: kassets_script::Limits,
+    /// The shapes of the models that are looked at, for a hand that moves a setting.
+    remembered: Remembered,
     turns: Mutex<Turns>,
     /// A script has ended, or has to.
     changed: Condvar,
@@ -512,12 +514,20 @@ impl Scripts {
             stop.stop();
         }
         let limits = &self.0.limits;
+        // The small pictures would push those of the model that is looked at out of it, and a file is written
+        // from a model that is made from nothing.
+        let remembered = (who == Who::Looked).then_some(&self.0.remembered);
         thread::scope(|scope| {
             let (sender, answer) = mpsc::channel();
             let theirs = stop.clone();
             let work = move || {
                 let mut files = Files::default();
-                let made = kassets_script::model(script, asked, limits, &theirs, &mut files);
+                let made = match remembered {
+                    Some(remembered) => {
+                        model_after(script, asked, limits, &theirs, &mut files, remembered)
+                    }
+                    None => model(script, asked, limits, &theirs, &mut files),
+                };
                 // Before it is told: `go_on` may hold whoever hears it, for a model that waits for
                 // this turn.
                 drop(turn);

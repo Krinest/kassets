@@ -626,7 +626,7 @@ counts there for what it changes: another name, another comment or another zone 
 placed counts by its bytes, and by the size that the project gives it: another line of `kassets.toml` is not another
 export, but the window and the thumbnails make the model again. The files that hold its data count too, and what it
 looked for and did not find: a `.bin`, or a picture where the file says it is. A picture that the reader would find
-elsewhere by its name is not followed. When a record refused it as an export, that record is followed. The whole assembly is made again: no part of it is kept from a run to the next, until figures ask for it, as [the speed of a script](scripts.md#speed) says.
+elsewhere by its name is not followed. When a record refused it as an export, that record is followed. The whole assembly is made again: no part of it is kept from a run to the next, only [the shapes](scripts.md#speed) that the same numbers gave.
 
 **A circle** is an error already: `street.kasset asks for itself, in a circle`. A model that makes itself stops
 at 50.

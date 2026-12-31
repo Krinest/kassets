@@ -1239,7 +1239,7 @@ triangles, made then warped), and the star 4 ms. The whole chair takes 80 ms the
 until the model can be sent to the card, of which 31 in the scripts, 46 in the shapes, and 215 to prepare its
 geometry. In `Light`: 89 ms, of which 13, 10 and 66. From the move of the hand to the picture there is 1 s, as the CI
 draws with its processor. When the pictures were decoded and sent for each value, and all the light looked for, these
-were 580 ms, 330 ms and 3 s. A memory of shapes would save little.
+were 580 ms, 330 ms and 3 s. A memory of shapes would save little there.
 
 1. **At first, everything is made again.** In the background, one run at a time. While a setting is dragged,
    the last value wins, and each model that is finished is shown: the hand sees whole models, a little late,
@@ -1250,9 +1250,13 @@ were 580 ms, 330 ms and 3 s. A memory of shapes would save little.
 3. **What is known to change is not computed during the gesture**: the small pictures, the masks of the layers,
    what is checked and measured of the model, and how far each piece is from the others wait for the hand to rest. So does the exact light: under the hand, one direction of four lights the model,
    and the others come over the images that follow.
-4. **Then a memory of shapes, if it is needed.** The same function with the same numbers gives the same
-   shape: a wheel does not change when the back leans. `:warp` is left out, as its function cannot be
-   compared. To be decided on figures, not before.
+4. **A shape made from the same numbers is not made again**: a wheel does not change when the back leans. The
+   window keeps what `ka.box`, `ka.turned`, `ka.swept`, `ka.extruded` and `ka.skin` gave to the model that is looked at, by
+   all that they were given, to the last bit, and by the detail. What it keeps [is bounded](window.md#the-memory) and
+   never on the disk. A shape that is taken counts in the [limits](closed-scripts.md#what-bounds-it) of the run as if it
+   was made. `:warp` is left out, as its function cannot be compared, and so is what starts from another shape, as
+   `:cut`. **Each `make` still runs, each time**: it may read what is around it, as a counter or a table of a module, and
+   nothing says so from outside. The command line and the exports make all from nothing.
 5. The camera does not move while a setting is dragged. It steps back at the end, if the model left the
    picture.
 6. Small pictures of the library are made from the light one, once the project is trusted.
