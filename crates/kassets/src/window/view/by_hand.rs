@@ -38,6 +38,8 @@ pub struct ByHand {
     arrived: Option<Arrived>,
     /// The file that the places of a model would be in, when its script asks for none.
     own: Option<(SharedString, PathBuf)>,
+    /// Why there is none.
+    refused: Option<SharedString>,
     /// The pieces that the last texts say: that of the places, and that of the disk.
     said: [Option<(Arc<str>, Arc<[Piece]>)>; 2],
     /// What puts places on the reading that is shown, by its number, and the trees of its shapes, which
@@ -71,6 +73,8 @@ pub struct ByHand {
 struct Arrived {
     model: SharedString,
     file: PathBuf,
+    /// The script asks for none: this is where they would be.
+    is_own: bool,
     text: Result<Arc<str>, SharedString>,
 }
 
@@ -102,6 +106,13 @@ impl ByHand {
         *self = Self::around(self.focus.clone());
     }
 
+    /// What the disk has is to be read once more, whatever is being read: that may be from before.
+    pub fn read_again(&mut self) {
+        self.is_due = true;
+        self.reading = None;
+        self.arrived = None;
+    }
+
     fn around(focus: FocusHandle) -> Self {
         Self {
             is_on: false,
@@ -109,6 +120,7 @@ impl ByHand {
             reading: None,
             arrived: None,
             own: None,
+            refused: None,
             said: [None, None],
             placer: None,
             trees: None,
@@ -146,7 +158,14 @@ fn own_file(project: &Folder, script: &Path) -> Result<PathBuf, String> {
     let script = project.locate(script).map_err(|why| why.to_string())?;
     let own = script.with_extension(&ENDING[1..]);
     match project.locate(&own) {
-        Ok(real) => Ok(real),
+        Ok(real) if is_by_hand(&real) => Ok(real),
+        // The script would refuse it too.
+        Ok(_) => {
+            let own = name_of(&own);
+            Err(format!(
+                "{own} is a link to a file whose name does not end with {ENDING}"
+            ))
+        }
         Err(FolderError::NotFound) if !own.is_symlink() => Ok(own),
         Err(why) => Err(why.to_string()),
     }
@@ -243,7 +262,9 @@ impl ModelView {
 
     /// Whether what is done on the picture is for the pieces.
     pub(super) fn is_placing(&self) -> bool {
-        self.by_hand.is_on && self.can_place() && !self.choosing.is_open()
+        // What is given to another part, and a picture of reference that is held, have the pointer first.
+        let is_for_pieces = !self.giving.is_taking() && !self.holds_reference();
+        self.by_hand.is_on && self.can_place() && !self.choosing.is_open() && is_for_pieces
     }
 
     /// In the mode, or no longer. What was moved stays, not saved.
@@ -403,8 +424,11 @@ impl ModelView {
             // The script runs with what the disk has.
             self.by_hand.asks = None;
         }
+        // The text that a gesture would start from, followed or not: that of another file is no step of it.
+        let now = self.places_file();
+        let now = now.and_then(|file| self.text_of(&file).cloned());
+        self.follow_history(now.as_ref());
         let text = self.places_text();
-        self.follow_history(text.as_ref());
         let Some(shown) = &self.shown else { return };
         let Some(read) = &shown.read else { return };
         let (id, ran) = (shown.read_id(), read.script.stands.pieces.clone());
@@ -529,6 +553,7 @@ impl ModelView {
         }
         self.by_hand.is_due = false;
         let asked = script.by_hand.as_ref().map(|asked| asked.path.clone());
+        let is_own = asked.is_none();
         let reading = cx.background_spawn(async move {
             // The project may be above the folder that is opened, as for a run.
             let project = Folder::open(project::root_of(&folder)).map_err(|why| why.to_string())?;
@@ -545,11 +570,16 @@ impl ModelView {
             // The view may be closed.
             let _ = view.update(cx, |view, cx| {
                 view.by_hand.reading = None;
+                view.by_hand.refused = read.as_ref().err().map(|why| why.clone().into());
+                if read.is_err() {
+                    view.by_hand.own = None;
+                }
                 match read {
                     Ok((file, text)) => {
                         view.by_hand.arrived = Some(Arrived {
                             model,
                             file,
+                            is_own,
                             text: text.map_err(SharedString::from),
                         });
                     }
@@ -562,12 +592,23 @@ impl ModelView {
     }
 
     fn take_places(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(Arrived { model, file, text }) = self.by_hand.arrived.take() else {
+        let Some(arrived) = self.by_hand.arrived.take() else {
             return;
         };
+        let Arrived {
+            model,
+            file,
+            is_own,
+            text,
+        } = arrived;
         // Another one may be shown since.
         if self.shown.as_ref().is_some_and(|shown| shown.file == model) {
-            self.by_hand.own = Some((model, file.clone()));
+            let own = is_own.then(|| (model, file.clone()));
+            if self.by_hand.own != own {
+                // Its tab is among those of the script.
+                self.scripting.is_due = true;
+            }
+            self.by_hand.own = own;
             self.take_text(file, text, window, cx);
         }
     }

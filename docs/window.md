@@ -644,7 +644,8 @@ in the grid. A text that is typed back as it was has none.
 beside the script, `Keep` beside the parts. The file holds the text and nothing else changes in it: the ends of
 the lines that were not touched stay, and so do its rights. It is written whole or not at all, and `Undo`, in the
 message, puts back the bytes of before, with the text still there to be saved. It does nothing when something else
-wrote the file since. A file that cannot be written is said, and the text stays.
+wrote the file since. A file that cannot be written is said, and the text stays. Several that are saved together are all
+written, or none: so are they taken back, and what stops them is said by its name.
 
 **When another tool wrote the file meanwhile**, nothing is chosen for you: `chair.kasset changed on the disk`, with
 `Take it`, which one undo of the text takes back, and `Keep mine`, which is then still to be saved. The file is
@@ -676,6 +677,9 @@ the folder is opened.
 waits. **Nothing is ever written over**, nor through a link, nor out of the project. When the script came back
 meanwhile it is left as it is, and its text waits in the tab of the model, where [it is asked](#writing-it) which one
 stays. `Save` beside a model whose script has just gone makes it again too.
+
+[The places that a hand gave](#placing-the-pieces-by-hand) wait there too once their model is gone. `Save` makes their
+file at its place, over nothing. When the model came back meanwhile, they wait in its tab.
 
 #### Where it is wrong
 
@@ -720,8 +724,9 @@ closes.
 
 The button says what it does: `Export`, `Replace` when it takes the place of an export, `Keep and export`
 when something tried is not kept, `Save and export` when a [text of the script](#writing-it), or of one it uses, is
-not saved. A text is then written as `Save` does, and nothing is exported when it cannot be. When both wait the word is
-`Save and export`, and a line over it says that what is tried is kept too.
+not saved, or when the [places](#placing-the-pieces-by-hand) of the pieces that are seen are not, also those of a
+model that it places. A text is then written as `Save` does, and nothing is exported when it cannot be. When both wait
+the word is `Save and export`, and a line over it says that what is tried is kept too.
 What is tried is then kept as `Keep` does, with its name asked when it has none, and exported after. Escape in place
 of the name keeps nothing and exports nothing; the text is saved by then.
 
@@ -1275,13 +1280,19 @@ it. The script is not touched, but for the line that asks for that text, the fir
   `Give up` at the foot of the panel, the question when the tab is closed, and the text there again after a crash. As
   long as they are not saved, Ctrl S is for them, and what can be [kept](#keeping-it-as-a-variant) comes after. `Script`
   has the text in a tab of its own, where it is only read.
-- **`Save` writes both files or none.** When it is not sure where the script is to ask for its places, it says the line to
-  write. A script that has a text not saved, and needs that line, is to be saved first.
+- **`Save` writes both files or none**, and so does its `Undo`: when one of them was changed since, both stay as they are.
+  When it is not sure where the script is to ask for its places, it says the line to write. A script that has a text not
+  saved, and needs that line, is to be saved first, or with them, as the question of the tab does.
+- **A script may stop asking for a file**: what is not saved of that one stays in its tab, beside the script, where it can
+  only be given up. It is saved once the script asks for it again.
+- A file that is not a text any more is neither written over nor taken: `Save` and `Give up` say why, and what was placed
+  stays.
 - **When another tool wrote the places meanwhile**, `yard.placed.toml changed on the disk` is over the picture, with
   `Take it`, which Ctrl Z takes back, and `Keep mine`.
 - **One gesture is one step of [the history](#taking-it-back)**, beside a tint or a setting: a drag, a key however long it
-  is held, a number that is stepped through, `Give up`. The steps that lead to a text that another tool replaced are
-  forgotten.
+  is held, a number that is stepped through, `Give up`. One that ends where it began is no step. The steps that lead to a
+  text that another tool replaced are forgotten.
+- A piece that is held as the tab or the window closes is let go where it is.
 - A piece that was taken away is grey in the list until the script runs again. `Placed by hand`, in the panel of the whole
   model, then has it, with `Put it back`.
 - A [movement](#the-movements) was noted with the pieces where the last run had them: they go back there while it is played.

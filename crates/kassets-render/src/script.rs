@@ -497,21 +497,21 @@ impl Scripts {
         }
     }
 
-    /// Whether a script asks for places given by hand, with these texts in the place of those of the disk. It
+    /// The places given by hand that a script asks for, with these texts in the place of those of the disk. It
     /// waits for the models that are looked at, and begins again when one of them comes meanwhile.
     pub fn asks_for_places(
         &self,
         folder: &Folder,
         path: &Path,
         typed: &Typed,
-    ) -> Result<bool, Unread> {
+    ) -> Result<Option<PathBuf>, Unread> {
         loop {
             // Asked each time: a script that waited may not be trusted any more.
             let script = self.runnable(folder, path)?.with(typed.clone());
             let asked = Asked::default();
             if let Some((made, _)) = self.run(&script, Who::Small, &asked, (&|| false, &|| true)) {
                 let made = made.map_err(Unread::Script)?;
-                return Ok(made.by_hand.is_some());
+                return Ok(made.by_hand.map(|asked| asked.path));
             }
         }
     }

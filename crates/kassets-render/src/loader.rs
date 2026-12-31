@@ -28,6 +28,7 @@ use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError, Weak};
 use std::time::{Duration, Instant, SystemTime};
 use std::{fs, io, mem, thread};
 
+use kassets_core::by_hand::is_by_hand;
 use kassets_core::changes::{Given as Value, Places};
 use kassets_core::facts::Facts;
 use kassets_core::limits::{Kind, Measures};
@@ -1095,8 +1096,18 @@ impl Loaded {
 
     /// The scripts that the one of this model read while it ran, by their real paths, itself aside.
     pub fn scripts(&self) -> Vec<PathBuf> {
+        self.read_with(is_luau)
+    }
+
+    /// The texts of places given by hand that it read, by their real paths: its own, and those of the
+    /// models that it places.
+    pub fn places(&self) -> Vec<PathBuf> {
+        self.read_with(is_by_hand)
+    }
+
+    fn read_with(&self, is_one: fn(&Path) -> bool) -> Vec<PathBuf> {
         let made_of = self.made_of();
-        let files = made_of.files.files().filter(|file| is_luau(file));
+        let files = made_of.files.files().filter(|file| is_one(file));
         let root = made_of.folder.root();
         files.map(|file| root.join(file)).collect()
     }

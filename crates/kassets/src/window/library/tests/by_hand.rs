@@ -12,7 +12,7 @@ use super::scripts::trusted;
 use super::*;
 
 /// A slab, a shed with its door, and a row of crates that one line places.
-const YARD: &str = "\
+pub(super) const YARD: &str = "\
 local crate = require('./yard_crate.kasset')
 local shed = require('./yard_shed.kasset')
 return ka.model({
@@ -33,13 +33,13 @@ end,
 /// The line that places the crates.
 const LOOP: usize = 11;
 
-const CRATE: &str = "\
+pub(super) const CRATE: &str = "\
 return ka.model({ version = 1, make = function()
 return ka.part('crate', { ka.box(0.8, 0.8, 0.8):move(0, 0.4, 0) })
 end })
 ";
 
-const SHED: &str = "\
+pub(super) const SHED: &str = "\
 return ka.model({ version = 1, make = function()
 return ka.part('shed', {
 ka.part('walls', { ka.box(2, 1.6, 1.4):move(0, 0.8, 0) }),
@@ -49,11 +49,11 @@ end })
 ";
 
 /// Where the second crate is, and the middle of its lid, where it is taken.
-const SECOND: Vec3 = Vec3::new(-1.0, 0.0, 1.0);
-const LID: Vec3 = Vec3::new(-1.0, 0.8, 1.0);
+pub(super) const SECOND: Vec3 = Vec3::new(-1.0, 0.0, 1.0);
+pub(super) const LID: Vec3 = Vec3::new(-1.0, 0.8, 1.0);
 
 /// The yard in its tab, whose script asks for these places when there are some.
-fn yard_with(places: Option<&str>, cx: &mut TestAppContext) -> (Bench, PathBuf) {
+pub(super) fn yard_with(places: Option<&str>, cx: &mut TestAppContext) -> (Bench, PathBuf) {
     let asking = YARD.replace(
         "version = 1,\n",
         "version = 1,\nplaced = './yard.placed.toml',\n",
@@ -77,23 +77,23 @@ fn yard_with(places: Option<&str>, cx: &mut TestAppContext) -> (Bench, PathBuf) 
 }
 
 /// The same, in the mode.
-fn placing(cx: &mut TestAppContext) -> (Bench, PathBuf) {
+pub(super) fn placing(cx: &mut TestAppContext) -> (Bench, PathBuf) {
     let (mut bench, folder) = yard_with(None, cx);
     enters(&mut bench);
     (bench, folder)
 }
 
-fn enters(bench: &mut Bench) {
+pub(super) fn enters(bench: &mut Bench) {
     bench.press("g");
     assert!(of_view(bench, |view| view.is_ready_to_place()));
 }
 
-fn of_view<R>(bench: &Bench, read: impl FnOnce(&ModelView) -> R) -> R {
+pub(super) fn of_view<R>(bench: &Bench, read: impl FnOnce(&ModelView) -> R) -> R {
     (bench.library).read_with(&bench.cx, |library, cx| read(library.view.read(cx)))
 }
 
 /// The reading that is shown, by its number.
-fn reading(bench: &Bench) -> u64 {
+pub(super) fn reading(bench: &Bench) -> u64 {
     of_view(bench, |view| view.shown().expect("a model").read_id())
 }
 
@@ -109,12 +109,12 @@ fn shown_at(bench: &Bench, name: &str) -> (Mat4, bool) {
     })
 }
 
-fn pivot(bench: &Bench, name: &str) -> Vec3 {
+pub(super) fn pivot(bench: &Bench, name: &str) -> Vec3 {
     shown_at(bench, name).0.w_axis.truncate()
 }
 
 /// Where a place of the model is in the window.
-fn in_window(bench: &Bench, place: Vec3) -> Point<Pixels> {
+pub(super) fn in_window(bench: &Bench, place: Vec3) -> Point<Pixels> {
     (bench.library).read_with(&bench.cx, |library, cx| {
         let view = library.view.read(cx);
         let (camera, aside) = view.pose.seen(cx.background_executor().now());
@@ -130,27 +130,27 @@ fn in_window(bench: &Bench, place: Vec3) -> Point<Pixels> {
     })
 }
 
-fn presses_at(bench: &mut Bench, at: Point<Pixels>) {
+pub(super) fn presses_at(bench: &mut Bench, at: Point<Pixels>) {
     let cx = &mut bench.cx;
     cx.simulate_mouse_move(at, None, Modifiers::none());
     cx.simulate_mouse_down(at, MouseButton::Left, Modifiers::none());
     cx.run_until_parked();
 }
 
-fn goes_to(bench: &mut Bench, at: Point<Pixels>) {
+pub(super) fn goes_to(bench: &mut Bench, at: Point<Pixels>) {
     let cx = &mut bench.cx;
     cx.simulate_mouse_move(at, MouseButton::Left, Modifiers::none());
     cx.run_until_parked();
 }
 
-fn lets_go(bench: &mut Bench, at: Point<Pixels>) {
+pub(super) fn lets_go(bench: &mut Bench, at: Point<Pixels>) {
     (bench.cx).simulate_mouse_up(at, MouseButton::Left, Modifiers::none());
     bench.cx.run_until_parked();
     bench.settle();
 }
 
 /// Drags what is seen at a point of the window to another one, by its middle.
-fn drags(bench: &mut Bench, from: Point<Pixels>, to: Point<Pixels>) {
+pub(super) fn drags(bench: &mut Bench, from: Point<Pixels>, to: Point<Pixels>) {
     presses_at(bench, from);
     goes_to(bench, point((from.x + to.x) / 2.0, (from.y + to.y) / 2.0));
     goes_to(bench, to);
@@ -158,13 +158,13 @@ fn drags(bench: &mut Bench, from: Point<Pixels>, to: Point<Pixels>) {
 }
 
 /// Drags the second crate by its lid, for its pivot to go there.
-fn drags_second(bench: &mut Bench, to: Vec3) {
+pub(super) fn drags_second(bench: &mut Bench, to: Vec3) {
     let ends = [LID, LID + to - SECOND].map(|place| in_window(bench, place));
     drags(bench, ends[0], ends[1]);
 }
 
 /// The text of the places that is not saved.
-fn unsaved(bench: &Bench, folder: &Path) -> Option<String> {
+pub(super) fn unsaved(bench: &Bench, folder: &Path) -> Option<String> {
     let file = folder.join("yard.placed.toml");
     of_view(bench, |view| {
         view.draft_of(&file).map(|draft| draft.text.to_string())
@@ -173,7 +173,7 @@ fn unsaved(bench: &Bench, folder: &Path) -> Option<String> {
 
 /// Where the only piece of a text is, and its turn.
 #[track_caller]
-fn only_place(text: &str) -> ([f64; 3], f64) {
+pub(super) fn only_place(text: &str) -> ([f64; 3], f64) {
     let read = read(text).unwrap();
     let [piece] = &read.pieces[..] else {
         panic!("one piece is placed: {text}");
@@ -186,7 +186,7 @@ fn only_place(text: &str) -> ([f64; 3], f64) {
 }
 
 #[track_caller]
-fn assert_near(found: [f64; 3], expected: Vec3) {
+pub(super) fn assert_near(found: [f64; 3], expected: Vec3) {
     let expected = expected.as_dvec3().to_array();
     let mut both = found.iter().zip(expected);
     let is_near = both.all(|(found, expected)| (found - expected).abs() < 0.01);
@@ -194,7 +194,7 @@ fn assert_near(found: [f64; 3], expected: Vec3) {
 }
 
 /// The folder is told that these files were saved, and the script runs again.
-fn runs_again(bench: &mut Bench, file: &Path) {
+pub(super) fn runs_again(bench: &mut Bench, file: &Path) {
     let before = reading(bench);
     // Files are dated by a clock that is a little late.
     thread::sleep(Duration::from_millis(50));
@@ -472,7 +472,8 @@ fn the_keys_push_turn_and_take_away(cx: &mut TestAppContext) {
     // The other way brings it back where it was, and nothing is said of it any more.
     bench.press("right");
     let there = place(&bench).0;
-    assert!((there[0] + 1.0).abs() + (there[2] - 1.0).abs() - 0.1 < 1e-9);
+    let pushed = (there[0] + 1.0).abs() + (there[2] - 1.0).abs();
+    assert!((pushed - 0.1).abs() < 1e-9, "{there:?}");
     bench.press("left");
     bench.press("alt-pagedown");
     for _ in 0..8 {

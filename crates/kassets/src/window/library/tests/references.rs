@@ -35,7 +35,7 @@ const OVER: Placed = Placed {
 };
 
 /// A square whose columns are not the same.
-fn picture() -> Vec<u8> {
+pub(super) fn picture() -> Vec<u8> {
     const SIDE: u32 = 48;
     let pixels = (0..SIDE * SIDE).flat_map(|at| [(at % SIDE * 5) as u8, 60, 120, 255]);
     let pixels: Vec<u8> = pixels.collect();
@@ -97,7 +97,7 @@ impl Bench {
     }
 
     /// A file comes from another window, and is let go over the picture.
-    fn drops(&mut self, file: &Path) {
+    pub(super) fn drops(&mut self, file: &Path) {
         let position = self.middle();
         let paths = ExternalPaths([file.to_owned()].into_iter().collect());
         self.cx

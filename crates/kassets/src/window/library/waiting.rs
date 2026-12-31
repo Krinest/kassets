@@ -1,6 +1,7 @@
 //! The texts that are typed and not saved, and whose script is not there any more: no model of the
-//! list leads to them. They are said once, when the folder is opened, and seen in one place, where
-//! each becomes a script again, over nothing, or is given up. Both are taken back by `Undo`.
+//! list leads to them. So are the places that a hand gave to a model that is not there any more. They are
+//! said once, when the folder is opened, and seen in one place, where each becomes a file again, over
+//! nothing, or is given up. Both are taken back by `Undo`.
 
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
@@ -14,12 +15,13 @@ use gpui_kit::{
     App, AppContext, Context, ElementId, Entity, FocusHandle, IntoElement, ParentElement,
     ScrollHandle, SharedString, Styled, Window, div, px,
 };
+use kassets_core::by_hand::is_by_hand;
 use kassets_core::scripts::is_script;
-use kassets_core::typed::is_gone;
+use kassets_core::typed::{NotSaved, is_gone};
 use kassets_core::{Folder, project};
 
 use super::filing::DONE;
-use super::unsaved::{name_of, write_again};
+use super::unsaved::{Stopped, has_no_model, name_of, write_again};
 use super::{Library, text};
 use crate::window::rows::Row;
 use crate::window::view::{Draft, script_to_read};
@@ -89,11 +91,25 @@ impl Waiting {
         Some(editor.read(cx).text(cx).to_string())
     }
 
+    /// Whether one of them is of places, and no script.
+    fn has_places(&self) -> bool {
+        self.scripts.iter().any(|script| is_by_hand(script))
+    }
+
     fn count(&mut self) {
         let Some(first) = self.scripts.first() else {
             return;
         };
+        let has_places = self.has_places();
         (self.title, self.sentence) = match self.scripts.len() {
+            1 if has_places => (
+                format!("The model of {} is not there any more", name_of(first)).into(),
+                "What was placed by hand is not saved in it. Save makes the file again, at its place.",
+            ),
+            many if has_places => (
+                format!("{many} texts are without their script").into(),
+                "What they say is not saved. Save makes a file again, at its place.",
+            ),
             1 => (
                 format!("{} is not there any more", name_of(first)).into(),
                 "What was typed in it is not saved. Save makes the file again, at its place.",
@@ -126,8 +142,11 @@ impl Library {
     /// One message, however many they are.
     fn say_waiting(&mut self, cx: &mut Context<Self>) {
         self.waiting.count();
+        let has_places = self.waiting.has_places();
         let (detail, see) = match self.waiting.scripts.len() {
             0 => return toast::withdraw(WAITS, cx),
+            1 if has_places => ("What was placed by hand and not saved is kept.", "See it"),
+            _ if has_places => ("What they say and is not saved is kept.", "See them"),
             1 => ("What was typed in it and not saved is kept.", "See it"),
             _ => ("What was typed in them and not saved is kept.", "See them"),
         };
@@ -219,7 +238,11 @@ impl Library {
         cx.spawn(async move |library, cx| {
             let written = cx.background_spawn(async move {
                 let model = draft.model.clone();
-                let written = write_again(&folder, &script, draft);
+                // Places are saved beside their model, which is to ask for them.
+                let written = match is_by_hand(&script) && !has_no_model(&folder, &model) {
+                    true => Err(NotSaved::Taken),
+                    false => write_again(&folder, &script, draft),
+                };
                 // What is in the list from now on, or what was there again by itself.
                 let is_model = match &written {
                     Ok(_) => is_script(&script),
@@ -229,7 +252,12 @@ impl Library {
                     Ok(_) => Row::of(folder.root(), script.clone()),
                     Err(_) => Row::of(folder.root(), model),
                 });
-                (written.map_err(|why| (script.clone(), why)), script, row)
+                let written = written.map_err(|why| Stopped {
+                    script: script.clone(),
+                    why,
+                    has_others: false,
+                });
+                (written, script, row)
             });
             let (written, script, row) = written.await;
             // The window may be closed.
@@ -241,7 +269,7 @@ impl Library {
                 match (written, row) {
                     (Err(_), Some(row)) => library.is_there_again(&script, row, cx),
                     (written, row) => {
-                        if library.scripts_saved(vec![written], cx) {
+                        if library.scripts_saved(written, cx) {
                             library.waits_no_more(&script, cx);
                         }
                         // The watch may tell of it later, or not at all.
@@ -257,6 +285,7 @@ impl Library {
 
     /// The script came back by itself: its text waits beside it, as any other.
     fn is_there_again(&mut self, script: &Path, model: Row, cx: &mut Context<Self>) {
+        let back = name_of(&model.place.path);
         if self.tabs.of(&model.place.path).is_none() {
             let pose = self.view.read(cx).pose.clone();
             self.tabs.open_behind(model, &pose);
@@ -264,10 +293,17 @@ impl Library {
         self.waits_no_more(script, cx);
         // Which text stays is asked there.
         self.view.update(cx, |view, cx| view.scripts_changed(cx));
-        let title = format!("{} is there again", name_of(script));
-        let said = Toast::failure(title)
-            .detail("It is left as it is. What was typed waits beside it, in its tab.");
-        toast(said, cx);
+        let (back, what) = match is_by_hand(script) {
+            true => (back, "What was placed by hand waits in its tab, not saved."),
+            false => {
+                let what = "It is left as it is. What was typed waits beside it, in its tab.";
+                (name_of(script), what)
+            }
+        };
+        toast(
+            Toast::failure(format!("{back} is there again")).detail(what),
+            cx,
+        );
     }
 
     /// `Do not save`.
@@ -444,8 +480,11 @@ fn row_id(script: &Path) -> String {
     format!("waiting-{}", script.display())
 }
 
-/// Whether a script came back, with a model that leads to it.
+/// Whether a script came back, with a model that leads to it. For places, their model is enough.
 fn is_back(folder: &Folder, script: &Path, model: &Path) -> bool {
+    if is_by_hand(script) {
+        return !has_no_model(folder, model);
+    }
     let project = Folder::open(project::root_of(folder));
     project.is_ok_and(|project| !is_gone(&project, script) && !is_gone(folder, model))
 }

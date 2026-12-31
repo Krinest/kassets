@@ -97,6 +97,9 @@ pub struct Answer {
     pub path: PathBuf,
     /// The other ones it read, when it gave its model.
     pub used: Option<Vec<PathBuf>>,
+    /// The places given by hand that it read, in the same case: its own, and those of what it places. They
+    /// are no script, and most have no tab here.
+    pub places: Option<Vec<PathBuf>>,
     /// Why it gives no model.
     pub wrong: Option<Wrong>,
     /// It was not run, for its project is not trusted.
@@ -119,7 +122,7 @@ pub struct Scripting {
     /// What was done last in the text was done by the hand, not by another tool.
     is_by_hand: bool,
     /// What is on the disk may not be what is known of it.
-    is_due: bool,
+    pub(super) is_due: bool,
     is_reading: bool,
     _reading: Option<Task<()>>,
     /// What was read, until the window takes it.
@@ -368,8 +371,10 @@ impl ModelView {
         };
         if answer.used.is_none() {
             // Those of the last good run, with what is named now.
+            let (used, places) = before.map(|it| (it.used, it.places)).unwrap_or_default();
             scripting.of = Some(Answer {
-                used: before.and_then(|before| before.used),
+                used,
+                places,
                 ..answer
             });
             scripting.is_named = true;
@@ -450,13 +455,20 @@ impl ModelView {
         let path = of.path.clone();
         let mut used = of.used.clone().unwrap_or_default();
         // What is not saved keeps its tab, whatever the model asks for now.
-        let beside = self.scripting.typing.beside(&path);
-        used.extend(beside.filter(|script| !is_by_hand(script)).cloned());
-        // The first gesture makes the file of the places: until it is saved, it is an empty one.
-        let places = self.places_file().map(|file| {
-            let is_kept = self.scripting.typing.has(&file);
-            (file, is_kept)
-        });
+        let beside = self.scripting.typing.beside(&path).cloned();
+        let (kept, beside): (Vec<_>, Vec<_>) = beside.partition(|script| is_by_hand(script));
+        used.extend(beside);
+        // The model of another tab may still be the one that is shown.
+        let shown = self
+            .shown
+            .as_ref()
+            .map(|shown| folder.root().join(&*shown.file));
+        let own = self.places_file().filter(|_| shown.as_ref() == Some(&path));
+        let own = own.filter(|file| !kept.contains(file));
+        // The first gesture makes the file of the places: until it is saved, it is an empty one. The script may
+        // not ask for them any more: they are not saved all the same.
+        let kept = kept.into_iter().map(|file| (file, true));
+        let places: Vec<(PathBuf, bool)> = kept.chain(own.map(|file| (file, false))).collect();
         // The one that is wrong may only be asked for by a text that is not saved.
         let wrong = self.scripting.fault().map(|wrong| wrong.file.clone());
         let is_named = self.scripting.is_named;
@@ -466,11 +478,10 @@ impl ModelView {
                 Ok(project) => {
                     // The places come last, once.
                     let wrong = wrong.map(|file| project.root().join(file));
-                    let is_last =
-                        |it: &PathBuf| places.as_ref().is_some_and(|(file, _)| file == it);
+                    let is_last = |it: &PathBuf| places.iter().any(|(file, _)| file == it);
                     used.extend(wrong.filter(|file| !is_last(file)));
                     let mut all = texts(&project, &path, &used, is_named);
-                    if let Some((file, is_kept)) = places {
+                    for (file, is_kept) in places {
                         let text = on_disk(&project, &file);
                         let is_there = !matches!(&text, Ok(None));
                         if is_kept || is_there {
@@ -482,10 +493,15 @@ impl ModelView {
                     }
                     all
                 }
-                Err(error) => vec![Text {
-                    path: path.clone(),
-                    text: Err(error.to_string()),
-                }],
+                Err(error) => {
+                    let all = [path.clone()].into_iter();
+                    let all = all.chain(places.into_iter().map(|(file, _)| file));
+                    let unread = |path| Text {
+                        path,
+                        text: Err(error.to_string()),
+                    };
+                    all.map(unread).collect()
+                }
             };
             (path, texts)
         });
@@ -518,7 +534,14 @@ impl ModelView {
         // The file of a text that is not saved may be gone.
         let typed: Vec<PathBuf> = self.scripting.typing.beside(&of).cloned().collect();
         for path in typed {
-            if !self.scripting.tabs.contains(&path) {
+            if self.scripting.tabs.contains(&path) {
+                continue;
+            }
+            if is_by_hand(&path) {
+                // It came since: one that is not there yet is an empty one, which only a reading says.
+                self.scripting.is_due = true;
+                cx.notify();
+            } else {
                 self.scripting.tabs.push(path.clone());
                 self.take_text(path, Err(NOT_FOUND.into()), window, cx);
             }

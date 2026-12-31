@@ -6,12 +6,13 @@ use std::path::Path;
 use std::sync::Arc;
 
 use gpui_design_system::{Toast, toast};
-use gpui_kit::{Context, KeyDownEvent, MouseButton, MouseMoveEvent, Pixels, Point};
+use gpui_kit::{Context, KeyDownEvent, MouseButton, MouseMoveEvent, Pixels, Point, SharedString};
 use kassets_core::by_hand::sliding::{Slide, Trees};
 use kassets_core::by_hand::standing::Placer;
 use kassets_core::by_hand::writing::{Gesture, to_millimetre, written};
-use kassets_core::by_hand::{Piece, read};
+use kassets_core::by_hand::{MOST_BYTES, Piece, read};
 use kassets_core::glam::Vec3;
+use kassets_core::typed::shown as as_shown;
 use kassets_script::Fixed;
 
 use super::super::{ModelView, moment};
@@ -19,6 +20,7 @@ use super::{Stood, name_of, stood, turned, with_piece};
 use crate::window::choice::How;
 use crate::window::controls::STILL;
 use crate::window::parts::last_step;
+use crate::window::said::sentence;
 
 /// How far an arrow pushes a piece, in metres, and with Alt.
 const PUSH: f32 = 0.1;
@@ -33,7 +35,6 @@ const COMING: &str = "The pieces are being made ready.";
 /// A piece under the hand.
 pub struct Held {
     key: String,
-    part: usize,
     /// Where it was taken, in the window. It is only chosen until the pointer is far enough.
     from: Point<Pixels>,
     pub(super) is_far: bool,
@@ -164,7 +165,6 @@ impl ModelView {
         };
         Some(Held {
             key,
-            part,
             from,
             is_far: false,
             by,
@@ -198,7 +198,7 @@ impl ModelView {
     }
 
     /// The hand lets a piece go: what it did is written, and is one step. Whether there was one.
-    pub(in crate::window::view) fn let_piece_go(&mut self, cx: &mut Context<Self>) -> bool {
+    pub fn let_piece_go(&mut self, cx: &mut Context<Self>) -> bool {
         let Some(held) = self.by_hand.held.take() else {
             return false;
         };
@@ -208,7 +208,17 @@ impl ModelView {
                 By::Itself(_) => (Some(held.now.0), None),
                 By::Ring { .. } => (None, Some(held.now.1)),
             };
-            self.place_piece((held.part, &held.key), to, false, cx);
+            // Its script may have run meanwhile: what the piece is in is another model, of other numbers.
+            let placer = self.placer();
+            match placer.and_then(|placer| placer.at(&held.key, &held.before)) {
+                Some((part, _)) => self.place_piece((part, &held.key), to, false, cx),
+                None => {
+                    let (name, script) = (last_step(&held.key), self.script_name());
+                    let why =
+                        format!("{name} is not placed by {script} any more: it was not moved");
+                    self.say_by_hand(why, None, cx);
+                }
+            }
         }
         self.choose_piece(&held.key, cx);
         cx.notify();
@@ -257,8 +267,11 @@ impl ModelView {
     }
 
     /// The part that is seen under a line.
-    fn part_under(&self, trees: &Trees, line: (Vec3, Vec3)) -> Option<usize> {
-        let puts = self.by_hand.put.as_ref().map(|put| put.puts.clone());
+    fn part_under(&mut self, trees: &Trees, line: (Vec3, Vec3)) -> Option<usize> {
+        // While a movement plays, the pieces are seen where the last run had them.
+        let is_moving = self.moment_now().is_some();
+        let puts = self.by_hand.put.as_ref().filter(|_| !is_moving);
+        let puts = puts.map(|put| put.puts.clone());
         let looks = self.trials.looks();
         let alone = self.lonely.is_on().then(|| {
             let pieces = self.alone_pieces().into_iter();
@@ -284,7 +297,7 @@ impl ModelView {
     }
 
     /// The part that is chosen, alone.
-    fn chosen_part_alone(&self) -> Option<usize> {
+    pub(super) fn chosen_part_alone(&self) -> Option<usize> {
         let [row] = self.parts.chosen() else {
             return None;
         };
@@ -507,8 +520,9 @@ impl ModelView {
     fn gesture(&mut self, key: &str, gesture: &Gesture, goes_on: bool, cx: &mut Context<Self>) {
         let file = self.places_file();
         let was = file.as_ref().and_then(|file| self.text_of(file).cloned());
-        let (Some(file), Some(was)) = (file, was) else {
-            return self.say_by_hand(COMING, None, cx);
+        let (Some(file), Some(was)) = (file.clone(), was) else {
+            let why = self.why_unread(file.as_deref());
+            return self.say_by_hand(why, None, cx);
         };
         let text = match written(&was, key, gesture) {
             Ok(text) => text,
@@ -517,10 +531,23 @@ impl ModelView {
                 return self.say_by_hand(format!("{name}: {why}"), None, cx);
             }
         };
+        // One that its script would refuse is not to be saved.
+        let said = match text.len() as u64 > MOST_BYTES {
+            true => Err(format!(
+                "the text would be larger than the {MOST_BYTES} bytes allowed"
+            )),
+            false => read(&as_shown(&text)),
+        };
+        let said = match said {
+            Ok(said) => said,
+            Err(why) => {
+                let name = name_of(&file);
+                return self.say_by_hand(format!("{name}: {why}"), None, cx);
+            }
+        };
         // A file that would say nothing is not to be made.
         let is_none_there = self.text_on_disk(&file).is_some_and(|disk| disk.is_empty());
-        let says_nothing = || read(&text).is_ok_and(|read| read.pieces.is_empty());
-        let text: Arc<str> = match is_none_there && says_nothing() {
+        let text: Arc<str> = match is_none_there && said.pieces.is_empty() {
             true => Arc::default(),
             false => text.into(),
         };
@@ -532,6 +559,20 @@ impl ModelView {
         }
         self.trials.place(&was, &text, goes_on);
         self.write_places(&text, cx);
+    }
+
+    /// Why the text of the places is not there: it is still to be read, or it cannot be.
+    fn why_unread(&self, file: Option<&Path>) -> SharedString {
+        let Some(file) = file else {
+            return self.by_hand.refused.clone().unwrap_or(COMING.into());
+        };
+        match self.why_not_on_disk(file) {
+            Some(why) => {
+                let name = name_of(file);
+                format!("{name} cannot be read. {}", sentence(why)).into()
+            }
+            None => COMING.into(),
+        }
     }
 
     /// The script did not ask for its places, and the file had some: they are put on with the first gesture.
@@ -560,17 +601,30 @@ impl ModelView {
         }
     }
 
-    /// `Give up`, and `Take it`: the places are those of the disk, in one step.
-    pub(in crate::window::view) fn give_up_places(&mut self, cx: &mut Context<Self>) {
+    /// `Give up`, and `Take it`: the places of a file are those of the disk, in one step. Whether they are: when
+    /// the disk cannot be read, nothing is given up, and it is said.
+    pub(in crate::window::view) fn give_up_places(
+        &mut self,
+        file: &Path,
+        cx: &mut Context<Self>,
+    ) -> bool {
         self.give_piece_back(cx);
-        let Some(file) = self.places_file() else {
-            return;
+        let texts = (self.text_of(file), self.text_on_disk(file));
+        let (Some(was), Some(disk)) = texts else {
+            let failure = Toast::failure("The places are not given up");
+            toast(failure.detail(self.why_unread(Some(file))), cx);
+            return false;
         };
-        let texts = (self.text_of(&file), self.text_on_disk(&file));
-        if let (Some(was), Some(disk)) = texts {
-            let (was, disk) = (was.clone(), disk.clone());
+        let (was, disk) = (was.clone(), disk.clone());
+        if self.places_file().is_some_and(|own| own == file) {
             self.trials.place(&was, &disk, false);
             self.write_places(&disk, cx);
+        } else {
+            // The script does not ask for that one any more: no step of its history is of it.
+            self.hand_writes(file, &disk, cx);
+            let title = format!("The places of {} are those that were saved", name_of(file));
+            toast(Toast::notice(title), cx);
         }
+        true
     }
 }

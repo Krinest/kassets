@@ -1558,6 +1558,9 @@ impl Trials {
         if let Some((trial, _)) = self.trial() {
             trial.place(was, is, goes_on);
         }
+        // Nothing of it is a change to keep, but it was done after all that the library did.
+        let worn = self.worn();
+        self.changed.extend(worn);
     }
 
     /// The text that the next step this way gives to the places, once what is under way is ended.

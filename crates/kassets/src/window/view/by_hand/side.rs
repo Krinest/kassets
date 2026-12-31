@@ -117,12 +117,20 @@ impl ModelView {
         if !self.can_place() {
             return None;
         }
-        let (part, key) = self.chosen_piece()?;
-        let (placer, there) = (self.placer()?, self.by_hand.there.clone()?);
-        let is_by_hand = does(&there, &key).is_some();
-        if !(self.by_hand.is_on || is_by_hand) {
-            return None;
+        let there = self.by_hand.there.clone()?;
+        if !self.by_hand.is_on {
+            // A piece that no hand placed has nothing here, and what places it is not to be made to know it:
+            // a hand on a setting makes many models.
+            if there.is_empty() {
+                return None;
+            }
+            let part = self.chosen_part_alone()?;
+            let model = &self.shown.as_ref()?.read.as_ref()?.model;
+            does(&there, &model.part_path(part))?;
         }
+        let (part, key) = self.chosen_piece()?;
+        let placer = self.placer()?;
+        let is_by_hand = does(&there, &key).is_some();
         let is_added = placer.before(part)?.is_added;
         let origin = self.said_of(part, is_added);
         let mut body = div()
@@ -384,9 +392,11 @@ impl ModelView {
             .tooltip("The places as they were saved. Ctrl Z takes it back")
             .disabled(!is_there)
             .on_click(cx.listener(|view, _, _, cx| {
-                view.give_up_places(cx);
-                let said = Toast::notice("The places are those that were saved");
-                toast(said.detail("Ctrl Z takes it back."), cx);
+                let file = view.places_file();
+                if file.is_some_and(|file| view.give_up_places(&file, cx)) {
+                    let said = Toast::notice("The places are those that were saved");
+                    toast(said.detail("Ctrl Z takes it back."), cx);
+                }
             }));
         let what = match is_disputed {
             true => "Choose first which places stay".to_owned(),

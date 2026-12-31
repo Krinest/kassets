@@ -951,7 +951,8 @@ with what is still to come:
 
 It is kept in `kassets/texts/`, in the state folder of the user (XDG), a file for each script, for them alone. It
 is TOML: the real path of the script, the model it was typed beside, the whole text, and the SHA-256 of the file it
-was typed over, which tells whether that file changed meanwhile.
+was typed over, which tells whether that file changed meanwhile. The [places given by
+hand](assemblies.md#places-given-by-hand) of a model are such a text too.
 
 - Its `version` is `1`. It is raised when one of these changes its meaning, and only then.
 - It is written a moment after the last key, and twice a second at least under a hand that does not rest. It is
