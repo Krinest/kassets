@@ -15,7 +15,7 @@ use kassets_core::by_hand::writing::{
     Change, Gesture, free_key, from_folder, holds_itself, save, to_millimetre, to_tenth,
     written_all,
 };
-use kassets_core::by_hand::{self, Does, Piece};
+use kassets_core::by_hand::{self, AIR, Does, Piece};
 use kassets_core::changes::Choices;
 use kassets_core::facts::relative;
 use kassets_core::folder::FolderError;
@@ -34,6 +34,7 @@ use crate::asked::{Asked, Making};
 use crate::inspect::not_misnamed;
 use crate::output::{self, Code, Failure, shown};
 use crate::script::Script;
+use crate::tries;
 
 /// The pieces that a wrong key is compared with.
 const MOST_COMPARED: usize = 1_000;
@@ -83,6 +84,13 @@ pub struct Options {
     /// With --model, on this piece, over its middle
     #[arg(long, value_name = "PIECE", requires = "model", conflicts_with = "at")]
     on: Option<String>,
+    /// It is right that it meets this, as `ka validate` says it: yard/slab, or air for one that touches
+    /// nothing. Again for more
+    #[arg(long, value_name = "PATH", conflicts_with_all = ["away", "as_script", "model", "repeat"])]
+    meant: Vec<String>,
+    /// It is not right any more that it meets this: it is warned again
+    #[arg(long, value_name = "PATH", conflicts_with_all = ["away", "as_script", "model", "repeat"])]
+    not_meant: Vec<String>,
     /// Write nothing, and say what would be done
     #[arg(long = "try")]
     is_try: bool,
@@ -117,7 +125,7 @@ fn finite(text: &str) -> Option<f64> {
 struct Report {
     /// `written`, `unchanged` or `tried`.
     action: &'static str,
-    /// `moved`, `put_down`, `taken_away`, `as_script` or `repeated`.
+    /// `moved`, `put_down`, `taken_away`, `as_script`, `repeated` or `meant`.
     gesture: &'static str,
     /// The text of the places.
     file: String,
@@ -143,6 +151,11 @@ struct Report {
     /// Whether there was too much to look at to know what stands on the piece.
     #[serde(skip_serializing_if = "is_false")]
     is_load_unknown: bool,
+    /// What it is right that the piece meets, then.
+    meant: Vec<String>,
+    /// What is meant and not known to be met: some of what moves was not looked at.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    not_known: Vec<String>,
 }
 
 fn is_false(it: &bool) -> bool {
@@ -212,26 +225,48 @@ pub fn run(options: &Options, json: bool) -> Result<Code, Failure> {
         let what = "--model needs --at or --on: where the piece goes";
         return Err(Failure::usage(what));
     }
-    if options.model.is_none() && !(moves || options.away || options.as_script) {
-        let what = "nothing to do: --at, --by, --turn, --away or --as-script is asked for";
+    let means = !options.meant.is_empty() || !options.not_meant.is_empty();
+    if options.model.is_none() && !(moves || means || options.away || options.as_script) {
+        let what = "nothing to do: --at, --by, --turn, --meant, --not-meant, --away or --as-script is \
+                    asked for";
+        return Err(Failure::usage(what));
+    }
+    if let Some(word) = options
+        .meant
+        .iter()
+        .find(|it| options.not_meant.contains(it))
+    {
+        let what = format!("{word} is given to both --meant and --not-meant");
         return Err(Failure::usage(what));
     }
 
     let script = Script::named(file, options.folder.as_deref())?;
     let assembly = Assembly::of(&script)?;
-    let planned = match (&options.model, &options.piece) {
+    let mut planned = match (&options.model, &options.piece) {
         (Some(model), _) => assembly.one_more(model, options)?,
         (None, Some(key)) => match (options.repeat, options.by) {
             (Some(count), Some(way)) => assembly.repeated(key, count, way)?,
+            _ if means && !moves => assembly.meant_only(key)?,
             _ => assembly.with_its_load(assembly.piece(key, options)?, options),
         },
         // The options were checked.
         (None, None) => return Err(Failure::usage("the path of a piece is asked for")),
     };
+    let meant_words = said_of_meant(options);
+    if !meant_words.is_empty() {
+        let words = [planned.words.as_str(), meant_words.as_str()];
+        let words = words.iter().filter(|it| !it.is_empty());
+        planned.words = words.copied().collect::<Vec<_>>().join(", ");
+    }
     let before = assembly.text();
     let gestures = planned.all();
     let gestures = gestures.filter_map(|it| Some((it.key.clone(), it.gesture.clone()?)));
-    let gestures: Vec<(String, Gesture)> = gestures.collect();
+    let mut gestures: Vec<(String, Gesture)> = gestures.collect();
+    let key = &planned.key;
+    let meant = options.meant.iter().map(|it| Gesture::Means(it.clone()));
+    let not_meant = options.not_meant.iter();
+    let not_meant = not_meant.map(|it| Gesture::TakesBack(it.clone()));
+    gestures.extend(meant.chain(not_meant).map(|it| (key.clone(), it)));
     let after = written_all(before, &gestures);
     let after = after.map_err(|why| not_understood(&assembly.name(), why))?;
     let (bytes, most) = (after.len(), by_hand::MOST_BYTES);
@@ -241,16 +276,24 @@ pub fn run(options: &Options, json: bool) -> Result<Code, Failure> {
     }
     let line = assembly.line(&planned)?;
     let is_unchanged = after == before && line.is_none();
-    let pieces = by_hand::read(&after).map_or(0, |read| read.pieces.len());
+    let read = by_hand::read(&after).ok();
+    let pieces = read.as_ref().map_or(0, |read| read.pieces.len());
+    let mut of_piece = read.iter().flat_map(|read| &read.pieces);
+    let of_piece = of_piece.find(|it| it.key == planned.key);
+    let meant = of_piece.map(|it| it.meant.to_vec()).unwrap_or_default();
 
     let mut others = 0;
+    let mut not_known = Vec::new();
     if !is_unchanged {
         let changes = assembly.changes(&after, line.as_ref());
-        let now = assembly.checked(&planned, &changes)?;
+        let (now, script) = assembly.checked(&planned, &changes)?;
+        not_known = assembly.met(&script, &now, &planned.key, &options.meant)?;
         if line.is_some() {
+            // One that is only meant has its table written by the gesture too.
+            let is_own = |it: &Planned| it.gesture.is_some() || it.name == "meant";
             let is_other = |key: &str| {
                 let mut all = planned.all();
-                all.all(|it| it.gesture.is_none() || it.key != key)
+                all.all(|it| !is_own(it) || it.key != key)
             };
             others = now.placed.iter().filter(|it| is_other(&it.key)).count();
         }
@@ -293,6 +336,8 @@ pub fn run(options: &Options, json: bool) -> Result<Code, Failure> {
             repeated,
             over_nothing: planned.beside.over_nothing,
             is_load_unknown: planned.beside.is_load_unknown,
+            meant,
+            not_known,
         };
         return Ok(output::print_document(&report, Code::Done));
     }
@@ -306,6 +351,13 @@ pub fn run(options: &Options, json: bool) -> Result<Code, Failure> {
     for it in planned.all() {
         let (key, words) = (shown(&it.key), shown(&it.words));
         said.push_str(&format!("{name}: {key} {words}\n"));
+    }
+    for word in &not_known {
+        let (word, key) = (shown(&format!("{word:?}")), shown(&planned.key));
+        said.push_str(&format!(
+            "{name}: {word} is written, and {key} is not known to meet it: some of what moves was not \
+             looked at\n"
+        ));
     }
     for key in &planned.beside.over_nothing {
         let key = shown(key);
@@ -339,6 +391,19 @@ pub fn run(options: &Options, json: bool) -> Result<Code, Failure> {
         said.push_str("nothing is written\n");
     }
     Ok(output::print(&said, Code::Done))
+}
+
+/// What is said of what is meant and taken back.
+fn said_of_meant(options: &Options) -> String {
+    let meant = options.meant.iter().map(|word| match word.as_str() {
+        AIR => "may touch nothing".to_owned(),
+        word => format!("may meet {word:?}"),
+    });
+    let not_meant = options.not_meant.iter().map(|word| match word.as_str() {
+        AIR => "is warned again when it touches nothing".to_owned(),
+        word => format!("is warned again when it meets {word:?}"),
+    });
+    meant.chain(not_meant).collect::<Vec<_>>().join(", ")
 }
 
 /// What is said when there was too much to look at to know what stands on a piece.
@@ -731,6 +796,59 @@ impl<'a> Assembly<'a> {
         Planned { beside, ..planned }
     }
 
+    /// A piece that is only said to be right where it is: it stays.
+    fn meant_only(&self, key: &str) -> Result<Planned, Failure> {
+        let given = self.given_to(key)?;
+        let now = self.now(key, given)?;
+        Ok(Planned {
+            gesture: None,
+            name: "meant",
+            key: key.to_owned(),
+            words: String::new(),
+            at: Some(now),
+            turn: self.put(key).map_or(0.0, |it| it.turn),
+            given,
+            beside: Beside::default(),
+        })
+    }
+
+    /// The words of `meant` that the piece is not known to meet, as some of what moves was not looked at. One
+    /// that it does not meet is refused, with what it meets. It is looked for where it is once `now` is made.
+    fn met(
+        &self,
+        script: &Script,
+        now: &Made,
+        key: &str,
+        meant: &[String],
+    ) -> Result<Vec<String>, Failure> {
+        if meant.is_empty() {
+            return Ok(Vec::new());
+        }
+        let name = last(key);
+        if !now.placed.iter().any(|it| it.key == key && it.at.is_some()) {
+            let what = format!("{name} is taken away: it meets nothing. Nothing is written");
+            return Err(self.refused(what));
+        }
+        let met = tries::met_by(script, now, key, tries::LONGEST)?;
+        let unknown = meant.iter().filter(|it| !met.words.contains(it));
+        let unknown: Vec<String> = unknown.cloned().collect();
+        if !met.is_whole || unknown.is_empty() {
+            return Ok(unknown);
+        }
+        let first = &unknown[0];
+        let not = match first.as_str() {
+            AIR => format!("{name} touches something"),
+            word => format!("{name} neither goes through nor is in the way of {word:?}"),
+        };
+        let words = met.words.iter().map(|it| format!("{it:?}"));
+        let words = match words.collect::<Vec<_>>().join(" or ") {
+            none if none.is_empty() => "nothing".to_owned(),
+            words => words,
+        };
+        let what = format!("{not}: --meant takes {words} for it. Nothing is written");
+        Err(self.refused(what))
+    }
+
     /// As many more of a piece, each farther than the one before.
     fn repeated(&self, key: &str, count: usize, way: [f64; 3]) -> Result<Planned, Failure> {
         let given = self.given_to(key)?;
@@ -927,7 +1045,8 @@ impl<'a> Assembly<'a> {
     }
 
     /// The model with these changes, which are not on the disk yet, once its pieces are as they were asked.
-    fn checked(&self, planned: &Planned, changes: &[Change]) -> Result<Made, Failure> {
+    /// The script is the one that made it.
+    fn checked(&self, planned: &Planned, changes: &[Change]) -> Result<(Made, Script), Failure> {
         let not_placed = |what: String| {
             let what = format!("{what}. Nothing is written");
             let name = self.name();
@@ -944,7 +1063,7 @@ impl<'a> Assembly<'a> {
         })?;
         let mut all = planned.all();
         let Some(wrong) = all.find(|it| !it.is_in(&now)) else {
-            return Ok(now);
+            return Ok((now, script));
         };
         let is_new = |what: &str| {
             let mut before = self.made.reading.findings.iter();
@@ -1016,6 +1135,7 @@ impl Planned {
         match gesture {
             Gesture::Leaves => put.is_none(),
             Gesture::Means(word) => put.is_some_and(|it| it.meant.contains(word)),
+            Gesture::TakesBack(word) => put.is_none_or(|it| !it.meant.contains(word)),
             Gesture::TakesAway => put.is_some_and(|it| it.at.is_none()),
             Gesture::Moves { at, turn, .. } => is_at(*at, *turn),
             Gesture::Adds {

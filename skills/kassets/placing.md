@@ -34,8 +34,8 @@ It judges only the pieces that a hand put: what the script itself puts in front 
 
 | What is said | What to do |
 |---|---|
-| It goes through a thing, or is in the way of it | Move it. When it is right, write `meant = ["meeting_place/tub"]` in its table, with the path that is said, to the letter |
-| It touches nothing | Lower it, or `meant = ["air"]` |
+| It goes through a thing, or is in the way of it | Move it. When it is right, run the command that ends the warning: `ka place` on the piece with `--meant` and the path that is said. `--not-meant` takes it back |
+| It touches nothing | Lower it, or `--meant air` |
 | The script moved it since | Look. `--as-script` follows the script, `--at` puts it again |
 | It is not there: this place waits | The script has no piece of that name any more: correct `key`, or take the table away |
 

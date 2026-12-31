@@ -42,8 +42,10 @@ pub enum Gesture {
         variant: Option<String>,
     },
     /// It is right that it meets this, a path or [`AIR`](super::AIR): one word more in
-    /// [`meant`](super::Piece::meant). For a piece that has a table already.
+    /// [`meant`](super::Piece::meant). A piece without a table gets one that moves nothing.
     Means(String),
+    /// It is not right any more that it meets this: the word leaves [`meant`](super::Piece::meant).
+    TakesBack(String),
     /// Nothing is said of it any more: a piece of the script is where it puts it, and one that a hand
     /// put down is gone.
     Leaves,
@@ -111,8 +113,9 @@ fn write(
     let found = tables.iter().position(is_read);
     let found = found.or_else(|| tables.iter().position(is_it));
     match (gesture, found) {
-        (Gesture::Leaves | Gesture::Means(_), None) => return false,
+        (Gesture::Leaves | Gesture::TakesBack(_), None) => return false,
         (Gesture::Means(word), Some(at)) => return means(&mut tables[at], word),
+        (Gesture::TakesBack(word), Some(at)) => return takes_back(&mut tables[at], word),
         (Gesture::Leaves, Some(_)) => {
             // All of them: another one would be read in its place.
             while let Some(at) = tables.iter().position(is_it) {
@@ -159,8 +162,15 @@ fn change(table: &mut Table, gesture: &Gesture) {
             put(table, GONE, Some(true.into()));
             return;
         }
+        // Of a new table: one that says nothing but `meant` is not read, and a turn of nothing over that
+        // of the script keeps the piece where it is.
+        Gesture::Means(word) => {
+            put(table, TURN, Some(written_number(0.0)));
+            means(table, word);
+            return;
+        }
         // Neither is of a place.
-        Gesture::Leaves | Gesture::Means(_) => return,
+        Gesture::Leaves | Gesture::TakesBack(_) => return,
     };
     table.remove(GONE);
     put_place(table, AT, at);
@@ -195,6 +205,25 @@ fn means(table: &mut Table, word: &str) -> bool {
             MEANT,
             Some(Array::from_iter([on_one_line(word)]).into()),
         ),
+    }
+    true
+}
+
+/// Takes a word away from what a piece may meet. Whether it was there. A list that says nothing more goes,
+/// as an empty one is a mistake of the text.
+fn takes_back(table: &mut Table, word: &str) -> bool {
+    let Some(list) = table.get_mut(MEANT).and_then(Item::as_array_mut) else {
+        return false;
+    };
+    let before = list.len();
+    list.retain(|it| it.as_str() != Some(word));
+    if list.len() == before {
+        return false;
+    }
+    if list.is_empty() {
+        table.remove(MEANT);
+    } else {
+        list.fmt();
     }
     true
 }
@@ -492,9 +521,58 @@ turn = 1.50e1
             moved.contains("meant = [\"yard/slab\", \"air\"]"),
             "{moved}"
         );
-        // Of a piece that is not said, there is nothing to write.
+    }
+
+    #[test]
+    fn a_piece_without_a_table_gets_one_that_moves_nothing() {
         let gesture = Gesture::Means("air".to_owned());
+        let after = done(TEXT, "yard/crate_5", &gesture);
+        let table = "[[placed]]\nkey = \"yard/crate_5\"\nturn = 0\nmeant = [\"air\"]\n";
+        let seventh = "[[placed]]\nkey = \"yard/crate_7\"";
+        assert_eq!(after, TEXT.replace(seventh, &format!("{table}\n{seventh}")));
+        let read = super::super::read(&after).unwrap();
+        let piece = read
+            .pieces
+            .iter()
+            .find(|it| it.key == "yard/crate_5")
+            .unwrap();
+        let still = super::super::Moved {
+            at: None,
+            turn: 0.0,
+            was: None,
+        };
+        assert_eq!(piece.does, super::super::Does::Moves(still));
+        assert_eq!(*piece.meant, ["air"]);
+        // Nothing of it is wrong: only what the text had.
+        let before = super::super::read(TEXT).unwrap().wrong;
+        let what = |wrong: &[super::super::Wrong]| {
+            wrong.iter().map(|it| it.what.clone()).collect::<Vec<_>>()
+        };
+        assert_eq!(what(&read.wrong), what(&before));
+        // So is the first one.
+        let first = done("", "yard/crate_5", &gesture);
+        assert_eq!(first, format!("version = 1\n\n{table}"));
+    }
+
+    #[test]
+    fn what_is_not_meant_any_more_is_one_word_less() {
+        let back = |text: &str, word: &str| {
+            let gesture = Gesture::TakesBack(word.to_owned());
+            done(text, "yard/crate_7", &gesture)
+        };
+        let both = TEXT.replace(
+            "turn = 1.50e1\n",
+            "turn = 1.50e1\nmeant = [\"yard/slab\", \"air\"]\n",
+        );
+        let one = back(&both, "yard/slab");
+        assert_eq!(one, both.replace("[\"yard/slab\", \"air\"]", "[\"air\"]"));
+        // What is not there, and a table that is not there, change nothing.
+        assert_eq!(back(&one, "yard/slab"), one);
+        assert_eq!(back(TEXT, "air"), TEXT);
+        let gesture = Gesture::TakesBack("air".to_owned());
         assert_eq!(done(TEXT, "yard/crate_5", &gesture), TEXT);
+        // The last one takes the line with it: an empty list is a mistake.
+        assert_eq!(back(&one, "air"), TEXT);
     }
 
     #[test]
