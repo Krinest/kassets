@@ -47,7 +47,7 @@ const LOOKS_BY_TRIANGLE: usize = 400;
 /// What a last box of a tree holds.
 const FEW: usize = 4;
 /// Three ways out of a point, along no axis and not in one plane: the side of a box is not in them.
-const RAYS: [DVec3; 3] = [
+pub(crate) const RAYS: [DVec3; 3] = [
     DVec3::new(1.0, 0.1234, 0.0567),
     DVec3::new(-0.0789, 1.0, 0.1357),
     DVec3::new(0.0913, -0.1111, -1.0),
@@ -739,7 +739,8 @@ impl Space<'_> {
                 Some(inside) => next.extend(inside),
                 None => {
                     let faces = self.faces_of(node).iter();
-                    let through = faces.filter(|&&face| crosses(self.triangle(face), from, along));
+                    let through =
+                        faces.filter(|&&face| crosses(self.triangle(face).corners, from, along));
                     count += through.count();
                 }
             }
@@ -913,8 +914,7 @@ pub(crate) fn meets([min, max]: [Vec3; 2], from: DVec3, along: DVec3) -> Option<
 }
 
 /// Whether a ray goes through a triangle, past its start.
-fn crosses(triangle: Triangle, from: DVec3, along: DVec3) -> bool {
-    let [a, b, c] = triangle.corners;
+pub(crate) fn crosses([a, b, c]: [DVec3; 3], from: DVec3, along: DVec3) -> bool {
     let (one, two) = (b - a, c - a);
     let across = along.cross(two);
     let turn = one.dot(across);

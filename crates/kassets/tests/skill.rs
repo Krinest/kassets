@@ -104,7 +104,8 @@ fn the_commands_of_the_skill_exist() {
         assert_eq!(output.status.code(), Some(0), "{command}: {error}");
     }
 
-    let help = text(&run(project.path(), &["render", "--help"]).stdout);
+    let help = ["render", "place"].map(|it| text(&run(project.path(), &[it, "--help"]).stdout));
+    let help = help.concat();
     let options = said.iter().filter(|it| it.starts_with("--"));
     for option in options.filter_map(|it| it.split_whitespace().next()) {
         assert!(

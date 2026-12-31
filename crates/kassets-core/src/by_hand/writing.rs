@@ -60,49 +60,26 @@ pub fn to_tenth(degrees: f64) -> f64 {
 /// The text once this is done with the piece of this key. An empty one is that of a file that is not
 /// there. An error is one of the text as a whole.
 pub fn written(text: &str, key: &str, gesture: &Gesture) -> Result<String, String> {
+    written_all(text, &[(key.to_owned(), gesture.clone())])
+}
+
+/// The same for several pieces, one after the other: the text is read and printed once.
+pub fn written_all(text: &str, gestures: &[(String, Gesture)]) -> Result<String, String> {
     let shown = typed::shown(text);
     super::read(&shown)?;
     let document = parsed(&shown).map_err(|error| error.to_string())?;
     let mut document = document.into_mut();
-    if document.is_empty() {
-        document.insert(VERSION_KEY, Item::Value(VERSION.into()));
-    }
     // What is written on one line is an empty list, or was refused as it was read.
     let mut tables: Vec<Table> = match document.get(PLACED) {
         Some(Item::ArrayOfTables(tables)) => tables.iter().cloned().collect(),
         _ => Vec::new(),
     };
-    let is_it = |table: &Table| table.get(KEY).and_then(Item::as_str) == Some(key);
-    // Of several, the reader takes the first one that says something it understands.
-    let is_read = |table: &Table| is_it(table) && piece(table, &mut Vec::new()).is_ok();
-    let found = tables.iter().position(is_read);
-    let found = found.or_else(|| tables.iter().position(is_it));
-    match (gesture, found) {
-        (Gesture::Leaves, None) => return Ok(text.to_owned()),
-        (Gesture::Leaves, Some(_)) => {
-            // All of them: another one would be read in its place.
-            while let Some(at) = tables.iter().position(is_it) {
-                take_away(&mut document, &mut tables, at);
-            }
-        }
-        (_, Some(at)) => change(&mut tables[at], gesture),
-        (_, None) => {
-            let mut table = Table::new();
-            put(&mut table, KEY, Some(on_one_line(key)));
-            change(&mut table, gesture);
-            if tables.is_empty() {
-                table.decor_mut().set_prefix(above_the_first(&mut document));
-                tables.push(table);
-            } else {
-                add(&mut tables, key, table);
-            }
-        }
+    let mut is_same = true;
+    for (key, gesture) in gestures {
+        is_same &= !write(&mut document, &mut tables, key, gesture);
     }
-    let is_list = document
-        .get(PLACED)
-        .is_some_and(|it| it.is_array_of_tables());
-    if tables.is_empty() || !is_list {
-        document.remove(PLACED);
+    if is_same {
+        return Ok(text.to_owned());
     }
     if !tables.is_empty() {
         let tables = Item::ArrayOfTables(ArrayOfTables::from_iter(tables));
@@ -114,6 +91,50 @@ pub fn written(text: &str, key: &str, gesture: &Gesture) -> Result<String, Strin
         }
     }
     Ok(typed::written(text, &document.to_string()))
+}
+
+/// Writes a gesture among the tables of a text. Whether there was something to write. Once there is no table,
+/// or a first one, what the document had of them goes.
+fn write(
+    document: &mut DocumentMut,
+    tables: &mut Vec<Table>,
+    key: &str,
+    gesture: &Gesture,
+) -> bool {
+    let is_it = |table: &Table| table.get(KEY).and_then(Item::as_str) == Some(key);
+    // Of several, the reader takes the first one that says something it understands.
+    let is_read = |table: &Table| is_it(table) && piece(table, &mut Vec::new()).is_ok();
+    let found = tables.iter().position(is_read);
+    let found = found.or_else(|| tables.iter().position(is_it));
+    match (gesture, found) {
+        (Gesture::Leaves, None) => return false,
+        (Gesture::Leaves, Some(_)) => {
+            // All of them: another one would be read in its place.
+            while let Some(at) = tables.iter().position(is_it) {
+                take_away(document, tables, at);
+            }
+            if tables.is_empty() {
+                document.remove(PLACED);
+            }
+        }
+        (_, Some(at)) => change(&mut tables[at], gesture),
+        (_, None) => {
+            let mut table = Table::new();
+            put(&mut table, KEY, Some(on_one_line(key)));
+            change(&mut table, gesture);
+            if tables.is_empty() {
+                if document.is_empty() {
+                    document.insert(VERSION_KEY, Item::Value(VERSION.into()));
+                }
+                table.decor_mut().set_prefix(above_the_first(document));
+                document.remove(PLACED);
+                tables.push(table);
+            } else {
+                add(tables, key, table);
+            }
+        }
+    }
+    true
 }
 
 /// Writes a gesture in the table of its piece. A number that says the same already stays as it is.
@@ -448,6 +469,39 @@ turn = 1.50e1
         // And each goes as it came.
         for key in keys {
             assert_eq!(done(&gone(key), key, &Gesture::Leaves), TEXT, "{key}");
+        }
+    }
+
+    #[test]
+    fn several_gestures_are_written_as_one_after_the_other() {
+        let turned = Gesture::Moves {
+            at: None,
+            turn: Some(30.0),
+            was: None,
+        };
+        let all = [
+            ("yard/crate_9", Gesture::TakesAway),
+            ("yard/crate_2", moves([2.0, 0.05, 0.3])),
+            ("yard/crate_9", Gesture::Leaves),
+            ("yard/crate_7", Gesture::Leaves),
+            ("yard/crate_2", Gesture::Leaves),
+            ("yard/crate_5", moves([1.0, 0.0, 0.0])),
+            ("yard/crate_1", turned.clone()),
+            ("yard/crate_5", turned),
+        ];
+        let all = all.map(|(key, gesture)| (key.to_owned(), gesture));
+        for text in [
+            TEXT,
+            "",
+            "# North side\nplaced = [] # none yet\n# The end.\n",
+        ] {
+            for count in 0..=all.len() {
+                let some = &all[..count];
+                let one =
+                    |text: String, (key, gesture): &(String, Gesture)| done(&text, key, gesture);
+                let expected = some.iter().fold(text.to_owned(), one);
+                assert_eq!(written_all(text, some).unwrap(), expected, "{some:?}");
+            }
         }
     }
 

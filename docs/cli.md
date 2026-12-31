@@ -769,7 +769,7 @@ yard.placed.toml: yard/lamp_c2w6 put down at 5, 0, 3
 | `--by <x,y,z>` | How far it goes from where it is now, in the same way |
 | `--turn <degrees>` | Around the vertical, over the turn that the script gives it, and not over the last one: the same command twice changes nothing. Written to a tenth |
 | `--alone` | With `--at`, `--by` or `--turn`: what stands on it stays where it is |
-| `--repeat <how many>` | With `--by`: the piece stays, and as many more are put down, each farther than the one before by that way. Each has the model, the settings, the variant and the turn of the piece, and [a key that nothing had](assemblies.md#places-given-by-hand), which is said. Nothing ties them afterwards. What stands on the piece is not repeated |
+| `--repeat <how many>` | With `--by`: the piece stays, and as many more are put down, each farther than the one before by that way. Each has the model, the settings, the variant and the turn of the piece, to a tenth of a degree, and [a key that nothing had](assemblies.md#places-given-by-hand), which is said. It has neither its label nor its identity. Nothing ties them afterwards. What stands on the piece is not repeated |
 | `--away` | It is not there any more, alone: what stood on it stays, over nothing, and is named. One that a hand put down leaves the text |
 | `--as-script` | Its table leaves the text, and it is where the script puts it, alone. Once no piece is left, the text and the line of the script stay, and it is said |
 | `--model <model>` | One more piece: a script or a file of the project, from the current folder. It gets [a key that nothing had](assemblies.md#places-given-by-hand), which is said |
@@ -777,9 +777,11 @@ yard.placed.toml: yard/lamp_c2w6 put down at 5, 0, 3
 | `--try` | Writes nothing, and says what would be done, or why it would be refused: the assembly is run in the same way |
 
 - **What stands on a piece goes with it**: two crates on a third. It is what touches it from above, within 5 mm, then
-  what stands on that, and each gets its own table. What also stands on something else stays, as a plank on two crates.
-  No link is written: it is looked for at each command. When there is too much to look at, nothing goes with the piece,
-  and it is said.
+  what stands on that, and each gets its own table. What is sunk stands too, a plant in its pot or a post in its deck:
+  the point under its middle, at the height of its foot, is inside the piece. Nothing is inside a shape that is open.
+  What also stands on something else stays, as a plank on two crates. What is under a tile or a mat of 5 mm at the most
+  is no such thing: what lies on a mat goes with the mat. No link is written: it is looked for at each command. When
+  there is too much to look at, nothing goes with the piece, and it is said.
 - **Only the tables of the pieces that the gesture places change.** The comments, the order and the way the other numbers
   are written stay. A new table goes before the first one whose key comes after its own.
 - **A script that asks for no places gets the line**, `placed = "./yard.placed.toml"`, after its `version`, when it writes
@@ -793,7 +795,7 @@ yard.placed.toml: yard/lamp_c2w6 put down at 5, 0, 3
 - **What it does not know, it refuses**, code 2: a path that no piece has, with the one that is near, a part that the script
   draws and a piece that is in another model, in [the words of `ka inspect`](assemblies.md#places-given-by-hand). So it
   does for a repeat of what a text cannot say: a piece that its script lays down, mirrors or makes of another size, and one
-  whose model stays in the script.
+  whose model stays in the script. A text that would be over 1 MiB is refused too, with its size.
 - The model is run with its settings as written. A piece that only another setting brings cannot be moved from here.
 
 ## `render`
@@ -1614,7 +1616,7 @@ After `give`, `variant` and `file` are not there, and these are:
 | `carried` | What stood on the piece and goes with it: `part`, `at`, `turn`, `given` and `model`, as above. Not there when nothing does |
 | `repeated` | With `--repeat`, each one more, in the same way: `part`, `at`, `turn`, `given` and `model`. Not there otherwise |
 | `over_nothing` | With `--away`, the `path` of each piece that stood on it. Not there when none did |
-| `is_load_unknown` | `true` when there was too much to look at to know what stands on the piece: nothing went with it. Not there otherwise |
+| `is_load_unknown` | `true` when there was too much to look at to know what stands on the piece: nothing went with it, and with `--away` nothing is named. Not there otherwise |
 
 ### `render`
 

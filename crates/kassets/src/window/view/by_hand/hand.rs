@@ -158,7 +158,8 @@ impl ModelView {
             }
         } else {
             let puts = placer.put(&before).ok()?;
-            let slide = Slide::new(self.trees()?, placer, (&before[..], &puts), &key, line)?;
+            let said = (&before[..], &puts);
+            let slide = Slide::new(self.trees()?, placer, said, &key, line, None)?;
             By::Itself(Box::new(slide))
         };
         Some(Held {

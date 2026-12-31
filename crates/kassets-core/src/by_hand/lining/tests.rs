@@ -92,6 +92,19 @@ fn what_goes_with_a_piece_is_not_what_it_lines_up_with() {
 }
 
 #[test]
+fn a_shed_on_the_same_floor_gives_no_line() {
+    // Heights that 32 bits make higher, or lower, than they are.
+    for height in [0.0, 0.1, 0.3, 0.7, 0.9] {
+        let mut yard = yard(at([0.0, height, 0.0]));
+        let shed = at([0.02, height, 0.0]);
+        yard.put("shed", Some(0), shed, Some([3.0, 2.0, 3.0]));
+        let there = [0.0, height, 0.0];
+        let lined = line_up(&yard, there);
+        assert_eq!((lined.at, lined.lines), (there, [None, None]));
+    }
+}
+
+#[test]
 fn two_that_are_turned_alike_line_up_by_their_own_axes() {
     // Around the origin: it moves along the axes that are turned.
     let turned = |place: [f64; 3]| at(place).turned(Axis::Y, 30.0).unwrap();

@@ -41,7 +41,7 @@ impl Yard {
         self.part(name, parent, place, mesh)
     }
 
-    fn mesh(&mut self, surface: Surface) -> usize {
+    pub fn mesh(&mut self, surface: Surface) -> usize {
         self.model.meshes.push(Mesh {
             name: String::new(),
             surfaces: vec![surface],
@@ -49,7 +49,7 @@ impl Yard {
         self.model.meshes.len() - 1
     }
 
-    fn part(
+    pub fn part(
         &mut self,
         name: &str,
         parent: Option<usize>,
@@ -93,7 +93,7 @@ impl Yard {
     fn take(&self, foot: Vec3) -> Slide {
         let trees = Arc::new(Trees::new(Arc::new(self.model.clone())));
         let said: (&[Piece], &Puts) = (&[], &Puts::default());
-        Slide::new(trees, &self.placer(), said, CRATE, to(foot)).expect("a piece")
+        Slide::new(trees, &self.placer(), said, CRATE, to(foot), None).expect("a piece")
     }
 }
 
@@ -102,7 +102,7 @@ pub(crate) fn at(at: [f64; 3]) -> Place {
 }
 
 /// A box that stands on the origin.
-fn cuboid([width, height, depth]: [f32; 3]) -> Surface {
+pub(crate) fn cuboid([width, height, depth]: [f32; 3]) -> Surface {
     let corner = |index: u32| {
         let side = |bit: u32| (index >> bit & 1) as f32;
         let (x, z) = ((side(0) - 0.5) * width, (side(2) - 0.5) * depth);
@@ -211,6 +211,83 @@ fn a_piece_seen_over_another_does_not_go_on_it_at_once() {
 }
 
 #[test]
+fn a_pile_is_dragged_over_where_it_was() {
+    let mut yard = Yard::new();
+    yard.put("crate", Some(0), Place::HERE, Some([1.0; 3]));
+    yard.put("high", Some(0), at([0.0, 1.0, 0.0]), Some([1.0; 3]));
+    let trees = Arc::new(Trees::new(Arc::new(yard.model.clone())));
+    let placer = yard.placer();
+    let said: (&[Piece], &Puts) = (&[], &Puts::default());
+    let load = Load::new(&trees, &placer, said, CRATE).expect("a piece");
+    assert_eq!(load.keys().collect::<Vec<_>>(), ["yard/high"]);
+    let line = to(Vec3::ZERO);
+    let mut slide = Slide::new(trees, &placer, said, CRATE, line, Some(&load)).expect("a piece");
+    // These lines go through where the higher one was.
+    for z in [-2.5, 2.0, -3.5] {
+        let there = Vec3::new(0.0, 0.0, z);
+        assert_eq!(slide.follow(to(there)), [0.0, 0.0, f64::from(z)]);
+    }
+}
+
+#[test]
+fn a_piece_goes_down_along_a_steep_side() {
+    let mut yard = Yard::new();
+    yard.put("crate", Some(0), at([-2.0, 0.0, 0.0]), Some([1.0; 3]));
+    // A cone of four sides, at 75 degrees from the ground.
+    let (half, steep) = (0.5_f32, 75.0_f32.to_radians().tan());
+    let corners = [[-half, half], [half, half], [half, -half], [-half, -half]];
+    let base = corners.map(|[x, z]| Vec3::new(x, 0.0, z));
+    let top = Vec3::new(0.0, half * steep, 0.0);
+    let cone = yard.mesh(Surface {
+        positions: base.into_iter().chain([top]).collect(),
+        triangles: vec![
+            [0, 1, 4],
+            [1, 2, 4],
+            [2, 3, 4],
+            [3, 0, 4],
+            [0, 2, 1],
+            [0, 3, 2],
+        ],
+        ..Surface::default()
+    });
+    yard.part("cone", Some(0), at([2.0, 0.0, 0.0]), Some(cone));
+    let mut slide = yard.take(Vec3::new(-2.0, 0.0, 0.0));
+    // On the side that is before the eye, a metre high.
+    let far = half - 1.0 / steep;
+    let foot = slide.follow(to(Vec3::new(2.0, 1.0, far)));
+    assert_near(foot, [2.0, 0.0, f64::from(far)], 2e-3);
+}
+
+#[test]
+fn a_table_over_a_stool_goes_on_it_only_once_it_comes_back() {
+    let mut yard = Yard::new();
+    yard.put("crate", Some(0), Place::HERE, Some([1.2, 0.75, 1.0]));
+    yard.put("stool", Some(0), Place::HERE, Some([0.4, 0.3, 0.4]));
+    let mut slide = yard.take(Vec3::ZERO);
+    assert_eq!(slide.follow(to(Vec3::ZERO)), [0.0, 0.0, 0.0]);
+    let beside = Vec3::new(0.01, 0.0, 0.0);
+    assert_eq!(slide.follow(to(beside)), [0.01, 0.0, 0.0]);
+    // Dragged away and back, on its lid.
+    assert_eq!(slide.follow(to(Vec3::new(3.0, 0.0, 0.0))), [3.0, 0.0, 0.0]);
+    assert_eq!(slide.follow(to(Vec3::new(0.0, 0.3, 0.0))), [0.0, 0.3, 0.0]);
+}
+
+#[test]
+fn a_piece_lined_up_past_an_edge_goes_down() {
+    let mut yard = Yard::new();
+    yard.put("crate", Some(0), at([-2.0, 0.0, 0.0]), Some([1.0; 3]));
+    yard.put("other", Some(0), at([2.0, 0.0, 0.0]), Some([1.0, 0.8, 1.0]));
+    yard.put("low", Some(0), at([0.0, 0.0, 2.0]), Some([1.0, 0.3, 1.0]));
+    let mut slide = yard.take(Vec3::new(-2.0, 0.0, 0.0));
+    let on_lid = slide.follow(to(Vec3::new(2.45, 0.8, 0.0)));
+    assert_eq!(on_lid, [2.45, 0.8, 0.0]);
+    assert_eq!(slide.settle(on_lid), on_lid);
+    // A line takes its middle past the edge of the lid, then over what is low.
+    assert_eq!(slide.settle([2.55, 0.8, 0.0]), [2.55, 0.0, 0.0]);
+    assert_eq!(slide.settle([0.0, 0.0, 1.6]), [0.0, 0.3, 1.6]);
+}
+
+#[test]
 fn a_piece_in_a_group_goes_where_the_pointer_is() {
     let group = at([1.0, 0.0, -0.5]).turned(Axis::Y, 37.0).unwrap();
     for group in [group, group.mirrored(Axis::X)] {
@@ -224,7 +301,7 @@ fn a_piece_in_a_group_goes_where_the_pointer_is() {
         // Taken anywhere: the line passes beside it.
         let line = (EYE, was + Vec3::X - EYE);
         let said: (&[Piece], &Puts) = (&[], &Puts::default());
-        let mut slide = Slide::new(trees, &placer, said, key, line).unwrap();
+        let mut slide = Slide::new(trees, &placer, said, key, line, None).unwrap();
         let by = Vec3::new(-1.5, 0.0, 0.75);
         // On the ground, a way of the pointer there is one of the piece.
         let from = EYE + slide.shift.as_vec3();
@@ -319,7 +396,7 @@ fn a_large_model_is_not_looked_at_whole() {
     for step in 0..200 {
         let along = Vec3::new(step as f32 / 100.0 - 1.0, -0.2 - step as f32 / 400.0, -1.0);
         slide.follow((EYE, along));
-        most = most.max(slide.looks);
+        most = most.max(slide.looks.get());
     }
     assert!((1..5_000).contains(&most), "{most} looks");
 }

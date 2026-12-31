@@ -12,7 +12,8 @@ use kassets_core::by_hand::repeating;
 use kassets_core::by_hand::sliding::Trees;
 use kassets_core::by_hand::standing::{Placer, Puts};
 use kassets_core::by_hand::writing::{
-    Change, Gesture, free_key, from_folder, holds_itself, save, to_millimetre, to_tenth, written,
+    Change, Gesture, free_key, from_folder, holds_itself, save, to_millimetre, to_tenth,
+    written_all,
 };
 use kassets_core::by_hand::{self, Does, Piece};
 use kassets_core::changes::Choices;
@@ -188,7 +189,10 @@ struct Beside {
 /// An assembly, as its script makes it, and the text of its places.
 struct Assembly<'a> {
     script: &'a Script,
+    /// With the places of the text, even when the script does not ask for them yet.
     made: Made,
+    /// Whether the script asks for the text already.
+    is_asked: bool,
     /// The real path of the text, whether it is there or not.
     path: PathBuf,
     text: Option<String>,
@@ -225,12 +229,15 @@ pub fn run(options: &Options, json: bool) -> Result<Code, Failure> {
         (None, None) => return Err(Failure::usage("the path of a piece is asked for")),
     };
     let before = assembly.text();
-    let mut after = before.to_owned();
-    for it in planned.all() {
-        if let Some(gesture) = &it.gesture {
-            after = written(&after, &it.key, gesture)
-                .map_err(|why| not_understood(&assembly.name(), why))?;
-        }
+    let gestures = planned.all();
+    let gestures = gestures.filter_map(|it| Some((it.key.clone(), it.gesture.clone()?)));
+    let gestures: Vec<(String, Gesture)> = gestures.collect();
+    let after = written_all(before, &gestures);
+    let after = after.map_err(|why| not_understood(&assembly.name(), why))?;
+    let (bytes, most) = (after.len(), by_hand::MOST_BYTES);
+    if bytes as u64 > most {
+        let what = format!("the text of the places would have {bytes} bytes: {most} at most");
+        return Err(assembly.refused(what));
     }
     let line = assembly.line(&planned)?;
     let is_unchanged = after == before && line.is_none();
@@ -307,9 +314,8 @@ pub fn run(options: &Options, json: bool) -> Result<Code, Failure> {
         ));
     }
     if planned.beside.is_load_unknown {
-        said.push_str(&format!(
-            "{name}: there is too much to look at to know what stands on it: nothing else is moved\n"
-        ));
+        let what = load_unknown(options.away);
+        said.push_str(&format!("{name}: {what}\n"));
     }
     if let Some(line) = line {
         said.push_str(&format!(
@@ -324,7 +330,7 @@ pub fn run(options: &Options, json: bool) -> Result<Code, Failure> {
         };
         said.push_str(&format!("{name}: {what}\n"));
     }
-    if pieces == 0 && assembly.made.by_hand.is_some() {
+    if pieces == 0 && assembly.is_asked {
         said.push_str(&format!(
             "{name}: no piece is left in it, and {of} still asks for it\n"
         ));
@@ -333,6 +339,16 @@ pub fn run(options: &Options, json: bool) -> Result<Code, Failure> {
         said.push_str("nothing is written\n");
     }
     Ok(output::print(&said, Code::Done))
+}
+
+/// What is said when there was too much to look at to know what stands on a piece.
+fn load_unknown(is_away: bool) -> &'static str {
+    match is_away {
+        true => {
+            "there is too much to look at to know what stood on it, and may now hang over nothing"
+        }
+        false => "there is too much to look at to know what stands on it: nothing else is moved",
+    }
 }
 
 /// The model of one more piece, as it is written.
@@ -388,6 +404,7 @@ impl<'a> Assembly<'a> {
         };
         let mut assembly = Self {
             script,
+            is_asked: made.by_hand.is_some(),
             made,
             path,
             text: None,
@@ -398,6 +415,18 @@ impl<'a> Assembly<'a> {
         if let Some(text) = &assembly.text {
             let read = by_hand::read(text).map_err(|why| not_understood(&name, why))?;
             assembly.pieces = read.pieces;
+        }
+        // The text is put on with the gesture: what stands where is counted from the model that has it. One
+        // that does not run with it is said once the gesture is in it, which may mend it.
+        if !assembly.is_asked
+            && !assembly.pieces.is_empty()
+            && let Ok((_, change)) = assembly.asking()
+        {
+            let asks = (change.path, Arc::<str>::from(change.after));
+            let script = script.with([asks].into_iter().collect::<Typed>());
+            if let Ok((made, _)) = script.run(&kassets_script::Asked::default()) {
+                assembly.made = made;
+            }
         }
         Ok(assembly)
     }
@@ -846,9 +875,14 @@ impl<'a> Assembly<'a> {
     /// The line that the script needs to ask for its places, and its whole text with it. None when it does
     /// already, or when there is nothing to ask for.
     fn line(&self, planned: &Planned) -> Result<Option<(String, Change)>, Failure> {
-        if self.made.by_hand.is_some() || planned.gesture == Some(Gesture::Leaves) {
+        if self.is_asked || planned.gesture == Some(Gesture::Leaves) {
             return Ok(None);
         }
+        self.asking().map(Some)
+    }
+
+    /// That line, and the text of the script once it has it.
+    fn asking(&self) -> Result<(String, Change), Failure> {
         // Its own name, and not that of what a link leads to.
         let own = own_path(self.script);
         let name = own.file_name().unwrap_or_default().to_string_lossy();
@@ -874,7 +908,7 @@ impl<'a> Assembly<'a> {
             after: typed::written(&text, &after),
             before: Some(text),
         };
-        Ok(Some((line, change)))
+        Ok((line, change))
     }
 
     /// What is to be written: the text of the places, and that of the script when it needs a line.
@@ -1053,6 +1087,13 @@ mod tests {
         for wrong in ["", "0", "-1", "1.5", "two"] {
             assert!(how_many(wrong).is_err(), "{wrong}");
         }
+    }
+
+    #[test]
+    fn a_load_that_is_not_known_is_said_of_a_piece_taken_away_too() {
+        let said = [true, false].map(load_unknown);
+        assert!(said[0].ends_with("stood on it, and may now hang over nothing"));
+        assert!(said[1].ends_with("stands on it: nothing else is moved"));
     }
 
     #[test]

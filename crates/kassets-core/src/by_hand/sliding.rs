@@ -15,10 +15,11 @@ use std::sync::Arc;
 use glam::{DMat3, DMat4, DVec3, Mat4, Vec3};
 
 use super::Piece;
+use super::carrying::{LET, Load};
 use super::standing::{Placer, Puts};
 use super::writing::to_millimetre;
 use crate::Model;
-use crate::apart::{Node, Work, build, meets};
+use crate::apart::{Cut, Node, RAYS, Work, build, crosses, meets};
 use crate::zones;
 
 /// The sine of 10 degrees: a line that is nearer to the ground than that goes too far for a pixel.
@@ -32,6 +33,9 @@ const BEFORE: f64 = 1e-3;
 
 /// How much nearer than the piece something is before it, in metres.
 const NEARER: f64 = 1e-4;
+
+/// How far under a steep side, in metres, a piece goes on down.
+const UNDER: f64 = 1e-4;
 
 /// What is added around the box of a part, a share of how far it reaches: it is rounded.
 const ROUNDED: f32 = 1e-5;
@@ -270,6 +274,51 @@ impl Trees {
         });
     }
 
+    /// Whether a point is inside a part: each of three ways from there leaves its shape more times than it
+    /// enters it. A shape that is open lets one of them out.
+    pub(super) fn is_inside(
+        &self,
+        part: &Placed,
+        point: DVec3,
+        work: &mut Work,
+    ) -> Result<bool, Cut> {
+        let from = part.back.transform_point3(point);
+        for along in RAYS {
+            if self.leaves(part.mesh, (from, along), work)? == 0 {
+                return Ok(false);
+            }
+        }
+        Ok(true)
+    }
+
+    /// How many times more a line leaves a mesh than it enters it. Both are told apart, as two shapes of one
+    /// mesh may go into each other: a way out of what is in both crosses two sides.
+    fn leaves(&self, mesh: usize, (from, along): Line, work: &mut Work) -> Result<i32, Cut> {
+        let nodes = self.nodes(mesh);
+        let mut times = 0;
+        let mut next: Vec<u32> = if nodes.is_empty() { vec![] } else { vec![0] };
+        while let Some(node) = next.pop() {
+            work.look()?;
+            let node = &nodes[node as usize];
+            if meets(node.bounds(), from, along).is_none() {
+                continue;
+            }
+            if let Some(inside) = node.inside {
+                next.extend(inside);
+                continue;
+            }
+            for &face in self.faces(mesh, node) {
+                work.look()?;
+                let [a, b, c] = self.corners(mesh, face);
+                if crosses([a, b, c], from, along) {
+                    let is_out = (b - a).cross(c - a).dot(along) > 0.0;
+                    times += if is_out { 1 } else { -1 };
+                }
+            }
+        }
+        Ok(times)
+    }
+
     /// How far a part goes along a way.
     pub(super) fn reach(&self, part: &Placed, way: DVec3) -> f64 {
         let own = part.world.transpose().transform_vector3(way);
@@ -345,7 +394,7 @@ pub(super) fn box_in(world: &DMat4, bounds: [Vec3; 2]) -> [Vec3; 2] {
 /// A piece that a hand drags.
 pub struct Slide {
     trees: Arc<Trees>,
-    /// The parts that are there, without the piece.
+    /// The parts that are there, without the piece and what goes with it.
     others: Vec<Placed>,
     /// Around them, by their places in that list.
     boxes: Boxes,
@@ -365,7 +414,7 @@ pub struct Slide {
     back: DMat3,
     /// What the last line looked at.
     #[cfg(test)]
-    looks: usize,
+    looks: std::cell::Cell<usize>,
 }
 
 /// What a line meets of the others.
@@ -381,20 +430,22 @@ struct Met {
 impl Slide {
     /// Takes the piece of this key by the point where a line meets it: see `Request::ray` of the renderer.
     /// `placer` is of the model of the trees, and `puts` are what it gives for `pieces`: the piece is taken
-    /// where they put it. None for what is no piece that a hand can move, or shows nothing.
+    /// where they put it. `load` is what goes with it, when something does: it holds nothing up either. None
+    /// for what is no piece that a hand can move, or shows nothing.
     pub fn new(
         trees: Arc<Trees>,
         placer: &Placer,
         (pieces, puts): (&[Piece], &Puts),
         key: &str,
         line: (Vec3, Vec3),
+        load: Option<&Load>,
     ) -> Option<Self> {
         let (piece, at) = placer.at(key, pieces)?;
         let back = placer.way_back(piece)?;
         let model = trees.model.clone();
         let (worlds, ground) = trees.standing(puts)?;
 
-        // Neither the piece nor what it holds, nor what is gone, holds anything up.
+        // Neither the piece nor what it holds or carries, nor what is gone, holds anything up.
         let mut is_other = vec![true; worlds.len()];
         puts.gone.iter().for_each(|&part| is_other[part] = false);
         let mut own = Vec::new();
@@ -402,6 +453,9 @@ impl Slide {
             is_other[part] = false;
             own.extend(Placed::of(&model, part, worlds[part]));
         });
+        for rider in load.into_iter().flat_map(Load::parts) {
+            placer.each(rider, |part| is_other[part] = false);
+        }
         let [min, max] = trees.around(&own)?;
         let others = (0..worlds.len()).filter(|part| is_other[*part]);
         let others = others.filter_map(|part| Placed::of(&model, part, worlds[part]));
@@ -424,9 +478,13 @@ impl Slide {
             at,
             back,
             #[cfg(test)]
-            looks: 0,
+            looks: std::cell::Cell::default(),
         };
-        let (rest, under) = slide.fall(middle);
+        // What it stands over, as a table over a stool, is no floor for it before it moves.
+        let (mut rest, mut under) = slide.fall(slide.foot + DVec3::Y * LET);
+        if (rest.y - slide.foot.y).abs() > LET {
+            (rest, under) = slide.fall(middle);
+        }
         slide.now = rest;
         let far = slide.taken(&own, line);
         slide.shift = rest - (line.0 + line.1 * far);
@@ -457,7 +515,7 @@ impl Slide {
     pub fn follow(&mut self, (from, along): (Vec3, Vec3)) -> [f64; 3] {
         #[cfg(test)]
         {
-            self.looks = 0;
+            self.looks.set(0);
         }
         let along = along.as_dvec3().normalize_or_zero();
         let line = (from.as_dvec3() + self.shift, along);
@@ -476,8 +534,17 @@ impl Slide {
         to_millimetre((DVec3::from_array(self.at) + by).to_array())
     }
 
+    /// The same place, at the height where the piece rests there: once it is lined up, its middle may be past
+    /// the edge of what held it.
+    pub fn settle(&self, at: [f64; 3]) -> [f64; 3] {
+        let at = DVec3::from_array(at);
+        let foot = self.foot + self.back.inverse() * (at - DVec3::from_array(self.at));
+        let (rest, _) = self.fall(foot + DVec3::Y * self.half);
+        to_millimetre((at + self.back * (rest - foot)).to_array())
+    }
+
     /// Where a line that goes down lands.
-    fn land(&mut self, line: Line) -> DVec3 {
+    fn land(&self, line: Line) -> DVec3 {
         let (from, along) = line;
         let to_ground = ((self.ground - from.y) / along.y).max(0.0);
         match self.meet(line, to_ground) {
@@ -488,7 +555,7 @@ impl Slide {
     }
 
     /// Where a line that is low leads: across what is looked at, as far from the eye as before.
-    fn aside(&mut self, (from, along): Line) -> DVec3 {
+    fn aside(&self, (from, along): Line) -> DVec3 {
         let ahead = along.with_y(0.0).normalize_or_zero();
         let slope = along.dot(ahead);
         if slope <= 0.0 {
@@ -500,18 +567,22 @@ impl Slide {
         self.fall(there + DVec3::Y * self.half).0
     }
 
-    /// What is under a point, and which of the others it is of. The ground is under all.
-    fn fall(&mut self, from: DVec3) -> (DVec3, Option<usize>) {
-        let to_ground = (from.y - self.ground).max(0.0);
-        match self.meet((from, DVec3::NEG_Y), to_ground) {
-            Some(met) => (met.point, Some(met.other)),
-            None => (from.with_y(self.ground), None),
+    /// What looks up under a point, and which of the others it is of. The ground is under all.
+    fn fall(&self, mut from: DVec3) -> (DVec3, Option<usize>) {
+        loop {
+            let to_ground = (from.y - self.ground).max(0.0);
+            match self.meet((from, DVec3::NEG_Y), to_ground) {
+                None => return (from.with_y(self.ground), None),
+                Some(met) if met.up >= LOOKS_UP => return (met.point, Some(met.other)),
+                // A steep side holds nothing: the piece goes down to what is under it.
+                Some(met) => from = met.point - DVec3::Y * UNDER,
+            }
         }
     }
 
     /// The first thing that a line meets before `far`, without those that are [before](Self::before) the
     /// piece.
-    fn meet(&mut self, line: Line, far: f64) -> Option<Met> {
+    fn meet(&self, line: Line, far: f64) -> Option<Met> {
         let mut nearest: Nearest<(usize, u32)> = Nearest::within(far);
         let (trees, others, before) = (&self.trees, &self.others, &self.before);
         self.boxes.walk(line, &mut nearest, &mut |other, nearest| {
@@ -528,7 +599,7 @@ impl Slide {
         });
         #[cfg(test)]
         {
-            self.looks += nearest.looks;
+            self.looks.set(self.looks.get() + nearest.looks);
         }
         let (other, face) = nearest.met?;
         let part = &self.others[other];

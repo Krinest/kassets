@@ -3,8 +3,9 @@ use std::sync::Arc;
 use glam::Vec3;
 
 use super::*;
-use crate::by_hand::Moved;
-use crate::by_hand::sliding::tests::{Yard, assert_near, at};
+use crate::by_hand::read;
+use crate::by_hand::sliding::tests::{Yard, assert_near, at, cuboid};
+use crate::by_hand::writing::written_all;
 use crate::solids::{Axis, Place};
 
 /// With a slab that the script draws.
@@ -73,9 +74,11 @@ fn what_stands_on_a_piece_goes_with_it() {
 fn what_stands_on_something_else_too_stays() {
     let mut yard = yard();
     put(&mut yard, "left", [0.0, 0.0, 0.0]);
-    put(&mut yard, "right", [2.0, 0.0, 0.0]);
     let plank = Some([3.0, 0.1, 0.4]);
     yard.put("plank", Some(0), at([1.0, 1.0, 0.0]), plank);
+    // On this one alone, it goes with it.
+    assert_carries(&yard, "yard/left", &["yard/plank"]);
+    put(&mut yard, "right", [2.0, 0.0, 0.0]);
     put(&mut yard, "on_plank", [1.0, 1.1, 0.0]);
     put(&mut yard, "on_left", [0.0, 1.1, 0.0]);
     assert_carries(&yard, "yard/left", &[]);
@@ -97,6 +100,163 @@ fn what_stands_on_something_else_too_stays() {
     let post = post.moved([7.118, -0.075, 0.0]).unwrap();
     yard.put("post", Some(0), post, Some([0.1, 2.0, 0.1]));
     assert_carries(&yard, "yard/crate", &[]);
+    // Once the ground is lower, the crate alone holds it.
+    put(&mut yard, "deep", [-6.0, -1.1, 0.0]);
+    assert_carries(&yard, "yard/crate", &["yard/post"]);
+}
+
+#[test]
+fn what_is_sunk_in_a_piece_goes_with_it() {
+    // A plant 5 cm deep in its pot, a candle 6 mm deep in its holder, a post in its deck.
+    for (holder, height, thin) in [
+        ([0.4, 0.5, 0.4], 0.45, 0.1),
+        ([0.1, 0.05, 0.1], 0.044, 0.02),
+        ([3.0, 0.1, 3.0], 0.05, 0.1),
+    ] {
+        let mut yard = yard();
+        yard.put("holder", Some(0), Place::HERE, Some(holder));
+        let sunk = at([0.01, height, 0.02]);
+        yard.put("sunk", Some(0), sunk, Some([thin, 0.6, thin]));
+        assert_carries(&yard, "yard/holder", &["yard/sunk"]);
+        assert_carries(&yard, "yard/sunk", &[]);
+    }
+}
+
+#[test]
+fn two_shapes_of_a_part_that_go_into_each_other_have_an_inside() {
+    let mut yard = yard();
+    let pot = yard.put("pot", Some(0), Place::HERE, Some([0.4, 0.5, 0.4]));
+    let mesh = yard.model.parts[pot].mesh.expect("a mesh");
+    let earth = cuboid([0.3, 0.48, 0.3]);
+    yard.model.meshes[mesh].surfaces.push(earth);
+    yard.put(
+        "plant",
+        Some(0),
+        at([0.01, 0.45, 0.02]),
+        Some([0.1, 0.6, 0.1]),
+    );
+    assert_carries(&yard, "yard/pot", &["yard/plant"]);
+}
+
+#[test]
+fn nothing_is_sunk_in_a_shape_that_is_open() {
+    for is_open in [false, true] {
+        let mut yard = yard();
+        let mut pot = cuboid([0.4, 0.5, 0.4]);
+        if is_open {
+            pot.triangles
+                .retain(|face| face.iter().any(|at| pot.positions[*at as usize].y < 0.25));
+        }
+        let pot = yard.mesh(pot);
+        yard.part("pot", Some(0), Place::HERE, Some(pot));
+        yard.put(
+            "plant",
+            Some(0),
+            at([0.01, 0.25, 0.02]),
+            Some([0.1, 0.6, 0.1]),
+        );
+        let expected: &[&str] = if is_open { &[] } else { &["yard/plant"] };
+        assert_carries(&yard, "yard/pot", expected);
+    }
+}
+
+#[test]
+fn what_is_sunk_in_the_slab_stays() {
+    // It leans on a crate: 5 cm deep in the slab, or just over it.
+    for (deep, expected) in [(0.05, None), (-0.02, Some("yard/post"))] {
+        let mut yard = yard();
+        put(&mut yard, "crate", [0.0, 0.0, 0.0]);
+        let along = deep / 30.0_f64.to_radians().cos();
+        let post = at([0.0, -along, 0.0]).turned(Axis::Z, 30.0).unwrap();
+        let post = post.moved([1.118, 0.025, 0.0]).unwrap();
+        yard.put("post", Some(0), post, Some([0.1, 2.0, 0.1]));
+        assert_carries(&yard, "yard/crate", expected.as_slice());
+    }
+}
+
+#[test]
+fn what_is_under_a_thin_one_does_not_hold_what_is_on_it() {
+    // Tiles of 4 mm on the slab: each goes with those over it, and with none under it.
+    let mut yard = yard();
+    let tile = Some([0.3, 0.004, 0.3]);
+    for (rank, name) in ["one", "two", "three"].into_iter().enumerate() {
+        let height = 0.004 * rank as f64;
+        yard.put(name, Some(0), at([0.0, height, 0.0]), tile);
+    }
+    assert_carries(&yard, "yard/one", &["yard/two", "yard/three"]);
+    assert_carries(&yard, "yard/two", &["yard/three"]);
+    assert_carries(&yard, "yard/three", &[]);
+
+    // A crate on a mat, on the slab, then on the ground, where there is no slab.
+    for place in [[0.0, 0.0, 0.0], [6.0, -0.1, 0.0]] {
+        let mut yard = self::yard();
+        let [x, y, z] = place;
+        yard.put("mat", Some(0), at(place), Some([2.0, 0.004, 2.0]));
+        put(&mut yard, "crate", [x, y + 0.004, z]);
+        assert_carries(&yard, "yard/mat", &["yard/crate"]);
+        assert_carries(&yard, "yard/crate", &[]);
+    }
+}
+
+#[test]
+fn a_turn_stays_the_shorter_way_around() {
+    let mut yard = yard();
+    put(&mut yard, "low", [0.0, 0.0, 0.0]);
+    put(&mut yard, "high", [0.0, 1.0, 0.0]);
+    let pieces = ["yard/low", "yard/high"].map(|key| Piece {
+        line: 1,
+        key: key.to_owned(),
+        does: Does::Moves(Moved {
+            at: None,
+            turn: 270.0,
+            was: None,
+        }),
+    });
+    let placer = yard.placer();
+    let puts = placer.put(&pieces).unwrap();
+    let trees = Trees::new(Arc::new(yard.model.clone()));
+    let load = Load::new(&trees, &placer, (&pieces, &puts), "yard/low").expect("a piece");
+    // Four quarters: it is as it was.
+    let (at, was) = ([0.0, 1.0, 0.0], [0.0, 1.0, 0.0]);
+    let expected = |turn: f64| vec![("yard/high".to_owned(), moves(at, Some(turn), was))];
+    assert_eq!(load.follow([0.0; 3], 0.0), expected(0.0));
+    assert_eq!(load.follow([0.0; 3], 180.0), expected(180.0));
+}
+
+#[test]
+fn the_pieces_of_a_move_are_those_that_its_text_would_say() {
+    let mut yard = yard();
+    put(&mut yard, "low", [0.0, 0.0, 0.0]);
+    put(&mut yard, "middle", [0.0, 1.0, 0.0]);
+    put(&mut yard, "high", [0.0, 2.0, 0.0]);
+    put(&mut yard, "beside", [3.0, 0.0, 0.0]);
+    let said = [
+        ("yard/beside", moves([3.0, 0.0, 1.0], None, [3.0, 0.0, 0.0])),
+        (
+            "yard/high",
+            moves([0.2, 2.0, 0.1], Some(15.0), [0.0, 2.0, 0.0]),
+        ),
+    ];
+    let said = said.map(|(key, gesture)| (key.to_owned(), gesture));
+    let text = written_all("", &said).unwrap();
+    let pieces = read(&text).unwrap().pieces;
+    let placer = yard.placer();
+    let puts = placer.put(&pieces).unwrap();
+    let trees = Trees::new(Arc::new(yard.model.clone()));
+    let load = Load::new(&trees, &placer, (&pieces, &puts), "yard/low").expect("a piece");
+    for (at, turn) in [([2.0, 0.0, -1.0], 0.0), ([2.0, 0.0, -1.0], 30.0)] {
+        let text = written_all(&text, &load.follow(at, turn)).unwrap();
+        let by_key = |mut pieces: Vec<Piece>| {
+            pieces.sort_by(|one, two| one.key.cmp(&two.key));
+            let all = pieces.into_iter().map(|it| (it.key, it.does));
+            all.collect::<Vec<_>>()
+        };
+        let found = by_key(load.pieces(at, turn, &pieces));
+        assert_eq!(found.len(), 3);
+        assert_eq!(found, by_key(read(&text).unwrap().pieces));
+    }
+    // Back where it was, all is as it was.
+    assert_eq!(load.pieces([0.0; 3], 0.0, &pieces), pieces);
 }
 
 #[test]

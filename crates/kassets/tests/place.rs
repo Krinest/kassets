@@ -682,7 +682,13 @@ fn alone_leaves_what_stands_on_it() {
             ("yard/crate_4", Some([4.2, 1.6, 0.0])),
         ],
     );
-    // One that carries nothing has nothing more in its JSON.
+    // The JSON has what it carries, and nothing for one that carries nothing.
+    let said = done(
+        &project,
+        &["yard/crate_3", "--turn", "5", "--try", "--json"],
+    );
+    let said: Value = serde_json::from_str(&said).unwrap();
+    assert_eq!(said["carried"][0]["part"], json!("yard/crate_4"));
     let said = done(&project, &["yard/crate_1", "--turn", "5", "--json"]);
     let said: Value = serde_json::from_str(&said).unwrap();
     for name in ["carried", "repeated", "over_nothing", "is_load_unknown"] {
@@ -778,20 +784,115 @@ fn a_repeat_that_cannot_be_writes_nothing() {
     assert!(said.contains("a whole number, from 1"), "{said}");
 
     let gesture = ["yard/crate_2", "--by", "0,0,1", "--repeat", "2"];
+    let with = "cannot be used with";
     for more in [
         &["--turn", "5"][..],
-        &["--at", "0,0,1"],
         &["--on", "yard/crate_1"],
+        &["--alone"],
+    ] {
+        let said = refused(&project, 2, &[&gesture[..], more].concat());
+        assert!(said.contains(with) && said.contains("--repeat"), "{said}");
+    }
+    // `--by` goes with none of these already.
+    for more in [
+        &["--at", "0,0,1"][..],
         &["--away"],
         &["--as-script"],
         &["--model", "crate.kasset"],
-        &["--alone"],
     ] {
-        refused(&project, 2, &[&gesture[..], more].concat());
+        let said = refused(&project, 2, &[&gesture[..], more].concat());
+        assert!(said.contains(with), "{said}");
     }
-    refused(&project, 2, &["yard/crate_2", "--repeat", "2"]);
+    let said = refused(&project, 2, &["yard/crate_2", "--repeat", "2"]);
+    assert!(
+        said.contains("were not provided") && said.contains("--by"),
+        "{said}"
+    );
 
     done(&project, &["yard/crate_2", "--away"]);
     let said = repeat("yard/crate_2", "0,0,1", "2");
     assert_eq!(said, "error: yard.kasset: crate_2 is taken away\n");
+}
+
+#[test]
+fn a_repeat_whose_text_would_be_too_large_is_refused_before_the_run() {
+    let project = project();
+    let asks = YARD.replace("of ka\n", &format!("of ka\n{LINE}"));
+    write(&project, "yard.kasset", &asks);
+    // Room for one more piece, and not for five.
+    let most = 1 << 20;
+    let start = "version = 1\n# ";
+    let long = "x".repeat(most - start.len() - 1 - 150);
+    write(&project, "yard.placed.toml", &format!("{start}{long}\n"));
+    let gesture = ["yard/crate_2", "--by", "0,0,1", "--repeat", "5"];
+    let said = refused(&project, 2, &gesture);
+    let before = "error: yard.kasset: the text of the places would have ";
+    let bytes = said.strip_prefix(before);
+    let bytes = bytes.and_then(|it| it.strip_suffix(" bytes: 1048576 at most\n"));
+    let bytes: usize = bytes.and_then(|it| it.parse().ok()).expect(&said);
+    assert!(bytes > most, "{said}");
+}
+
+/// Six crates in a pile, by the script. The text that it does not ask for yet has the second one elsewhere,
+/// turned, and the third one taken away.
+#[test]
+fn a_text_that_is_not_asked_for_yet_keeps_what_it_says() {
+    let pile = YARD.replace(":move(2 * i, 0, 0)", ":move(4, 0.8 * (i - 1), 0)");
+    assert_ne!(pile, YARD);
+    let tables = "\
+version = 1
+
+[[placed]]
+key = \"yard/crate_2\"
+at = [7, 0, 1]
+turn = 30
+
+[[placed]]
+key = \"yard/crate_3\"
+gone = true
+";
+    let new = || {
+        let project = project();
+        write(&project, "yard.kasset", &pile);
+        write(&project, "yard.placed.toml", tables);
+        project
+    };
+
+    // Nothing stands on the lowest one once the text is put on.
+    let project = new();
+    let expected = "\
+yard.placed.toml: yard/crate_1 moved 1000 mm
+yard.kasset: placed = \"./yard.placed.toml\" is added to its ka.model
+yard.placed.toml: 2 other places were in it already, and are put on too
+";
+    let said = done(&project, &["yard/crate_1", "--by", "0,0,1"]);
+    assert_eq!(said, expected);
+    let text = placed(&project).unwrap();
+    assert!(text.ends_with(&tables["version = 1\n".len()..]), "{text}");
+    assert_pivots(
+        &project,
+        &[
+            ("yard/crate_1", Some([4.0, 0.0, 1.0])),
+            ("yard/crate_2", Some([7.0, 0.0, 1.0])),
+            ("yard/crate_3", None),
+        ],
+    );
+
+    // What is said of a piece, and what is repeated of it, is as in the text.
+    let project = new();
+    let json = |more: &[&str]| -> Value {
+        let gesture = ["yard/crate_2", "--by", "0,0,1", "--try", "--json"];
+        let said = done(&project, &[&gesture[..], more].concat());
+        serde_json::from_str(&said).unwrap()
+    };
+    let said = json(&[]);
+    assert_eq!(said["at"], json!([7.0, 0.0, 2.0]));
+    assert_eq!(said["turn"], json!(30.0));
+    assert_eq!(said["given"], json!([4.0, 0.8, 0.0]));
+    let said = json(&["--repeat", "1"]);
+    assert_eq!(said["at"], json!([7.0, 0.0, 1.0]));
+    assert_eq!(said["turn"], json!(30.0));
+    let more = &said["repeated"][0];
+    assert_eq!(more["at"], json!([7.0, 0.0, 2.0]));
+    assert_eq!(more["turn"], json!(30.0));
 }

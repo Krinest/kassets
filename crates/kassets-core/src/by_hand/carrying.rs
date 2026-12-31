@@ -5,8 +5,12 @@
 //! that are let through where two pieces meet, along the vertical. Its sides are drawn in by as much
 //! first: a crate against another has an edge in common with it, and does not stand on it.
 //!
+//! What is sunk stands too, a plant in its pot: the point under its middle, at the height of its foot, is
+//! inside what holds it. Nothing is inside a shape that is open.
+//!
 //! What also stands on something else stays, a plank on two crates: it would leave what holds its other
-//! end. It goes when all that holds it goes.
+//! end. It goes when all that holds it goes. What is under a tile or a mat, which are not thicker than what
+//! is let through, does not hold what stands on them.
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 
@@ -15,11 +19,14 @@ use glam::{DMat3, DMat4, DVec3, Mat4};
 use super::sliding::{LOOKS_UP, Placed, Trees, box_in};
 use super::standing::{Placer, Puts};
 use super::writing::{Gesture, to_millimetre, to_tenth};
-use super::{Does, Piece};
+use super::{Does, Moved, Piece};
 use crate::apart::{Cut, Work};
 
 /// How far from each other, in metres, two things may be and touch.
-const LET: f64 = 0.005;
+pub(super) const LET: f64 = 0.005;
+
+/// Two heights that differ by less than this, in metres, are one: they are counted from other places.
+const SAME: f64 = 1e-5;
 
 /// What is left of the size of a thing that is drawn in, at least: a narrow post stays one.
 const LEAST_SIZE: f64 = 0.1;
@@ -43,6 +50,13 @@ pub(super) struct Thing {
     pub shown: Vec<Placed>,
     /// Around them.
     pub bounds: [DVec3; 2],
+}
+
+impl Thing {
+    /// Whether it is not thicker than what is let through.
+    fn is_flat(&self) -> bool {
+        self.bounds[1].y - self.bounds[0].y <= LET + SAME
+    }
 }
 
 /// All that a model shows once `puts` are on it, in its order, and the height of the ground.
@@ -184,9 +198,14 @@ impl Load {
         self.riders.iter().map(|it| it.key.as_str())
     }
 
+    /// The parts of what goes with the piece, in the same order.
+    pub(super) fn parts(&self) -> impl Iterator<Item = usize> {
+        self.riders.iter().map(|it| it.part)
+    }
+
     /// Whether the thing that this part names goes with the piece.
     pub(super) fn holds(&self, part: usize) -> bool {
-        self.riders.iter().any(|it| it.part == part)
+        self.parts().any(|it| it == part)
     }
 
     /// What the text is to say of each thing that goes with the piece, once the text says `at` and `turn`
@@ -213,13 +232,54 @@ impl Load {
             let degrees = (z.x - x.z).atan2(x.x + z.z).to_degrees();
             let gesture = Gesture::Moves {
                 at: Some(to_millimetre(at.to_array())),
-                turn: is_turned.then(|| to_tenth(own.turn + degrees)),
+                turn: is_turned.then(|| around(own.turn + degrees)),
                 was: rider.was,
             };
             (rider.key.clone(), gesture)
         };
         self.riders.iter().map(follow).collect()
     }
+
+    /// All the pieces, with those that go with the held one where they then are: what a text would say after
+    /// [`follow`](Self::follow), without one. `pieces` are those of when the gesture started. The held one is
+    /// as it is there.
+    pub fn pieces(&self, at: [f64; 3], turn: f64, pieces: &[Piece]) -> Vec<Piece> {
+        let mut all = pieces.to_vec();
+        let ranks = pieces.iter().enumerate();
+        let ranks: HashMap<&str, usize> = ranks.map(|(rank, it)| (&*it.key, rank)).collect();
+        for (key, gesture) in self.follow(at, turn) {
+            // Nothing else follows.
+            let Gesture::Moves { at, turn, was } = gesture else {
+                continue;
+            };
+            let Some(rank) = ranks.get(&*key) else {
+                let turn = turn.unwrap_or_default();
+                let does = Does::Moves(Moved { at, turn, was });
+                all.push(Piece { line: 0, key, does });
+                continue;
+            };
+            match &mut all[*rank].does {
+                Does::Moves(moved) => {
+                    moved.at = at;
+                    moved.turn = turn.unwrap_or(moved.turn);
+                    moved.was = was.or(moved.was);
+                }
+                Does::Adds(added) => {
+                    added.at = at;
+                    added.turn = turn.unwrap_or(added.turn);
+                }
+                // What is not there stands on nothing.
+                Does::TakesAway => {}
+            }
+        }
+        all
+    }
+}
+
+/// A turn as it is written, the shorter way around: over -180 degrees, up to 180.
+fn around(degrees: f64) -> f64 {
+    let degrees = to_tenth(degrees);
+    to_tenth(degrees - 360.0 * ((degrees - 180.0) / 360.0).ceil())
 }
 
 /// Which things stand on which.
@@ -256,12 +316,25 @@ impl Contacts<'_> {
         // Then what something else holds stays, and so does what stands on that.
         let mut held_by = vec![Vec::new(); count];
         for &on in &found[1..] {
+            let mut holders = Vec::new();
             for under in 0..count {
                 if under != on && self.stands(on, under)? {
+                    holders.push(under);
+                }
+            }
+            let flat = holders.iter().copied();
+            let flat: Vec<usize> = flat.filter(|it| self.things[*it].is_flat()).collect();
+            // It is as near to what is under a flat one, which does not hold it.
+            for under in holders {
+                let mut is_through = false;
+                for &flat in flat.iter().filter(|it| **it != under) {
+                    is_through |= self.stands(flat, under)?;
+                }
+                if !is_through {
                     held_by[on].push(under);
                 }
             }
-            if self.things[on].bounds[0].y <= ground + LET {
+            if flat.is_empty() && self.things[on].bounds[0].y <= ground + LET {
                 goes[on] = false;
             }
         }
@@ -285,15 +358,32 @@ impl Contacts<'_> {
         let mut stands = false;
         if is_near(one.bounds, other.bounds) {
             // What is flat has no face for each side.
-            let is_flat = [one, other].map(|it| it.bounds[1].y - it.bounds[0].y <= LET);
+            let is_flat = [one, other].map(Thing::is_flat);
+            // Of two flat ones, each is as near to the other: the higher one stands.
+            let [low, high] = other.bounds.map(|it| it.y);
+            let least = match is_flat[1] {
+                true => (low + high) / 2.0 - SAME,
+                false => f64::NEG_INFINITY,
+            };
             let drawn_in = drawn_in(one.bounds);
             'pairs: for part in &one.shown {
                 let part = (part.mesh, drawn_in * part.world);
                 for holder in &other.shown {
                     let holder = (holder.mesh, holder.world);
-                    if touch(self.trees, [part, holder], is_flat, &mut self.work)? {
+                    if touch(self.trees, [part, holder], (is_flat, least), &mut self.work)? {
                         stands = true;
                         break 'pairs;
+                    }
+                }
+            }
+            let [low, high] = one.bounds;
+            let foot = ((low + high) / 2.0).with_y(low.y);
+            let [low, high] = other.bounds;
+            if !stands && low.cmple(foot).all() && high.cmpge(foot).all() {
+                for holder in &other.shown {
+                    if self.trees.is_inside(holder, foot, &mut self.work)? {
+                        stands = true;
+                        break;
                     }
                 }
             }
@@ -317,11 +407,12 @@ fn drawn_in([min, max]: [DVec3; 2]) -> DMat4 {
     DMat4::from_translation(middle) * DMat4::from_scale(scale) * DMat4::from_translation(-middle)
 }
 
-/// Whether a part stands on another one: each is a mesh, and where it is. The first contact is enough.
+/// Whether a part stands on another one: each is a mesh, and where it is. The first contact that is not
+/// under `least` is enough.
 fn touch(
     trees: &Trees,
     parts: [(usize, DMat4); 2],
-    is_flat: [bool; 2],
+    (is_flat, least): ([bool; 2], f64),
     work: &mut Work,
 ) -> Result<bool, Cut> {
     let [(one, world), (other, holder)] = parts;
@@ -347,7 +438,7 @@ fn touch(
                         work.look()?;
                         let corners = trees.corners(other, across);
                         let across = corners.map(|it| holder.transform_point3(it));
-                        if rests(face, across, is_flat) {
+                        if rests(face, across, (is_flat, least)) {
                             return Ok(true);
                         }
                     }
@@ -365,8 +456,9 @@ fn touch(
 }
 
 /// Whether a triangle that looks down is on one that looks up, within [`LET`] along the vertical
-/// somewhere. One of them at least is no slope: two of these are the sides of things that lean.
-fn rests(one: [DVec3; 3], other: [DVec3; 3], is_flat: [bool; 2]) -> bool {
+/// somewhere that is not under `least`. One of them at least is no slope: two of these are the sides of
+/// things that lean.
+fn rests(one: [DVec3; 3], other: [DVec3; 3], (is_flat, least): ([bool; 2], f64)) -> bool {
     let normal = |[a, b, c]: [DVec3; 3]| (b - a).cross(c - a).normalize_or_zero();
     let up = normal(other);
     let looks = [-normal(one).y, up.y];
@@ -388,7 +480,8 @@ fn rests(one: [DVec3; 3], other: [DVec3; 3], is_flat: [bool; 2]) -> bool {
     let height = |point: &DVec3| (*point - a).dot(up) / up.y;
     let lowest = over.iter().map(height).fold(f64::INFINITY, f64::min);
     let highest = over.iter().map(height).fold(f64::NEG_INFINITY, f64::max);
-    lowest <= LET && highest >= -LET
+    let top = over.iter().map(|it| it.y).fold(f64::NEG_INFINITY, f64::max);
+    lowest <= LET && highest >= -LET && top >= least
 }
 
 /// What of an outline is where `inside` is not negative.

@@ -139,14 +139,17 @@ fn copied(assembly: &Assembly<'_>, pieces: &[Piece], key: &str) -> Result<Copied
         made_of.sources.get(*ranks.first()?)
     };
     let of = source(part).ok_or_else(|| not_there(key))?;
-    // What only a coroutine runs has no line: it has the name of its part.
-    if of.file.is_none() && (of.line.is_some() || of.part.is_some()) {
+    let root = source(0);
+    // What only a coroutine runs has no line: it has the name of its part, or else an `id`, and is of the
+    // script that places it.
+    let is_of_root = root.is_some_and(|root| root.script == of.script);
+    if of.file.is_none() && (of.line.is_some() || of.part.is_some() || is_of_root) {
         return Err(format!(
             "the model of {name} stays in the script that places it: only one that has a file of its own \
              is put down"
         ));
     }
-    let around = source(0).map_or(Detail::Fine, |root| root.detail);
+    let around = root.map_or(Detail::Fine, |root| root.detail);
     Ok(Copied {
         model: from_folder(assembly.from, of.file.as_ref().unwrap_or(&of.script)),
         settings: settings(name, of, around)?,

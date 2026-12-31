@@ -160,6 +160,11 @@ fn a_piece_that_a_text_cannot_say_is_not_repeated() {
     made.made_of.sources[1].line = Some(5);
     let why = said(&made, "yard/crate", 1);
     assert!(why.starts_with("the model of crate stays in"), "{why}");
+    // One that a coroutine makes, and that wrote an `id`: only its script says that it stays there.
+    made.made_of.sources[1].line = None;
+    made.made_of.sources[1].script = made.made_of.sources[0].script.clone();
+    let why = said(&made, "yard/crate", 1);
+    assert!(why.starts_with("the model of crate stays in"), "{why}");
 }
 
 #[test]

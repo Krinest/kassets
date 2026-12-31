@@ -10,7 +10,7 @@ use std::sync::Arc;
 use glam::{DMat3, DVec3, Mat4};
 
 use super::Piece;
-use super::carrying::{Load, Thing, things};
+use super::carrying::{LET, Load, Thing, things};
 use super::sliding::Trees;
 use super::standing::{Placer, Puts};
 use super::writing::to_millimetre;
@@ -141,7 +141,8 @@ impl Near {
     }
 
     /// Where the piece goes from `at`, a place that [`Slide`](super::sliding::Slide) gives, when a side or
-    /// the middle of something near is not farther than `within`, in metres. Its height does not change.
+    /// the middle of something near is not farther than `within`, in metres. Its height does not change:
+    /// [`settle`](super::sliding::Slide::settle) says where it rests there.
     pub fn line_up(&self, at: [f64; 3], within: f64) -> LinedUp {
         let by = self.forth * (DVec3::from_array(at) - DVec3::from_array(self.at));
         let bounds = self.bounds.map(|corner| corner + by);
@@ -252,7 +253,8 @@ fn moved(sides: Sides, by: [f64; 2]) -> Sides {
 /// Whether a thing is under the foot of a piece, or around it: a slab, or a shed that it is in.
 fn is_under([min, max]: [DVec3; 2], foot: DVec3) -> bool {
     let is_in = |axis: usize| (min[axis]..=max[axis]).contains(&foot[axis]);
-    min.y < foot.y && is_in(0) && is_in(2)
+    // What stands on the same floor is as low, but for what is rounded.
+    min.y < foot.y + LET && is_in(0) && is_in(2)
 }
 
 /// The shortest way that brings a side of a piece on a side of another one, or its middle on the other
