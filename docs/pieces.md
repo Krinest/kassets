@@ -23,7 +23,8 @@ Everything else in the build is what it was: the intact model is the same, to th
 
 - **Until a part is hit**, it is its mesh of the FBX and one collider. [The cracks](#cracks) can already be drawn on it.
 - **Once it is hit**, the pieces that still hold together are one mesh: the [runs](#runs) of all of them, but those
-  whose contact is between two of them. What is drawn is closed, and has no face that nobody sees.
+  whose contact is between two of them. What is drawn is closed, and has no face that nobody sees, but
+  [a few that are too thin](#runs) to be a contact.
 - **What comes off** is an object, with the runs of its pieces in the same way and their envelopes to collide with.
 - Which contact gives way, and when, is for the game to say: it has their areas and the volumes. Kassets knows no strength.
 
@@ -71,6 +72,10 @@ that of the build does not change with it.
 
 `(u, u)` is a range: its first row in the table that it is of, and how many rows. That of an `id` is in the texts: its first
 byte, and how many. A piece, a material or a contact that is named by one number is a row of its table, from 0.
+
+**The ranges of a table follow each other**, in the order of the rows that name them: the first begins at 0, each begins
+where the one before ends, an empty one too, and the last ends with the table. So no row is of two, nor of none. Only the
+texts are in no order.
 
 ### Parts
 

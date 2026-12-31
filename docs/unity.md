@@ -372,8 +372,30 @@ A player of a scene that holds the variants is built by the tests: none of its f
 script or file of the package. What Unity keeps beside it and says not to ship, `…_ButDontShipItWithYourGame`, is passed
 over.
 
+## The pieces of what is broken
+
+The package can read [the pieces that a build holds](pieces.md), without any class of Unity, and **the export makes nothing
+of them yet**: what it writes is the same with them and without. For whoever writes that part, in `Editor/Description`:
+
+| | |
+|---|---|
+| `PiecesFile.Read` | The tables of a file, or one sentence that names it and says what is wrong. The head is read first: a file that is another thing costs nothing, whatever its size |
+| `PiecesFile.MeshOf` | Some pieces of a part as one mesh, without what is between two of them: points, normals, places on the picture, triangles by material |
+| `PiecesFile.CracksOf` | The lines to draw on a part before anything comes off |
+| `PiecesFile.EnvelopeOf` | The convex form around a piece, of 255 triangles at most |
+
+- **They are in the space of Kassets**, and are to be turned once, as the importer turns the FBX: `[x, y, z]` becomes
+  `(-x, y, z)`, for a point, a normal, a centre and a direction, and the corners `a, b, c` of a triangle become `a, c, b`.
+  The places on the picture stay.
+- **An envelope of more than 255 triangles is made simpler**, as Unity takes no more for a convex collider, and says so:
+  `Before` is how many it had, and `Beyond` how far each face is to be moved out to hold every point again. It keeps some
+  of its points, so it is inside the one of before, and goes into no neighbour. By a count made outside of the package, a
+  ball of 1 m in 506 triangles has 254, and a point is 17 mm out; a column of 4 cm in 127 sides has 254, and a point is
+  0.025 mm out.
+
 ## Not there yet
 
+- [The pieces](#the-pieces-of-what-is-broken) in a project of Unity.
 - Two sides in `Standard`, which draws one only.
 - A material that has no `orm` picture any more leaves the one that was made for it in the generated folder.
 - An object that goes from a part to an occurrence is made again: the check stops when something refers to it.
@@ -425,7 +447,7 @@ From the trials of the first package, in Unity 6000.5 and 6000.7, with the built
 
 ## How it is tested
 
-- **In CI, without Unity**: `tools/adapters.sh` reads the builds, derives the ids, rewrites a prefab, and stops an
+- **In CI, without Unity**: `tools/adapters.sh` reads the builds, and pieces that the tests write, derives the ids, rewrites a prefab, and stops an
   export made for the tests after each write to put it back, with the dotnet of the runner (`adapters/unity/Tests~`).
 - **In Unity, by hand**: the EditMode tests of the package (`adapters/unity/Tests/Editor`), one for each scenario of
   #581, #582 and #584, and those of #583 and #606 that need the editor, on builds written by hand in `Tests/Editor/Data~` from a lamp, a yard,
