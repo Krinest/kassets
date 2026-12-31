@@ -4,3 +4,4 @@
 
 # A test compares them byte for byte with what Kassets writes.
 adapters/unity/Tests/Editor/Data~/made/build/** -text
+adapters/unity/Tests/Editor/Data~/broken/**/build/** -text
