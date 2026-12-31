@@ -37,7 +37,8 @@ there. CI builds and tests; the binary to try is downloaded from it.
 - `tools/ci-scope.sh` decides what is built: nothing for documents, the job `adapters` alone for
   `adapters/`, everything for any other path, `crates/kassets-core/` included.
 - The long tests and the scenes of the window are built once, by the job `build`, then shared out
-  between jobs, `window (2-of-5)` and `scenes (3-of-9)`: a new one falls in a share by itself. For
+  between jobs, `window (2-of-5)` and `scenes (3-of-9)`: a new one falls in a share by itself. The
+  longest, with their seconds, are in `tools/slow.txt`: they are dealt out first (`tools/deal.sh`). For
   more shares, write the longer list in `ci.yml`: 16 jobs at the most.
 - A merge that gives the very files its pull request tested is not tested again
   (`tools/ci-tested.sh`): merge the base in before the last run.
