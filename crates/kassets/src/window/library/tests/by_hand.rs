@@ -173,10 +173,16 @@ pub(super) fn drags(bench: &mut Bench, from: Point<Pixels>, to: Point<Pixels>) {
     lets_go(bench, to);
 }
 
-/// Drags the second crate by its lid, for its pivot to go there.
+/// Drags the second crate by its lid, for its pivot to go there. The place is aimed at once the crate is taken: the
+/// picture may make room for what is chosen, and a person aims at what they see then.
 pub(super) fn drags_second(bench: &mut Bench, to: Vec3) {
-    let ends = [LID, LID + to - SECOND].map(|place| in_window(bench, place));
-    drags(bench, ends[0], ends[1]);
+    let from = in_window(bench, LID);
+    presses_at(bench, from);
+    bench.settle();
+    let to = in_window(bench, LID + to - SECOND);
+    goes_to(bench, point((from.x + to.x) / 2.0, (from.y + to.y) / 2.0));
+    goes_to(bench, to);
+    lets_go(bench, to);
 }
 
 /// The text of the places that is not saved.
