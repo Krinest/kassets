@@ -1033,7 +1033,7 @@ fn other_splinters_have_another_number() {
         .map(|it| format!("{it:02x}"))
         .collect();
     assert_eq!(
-        now, "0000000000000000000000000000000000000000000000000000000000000000",
+        now, "45a5b22ab2bfc35bc1af7a0d38cf96a25872d4ecb978bca30ce7ceea0e84400b",
         "the splinters are others: unless LONG alone changed, WAY goes up in solids/broken/mod.rs, then this \
          number is written"
     );
