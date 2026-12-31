@@ -7,7 +7,7 @@ use std::sync::Arc;
 use gpui_design_system::motion::{HOVER, PANEL};
 use gpui_design_system::{
     Button, Icon, Menu, NumberChange, NumberField, Segmented, Select, SelectOption, Slider, Switch,
-    Tooltip, enter, fade, look, palette, space,
+    Toast, Tooltip, enter, fade, look, palette, space, toast,
 };
 use gpui_kit::{
     AnyElement, App, AppContext, Context, Div, ElementId, Entity, FocusHandle, FontWeight,
@@ -15,7 +15,7 @@ use gpui_kit::{
     MouseDownEvent, ParentElement, Pixels, Role, SharedString, StatefulInteractiveElement, Styled,
     TestSupportExt, Window, div, px,
 };
-use kassets_core::changes::Choices;
+use kassets_core::changes::{Choices, MOST_PLACED};
 use kassets_core::solids::Detail;
 use kassets_render::With;
 use kassets_script::{Given, Setting, Unmet};
@@ -258,6 +258,15 @@ impl ModelView {
                 let Some(given) = self.given_to(key) else {
                     return;
                 };
+                if !self.trials.has_room_for(key) {
+                    if is_done {
+                        let full = Toast::notice(format!("Nothing is tried on {}", last_step(key)));
+                        let why =
+                            format!("{MOST_PLACED} pieces are tried already. Let one go first.");
+                        toast(full.detail(why).keyed("pieces-full"), cx);
+                    }
+                    return;
+                }
                 self.trials.choose_placed((key, &given), name, to, is_done);
             }
         }

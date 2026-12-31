@@ -6,7 +6,7 @@ mod made_of;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::mem;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
 use gpui_kit::SharedString;
 use kassets_core::Model;
@@ -64,6 +64,8 @@ pub struct Tree {
     points: Vec<usize>,
     /// How many objects the model has.
     objects: usize,
+    /// The row of each occurrence, by its key. Made by the first that is looked for.
+    by_key: OnceLock<HashMap<String, usize>>,
 }
 
 /// How many of each: `2 parts, 1 setting`. What is not there is not said.
@@ -418,6 +420,7 @@ impl Tree {
             has_labels: objects.iter().any(|object| object.label.is_some()),
             points,
             objects: objects.len(),
+            by_key: OnceLock::new(),
         }
     }
 
@@ -469,7 +472,16 @@ impl Tree {
 
     /// The row of an occurrence, by its key.
     pub fn piece(&self, key: &str) -> Option<usize> {
-        (0..self.parts.len()).find(|row| self.piece_key(*row) == Some(key))
+        let by_key = self.by_key.get_or_init(|| {
+            let mut rows = HashMap::new();
+            for row in 0..self.parts.len() {
+                if let Some(key) = self.piece_key(row) {
+                    rows.entry(key.to_owned()).or_insert(row);
+                }
+            }
+            rows
+        });
+        by_key.get(key).copied()
     }
 
     /// The occurrence that a place which is not there any more was of. One that is one part with its

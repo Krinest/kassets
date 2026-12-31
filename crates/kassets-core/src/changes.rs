@@ -379,7 +379,8 @@ pub struct Changes {
     placed: BTreeMap<String, Choices>,
 }
 
-/// The pieces of an assembly that something is tried on, at most.
+/// The pieces of an assembly that something is tried on, at most, for a text that is read and for a new
+/// gesture. What goes back to where it was is never refused.
 pub const MOST_PLACED: usize = 1_000;
 
 impl PartialEq for Changes {
@@ -425,8 +426,22 @@ impl Changes {
     pub fn put_placed(&mut self, key: &str, choices: Choices) {
         if choices.is_empty() {
             self.placed.remove(key);
-        } else if self.placed.len() < MOST_PLACED || self.placed.contains_key(key) {
+        } else {
             self.placed.insert(key.to_owned(), choices);
+        }
+    }
+
+    /// Whether something can be tried on this piece: it is already, or there are fewer than
+    /// [`MOST_PLACED`].
+    pub fn has_room_for(&self, key: &str) -> bool {
+        self.placed.len() < MOST_PLACED || self.placed.contains_key(key)
+    }
+
+    /// The same changes, with this tried on single pieces and nothing else on them.
+    pub fn with_placed(&self, placed: &BTreeMap<String, Choices>) -> Self {
+        Self {
+            placed: placed.clone(),
+            ..self.clone()
         }
     }
 

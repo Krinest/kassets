@@ -232,9 +232,17 @@ impl Disk {
         lock(&self.left).insert(key, (folder.clone(), changes));
     }
 
-    fn write_left(&self) {
+    /// With `but_empty`, those that take a file away wait for the next time.
+    fn write_left(&self, but_empty: bool) {
         let _turn = lock(&self.turn);
-        let left = mem::take(&mut *lock(&self.left));
+        let left = {
+            let mut waiting = lock(&self.left);
+            let all = mem::take(&mut *waiting).into_iter();
+            let (later, now): (HashMap<_, _>, HashMap<_, _>) =
+                all.partition(|(_, (_, changes))| but_empty && changes.is_empty());
+            *waiting = later;
+            now
+        };
         for (key, (folder, changes)) in left {
             let (_, model, variant) = &key;
             let variant = variant.as_deref().unwrap_or_default();
@@ -253,7 +261,7 @@ impl Disk {
 
     /// What waits on a model for the variants that are not there any more, by the names of their files.
     pub fn waits(&self, folder: &Folder, model: &Path) -> Vec<(String, Changes)> {
-        self.write_left();
+        self.write_left(false);
         let real = fs::canonicalize(model).unwrap_or_else(|_| model.to_owned());
         let listed = self.list(folder);
         let _turn = lock(&self.turn);
@@ -273,7 +281,7 @@ impl Disk {
     /// files, and nothing is lost if this is cut in the middle.
     pub fn bring_orphans(&self, place: &Place, own: &mut Read) -> Vec<Orphan> {
         // One that was thrown away is not to come back.
-        self.write_left();
+        self.write_left(false);
         let real = fs::canonicalize(&place.model).unwrap_or_else(|_| place.model.clone());
         let listed = self.list(&place.folder);
         let variants = listed.of(&real).iter().filter_map(|it| it.variant.as_ref());
@@ -331,15 +339,28 @@ impl Disk {
     }
 
     /// Writes all that waits. What cannot be written waits for the next time.
+    ///
+    /// The files that go away are the last: what one of them held may be in another one from now on, and is
+    /// lost in neither if this is cut in the middle.
     pub fn write(&self) -> Vec<Written> {
-        self.write_left();
+        self.write_left(true);
+        let written = self.write_held();
+        self.write_left(false);
+        written
+    }
+
+    fn write_held(&self) -> Vec<Written> {
         let _turn = lock(&self.turn);
         let held = lock(&self.held);
-        let waiting = held.iter().filter(|(_, held)| held.given.is_some());
-        let mut waiting: Vec<Key> = waiting.map(|(key, _)| key.clone()).collect();
+        let waiting = held.iter().filter_map(|(key, held)| {
+            let given = held.given.as_ref()?;
+            let goes_away = given.changes == given.place.as_kept();
+            Some((goes_away, key.clone()))
+        });
+        let mut waiting: Vec<(bool, Key)> = waiting.collect();
         drop(held);
         waiting.sort();
-        let written = waiting.iter().map(|key| self.write_one(key, false));
+        let written = waiting.iter().map(|(_, key)| self.write_one(key, false));
         written.flatten().collect()
     }
 
@@ -637,6 +658,27 @@ mod tests {
         assert_eq!(one.list(&place.folder).models.len(), 1);
         let read = disk(&home).read(&before).unwrap();
         assert_eq!(read.changes, hidden("seat"));
+    }
+
+    #[test]
+    fn a_file_that_goes_away_is_the_last_that_is_written() {
+        let (home, place) = home();
+        let one = disk(&home);
+        one.give(place.clone(), hidden("leg"));
+        assert!(one.write()[0].result.is_ok());
+        let variants = Variants::of(&place.folder).unwrap();
+        let tall = variants.keep(&place.model, "Tall", &hidden("leg")).unwrap();
+        let on_tall = Place {
+            variant: Some(Arc::new(tall.clone())),
+            ..place.clone()
+        };
+        // What was tried on the model is on the variant from now on.
+        one.give(place.clone(), Changes::default());
+        one.give(on_tall, hidden("arm"));
+        let written = one.write();
+        assert!(written.iter().all(|written| written.result.is_ok()));
+        let order: Vec<Option<String>> = written.iter().map(|it| it.place.name().1).collect();
+        assert_eq!(order, [Some(tall.file), None]);
     }
 
     #[test]

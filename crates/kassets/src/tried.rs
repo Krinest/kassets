@@ -10,7 +10,7 @@ use serde::Serialize;
 use serde_json::Value;
 
 use crate::asked::Opened;
-use crate::script::{json, typed};
+use crate::script::{RESERVED, json, typed};
 
 /// Described in `docs/cli.md`.
 #[derive(Serialize)]
@@ -127,9 +127,15 @@ fn called(file: Option<&Path>, part: Option<&str>, script: &Path) -> String {
 }
 
 fn make(name: &str, settings: &[(String, Given)], variant: Option<&str>) -> String {
-    let settings = settings.iter().map(|(name, value)| match value {
-        Given::Word(word) => format!("{name} = {word:?}"),
-        other => format!("{name} = {}", typed(other)),
+    let settings = settings.iter().map(|(name, value)| {
+        let name = match RESERVED.contains(&name.as_str()) {
+            true => format!("[\"{name}\"]"),
+            false => name.clone(),
+        };
+        match value {
+            Given::Word(word) => format!("{name} = {word:?}"),
+            other => format!("{name} = {}", typed(other)),
+        }
     });
     let settings = settings.collect::<Vec<_>>().join(", ");
     match (settings.as_str(), variant) {
@@ -139,5 +145,18 @@ fn make(name: &str, settings: &[(String, Given)], variant: Option<&str>) -> Stri
         (settings, Some(variant)) => {
             format!("{name}:make({{ {settings} }}, {{ variant = {variant:?} }})")
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_setting_named_as_a_word_of_luau_is_in_brackets() {
+        let settings = [("repeat", 3.0), ("high", 4.0), ("repeats", 5.0)];
+        let settings = settings.map(|(name, value)| (name.to_owned(), Given::Number(value)));
+        let line = "tile:make({ [\"repeat\"] = 3, high = 4, repeats = 5 })";
+        assert_eq!(make("tile", &settings, None), line);
     }
 }

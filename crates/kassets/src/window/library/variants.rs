@@ -726,6 +726,7 @@ impl Library {
         for Left {
             variant,
             changes,
+            moved,
             is_brought,
         } in all
         {
@@ -740,7 +741,7 @@ impl Library {
                 self.kept.mark(model, None, true);
                 disk.give(place(Some(variant.clone())), variant.changes.clone());
             } else {
-                disk.give(place(Some(variant.clone())), changes);
+                disk.give_on(place(Some(variant.clone())), changes, moved);
             }
             self.is_orphan(model, variant.file.clone(), &variant.name, is_brought);
             self.write_trials_soon(cx);
@@ -890,12 +891,10 @@ impl Library {
 
     fn written(&mut self, writing: Writing, kept: Arc<Variant>, cx: &mut Context<Self>) {
         let step = self.is_kept(&writing, kept.clone(), cx);
+        let to = step.to();
         self.view.update(cx, |view, _| view.was_kept());
         let Writing {
-            model,
-            changes,
-            then_export,
-            ..
+            model, then_export, ..
         } = writing;
         let script = then_export.then(|| model.clone());
         self.varying.steps.push(Done::Kept(Box::new((model, step))));
@@ -903,9 +902,11 @@ impl Library {
         self.say_last(cx);
         toast::withdraw(REFUSED, cx);
         let library = cx.weak_entity();
-        // The variant says nothing of single pieces: what is tried on them goes on there.
+        // The variant says nothing of single pieces: what is tried on them goes on there, with what was
+        // already.
         let view = self.view.read(cx);
-        let left = still_tried(&changes, view.script_of_pieces().as_deref());
+        let tried = view.trials.of(&to);
+        let left = tried.and_then(|it| still_tried(it, view.script_of_pieces().as_deref()));
         let detail = match left {
             Some(left) => format!("{}. {left}", path_said(&kept)),
             None => path_said(&kept),

@@ -286,6 +286,8 @@ pub struct Moved(pub Option<String>);
 pub struct Left {
     pub variant: Arc<Variant>,
     pub changes: Changes,
+    /// What the variant said when it was tried, when it was asked which of the two stays.
+    pub moved: Option<Moved>,
     /// It is on the model from now on. Otherwise something else is tried there, and it waits.
     pub is_brought: bool,
 }
@@ -308,7 +310,7 @@ pub struct Step {
 pub struct Thrown {
     pub of: Of,
     trial: Trial,
-    moved: Option<Moved>,
+    pub moved: Option<Moved>,
 }
 
 impl Thrown {
@@ -778,9 +780,9 @@ impl Trials {
     pub fn take_changed(&mut self) -> Vec<Changed> {
         let is_going = self.gesture.is_some() || self.choosing.is_some();
         let on = self.worn().filter(|_| is_going);
-        // What is tried came to be what the variant says: there is nothing to ask.
+        // What is tried came to be what the variant says, but for single pieces: there is nothing to ask.
         let mut moved = mem::take(&mut self.moved);
-        moved.retain(|of, _| Some(of) == on.as_ref() || self.is_other(of));
+        moved.retain(|of, _| Some(of) == on.as_ref() || self.has_to_keep(of));
         self.moved = moved;
         let all = self.changed.iter().filter(|of| Some(*of) != on.as_ref());
         let all: Vec<Of> = all.cloned().collect();
@@ -878,7 +880,7 @@ impl Trials {
     /// The variant that is worn, when it is asked whether it is taken as the disk has it.
     pub fn asked(&self) -> Option<&Arc<Variant>> {
         let worn = self.worn()?;
-        let is_asked = self.has_moved(&worn) && self.is_unkept(&worn);
+        let is_asked = self.has_moved(&worn) && self.has_to_keep(&worn);
         self.variants.get(&worn).filter(|_| is_asked)
     }
 
@@ -888,7 +890,7 @@ impl Trials {
         let kept = self.worn().and_then(|worn| self.variants.kept(&worn));
         let kept = kept.cloned().unwrap_or_default();
         self.in_one_step(|trial, _| {
-            let kept = with_placed(kept, trial.changes().placed());
+            let kept = kept.with_placed(trial.changes().placed());
             trial.all_as(&kept);
         });
         if let Some(worn) = self.worn() {
@@ -946,7 +948,7 @@ impl Trials {
         self.moved.remove(of);
         if !self.is_other(of) {
             self.by_worn.remove(of);
-        } else if let Some(moved) = moved {
+        } else if let Some(moved) = moved.filter(|_| self.has_to_keep(of)) {
             self.ask(of, moved);
         }
         self.see();
@@ -975,7 +977,8 @@ impl Trials {
 
     /// These are the variants of a model now. What was done on those that did not change stays, and what
     /// they were is forgotten of the others, unless something is tried on them: it stays, and it is
-    /// asked which of the two does. `stays` says which of those that are not among them are not gone.
+    /// asked which of the two does, but for single pieces, which are of no variant. `stays` says which of
+    /// those that are not among them are not gone.
     ///
     /// What was tried on those that are gone.
     pub fn read_again(
@@ -992,9 +995,26 @@ impl Trials {
             let is_tried = is_held || self.is_unkept(&of);
             match now {
                 Some(now) if all[now].is_as(&before) => all[now] = before,
-                Some(now) if is_tried && !is_held && self.of(&of) == Some(&all[now].changes) => {
+                Some(now)
+                    if is_tried
+                        && !is_held
+                        && self
+                            .of(&of)
+                            .is_some_and(|it| it.without_placed() == all[now].changes) =>
+                {
                     // The same on both sides: nothing is left to keep, nor to ask.
                     self.moved.remove(&of);
+                    self.changed.insert(of);
+                }
+                Some(now) if is_tried && !is_held && !self.has_to_keep(&of) => {
+                    // Only pieces are tried: the variant is seen as it is now, with them. The steps
+                    // before would bring back what it was.
+                    let tried = self
+                        .of(&of)
+                        .map(|it| all[now].changes.with_placed(it.placed()));
+                    self.forget_all_of(&of);
+                    let trial = tried.map(|tried| (of.clone(), Trial::new(tried)));
+                    self.by_worn.extend(trial);
                     self.changed.insert(of);
                 }
                 Some(_) if is_tried => {
@@ -1071,6 +1091,7 @@ impl Trials {
             self.finish();
         }
         let trial = self.by_worn.remove(of);
+        let moved = self.moved.remove(of);
         self.forget_all_of(of);
         let trial = trial.filter(|trial| *trial.changes() != variant.changes)?;
         let changes = trial.changes().clone();
@@ -1083,13 +1104,15 @@ impl Trials {
         Some(Left {
             variant,
             changes,
+            moved,
             is_brought,
         })
     }
 
     /// What is seen on `from` was written in a variant, which is worn from now on. What was tried
     /// goes with it, and leaves `from` as it was. `changes` are those that were written: what was
-    /// done since is on the variant, and so is what was tried on single pieces, which it does not keep.
+    /// done since is on the variant, and so is what was tried on single pieces, which it does not keep:
+    /// on `from`, and on the variant itself for the other pieces.
     pub fn keep(
         &mut self,
         from: &Of,
@@ -1104,16 +1127,22 @@ impl Trials {
         let trial = self.by_worn.remove(from);
         let trial = trial.unwrap_or_else(|| Trial::new(changes.clone()));
         let covered = self.by_worn.remove(&to);
+        let own = own_pieces(covered.as_ref(), &trial);
         // Another one may change it before this is taken back.
         let number = self.variants.get(from).map(|it| it.number.clone());
         let moved = self.moved.remove(from);
         let moved = moved.or_else(|| Some(Moved(Some(number?))));
         self.moved.remove(&to);
-        let left = with_placed(kept.changes.clone(), changes.placed());
-        if trial.changes() != changes {
-            self.by_worn.insert(to.clone(), trial.clone());
-        } else if left != kept.changes {
-            self.by_worn.insert(to.clone(), Trial::new(left));
+        let has_more = trial.changes() != changes;
+        let mut after = match has_more {
+            true => trial.clone(),
+            false => Trial::new(kept.changes.with_placed(changes.placed())),
+        };
+        for (key, choices) in own {
+            after.bring_placed(&key, choices);
+        }
+        if has_more || *after.changes() != kept.changes {
+            self.by_worn.insert(to.clone(), after);
         }
         let is_worn = self.variants.worn(&from.file) == *from;
         self.variants.put(&from.file, kept.clone());
@@ -1187,9 +1216,13 @@ impl Trials {
         if self.worn().is_some_and(|worn| worn.file == to.file) {
             self.finish();
         }
-        // What is tried on single pieces was left there: it goes back with the rest, as it is now.
+        // What is tried on single pieces was left there: it goes back with the rest, as it is now. That of
+        // the variant itself stays on it, as it is now too.
+        let own = own_pieces(step.covered.as_ref(), &step.trial);
         let placed = self.of(&to).map(|now| now.placed().clone());
-        let placed = placed.unwrap_or_default();
+        let placed = placed.unwrap_or_default().into_iter();
+        let (stays, placed): (BTreeMap<_, _>, BTreeMap<_, _>) =
+            placed.partition(|(key, _)| own.contains_key(key));
         let is_since = self.has_to_keep(&to);
         let since = self.by_worn.remove(&to).filter(|_| is_since);
         let is_worn = self.variants.worn(&to.file) == to;
@@ -1197,15 +1230,28 @@ impl Trials {
             Some(before) => self.variants.put(&to.file, before),
             None => self.variants.remove(&to),
         }
-        if let Some(covered) = step.covered {
+        if let Some(mut covered) = step.covered {
+            let mut all = covered.changes().placed().clone();
+            all.retain(|key, _| !own.contains_key(key));
+            all.extend(stays);
+            let now = covered.changes().with_placed(&all);
+            covered.all_as(&now);
             self.by_worn.insert(to.clone(), covered);
         }
-        let trial = since.unwrap_or_else(|| {
-            let mut trial = step.trial;
-            let now = with_placed(trial.changes().clone(), &placed);
-            trial.all_as(&now);
-            trial
-        });
+        let trial = match since {
+            Some(mut since) => {
+                for key in own.keys() {
+                    since.bring_placed(key, Choices::default());
+                }
+                since
+            }
+            None => {
+                let mut trial = step.trial;
+                let now = trial.changes().with_placed(&placed);
+                trial.all_as(&now);
+                trial
+            }
+        };
         self.by_worn.insert(step.from.clone(), trial);
         self.moved.remove(&to);
         if let Some(moved) = step.moved {
@@ -1264,6 +1310,12 @@ impl Trials {
         self.choose_in(Some(key), name, is_done, |trial| {
             kassets_script::choose_placed(trial, key, given, name, value);
         });
+    }
+
+    /// Whether something can be tried on a piece, by its key: so many can be at once.
+    pub fn has_room_for(&self, key: &str) -> bool {
+        let changes = self.worn_changes();
+        changes.is_none_or(|changes| changes.has_room_for(key))
     }
 
     /// A gesture on a setting, of the model or of a piece.
@@ -1866,13 +1918,13 @@ impl Trials {
     }
 }
 
-/// The same changes, with this tried on single pieces.
-fn with_placed(changes: Changes, placed: &BTreeMap<String, Choices>) -> Changes {
-    let mut changes = changes.without_placed();
-    for (key, choices) in placed {
-        changes.put_placed(key, choices.clone());
-    }
-    changes
+/// What was tried on the pieces of a variant that something was kept over, but for those that `over`, which
+/// was tried elsewhere, has too.
+fn own_pieces(covered: Option<&Trial>, over: &Trial) -> BTreeMap<String, Choices> {
+    let all = covered.into_iter().flat_map(|it| it.changes().placed());
+    let own = all.filter(|(key, _)| !over.changes().placed().contains_key(*key));
+    own.map(|(key, choices)| (key.clone(), choices.clone()))
+        .collect()
 }
 
 /// The names of the settings of a script that do not say the same, or that only one of them says.

@@ -26,6 +26,12 @@ use serde_json::Value;
 use crate::inspect::open;
 use crate::output::{Code, Failure, shown};
 
+/// The words of Luau that name nothing. `continue`, `type` and `export` may.
+pub const RESERVED: [&str; 21] = [
+    "and", "break", "do", "else", "elseif", "end", "false", "for", "function", "if", "in", "local",
+    "nil", "not", "or", "repeat", "return", "then", "true", "until", "while",
+];
+
 /// How many words of a choice the text says.
 const MOST_WORDS: usize = 8;
 

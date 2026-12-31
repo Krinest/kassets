@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 use kassets_core::Folder;
 use kassets_core::changes::text::{self, At, MOST_BYTES, TextError, Unknown};
 use kassets_core::changes::{
-    Changes, Choices, Given, MOST_CHOICES, Setting, Settings, Share, Target, Trial,
+    Changes, Choices, Given, MOST_CHOICES, MOST_PLACED, Setting, Settings, Share, Target, Trial,
 };
 use kassets_core::trials::Trials;
 use kassets_core::variants::{VARIANTS, Variant, Variants};
@@ -540,7 +540,9 @@ settings = 3
         "# The one by the door.",
         "worn-2k4p",
         "\"no name\" = 1",
-        "height = 6",
+        "yard/lamp_4",
+        "height = 5",
+        "settings = 3",
     ] {
         assert!(left.contains(kept), "{kept}: {left}");
     }
@@ -614,4 +616,165 @@ fn a_trial_goes_on_with_its_pieces() {
     after.file.give(kept.changes.clone());
     after.file.write().unwrap();
     assert!(home.tried().is_empty());
+}
+
+#[test]
+fn a_piece_that_is_let_go_of_does_not_come_back_from_another_table() {
+    let text = "\
+version = 1
+
+[[placed]]
+key = \"yard/lamp_2\"
+settings = { height = 4 }
+
+[[placed]]
+key = \"yard/lamp_2\"
+settings = { height = 6 }
+
+[[placed]]
+key = \"yard/lamp_3\"
+settings = { height = 5 }
+";
+    let read = read_trial(text);
+    assert_eq!(read.wrong.len(), 1);
+    // As long as the first is tried, the second is kept, and changes nothing.
+    let written = text::write(&read.changes, &read.unknown).unwrap();
+    assert!(written.contains("height = 6"), "{written}");
+    let mut trial = Trial::new(read.changes.clone());
+    trial.leave_placed(LAMP);
+    let left = text::write(trial.changes(), &read.unknown).unwrap();
+    assert!(!left.contains("lamp_2"), "{left}");
+    let again = read_trial(&left);
+    assert_eq!((&again.changes, again.wrong.len()), (trial.changes(), 0));
+
+    // One whose first table says nothing that is known was never tried: nobody let go of it.
+    let text = text.replacen("settings = { height = 4 }", "variant = \"worn-2k4p\"", 1);
+    let read = read_trial(&text);
+    assert!(read.changes.placed().get(LAMP).is_none());
+    let written = text::write(&read.changes, &read.unknown).unwrap();
+    assert!(written.contains("height = 6"), "{written}");
+}
+
+#[test]
+fn past_the_most_pieces_a_new_one_is_refused_and_none_is_lost() {
+    let key = |rank: usize| format!("yard/lamp_{rank:04}");
+    let mut text = "version = 1\n".to_owned();
+    for rank in 0..=MOST_PLACED {
+        write!(
+            text,
+            "\n[[placed]]\nkey = \"{}\"\nsettings = {{ height = 4 }}\n",
+            key(rank)
+        )
+        .unwrap();
+    }
+    // In the text: the last one is said, and stays.
+    let read = text::read_trial(&text).unwrap();
+    assert_eq!(read.changes.placed().len(), MOST_PLACED);
+    let at: Vec<&At> = read.wrong.iter().map(|wrong| &wrong.at).collect();
+    assert_eq!(at, [&At::Piece(MOST_PLACED + 1)]);
+    assert_eq!(text::write(&read.changes, &read.unknown).unwrap(), text);
+
+    // By hand: one more changes nothing, and is no step. Those that are there still change.
+    let mut trial = Trial::new(read.changes.clone());
+    let more = key(MOST_PLACED);
+    assert!(!trial.changes().has_room_for(&more) && trial.changes().has_room_for(&key(7)));
+    trial.choose_placed(&more, "height", Some(number(5.0)), &ORDER);
+    assert!(!trial.can_undo());
+    trial.choose_placed(&key(7), "height", Some(number(5.0)), &ORDER);
+    assert!(trial.undo());
+
+    // What takes the place of another one comes back whole, whichever is first by its key.
+    trial.begin();
+    trial.leave_placed(&key(0));
+    trial.choose_placed(&more, "height", Some(number(5.0)), &ORDER);
+    trial.end();
+    let after = trial.changes().clone();
+    assert!(after.placed().contains_key(&more));
+    assert!(trial.undo());
+    assert_eq!(trial.changes(), &read.changes);
+    assert!(trial.redo());
+    assert_eq!(trial.changes(), &after);
+    trial.begin();
+    trial.leave_placed(&more);
+    trial.choose_placed(&key(0), "height", Some(number(5.0)), &ORDER);
+    trial.give_up();
+    assert_eq!(trial.changes(), &after);
+}
+
+#[test]
+fn a_piece_goes_from_one_trial_to_another_without_a_step() {
+    let mut trial = Trial::default();
+    trial.choose("width", Some(number(2.0)), &ORDER);
+    trial.choose_placed(LAMP, "height", Some(number(4.0)), &ORDER);
+    trial.bring_placed("yard/lamp_3", choices([("height", number(5.0))]));
+    trial.bring_placed(LAMP, Choices::default());
+    let wide = with([("width", number(2.0))]);
+    let tried = on_piece(wide, "yard/lamp_3", [("height", number(5.0))]);
+    assert_eq!(trial.changes(), &tried);
+    // Only the width was a gesture here.
+    assert!(trial.undo() && !trial.can_undo());
+    let left = on_piece(Changes::default(), "yard/lamp_3", [("height", number(5.0))]);
+    assert_eq!(trial.changes(), &left);
+}
+
+#[test]
+fn a_variant_that_is_taken_is_not_asked_again_for_a_piece() {
+    let home = Home::new();
+    let (folder, trials, variants) = (home.folder(), home.trials(), home.variants());
+    let on_lamp = |height: f64| {
+        let changes = with([("height", number(height))]);
+        on_piece(changes, LAMP, [("height", number(4.0))])
+    };
+    let kept = variants.keep(&home.model(), "Low", &on_lamp(0.6)).unwrap();
+    let opened = trials.open_on(&folder, &kept).unwrap();
+    opened.file.give(on_lamp(0.7));
+    opened.file.write().unwrap();
+    let theirs = variants.keep_over(&kept, &on_lamp(0.5)).unwrap();
+    let opened = trials.open_on(&folder, &theirs).unwrap();
+    assert!(opened.has_moved);
+
+    // Taken, with the piece; then something else is tried on it.
+    for tried in [on_lamp(0.5), on_lamp(0.4)] {
+        opened.file.stands_on(&theirs);
+        opened.file.give(tried.clone());
+        opened.file.write().unwrap();
+        let again = trials.open_on(&folder, &theirs).unwrap();
+        assert_eq!((&again.changes, again.has_moved), (&tried, false));
+    }
+}
+
+#[test]
+fn a_variant_changed_under_single_pieces_is_seen_as_it_is() {
+    let home = Home::new();
+    let (folder, trials, variants) = (home.folder(), home.trials(), home.variants());
+    let low = with([("height", number(0.6))]);
+    let kept = variants.keep(&home.model(), "Low", &low).unwrap();
+    let lamp = |changes: &Changes| on_piece(changes.clone(), LAMP, [("height", number(4.0))]);
+    let opened = trials.open_on(&folder, &kept).unwrap();
+    opened.file.give(lamp(&low));
+    opened.file.write().unwrap();
+    let text = || fs::read_to_string(&home.tried()[0]).unwrap();
+    let before = text();
+
+    // Nobody tried the old height: only the piece is still tried, and nothing is asked.
+    let theirs = with([("height", number(0.5)), ("boards", number(3.0))]);
+    let kept = variants.keep_over(&kept, &theirs).unwrap();
+    let opened = trials.open_on(&folder, &kept).unwrap();
+    assert_eq!((&opened.changes, opened.has_moved), (&lamp(&theirs), false));
+    // To read it writes nothing.
+    assert_eq!(text(), before);
+
+    // With something else that is tried, it is asked, and all of it is there.
+    let tried = lamp(&rougher(theirs.clone()));
+    opened.file.stands_on(&kept);
+    opened.file.give(tried.clone());
+    opened.file.write().unwrap();
+    let other = variants.keep_over(&kept, &low).unwrap();
+    let opened = trials.open_on(&folder, &other).unwrap();
+    assert_eq!((&opened.changes, opened.has_moved), (&tried, true));
+
+    // The same on both sides, but for the piece: nothing is left to ask.
+    let same = variants.keep_over(&other, &rougher(theirs)).unwrap();
+    let opened = trials.open_on(&folder, &same).unwrap();
+    assert_eq!((&opened.changes, opened.has_moved), (&tried, false));
 }

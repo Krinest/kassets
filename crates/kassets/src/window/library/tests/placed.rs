@@ -4,8 +4,9 @@
 
 use gpui_kit::{Modifiers, MouseButton};
 use kassets_core::changes::{Changes, Choices, Given};
+use kassets_core::variants::{Variant, Variants};
 
-use super::keeping::{the_only, variants};
+use super::keeping::{path_of, the_only, variants};
 use super::scripts::trusted;
 use super::*;
 use crate::window::trials::Way;
@@ -375,6 +376,21 @@ impl Bench {
         })
     }
 
+    /// Keeps the yard with other lamps as `Blue`, which it wears.
+    fn keeps_blue(&mut self, file: &Path) -> Variant {
+        self.click_row(0);
+        self.drags("high", &[0.6]);
+        self.keeps("part-keep", "Blue");
+        self.rests();
+        the_only(file)
+    }
+
+    /// Takes back the last thing that was done to the project, whatever was tried since.
+    fn takes_back(&mut self) {
+        self.library.update(&mut self.cx, Library::undo);
+        self.rests();
+    }
+
     fn line_copied(&self) -> Option<String> {
         self.cx.read_from_clipboard().and_then(|item| item.text())
     }
@@ -672,4 +688,219 @@ fn a_piece_that_the_assembly_has_no_more_is_said_and_let_go_of(cx: &mut TestAppC
         "nothing says that the lamp has no setting"
     );
     assert_eq!(bench.tried(), tried);
+}
+
+/// The line that asks which of the two stays, over the picture.
+const ASKS: &str = "variant-moved";
+
+/// Another program gives this height to the lamps of a variant of the yard.
+fn another_writes(file: &Path, variant: &Variant, high: f64) -> Changes {
+    let mut choices = Choices::default();
+    choices.put("high", Some(Given::Number(high)), &[]);
+    let mut theirs = Changes::default();
+    theirs.put_choices(choices);
+    let folder = Folder::open(file.parent().unwrap()).unwrap();
+    let project = Variants::of(&folder).unwrap();
+    let as_it_is = project.open(&variant.file).unwrap();
+    project.keep_over(&as_it_is, &theirs).unwrap();
+    theirs
+}
+
+/// Another window on the yard, which wears this variant.
+fn starts_again(home: TempDir, folder: &Path, variant: &Variant, cx: &mut TestAppContext) -> Bench {
+    let mut bench = Bench::starts_scripts(home, folder, cx);
+    bench.wait("the yard", |bench| bench.shown().as_deref() == Some("yard"));
+    bench.resize(1500.0, 1200.0);
+    bench.rests();
+    bench.wears(Some(variant));
+    bench.rests();
+    bench
+}
+
+#[gpui_kit::test]
+fn a_variant_that_is_kept_over_has_its_own_pieces_still(cx: &mut TestAppContext) {
+    let (mut bench, folder) = yard(cx);
+    let file = folder.join("yard.kasset");
+    let blue = bench.keeps_blue(&file);
+    bench.choose_named("lamp_2");
+    bench.drags_the_piece(&[0.5]);
+    let on_blue = bench.on_lamp();
+    bench.wears(None);
+    bench.rests();
+    bench.click_row(0);
+    bench.drags("high", &[0.3]);
+    bench.choose_named("lamp_3");
+    bench.drags_the_piece(&[0.7]);
+    let on_model = bench.tried();
+    assert!(!on_model.placed().contains_key(KEY) && on_model.placed().len() == 1);
+
+    // The question of a tab does not write over it.
+    bench.press("ctrl-w");
+    bench.write("blue");
+    assert!(bench.sees("leave-waits"));
+    bench.press("enter");
+    assert!(bench.is_asked());
+    assert_eq!(the_only(&file).changes, blue.changes);
+    bench.press("escape");
+
+    // At the foot of the panel, the pieces of both go on, and it is said.
+    bench.keeps("part-keep", "Blue");
+    bench.rests();
+    assert_eq!(the_only(&file).changes, on_model.without_placed());
+    let mut both = on_model.placed().clone();
+    both.insert(KEY.to_owned(), on_blue.clone());
+    assert_eq!(bench.tried(), on_model.with_placed(&both));
+    let said = bench.toasts().pop().unwrap_or_default();
+    assert!(said.contains("lamp_2, lamp_3 are still tried"), "{said}");
+
+    // Taken back, each is where it was, as it is now.
+    bench.choose_named("lamp_2");
+    bench.drags_the_piece(&[0.4]);
+    let now = bench.on_lamp();
+    assert_ne!(now, on_blue);
+    bench.takes_back();
+    assert_eq!(bench.tried(), on_model);
+    assert_eq!(the_only(&file).changes, blue.changes);
+    bench.wears(Some(&blue));
+    bench.rests();
+    let mut own = Changes::default();
+    own.put_placed(KEY, now);
+    assert_eq!(bench.tried(), blue.changes.with_placed(own.placed()));
+    bench.rest();
+    assert_eq!(super::kept::files(&bench.home), 2);
+    bench.press("ctrl-z");
+    bench.rests();
+    assert_eq!(bench.on_lamp(), on_blue);
+}
+
+#[gpui_kit::test]
+fn a_piece_that_changed_since_a_keep_comes_back_as_it_is(cx: &mut TestAppContext) {
+    let (mut bench, folder) = yard(cx);
+    let file = folder.join("yard.kasset");
+    bench.drags_the_piece(&[0.5]);
+    bench.click_row(0);
+    bench.drags("high", &[0.6]);
+    let before = bench.tried();
+    bench.keeps("part-keep", "Tall");
+    bench.rests();
+    bench.choose_named("lamp_2");
+    bench.drags_the_piece(&[0.4]);
+    let now = bench.tried();
+    assert_ne!(now.placed(), before.placed());
+
+    bench.takes_back();
+    assert!(variants(&file).is_empty());
+    assert_eq!(bench.tried(), before.with_placed(now.placed()));
+    // That alone is one more step.
+    bench.press("ctrl-z");
+    bench.rests();
+    assert_eq!(bench.tried(), before);
+}
+
+#[gpui_kit::test]
+fn a_variant_that_is_taken_keeps_its_pieces_and_is_not_asked_again(cx: &mut TestAppContext) {
+    let (mut bench, folder) = yard(cx);
+    let file = folder.join("yard.kasset");
+    let blue = bench.keeps_blue(&file);
+    bench.choose_named("lamp_2");
+    bench.drags_the_piece(&[0.5]);
+    bench.click_row(0);
+    bench.drags("high", &[0.3]);
+    let tried = bench.tried();
+    bench.rest();
+    let home = bench.close();
+    let theirs = another_writes(&file, &blue, 4.5);
+
+    let mut bench = starts_again(home, &folder, &blue, cx);
+    assert_eq!(bench.tried(), tried);
+    assert!(bench.sees(ASKS), "nothing is asked");
+    bench.click("variant-take");
+    bench.rests();
+    assert_eq!(bench.tried(), theirs.with_placed(tried.placed()));
+    assert!(!bench.sees(ASKS) && !bench.sees("part-keep"));
+    // What is tried next is tried on what they wrote.
+    bench.click_row(0);
+    bench.drags("high", &[0.3]);
+    let tried = bench.tried();
+    bench.rest();
+
+    let mut bench = starts_again(bench.close(), &folder, &blue, cx);
+    assert_eq!(bench.tried(), tried);
+    assert!(!bench.sees(ASKS), "it is asked again");
+}
+
+#[gpui_kit::test]
+fn a_variant_changed_under_a_piece_alone_is_no_question(cx: &mut TestAppContext) {
+    let (mut bench, folder) = yard(cx);
+    let file = folder.join("yard.kasset");
+    let blue = bench.keeps_blue(&file);
+    bench.choose_named("lamp_2");
+    bench.drags_the_piece(&[0.5]);
+    let on_lamp = bench.on_lamp();
+    let high = high_of(&on_lamp);
+    let placed = bench.tried().placed().clone();
+    bench.rest();
+
+    // Theirs is seen, with the lamp that is still tried.
+    let theirs = another_writes(&file, &blue, 4.5);
+    bench.variants_changed();
+    bench.rests();
+    assert_eq!(bench.tried(), theirs.with_placed(&placed));
+    assert_eq!(bench.highs(), [4.5, high, 4.5]);
+    assert!(!bench.sees(ASKS) && !bench.sees("part-keep"));
+    assert_eq!(bench.worn(), "Variant: Blue, changed");
+    bench.rest();
+
+    // So it is when the window was closed.
+    let home = bench.close();
+    let theirs = another_writes(&file, &blue, 3.5);
+    let mut bench = starts_again(home, &folder, &blue, cx);
+    assert_eq!(bench.tried(), theirs.with_placed(&placed));
+    assert_eq!(bench.highs(), [3.5, high, 3.5]);
+    assert!(!bench.sees(ASKS) && !bench.sees("part-keep"));
+}
+
+#[gpui_kit::test]
+fn a_piece_that_is_thrown_away_comes_back_with_its_tab(cx: &mut TestAppContext) {
+    let (mut bench, folder) = yard(cx);
+    let file = folder.join("yard.kasset");
+    bench.drags_the_piece(&[0.5]);
+    let tried = bench.tried();
+    bench.press("ctrl-w");
+    bench.click("leave-danger");
+    assert!(bench.tabs().0.is_empty() && bench.tried().is_empty());
+    assert!(!bench.is_dotted(&file));
+    bench.rest();
+    assert_eq!(super::kept::files(&bench.home), 0);
+
+    bench.takes_back();
+    assert_eq!(bench.tabs().0, ["yard"]);
+    assert_eq!(bench.tried(), tried);
+    bench.rest();
+    assert_eq!(super::kept::files(&bench.home), 1);
+}
+
+#[gpui_kit::test]
+fn a_piece_goes_with_its_variant_and_comes_back(cx: &mut TestAppContext) {
+    let (mut bench, folder) = yard(cx);
+    let file = folder.join("yard.kasset");
+    let blue = bench.keeps_blue(&file);
+    bench.choose_named("lamp_2");
+    bench.drags_the_piece(&[0.5]);
+    let tried = bench.tried();
+    bench.click("variant-pill");
+    bench.press("delete");
+    bench.rests();
+    assert!(variants(&file).is_empty() && bench.tried().is_empty());
+    bench.takes_back();
+    assert_eq!(bench.worn(), "Variant: Blue, changed");
+    assert_eq!(bench.tried(), tried);
+
+    // Taken away by another program, it leaves the piece to the model.
+    bench.rest();
+    fs::remove_file(path_of(&file, &blue)).unwrap();
+    bench.variants_changed();
+    bench.rests();
+    assert_eq!(bench.tried(), tried);
+    assert!(bench.is_dotted(&file));
 }

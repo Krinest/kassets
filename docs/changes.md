@@ -350,6 +350,8 @@ one](window.md#a-part-that-is-gone) only when no other is there for as good a re
 - **A change whose `on` holds something not known is kept, and changes nothing**: put on a wider place
   than the one it was made for, it would be wrong. So is a piece of a trial without its `key`, with one that another
   piece has, or past 1,000 pieces.
+- **A piece whose key another one has goes with it**: once nothing is tried on the first any more, it is not read in its
+  place. Those past the 1,000 stay as they are, and one of them is tried when another one is let go of.
 - **The settings of a script are not touched where they say the same**, to the byte: a value that is
   changed is one line of a Git diff. What is wrong there is said, and stays.
 - A value that is wrong in a change is said and left out, alone. So is what a second change says again of the same
@@ -387,6 +389,8 @@ base = "0f3a…"
 - **`base` is a number made from the changes of the variant when the trial began** (SHA-256 of their
   text, without what is not known, the settings of a script by their names). When the variant says something else, somebody has changed it: it
   is said, and it stays said until the trial is taken away, or the variant says the first thing again. Another name, or a comment, is no change.
+  When nothing else than single pieces is tried, which the same number tells, nothing is said: the trial is what the
+  variant says now, with its pieces.
 - **The changes are all that is seen**, those of the variant with them, and not the difference from
   it. So the trial is still what was judged when the variant is changed by somebody else, or is not
   there any more.

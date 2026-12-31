@@ -712,12 +712,20 @@ impl Library {
         });
         let mut taken: HashMap<_, _> = variants.collect();
         for trial in &leaving.trials {
+            let mut why = "Something else is kept under this name. Give this another one.";
             let name = match &trial.goes {
-                Goes::Asked | Goes::Nowhere(_) => continue,
+                Goes::Asked => continue,
+                Goes::Nowhere(_) => {
+                    // The model as it was opened has no name.
+                    let Some(variant) = trials.variants.get(&trial.of) else {
+                        continue;
+                    };
+                    why = "Something is tried on its pieces. Give this another name.";
+                    folded(&variant.name)
+                }
                 Goes::Over(variant) => folded(&variant.name),
                 Goes::Beside(_, name) | Goes::Again(name) => folded(name),
             };
-            let why = "Something else is kept under this name. Give this another one.";
             taken.insert(name, Some(why));
         }
         taken
@@ -1313,6 +1321,7 @@ impl Library {
                 let left = Left {
                     variant,
                     changes,
+                    moved: thrown.moved,
                     is_brought: false,
                 };
                 self.were_left(model, vec![left], cx);

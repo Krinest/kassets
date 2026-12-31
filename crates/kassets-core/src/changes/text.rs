@@ -172,8 +172,9 @@ pub struct Unknown {
     others: Vec<Table>,
     /// What was read of the pieces of a trial, by their keys.
     placed: BTreeMap<String, Table>,
-    /// Those that are not understood, in their order.
-    other_pieces: Vec<Table>,
+    /// Those that change nothing, in their order. With the key of the piece that is tried and that has it
+    /// first: once nothing is tried on that one, they go with it, or they would be read in its place.
+    other_pieces: Vec<(Option<String>, Table)>,
 }
 
 impl Read {
@@ -392,7 +393,10 @@ fn read_as(text: &str, is_trial: bool) -> Result<Read, TextError> {
             Err(what) => {
                 let at = At::Piece(index + 1);
                 read.wrong.push(Wrong { at, what });
-                read.unknown.other_pieces.push(table);
+                let key = table.get(KEY).and_then(Item::as_str);
+                let first = key.filter(|key| read.changes.placed.contains_key(*key));
+                let first = first.map(str::to_owned);
+                read.unknown.other_pieces.push((first, table));
             }
         }
     }
@@ -850,8 +854,11 @@ fn pieces_of(changes: &Changes, unknown: &Unknown) -> ArrayOfTables {
             list.push(table);
         }
     }
-    for table in &unknown.other_pieces {
-        list.push(table.clone());
+    for (first, table) in &unknown.other_pieces {
+        let is_tried = |key: &String| changes.placed.contains_key(key);
+        if first.as_ref().is_none_or(is_tried) {
+            list.push(table.clone());
+        }
     }
     list
 }

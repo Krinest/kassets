@@ -154,8 +154,12 @@ impl Trial {
         self.in_one_step(|trial| trial.put_choices(choices));
     }
 
-    /// The same for one piece of an assembly, by its key: with none, the assembly says the value.
+    /// The same for one piece of an assembly, by its key: with none, the assembly says the value. Of no
+    /// effect on one more piece than [there is room for](Changes::has_room_for).
     pub fn choose_placed(&mut self, key: &str, name: &str, value: Option<Given>, order: &[&str]) {
+        if !self.changes.has_room_for(key) {
+            return;
+        }
         let mut choices = self.changes.placed.get(key).cloned().unwrap_or_default();
         choices.put(name, value, order);
         self.in_one_step(|trial| trial.put_placed(key, choices));
@@ -164,6 +168,18 @@ impl Trial {
     /// Takes away all that is tried on a piece, there or not: it is as the assembly placed it.
     pub fn leave_placed(&mut self, key: &str) {
         self.in_one_step(|trial| trial.put_placed(key, Choices::default()));
+    }
+
+    /// What is tried on a piece comes from another trial, or goes to one when nothing is given. It is no
+    /// gesture, and those that were on this piece are forgotten: they would bring it back here.
+    pub fn bring_placed(&mut self, key: &str, choices: Choices) {
+        self.end();
+        self.changes.put_placed(key, choices);
+        for step in self.done.iter_mut().chain(&mut self.undone) {
+            step.placed.remove(key);
+        }
+        self.done.retain(|step| !step.is_empty());
+        self.undone.retain(|step| !step.is_empty());
     }
 
     /// Puts one setting back as the model says it.

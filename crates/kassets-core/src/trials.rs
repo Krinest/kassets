@@ -280,12 +280,25 @@ impl Trials {
         };
         let (on_disk, wrong) = match found {
             Some(Found { bytes, read, from }) => {
-                let changes = read.changes.rebased(&from, root);
-                // The variant came to say the same: what is tried next starts from it.
-                let base = match &start.number {
-                    Some(number) if changes == start.changes => Some(number.clone()),
-                    _ => read.unknown.own(BASE).map(str::to_owned),
-                };
+                let mut changes = read.changes.rebased(&from, root);
+                let mut base = read.unknown.own(BASE).map(str::to_owned);
+                if let Some(number) = start
+                    .number
+                    .as_ref()
+                    .filter(|it| base.as_ref() != Some(*it))
+                {
+                    let is_same = changes.without_placed() == start.changes;
+                    let has_pieces = !changes.placed().is_empty();
+                    if is_same {
+                        // The variant came to say the same: what is tried next starts from it.
+                        base = Some(number.clone());
+                    } else if has_pieces && base.is_some() && number_in(folder, &changes) == base {
+                        // Nothing else than single pieces is tried, and a variant says nothing of
+                        // them: it is seen as it is now, with them.
+                        changes = start.changes.with_placed(changes.placed());
+                        base = Some(number.clone());
+                    }
+                }
                 let on_disk = OnDisk {
                     bytes: Some(bytes),
                     changes,
@@ -491,13 +504,14 @@ impl TrialFile {
         *held(&self.given) = Some(changes);
     }
 
-    /// The variant was kept over: the trial starts from what it says now, or goes away once it says
-    /// the same. Of no effect when its changes are those it had. The disk is not asked.
+    /// The variant was kept over, or taken as something else wrote it: the trial starts from what it says
+    /// now, or goes away once it says the same. The disk is not asked.
     pub fn stands_on(&self, variant: &Variant) {
         let mut on_disk = held(&self.on_disk);
         let mut start = held(&self.start);
+        // The file may have been read with this variant, and still say what the trial began on.
+        on_disk.base = Some(variant.number.clone());
         if start.number.as_ref() != Some(&variant.number) {
-            on_disk.base = Some(variant.number.clone());
             *start = Start {
                 changes: variant.changes.clone(),
                 number: Some(variant.number.clone()),
@@ -613,6 +627,13 @@ fn lock_folder(folder: &Path) -> io::Result<File> {
     // the very same time.
     let _ = file.lock();
     Ok(file)
+}
+
+/// The number that a variant which says these changes has. None when its project is not found.
+fn number_in(folder: &Folder, changes: &Changes) -> Option<String> {
+    let variants = Variants::of(folder).ok()?;
+    let (opened, project) = (folder.root().to_str()?, variants.root().to_str()?);
+    Some(text::number_of(&changes.rebased(opened, project)))
 }
 
 /// Whether a file is to be set aside, and not left as it is.

@@ -1212,13 +1212,18 @@ place](assemblies.md#other-settings-tried-on-one), under the hand, and all the r
   that copies it and the place where it goes. The message of the copy says when that line of the script places others too:
   the piece then needs a line of its own. The value is the one that is seen: `s.high` is to be put back by hand.
 - **`Keep` keeps the rest**, and what is tried on a piece is still tried, on the variant that is then worn. The message
-  says it. With nothing else that is tried, there is no `Keep`.
+  says it. With nothing else that is tried, there is no `Keep`. Kept over a variant that has pieces tried, both go on
+  there, that of what is kept where a piece is in both, and `Undo` gives each back to where it was.
+- **A variant that something else writes** is seen as it is now, with its pieces: nothing is asked when only pieces are
+  tried on it, and the steps before that are not undone any more.
+- A piece whose script draws from `math.random` may be another one once its line is written in the assembly.
+- **A thousand pieces at most** are tried at once: on one more, nothing is, and a message says it.
 - **What its script refuses** leaves the last model that was made, with why over it, and `As placed`.
 - **A piece that is not there any more**, as its script was changed, is said [with the parts that are
   gone](changes.md#a-part-that-is-gone), and nothing takes it away: `Let go` does. So is one that `:make` does not give any
   more. One that a setting of the assembly takes away waits in silence, as any part.
-- The small pictures of the list and of the variants are of what is kept: they never have it. Another model that it is
-  compared with has it, as the rest of its trial.
+- The small pictures of the library, of a model or of a variant, are of what is kept: they never have it. Those of the
+  list over the picture do, as they are of what is seen now, and so does another model that it is compared with.
 
 ### Beside the list
 
@@ -1574,6 +1579,8 @@ start.
   `Keep`, so this is asked too when nobody told the window.
 - The dots, and what is `Not kept`, are said from what they wrote.
 - The settings of a script count as the rest.
+- What is tried on [single pieces](#trying-other-settings-on-one) is of no variant: alone, it asks nothing, and `Take it`
+  leaves it tried.
 - The same change on both sides asks nothing, nor does another name or a comment, nor a variant that says again
   what it did, as when a branch is left then taken again.
 - Only the variant that is looked at asks. A branch that changes fifty of them says nothing more.
@@ -1704,7 +1711,8 @@ of its variants, worn or not, each with its picture, in the shape that its setti
   changed is saved. Left, it waits on its model until the window is closed.
 - **What is tried on [single pieces](#trying-other-settings-on-one) of an assembly is kept by no variant.** The question
   gives the line to write for each piece of the model that is shown, to copy, up to five, and names the script that they go
-  in. `Keep` keeps the rest, and leaves them tried on the variant. With nothing else, there is no `Keep` and no name:
+  in. `Keep` keeps the rest, and leaves them tried on the variant. The name of a variant that has pieces tried cannot be
+  given to what is tried on the model. With nothing else, there is no `Keep` and no name:
   `Leave it` is the main button. `Throw away` gives them up with the rest.
 - When something cannot be written, the tab stays, with what is not kept.
 
