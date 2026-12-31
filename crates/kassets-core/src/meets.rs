@@ -2073,7 +2073,9 @@ mod tests {
             let kept = (Work::of(LOOKS), Trees::new());
             let mut space = Space::of(&reading.model, &facts, &[], from, kept);
             space.measuring = LOOKS_TO_MEASURE;
-            let met = space.judge_by_hand(1).ok().expect("little to look at");
+            let Ok(met) = space.judge_by_hand(1) else {
+                panic!("little to look at");
+            };
             assert_eq!(met.through.len(), 1);
             met.through[0].is_new
         };
@@ -2174,7 +2176,9 @@ mod tests {
         let kept = (Work::of(LOOKS), Trees::new());
         let mut space = Space::of(&reading.model, &facts, &[], from, kept);
         space.measuring = LOOKS_TO_MEASURE;
-        let met = space.judge_by_hand(1).ok().expect("little to look at");
+        let Ok(met) = space.judge_by_hand(1) else {
+            panic!("little to look at");
+        };
         assert_eq!(met.through.len(), 1);
         assert_eq!(met.through[0].deep, None);
         met.through[0].is_new
@@ -2326,9 +2330,13 @@ mod tests {
         let mut space = Space::of(&reading.model, &facts, &put, from, kept);
         let bench = space.bodies.iter().position(|it| it.rank == Some(0));
         let bench = bench.expect("the bench is a body");
-        let ways = Ways::of(&mut space, &moved).ok().expect("little to follow");
+        let Ok(ways) = Ways::of(&mut space, &moved) else {
+            panic!("little to follow");
+        };
         let found = ways.judge(&mut space, bench, &|_, _| false);
-        let found = found.ok().expect("little to follow");
+        let Ok(found) = found else {
+            panic!("little to follow");
+        };
         // Each leaf comes to the bench at once: 30 degrees of 90.
         let froms: Vec<f64> = found.first.iter().map(|hit| hit.from).collect();
         assert_eq!(froms.len(), 8);

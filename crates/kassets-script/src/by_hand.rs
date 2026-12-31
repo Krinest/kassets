@@ -244,7 +244,7 @@ fn why_not_read(
         is_named || texts.iter().any(|text| asking::names(text, name))
     };
     let places = names.iter().map(String::as_str);
-    let places = places.filter(|name| is_by_hand(Path::new(name)) && !is_of_another(*name));
+    let places = places.filter(|name| is_by_hand(Path::new(name)) && !is_of_another(name));
     let name = whole.file_name().and_then(|name| name.to_str());
     match name.and_then(|name| nearest(name, places)) {
         Some(near) => format!("{refused}: {near:?}?"),
