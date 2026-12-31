@@ -103,8 +103,9 @@ fn a_slack_rope_hangs_for_the_length_that_is_said() {
     }
     // It comes down by 0.86 m, and its steps are 0.25 mm from the curve at most.
     let lowest = rope.line.iter().map(|it| it[1]).fold(0.0, f64::min);
-    assert!(lowest < -0.85 && lowest > -0.87, "{lowest}");
-    assert!(steps_of(rope) < 10.0 && steps_of(rope) > 10.0 - 1e-3);
+    assert!((-0.87..-0.85).contains(&lowest), "{lowest}");
+    let steps = steps_of(rope);
+    assert!((10.0 - 1e-3..10.0).contains(&steps), "{steps}");
     assert!(rope.line.len() > 17, "{}", rope.line.len());
 
     // Two ends of other heights.
@@ -114,7 +115,8 @@ fn a_slack_rope_hangs_for_the_length_that_is_said() {
     let rope = rope_of(&made, "mast/stay");
     assert_eq!(*rope.line.last().unwrap(), [4.0, 1.0, 0.0, 5.0]);
     assert!(rope.line.iter().any(|it| it[1] < -0.5));
-    assert!(steps_of(rope) < 5.0 && steps_of(rope) > 5.0 - 1e-3);
+    let steps = steps_of(rope);
+    assert!((5.0 - 1e-3..5.0).contains(&steps), "{steps}");
     let xs = rope.line.windows(2).all(|it| it[1][0] > it[0][0]);
     assert!(xs, "it goes one way across");
 }
