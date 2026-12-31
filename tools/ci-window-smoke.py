@@ -4022,13 +4022,13 @@ def lost_text(binary, folder, home, environment, mouse, theme=""):
     chair = opened / "seats/chair.kasset"
     # The two buttons at the head of what is over the window, from its right side.
     give_up, save = (WIDTH - 200, 66), (WIDTH - 118, 66)
-    # The button of a message.
-    act = (WIDTH - 300, HEIGHT - 48)
+    # The button of each message: it is in the middle of the top, under the line of the model.
+    see, undo = (WIDTH // 2 + 140, 120), (WIDTH // 2 + 114, 111)
 
     with Kassets(binary, folder, environment, opened) as window:
         window.shot(f"lost-said{theme}")
         window.is_idle()
-        click(mouse, *act)
+        click(mouse, *see)
         window.shot(f"lost-seen{theme}")
         window.is_idle()
         # The keyboard is on the list.
@@ -4046,7 +4046,7 @@ def lost_text(binary, folder, home, environment, mouse, theme=""):
         window.glance(f"lost-given-up{theme}")
         if len(list(texts.glob("*.toml"))) != 1:
             fail("a text that is saved, or given up, is still kept")
-        click(mouse, *act)
+        click(mouse, *undo)
         time.sleep(1)
         window.glance(f"lost-back{theme}")
         if len(list(texts.glob("*.toml"))) != 2:
@@ -5240,8 +5240,9 @@ def limits(binary, folder, home, environment, mouse, theme=""):
         click(mouse, WIDTH - PANEL + 70, TABS + LINE + HEAD // 2)
         away()
         saved = window.shot(f"limits-saved{theme}")
-        page_changed("the limit that is saved", none, saved, 0.003)
-        # The message is over that line, and goes away by itself.
+        # A number and its cross: the message is over the picture.
+        page_changed("the limit that is saved", none, saved, 0.001)
+        # It goes away by itself.
         time.sleep(10)
         # The lines of the limits are more than the page holds.
         mouse.move(WIDTH - 40, HEIGHT // 2)
