@@ -28,9 +28,16 @@ impl Fixed<'_> {
                 format!("{piece} is in {file}: a file says itself where its parts are")
             }
             Self::InScript(script) => format!("{piece} is in {script}: open it to move it there"),
-            Self::Stays { holder, script } => format!(
-                "{piece} is in {holder}, a model that stays in {script}: its own ka.model takes its places"
-            ),
+            Self::Stays { holder, script } => {
+                // Without its rank among those of one name.
+                let own = holder.split('#').next().unwrap_or(holder);
+                let places = format!("./{own}.placed.toml");
+                format!(
+                    "{piece} is in {holder}, a model that stays in {script}, so you write its place \
+                     yourself: put placed = {places:?} in the ka.model of {holder}, and a table for {piece} in that file, \
+                     beside {script}"
+                )
+            }
         }
     }
 }

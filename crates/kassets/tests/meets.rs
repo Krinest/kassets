@@ -229,10 +229,140 @@ fn a_crate_over_nothing_is_said_with_how_high() {
 fn what_the_script_places_is_not_judged() {
     assert_said("", &[]);
     assert_said(&put("[-2, 0, 3]"), &[]);
-    // The same crate, once a hand touched it.
+    // The same crate, once a hand touched it: it is where the script put it.
     let table = "[[placed]]\nkey = \"yard/crate_2\"\nturn = 0\n";
-    let what = "crate_2 goes through \"yard/wall\" by 240 mm";
-    assert_said(table, &[["goes_through", "yard.placed.toml:3", what]]);
+    assert_said(table, &[]);
+}
+
+/// The script sinks a crate in the floor of the shed by 10 mm and another in the slab, puts one in the wall and one
+/// over nothing. A lid is as much in the slab.
+const SUNK_YARD: &str = "\
+local crate, shed = require('./crate.kasset'), require('./shed.kasset')
+return ka.model({ version = 1, placed = './yard.placed.toml', make = function()
+	return ka.part('yard', {
+		ka.part('slab', { ka.box(12, 0.1, 12):move(0, -0.05, 0) }),
+		ka.part('wall', { ka.box(4, 2, 0.2):move(0, 1, 0) }),
+		shed:make():move(0, 0, -3),
+		crate:make():move(0, 0.09, -3):named('in_shed'),
+		crate:make():move(-3, -0.01, 2):named('on_slab'),
+		crate:make():move(1, 0, 0.11):named('in_wall'),
+		crate:make():move(4, 1, 4):named('hung'),
+	})
+end })
+";
+
+/// A table for each piece, with what it says.
+fn tables(pieces: &[(&str, &str)]) -> String {
+    let tables = pieces
+        .iter()
+        .map(|(name, does)| format!("[[placed]]\nkey = \"yard/{name}\"\n{does}\n"));
+    tables.collect()
+}
+
+#[track_caller]
+fn assert_said_of_sunk(pieces: &[(&str, &str)], expected: &[[&str; 3]]) {
+    let found = said_of(SUNK_YARD, GATE, &tables(pieces));
+    assert_eq!(found, expected, "{pieces:?}");
+}
+
+#[test]
+fn what_the_script_does_already_is_not_said() {
+    let pieces = ["in_shed", "on_slab", "in_wall", "hung"];
+    assert_said_of_sunk(&pieces.map(|name| (name, "turn = 0")), &[]);
+}
+
+#[test]
+fn a_piece_that_is_turned_or_pushed_keeps_what_its_script_does() {
+    let pieces = [
+        ("in_shed", "at = [0.3, 0.09, -3.1]"),
+        ("on_slab", "at = [-3, -0.01, 3]\nturn = 30"),
+        ("in_wall", "at = [0.5, 0, 0.11]"),
+        ("hung", "at = [3, 1, 4]\nturn = 20"),
+    ];
+    assert_said_of_sunk(&pieces, &[]);
+    // 4 mm deeper is what counts as touching, and so is as much higher.
+    let pieces = [
+        ("on_slab", "at = [-3, -0.014, 2]"),
+        ("hung", "at = [4, 1.004, 4]"),
+    ];
+    assert_said_of_sunk(&pieces, &[]);
+}
+
+#[test]
+fn a_piece_that_is_deeper_or_higher_than_its_script_has_it_is_said() {
+    let through = |what: &str| ["goes_through".to_owned(), PLACE.to_owned(), what.to_owned()];
+    let said = |name: &str, at: &str| {
+        let at = format!("at = {at}");
+        said_of(SUNK_YARD, GATE, &tables(&[(name, at.as_str())]))
+    };
+    let what = "in_shed goes through \"yard/shed\" by 50 mm";
+    assert_eq!(said("in_shed", "[0, 0.05, -3]"), [through(what)]);
+    // As sunk, and 50 mm in a side of it.
+    let what = "in_shed goes through \"yard/shed\" by 51 mm";
+    assert_eq!(said("in_shed", "[0.7, 0.09, -3]"), [through(what)]);
+    let what = "on_slab goes through \"yard/slab\" by 30 mm";
+    assert_eq!(said("on_slab", "[-3, -0.03, 2]"), [through(what)]);
+    // Something else than what its script has it in.
+    let what = "on_slab goes through \"yard/wall\" by 240 mm";
+    assert_eq!(said("on_slab", "[-1, -0.01, 0.11]"), [through(what)]);
+    let what = "hung touches nothing: 1,200 mm over \"yard/slab\"";
+    let expected = [["touches_nothing", PLACE, what]];
+    assert_eq!(said("hung", "[4, 1.2, 4]"), expected);
+}
+
+#[test]
+fn a_piece_that_loses_what_held_it_is_said() {
+    // Neither of the two is where its script puts it with the other.
+    let yard = yard_with("crate:make():move(-5, 0.5, -5):named('crate_2'),");
+    let pieces = [("crate_1", "at = [0, 0, 0]"), ("crate_2", "turn = 0")];
+    let what = "crate_2 touches nothing: 500 mm over \"yard/slab\"";
+    let place = "yard.placed.toml:6";
+    let expected = [["touches_nothing", place, what]];
+    assert_eq!(said_of(&yard, GATE, &tables(&pieces)), expected);
+    // Both went together.
+    let pieces = [
+        ("crate_1", "at = [0, 0, 0]"),
+        ("crate_2", "at = [0, 0.5, 0]"),
+    ];
+    let none: [[&str; 3]; 0] = [];
+    assert_eq!(said_of(&yard, GATE, &tables(&pieces)), none);
+}
+
+#[test]
+fn one_more_piece_that_is_as_deep_as_those_of_the_script_is_not_said() {
+    let more = |at: &str| {
+        let does = format!("model = \"./crate.kasset\"\nat = {at}");
+        said_of(SUNK_YARD, GATE, &tables(&[("more", does.as_str())]))
+    };
+    let none: [[&str; 3]; 0] = [];
+    assert_eq!(more("[3, -0.01, 3]"), none);
+    let what = "more goes through \"yard/slab\" by 30 mm";
+    assert_eq!(more("[3, -0.03, 3]"), [["goes_through", PLACE, what]]);
+    // No crate of the script is in a crate.
+    let what = "more goes through \"yard/on_slab\" by 500 mm";
+    assert_eq!(more("[-3, -0.01, 2]"), [["goes_through", PLACE, what]]);
+    // Its script leaves none where it hangs: a hand put it there.
+    let what = "more touches nothing: 1,000 mm over \"yard/slab\"";
+    assert_eq!(more("[-4, 1, 4]"), [["touches_nothing", PLACE, what]]);
+}
+
+#[test]
+fn a_crate_that_its_script_puts_in_the_way_is_not_said() {
+    let yard = yard_with("gate:make(), crate:make():move(1, 0, 1):named('crate_2'),");
+    let with = |pieces: &[(&str, &str)]| said_of(&yard, GATE, &tables(pieces));
+    let none: [[&str; 3]; 0] = [];
+    assert_eq!(with(&[("crate_2", "turn = 0")]), none);
+    // The word for it is of use all the same.
+    let meant = "turn = 0\nmeant = [\"yard/gate/leaf\"]";
+    assert_eq!(with(&[("crate_2", meant)]), none);
+    // Once the gate is elsewhere, it is a hand that has the crate in its way.
+    let what = "crate_2 is in the way of \"yard/gate/leaf\", from ";
+    let found = with(&[("crate_2", "turn = 0"), ("gate", "at = [0.2, 0, 0]")]);
+    let [[kind, place, said]] = &found[..] else {
+        panic!("{found:?}");
+    };
+    assert_eq!([kind.as_str(), place.as_str()], ["in_the_way", PLACE]);
+    assert!(said.starts_with(what), "{said}");
 }
 
 #[test]
@@ -388,7 +518,7 @@ fn a_lid_that_fits_its_crate_goes_through_nothing() {
     let none: [[&str; 3]; 0] = [];
     assert_eq!(lid("[-5, 0.5, -5]"), none);
     // Aside, one of its sides is in the crate.
-    let what = "lid goes through \"yard/crate_1\" by 100 mm";
+    let what = "lid goes through \"yard/crate_1\" by 20 mm";
     assert_eq!(lid("[-4.98, 0.5, -5]"), [["goes_through", PLACE, what]]);
 }
 

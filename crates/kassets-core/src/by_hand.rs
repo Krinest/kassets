@@ -167,7 +167,8 @@ pub fn read(text: &str) -> Result<ByHand, String> {
         TextError::NotUnderstood(what) => what,
         other => other.to_string(),
     };
-    let document = parsed(text).map_err(what)?;
+    let document = parsed(text);
+    let document = document.map_err(|error| conflict(text).unwrap_or_else(|| what(error)))?;
     check_version(document.get(VERSION_KEY), VERSION).map_err(what)?;
     let lines = Lines::of(text);
     let mut read = ByHand::default();
@@ -221,6 +222,17 @@ pub fn read(text: &str) -> Result<ByHand, String> {
         }
     }
     Ok(read)
+}
+
+/// What is said of a text that Git left with both sides of a conflict. None when no line begins as its marks.
+fn conflict(text: &str) -> Option<String> {
+    let marks = ["<<<<<<<", "=======", ">>>>>>>"];
+    let is_mark = |line: &str| marks.iter().any(|mark| line.starts_with(mark));
+    let line = text.lines().position(is_mark)? + 1;
+    Some(format!(
+        "line {line}: a conflict that Git left. Each table is a piece: keep those of both sides, one for each \
+         key, and take away the lines that begin with <<<<<<<, ======= and >>>>>>>"
+    ))
 }
 
 /// The text without what is [meant](Piece::meant) in it, which changes nothing in the model. None when it
@@ -410,7 +422,10 @@ fn within(name: &str, number: Option<f64>) -> Result<f64, String> {
     let number = number.ok_or_else(|| format!("`{name}` holds what is not a number"))?;
     if number.abs() > FARTHEST {
         let (number, most) = (plain(number), plain(FARTHEST));
-        return Err(format!("`{name}` holds {number}: from -{most} to {most}"));
+        let unit = if name == TURN { "degrees" } else { "metres" };
+        return Err(format!(
+            "`{name}` holds {number}: from -{most} to {most} {unit}"
+        ));
     }
     Ok(number)
 }
@@ -559,7 +574,7 @@ label = \"By the door\"
             ),
             (
                 "key = 'yard/a'\nat = [0, 2e6, 0]",
-                "`at` holds 2000000: from -1000000 to 1000000",
+                "`at` holds 2000000: from -1000000 to 1000000 metres",
             ),
             (
                 "key = 'yard/a'\ngone = true\nat = [0, 0, 0]",
@@ -750,6 +765,30 @@ turn = 6
         }
         assert_eq!(read(""), Ok(ByHand::default()));
         assert_eq!(read("placed = []\n"), Ok(ByHand::default()));
+    }
+
+    #[test]
+    fn a_conflict_that_git_left_is_said() {
+        let side = |z: u32| format!("[[placed]]\nkey = 'yard/{z}'\nat = [0, 0, {z}]\n");
+        let text = format!(
+            "version = 1\n\n<<<<<<< HEAD\n{}=======\n{}>>>>>>> other\n",
+            side(1),
+            side(2)
+        );
+        let error = read(&text).unwrap_err();
+        let start =
+            "line 3: a conflict that Git left. Each table is a piece: keep those of both sides";
+        assert!(error.starts_with(start), "{error}");
+        // What it says to do is enough.
+        let kept = text
+            .lines()
+            .filter(|line| !line.starts_with(['<', '=', '>']));
+        let kept: Vec<&str> = kept.collect();
+        assert_eq!(read(&kept.join("\n")).unwrap().pieces.len(), 2);
+        // Another mistake is said as it is, and a mark in a text that is right is none.
+        let error = read("version = 1\n[[placed]\n").unwrap_err();
+        assert!(error.starts_with("line 2: "), "{error}");
+        assert!(read("layer = \"\"\"\n=======\n\"\"\"\n").is_ok());
     }
 
     #[test]

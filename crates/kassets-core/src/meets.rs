@@ -11,7 +11,15 @@
 //! and when nothing frees it that moves each of its points by 5 mm at most along each of its axes: it
 //! is drawn in on all its sides, then made larger, as a lid that is drawn in closes on what it covers,
 //! then shifted each way. The depth of two triangles would not say it, as those of a round piece are
-//! smaller than that length. How deep is said of the two boxes.
+//! smaller than that length.
+//!
+//! How deep it is is the shortest way that takes it out, along the axes of the two boxes and across the
+//! corners: what it goes through may go around it, as the walls of a yard, whose box says nothing. For each
+//! axis, each two triangles give the ways for which they cross; what is between them is free when nothing is
+//! inside the other there. It has an end of its own: past it, no length is said.
+//!
+//! What a script does already is not said of the hand: what a piece meets is looked at a second time with
+//! every piece where the script puts it, and only what is deeper or higher now is said.
 //!
 //! A window looks again after each gesture. It keeps the [trees](Looked) of what did not move, and asks all
 //! the rest again: with the trees, that is quick. A tree that is kept counts for as many looks as when it
@@ -59,8 +67,18 @@ const LEAST_SIZE: f64 = 0.1;
 const LOOKS: usize = 50_000_000;
 const LOOKS_BY_TRIANGLE: usize = 400;
 
+/// Those that say how deep one piece is in one body, and all of them, at most.
+const LOOKS_OF_A_MEASURE: usize = 5_000_000;
+const LOOKS_TO_MEASURE: usize = 30_000_000;
+
+/// How far a way out is looked for first, in metres: most are short, and few triangles are so near.
+const NEAR: f64 = 0.1;
+
 /// How many bodies are passed by in the time of a look.
 const PASSED: usize = 8;
+
+/// The pieces of the script that one more of their model is compared with, at most: they mostly stand alike.
+const MOST_TWINS: usize = 8;
 
 /// A piece that a hand put, and that is there.
 pub struct Put<'a> {
@@ -70,6 +88,8 @@ pub struct Put<'a> {
     pub place: String,
     /// What it is right that it meets: see [`Piece::meant`](crate::by_hand::Piece::meant).
     pub meant: &'a [String],
+    /// Whether it is one more, that the script does not place.
+    pub is_added: bool,
 }
 
 /// What a piece meets, as whoever shows it needs it.
@@ -93,15 +113,40 @@ pub struct OnTheWay {
 
 /// What the pieces that a hand put go through, those that touch nothing and those that are in the way of
 /// what moves, in their order. A pair of them that goes through each other is said once. `facts` are those
-/// of the model, and `moved` its own movements and those of the models that it places.
-pub fn of(model: &Model, facts: &Facts, put: &[Put<'_>], moved: &[Moved<'_>]) -> Vec<Finding> {
+/// of the model, and `moved` its own movements and those of the models that it places. What the script does
+/// already is left out: `by_script` is where it [puts these pieces](crate::by_hand::standing::Placer::by_script).
+/// Without it, all that they meet is said.
+pub fn of(
+    model: &Model,
+    facts: &Facts,
+    put: &[Put<'_>],
+    by_script: Option<&Puts>,
+    moved: &[Moved<'_>],
+) -> Vec<Finding> {
     let work = Work::of(LOOKS);
-    said(model, facts, (put, true), moved, work, &mut Trees::new())
+    let homes = by_script.map(|puts| worlds_of(puts).collect());
+    let mut trees = Trees::new();
+    said(model, facts, (put, true), homes, moved, work, &mut trees)
+}
+
+/// Which places are looked at.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+enum When {
+    Now,
+    /// With every piece where its script puts it.
+    ByScript,
+}
+
+/// Where the script puts the parts of the pieces that a hand moved.
+type Homes = HashMap<usize, Mat4>;
+
+fn worlds_of(puts: &Puts) -> impl Iterator<Item = (usize, Mat4)> + '_ {
+    puts.moved.iter().map(|put| (put.part, put.world))
 }
 
 /// The trees of the bodies that were looked at, by the parts of each: the one that names it, then those
-/// that it draws.
-type Trees = HashMap<Vec<usize>, Kept>;
+/// that it draws. One that a hand moved has a second one, where its script puts it.
+type Trees = HashMap<(Vec<usize>, When), Kept>;
 
 struct Kept {
     /// Where these parts were.
@@ -140,15 +185,25 @@ impl Looked {
     }
 
     /// The same as [`of`], once these places are put on the model: `put` are the pieces of the text that
-    /// gave them. What is meant and changes nothing is left out: it is a finding of the text, and not of what
-    /// is met. None as soon as `wanted` says no.
+    /// gave them, and `by_script` where the script puts them, on the model as it was made too. What is meant and
+    /// changes nothing is left out: it is a finding of the text, and not of what is met. None as soon as
+    /// `wanted` says no.
     pub fn look(
         &mut self,
-        puts: &Puts,
+        (puts, by_script): (&Puts, Option<&Puts>),
         (facts, put): (&Facts, &[Put<'_>]),
         moved: &[Moved<'_>],
         wanted: &Arc<AtomicBool>,
     ) -> Option<Vec<Finding>> {
+        let homes = by_script.map(|by_script| {
+            // One that moved since the model was made is there where its script puts it, or as the text had it.
+            let made = puts.moved.iter();
+            let made = made.filter_map(|put| {
+                let part = self.model.parts.get(put.part)?;
+                Some((put.part, part.world))
+            });
+            made.chain(worlds_of(by_script)).collect()
+        });
         let mut puts = puts.clone();
         puts.swap(&mut self.model);
         // What was taken away is still a part of it, that draws nothing.
@@ -162,6 +217,7 @@ impl Looked {
             &self.model,
             facts,
             (put, false),
+            homes,
             moved,
             work,
             &mut self.trees,
@@ -174,12 +230,13 @@ impl Looked {
     }
 }
 
-/// `tells_useless` is for what is meant and changes nothing. `trees` are those of the last look, and then
-/// those of this one.
+/// `tells_useless` is for what is meant and changes nothing. Without `homes`, all that is met is said.
+/// `trees` are those of the last look, and then those of this one.
 fn said(
     model: &Model,
     facts: &Facts,
     (put, tells_useless): (&[Put<'_>], bool),
+    mut homes: Option<Homes>,
     moved: &[Moved<'_>],
     work: Work,
     trees: &mut Trees,
@@ -187,7 +244,16 @@ fn said(
     if put.is_empty() {
         return Vec::new();
     }
-    let mut space = Space::of(model, facts, put, work, mem::take(trees));
+    if let Some(homes) = &mut homes {
+        let is_elsewhere = |part: usize, home: &Mat4| {
+            let part = model.parts.get(part);
+            part.is_some_and(|part| part.world != *home)
+        };
+        homes.retain(|part, home| is_elsewhere(*part, home));
+    }
+    let elsewhere = homes.as_ref();
+    let elsewhere: Option<HashSet<usize>> = elsewhere.map(|it| it.keys().copied().collect());
+    let mut space = Space::of(model, facts, put, homes, (work, mem::take(trees)));
     let mut own = vec![None; put.len()];
     for (at, body) in space.bodies.iter().enumerate() {
         if let Some(rank) = body.rank {
@@ -197,7 +263,7 @@ fn said(
     let mut judged = Vec::with_capacity(put.len());
     for &body in &own {
         // One that is not there meets nothing.
-        let met = body.map_or(Ok(Met::default()), |body| space.judge(body));
+        let met = body.map_or(Ok(Met::default()), |body| space.judge_by_hand(body));
         match met {
             Ok(met) => judged.push(met),
             Err(Cut) => break,
@@ -215,9 +281,18 @@ fn said(
     let ways = ways.and_then(Result::ok);
     if let Some(ways) = &ways {
         for (rank, body) in own.iter().enumerate() {
+            let piece = body.map(|body| space.bodies[body].part);
+            // Neither of the two was moved: the script has the one in the way of the other.
+            let is_by_script = |part: usize, other: Option<usize>| {
+                let is_added = put[rank].is_added || other.is_some_and(|other| put[other].is_added);
+                let mut both = piece.into_iter().chain([part]);
+                let is_left = |elsewhere: &HashSet<usize>| !both.any(|it| elsewhere.contains(&it));
+                !is_added && elsewhere.as_ref().is_some_and(is_left)
+            };
             let is_meant = |part: usize, other: Option<usize>| {
                 meant[rank].contains(path_of(part))
                     || other.is_some_and(|other| meant[other].contains(put[rank].key))
+                    || is_by_script(part, other)
             };
             let found = body.map_or(Ok(Found::default()), |body| {
                 ways.judge(&mut space, body, &is_meant)
@@ -229,7 +304,7 @@ fn said(
         }
     }
     let dropped = ways.map_or_else(Vec::new, |ways| ways.dropped);
-    // What is meant and has its effect on the way.
+    // What is meant and is met on the way.
     let mut of_use: Vec<HashSet<&str>> = vec![HashSet::new(); put.len()];
     for (rank, found) in on_the_way.iter().enumerate() {
         for &(part, other) in &found.meant {
@@ -274,18 +349,13 @@ fn said(
                 on_the_way: None,
             })
         };
-        for &(body, deep) in &met.through {
+        for &Through { body, deep, is_new } in &met.through {
             let other = space.bodies[body].rank;
             let is_said = other.is_some_and(|other| other < rank);
             let is_meant = meant[rank].contains(path(body))
                 || other.is_some_and(|other| meant[other].contains(piece.key));
-            if !is_said && !is_meant {
-                // Whole, as `meant` takes it.
-                let what = format!(
-                    "{name} goes through {:?} by {}",
-                    path(body),
-                    millimetres(deep)
-                );
+            if is_new && !is_said && !is_meant {
+                let what = goes_through(name, path(body), deep);
                 say(FindingKind::GoesThrough, what, at_rest(path(body)));
             }
         }
@@ -335,11 +405,11 @@ fn said(
                 || is_own_unknown && !word.contains('/')
                 || unknown.any(|it| is_in(word, it) || is_in(it, piece.key))
         };
-        let through: HashSet<&str> = met.through.iter().map(|it| path(it.0)).collect();
+        let through: HashSet<&str> = met.through.iter().map(|it| path(it.body)).collect();
         let on_its_way = first.iter().map(|hit| hit.part);
         let meant_there = found.into_iter().flat_map(|it| &it.meant).map(|it| it.0);
         let on_its_way = on_its_way.chain(meant_there).map(path_of);
-        let paths = met.through.iter().map(|it| path(it.0)).chain(on_its_way);
+        let paths = met.through.iter().map(|it| path(it.body)).chain(on_its_way);
         let paths: Vec<&str> = paths.collect();
         // What holds what is met, or is in it, is not what the warning says.
         let near = |word: &str| {
@@ -430,6 +500,12 @@ pub fn stays_said(name: &str, movement: &str) -> String {
     )
 }
 
+/// `path` is whole, as `meant` takes it.
+fn goes_through(name: &str, path: &str, deep: Option<f64>) -> String {
+    let by = deep.map(|deep| format!(" by {}", millimetres(deep)));
+    format!("{name} goes through {path:?}{}", by.unwrap_or_default())
+}
+
 /// A length that is over [`LET`], for whoever reads: `240 mm`, `5.4 mm`.
 fn millimetres(metres: f64) -> String {
     let long = metres * 1e3;
@@ -455,11 +531,20 @@ fn is_in(path: &str, holder: &str) -> bool {
 /// What a piece meets.
 #[derive(Default)]
 struct Met {
-    /// The bodies that it goes through, and how deep, in metres.
-    through: Vec<(usize, f64)>,
+    through: Vec<Through>,
     touches: bool,
-    /// When it touches nothing. None too when there is nothing else in the model.
+    /// When it touches nothing. None too when there is nothing else in the model, and when its script leaves
+    /// it as far from all.
     nearest: Option<Nearest>,
+}
+
+/// A body that a piece goes through.
+struct Through {
+    body: usize,
+    /// The shortest way out, in metres. None when it is not known.
+    deep: Option<f64>,
+    /// Whether the script does not have it as deep already.
+    is_new: bool,
 }
 
 struct Nearest {
@@ -476,12 +561,18 @@ struct Body {
     part: usize,
     /// Those that it draws.
     parts: Vec<usize>,
-    /// None when it draws nothing.
-    bounds: Option<Bounds>,
+    /// For each [`When`]. None when it draws nothing.
+    bounds: [Option<Bounds>; 2],
     /// Its place among the pieces that a hand put, when it is one.
     rank: Option<usize>,
-    /// Made when it is asked for.
-    shape: Option<Arc<Shape>>,
+    /// Whether the script does not place it.
+    is_added: bool,
+    /// Whether it is elsewhere than where its script puts it.
+    is_moved: bool,
+    /// Which model it is, among those that are placed. The same number is the same one.
+    model: Option<usize>,
+    /// For each [`When`]. Made when it is asked for, and only the first one when it was not moved.
+    shapes: [Option<Arc<Shape>>; 2],
 }
 
 impl Body {
@@ -489,18 +580,38 @@ impl Body {
         Self {
             part,
             parts: Vec::new(),
-            bounds: None,
+            bounds: [None; 2],
             rank,
-            shape: None,
+            is_added: false,
+            is_moved: false,
+            model: None,
+            shapes: [None, None],
         }
+    }
+
+    /// None too for one that is not there: the script does not place it.
+    fn bounds(&self, when: When) -> Option<Bounds> {
+        let is_there = when == When::Now || !self.is_added;
+        self.bounds[when as usize].filter(|_| is_there)
+    }
+
+    fn shape(&self, when: When) -> Option<&Arc<Shape>> {
+        let when = if self.is_moved { when } else { When::Now };
+        self.shapes[when as usize].as_ref()
     }
 }
 
 struct Space<'a> {
     model: &'a Model,
     bodies: Vec<Body>,
-    /// How deep each pair that was looked at goes, the first body first: two pieces of a hand meet once.
-    known: HashMap<[usize; 2], Option<f64>>,
+    /// Only of what is elsewhere now. None when nobody asks for what is new.
+    homes: Option<Homes>,
+    /// What [`Self::through`] found of each pair, the first body first: two pieces of a hand meet once.
+    known: HashMap<([usize; 2], When), Option<f64>>,
+    /// The same of [`Self::deep`].
+    measured: HashMap<([usize; 2], When), Option<f64>>,
+    /// The looks that it took.
+    measuring: usize,
     /// The triangles that are in a tree.
     triangles: usize,
     work: Work,
@@ -510,8 +621,17 @@ struct Space<'a> {
 }
 
 impl<'a> Space<'a> {
-    fn of(model: &'a Model, facts: &Facts, put: &[Put<'_>], work: Work, before: Trees) -> Self {
+    fn of(
+        model: &'a Model,
+        facts: &Facts,
+        put: &[Put<'_>],
+        homes: Option<Homes>,
+        (work, before): (Work, Trees),
+    ) -> Self {
         let ranks: HashMap<&str, usize> = put.iter().map(|it| it.key).zip(0..).collect();
+        // Two sources of one key are one model with the same settings.
+        let mut models: HashMap<&str, usize> = HashMap::new();
+        let sources = facts.sources.as_deref().unwrap_or_default();
         let mut bodies: Vec<Body> = Vec::new();
         // The body that each part is in with all it holds. The parents come before their parts.
         let mut held: Vec<Option<usize>> = Vec::with_capacity(model.parts.len());
@@ -523,7 +643,12 @@ impl<'a> Space<'a> {
             let around = part.parent.and_then(|parent| held[parent]);
             let mut body = around.filter(|_| rank.is_none());
             if body.is_none() && (rank.is_some() || is_placed) {
-                bodies.push(Body::of(index, rank));
+                let source = said.and_then(|it| sources.get(it.source?));
+                bodies.push(Body {
+                    is_added: rank.is_some_and(|rank| put[rank].is_added),
+                    model: source.map(|it| *models.entry(it.key.as_str()).or_insert(index)),
+                    ..Body::of(index, rank)
+                });
                 body = Some(bodies.len() - 1);
             }
             held.push(body);
@@ -536,12 +661,22 @@ impl<'a> Space<'a> {
             });
             let body = &mut bodies[at];
             body.parts.push(index);
-            body.bounds = Some(body.bounds.map_or(bounds, |known| known.and(bounds)));
+            let home = homes.as_ref().and_then(|homes| homes.get(&index));
+            body.is_moved |= home.is_some();
+            let mesh = part.mesh.map(|mesh| &model.meshes[mesh]);
+            let there = home.and_then(|home| mesh?.bounds_at(home));
+            let both = [bounds, there.unwrap_or(bounds)];
+            for (known, own) in body.bounds.iter_mut().zip(both) {
+                *known = Some(known.map_or(own, |known| known.and(own)));
+            }
         }
         Self {
             model,
             bodies,
+            homes,
             known: HashMap::new(),
+            measured: HashMap::new(),
+            measuring: 0,
             triangles: 0,
             work,
             before,
@@ -549,27 +684,126 @@ impl<'a> Space<'a> {
         }
     }
 
-    fn judge(&mut self, body: usize) -> Result<Met, Cut> {
+    /// What a piece meets where it is, with how deep, and with what its script does already told apart.
+    fn judge_by_hand(&mut self, piece: usize) -> Result<Met, Cut> {
+        let mut met = self.judge(piece, When::Now)?;
+        let tells_new = self.homes.is_some();
+        for it in &mut met.through {
+            let pair = [piece, it.body];
+            let is_left = |at: &usize| !self.bodies[*at].is_moved && !self.bodies[*at].is_added;
+            // It is not measured: the script has both there.
+            if tells_new && pair.iter().all(is_left) {
+                it.is_new = false;
+                continue;
+            }
+            it.deep = self.deep(pair, When::Now)?;
+            it.is_new = !(tells_new && self.is_by_script(pair, it.deep)?);
+        }
+        if tells_new
+            && let Some(nearest) = &met.nearest
+            && !self.bodies[piece].is_added
+        {
+            let before = self.judge(piece, When::ByScript)?;
+            // Nothing else is there without the pieces that a hand put down.
+            let far = before.nearest.map_or(f64::INFINITY, |it| it.far);
+            if !before.touches && nearest.far <= far + LET {
+                met.nearest = None;
+            }
+        }
+        Ok(met)
+    }
+
+    /// Whether the script has a piece as deep in a body. Of one more piece, whether it has so another one of
+    /// the same model.
+    fn is_by_script(&mut self, [piece, other]: [usize; 2], deep: Option<f64>) -> Result<bool, Cut> {
+        let Some(deep) = deep else {
+            return Ok(false);
+        };
+        let pairs = match [piece, other].map(|it| self.bodies[it].is_added) {
+            [false, false] => vec![[piece, other]],
+            [true, false] => self.twins(piece, other),
+            [false, true] => self.twins(other, piece),
+            [true, true] => Vec::new(),
+        };
+        for pair in pairs {
+            let before = self.deep(pair, When::ByScript)?;
+            if before.is_some_and(|before| deep <= before + LET) {
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    }
+
+    /// How far one of the two goes to come out of the other, in metres. None when it is not in it, and when
+    /// that is too long to look at.
+    fn deep(&mut self, [piece, other]: [usize; 2], when: When) -> Result<Option<f64>, Cut> {
+        let Some(most) = self.through(piece, other, when)? else {
+            return Ok(None);
+        };
+        let pair = ([piece.min(other), piece.max(other)], when);
+        if let Some(known) = self.measured.get(&pair) {
+            return Ok(*known);
+        }
+        let shapes = [piece, other].map(|at| self.bodies[at].shape(when));
+        let [Some(one), Some(two)] = shapes else {
+            return Ok(None);
+        };
+        let looks = self.measuring;
+        let mut work = Work {
+            looks,
+            end: LOOKS_TO_MEASURE.min(looks + LOOKS_OF_A_MEASURE),
+            wanted: self.work.wanted.clone(),
+        };
+        let deep = one.way_free(two, most, &mut work).ok();
+        self.measuring = work.looks;
+        if deep.is_none() && !self.work.is_wanted() {
+            return Err(Cut);
+        }
+        self.measured.insert(pair, deep);
+        Ok(deep)
+    }
+
+    /// The pieces of the script that are of the model of one more piece, and near this body: each with it.
+    fn twins(&self, added: usize, other: usize) -> Vec<[usize; 2]> {
+        let around = self.bodies[other].bounds(When::ByScript);
+        let model = self.bodies[added].model;
+        let (Some(around), Some(_)) = (around, model) else {
+            return Vec::new();
+        };
+        let is_near = |body: &Body| {
+            let bounds = body.bounds(When::ByScript);
+            bounds.is_some_and(|it| gap([around.min, around.max], [it.min, it.max]) <= LET)
+        };
+        let bodies = self.bodies.iter().enumerate();
+        let same = bodies.filter(|(at, it)| *at != other && it.model == model && is_near(it));
+        same.take(MOST_TWINS).map(|(at, _)| [at, other]).collect()
+    }
+
+    fn judge(&mut self, body: usize, when: When) -> Result<Met, Cut> {
         let mut met = Met::default();
         self.work.looks += self.bodies.len() / PASSED;
         self.work.look()?;
-        let Some(own) = self.bodies[body].bounds else {
+        let Some(own) = self.bodies[body].bounds(when) else {
             return Ok(met);
         };
         let others = self.bodies.iter().enumerate().filter(|it| it.0 != body);
         let mut others: Vec<(f64, usize)> = others
             .filter_map(|(at, other)| {
-                let bounds = other.bounds?;
+                let bounds = other.bounds(when)?;
                 Some((gap([own.min, own.max], [bounds.min, bounds.max]), at))
             })
             .collect();
         for &(_, other) in others.iter().filter(|(far, _)| *far <= LET) {
-            if let Some(deep) = self.through(body, other)? {
-                met.through.push((other, deep));
+            if self.through(body, other, when)?.is_some() {
+                met.through.push(Through {
+                    body: other,
+                    deep: None,
+                    is_new: true,
+                });
                 met.touches = true;
             }
             if !met.touches {
-                let nearest = self.nearest(body, other, 2.0 * LET)?;
+                let nearest = self.nearest([body, other], 2.0 * LET, when)?;
                 met.touches = nearest.is_some_and(|it| it.far <= LET);
             }
         }
@@ -582,7 +816,7 @@ impl<'a> Space<'a> {
             if least >= far {
                 break;
             }
-            if let Some(nearer) = self.nearest(body, other, far)? {
+            if let Some(nearer) = self.nearest([body, other], far, when)? {
                 met.nearest = Some(nearer);
             }
         }
@@ -590,11 +824,12 @@ impl<'a> Space<'a> {
     }
 
     /// Makes the shape of a body, the first time.
-    fn look_at(&mut self, body: usize) -> Result<(), Cut> {
+    fn look_at(&mut self, body: usize, when: When) -> Result<(), Cut> {
         let body = &mut self.bodies[body];
-        if body.shape.is_some() {
+        if body.shape(when).is_some() {
             return Ok(());
         }
+        let when = if body.is_moved { when } else { When::Now };
         let mesh = |part: &usize| self.model.parts[*part].mesh;
         let meshes = body.parts.iter().filter_map(mesh);
         let count: usize = meshes
@@ -606,9 +841,14 @@ impl<'a> Space<'a> {
         }
         self.work.end += LOOKS_BY_TRIANGLE * count;
         let parts: Vec<usize> = iter::once(body.part).chain(body.parts.clone()).collect();
-        let world = |part: &usize| self.model.parts[*part].world;
+        let homes = self.homes.as_ref().filter(|_| when == When::ByScript);
+        let world = |part: &usize| {
+            let home = homes.and_then(|homes| homes.get(part));
+            home.copied().unwrap_or(self.model.parts[*part].world)
+        };
         let worlds: Vec<Mat4> = parts.iter().map(world).collect();
-        let known = self.before.remove(&parts);
+        let key = (parts, when);
+        let known = self.before.remove(&key);
         let kept = match known.filter(|kept| kept.worlds == worlds) {
             Some(kept) => {
                 self.work.looks += kept.looks;
@@ -616,7 +856,7 @@ impl<'a> Space<'a> {
             }
             None => {
                 let before = self.work.looks;
-                let shape = Shape::of(self.model, body, &mut self.work)?;
+                let shape = Shape::of(self.model, (&key.0[..], &worlds[..]), &mut self.work)?;
                 Kept {
                     worlds,
                     shape: Arc::new(shape),
@@ -624,23 +864,26 @@ impl<'a> Space<'a> {
                 }
             }
         };
-        body.shape = Some(kept.shape.clone());
-        self.kept.insert(parts, kept);
+        body.shapes[when as usize] = Some(kept.shape.clone());
+        self.kept.insert(key, kept);
         if self.work.looks > self.work.end {
             return Err(Cut);
         }
         Ok(())
     }
 
-    /// How deep a piece goes through a body, in metres. None when it does not.
-    fn through(&mut self, piece: usize, other: usize) -> Result<Option<f64>, Cut> {
-        let pair = [piece.min(other), piece.max(other)];
+    /// What takes the box of a piece out of that of a body that it goes through, in metres. None when it does
+    /// not go through it.
+    fn through(&mut self, piece: usize, other: usize, when: When) -> Result<Option<f64>, Cut> {
+        let is_moved = [piece, other].iter().any(|at| self.bodies[*at].is_moved);
+        let when = if is_moved { when } else { When::Now };
+        let pair = ([piece.min(other), piece.max(other)], when);
         if let Some(known) = self.known.get(&pair) {
             return Ok(*known);
         }
-        self.look_at(piece)?;
-        self.look_at(other)?;
-        let shapes = [piece, other].map(|at| self.bodies[at].shape.as_ref());
+        self.look_at(piece, when)?;
+        self.look_at(other, when)?;
+        let shapes = [piece, other].map(|at| self.bodies[at].shape(when));
         let [Some(one), Some(two)] = shapes else {
             return Ok(None);
         };
@@ -650,10 +893,15 @@ impl<'a> Space<'a> {
     }
 
     /// The way from a body to a piece, when it is shorter than this.
-    fn nearest(&mut self, piece: usize, other: usize, bound: f64) -> Result<Option<Nearest>, Cut> {
-        self.look_at(piece)?;
-        self.look_at(other)?;
-        let shapes = [piece, other].map(|at| self.bodies[at].shape.as_ref());
+    fn nearest(
+        &mut self,
+        [piece, other]: [usize; 2],
+        bound: f64,
+        when: When,
+    ) -> Result<Option<Nearest>, Cut> {
+        self.look_at(piece, when)?;
+        self.look_at(other, when)?;
+        let shapes = [piece, other].map(|at| self.bodies[at].shape(when));
         let [Some(one), Some(two)] = shapes else {
             return Ok(None);
         };
@@ -748,30 +996,38 @@ impl Nudge {
     /// have no triangles that cross. One that is drawn in has its hollows closed around what is in them,
     /// so it is made larger too, by as little, then by all that is let through.
     fn all(half: DVec3, slack: f64) -> impl Iterator<Item = Self> {
-        let less = move |by: f64| {
-            let size = |half: f64| (1.0 - by / half).max(LEAST_SIZE);
-            DVec3::from_array(half.to_array().map(size))
-        };
-        let more = move |by: f64| {
-            // One that is flat has no size there to be made larger.
-            let size = |half: f64| if half > 0.0 { 1.0 + by / half } else { 1.0 };
-            DVec3::from_array(half.to_array().map(size))
-        };
         let ways = [0.0, LET, -LET];
         let shifts = ways.into_iter().flat_map(move |y| {
             let rest = ways.into_iter().flat_map(move |x| ways.map(|z| (x, z)));
             rest.map(move |(x, z)| DVec3::new(x, y, z))
         });
         let shifts = shifts.filter(|shift| *shift != DVec3::ZERO);
-        let sizes = [less(LET), more(3.0 * slack), more(LET)];
+        let sizes = [
+            Self::less(half, LET),
+            Self::more(half, 3.0 * slack),
+            Self::more(half, LET),
+        ];
         let sized = sizes.into_iter().map(|size| Self {
             size,
             shift: DVec3::ZERO,
         });
         sized.chain(shifts.map(move |shift| Self {
-            size: less(3.0 * slack),
+            size: Self::less(half, 3.0 * slack),
             shift,
         }))
+    }
+
+    /// The size of a piece that is drawn in by this on all its sides.
+    fn less(half: DVec3, by: f64) -> DVec3 {
+        let size = |half: f64| (1.0 - by / half).max(LEAST_SIZE);
+        DVec3::from_array(half.to_array().map(size))
+    }
+
+    /// The same, made larger.
+    fn more(half: DVec3, by: f64) -> DVec3 {
+        // One that is flat has no size there to be made larger.
+        let size = |half: f64| if half > 0.0 { 1.0 + by / half } else { 1.0 };
+        DVec3::from_array(half.to_array().map(size))
     }
 
     fn put(&self, frame: &Frame, point: DVec3) -> DVec3 {
@@ -802,14 +1058,19 @@ struct Shape {
 }
 
 impl Shape {
-    fn of(model: &Model, body: &Body, work: &mut Work) -> Result<Self, Cut> {
+    /// `parts` are the one that names a body, then those that it draws, each at its place of `worlds`.
+    fn of(
+        model: &Model,
+        (parts, worlds): (&[usize], &[Mat4]),
+        work: &mut Work,
+    ) -> Result<Self, Cut> {
         let mut surfaces = Vec::new();
         let mut mirrored = Vec::new();
-        for &part in &body.parts {
+        for (&part, world) in parts.iter().zip(worlds).skip(1) {
             let part = &model.parts[part];
             let Some(mesh) = part.mesh else { continue };
             for surface in &model.meshes[mesh].surfaces {
-                surfaces.push((surface, part.world));
+                surfaces.push((surface, *world));
                 mirrored.extend(iter::repeat_n(part.is_mirrored(), surface.triangles.len()));
             }
         }
@@ -824,8 +1085,7 @@ impl Shape {
         });
         let faces: Vec<[u32; 3]> = faces.collect();
         let skins = skins(points.len(), &faces);
-        let world = &model.parts[body.part].world;
-        let axes = [world.x_axis, world.y_axis].map(|axis| axis.truncate().as_dvec3());
+        let axes = [worlds[0].x_axis, worlds[0].y_axis].map(|axis| axis.truncate().as_dvec3());
         Self::around(points, faces, skins, axes, work)
     }
 
@@ -884,7 +1144,8 @@ impl Shape {
         f64::from(low.abs().max(high.abs()).max_element())
     }
 
-    /// How deep this piece goes through another body. None when it is only against it.
+    /// What takes the box of this piece out of that of another body that it goes through. None when it is only
+    /// against it.
     fn through(&self, other: &Self, work: &mut Work) -> Result<Option<f64>, Cut> {
         if self.faces.is_empty() || other.faces.is_empty() {
             return Ok(None);
@@ -893,13 +1154,152 @@ impl Shape {
         if deep <= LET {
             return Ok(None);
         }
-        let slack = SAME_PLANE.max(ROUNDED * self.farthest().max(other.farthest()));
+        let slack = self.slack(other);
         for nudge in Nudge::all(self.frame.half, slack) {
             if !self.meets(&nudge, other, slack, work)? {
                 return Ok(None);
             }
         }
         Ok(Some(deep))
+    }
+
+    /// How exact the places of the two are.
+    fn slack(&self, other: &Self) -> f64 {
+        SAME_PLANE.max(ROUNDED * self.farthest().max(other.farthest()))
+    }
+
+    /// How far this piece goes to come out of another body, in metres. `most` is what takes one box out of the
+    /// other.
+    fn way_free(&self, other: &Self, most: f64, work: &mut Work) -> Result<f64, Cut> {
+        let slack = self.slack(other);
+        let [x, y, z] = other.frame.axes;
+        // What is in a wall and in the floor comes out of both across the corner.
+        let across = [
+            [1.0, 1.0, 0.0],
+            [1.0, -1.0, 0.0],
+            [1.0, 0.0, 1.0],
+            [1.0, 0.0, -1.0],
+            [0.0, 1.0, 1.0],
+            [0.0, 1.0, -1.0],
+            [1.0, 1.0, 1.0],
+            [1.0, 1.0, -1.0],
+            [1.0, -1.0, 1.0],
+            [1.0, -1.0, -1.0],
+        ];
+        let across = across.map(|[a, b, c]| (x * a + y * b + z * c).normalize_or_zero());
+        let mut way = None;
+        for range in [NEAR.min(most), most] {
+            let mut least = range;
+            for along in [x, y, z].into_iter().chain(self.frame.axes).chain(across) {
+                if let Some(far) = self.free_along(other, DVec3::ZERO, (along, least), work)? {
+                    least = far.abs();
+                    way = Some(along * far);
+                }
+            }
+            if way.is_some() {
+                break;
+            }
+        }
+        let Some(mut way) = way else {
+            return Ok(most);
+        };
+        // Then as little as it can along each axis.
+        for along in [x, y, z] {
+            let far = way.dot(along);
+            let rest = way - along * far;
+            if let Some(less) = self.free_along(other, rest, (along, far.abs()), work)? {
+                way = rest + along * less;
+            }
+        }
+        // What the size and the triangles let through.
+        Ok((way.length() + 3.0 * slack).max(LET).min(most))
+    }
+
+    /// How far this piece goes along an axis, one way or the other, to be out of another body, once it went
+    /// `from` where it is. None when that is not less than `most`.
+    fn free_along(
+        &self,
+        other: &Self,
+        from: DVec3,
+        (along, most): (DVec3, f64),
+        work: &mut Work,
+    ) -> Result<Option<f64>, Cut> {
+        let slack = self.slack(other);
+        let (half, by) = (self.frame.half, 3.0 * slack);
+        let (mut most, mut found) = (most, None);
+        // As to be freed: one that is drawn in closes on what it is around.
+        for size in [Nudge::less(half, by), Nudge::more(half, by)] {
+            let changed = |far: f64| Nudge {
+                size,
+                shift: self.frame.inside(from + along * far),
+            };
+            let mut ways = self.ways_through(&changed(0.0), other, (along, most), work)?;
+            ways.sort_unstable_by(|a, b| a[0].total_cmp(&b[0]));
+            // What is between them. Two shapes that cross right at the corners of their triangles have a way of
+            // two slacks where none is told to.
+            let mut free: Vec<[f64; 2]> = Vec::new();
+            let mut last = -most;
+            for [start, end] in ways.into_iter().chain([[most, most]]) {
+                if start - last > 3.0 * slack {
+                    free.push([last, start]);
+                }
+                last = last.max(end);
+            }
+            // The nearest place of each, a little inside.
+            let nearest = |[low, high]: [f64; 2]| 0.0_f64.clamp(low + slack, high - slack);
+            free.sort_unstable_by(|a, b| nearest(*a).abs().total_cmp(&nearest(*b).abs()));
+            for way in free {
+                // Nothing crosses from one end to the other: all of it is inside, or none.
+                let middle = (way[0] + way[1]) / 2.0;
+                if !self.is_inside(&changed(middle), other, work)? {
+                    let far = nearest(way);
+                    most = far.abs();
+                    found = Some(far);
+                    break;
+                }
+            }
+        }
+        Ok(found)
+    }
+
+    /// The ways along an axis for which a triangle of this piece, once it is changed so, goes through one of
+    /// another body: each from a length to another, none of them farther than `most`.
+    fn ways_through(
+        &self,
+        nudge: &Nudge,
+        other: &Self,
+        (along, most): (DVec3, f64),
+        work: &mut Work,
+    ) -> Result<Vec<[f64; 2]>, Cut> {
+        let slack = self.slack(other);
+        let (from, reach) = (
+            self.frame.outside(nudge.shift).as_vec3(),
+            (along.abs() * most).as_vec3(),
+        );
+        let mut ways = Vec::new();
+        let mut next = vec![[0_u32, 0]];
+        while let Some([one, two]) = next.pop() {
+            work.look()?;
+            let (a, b) = (&self.nodes[one as usize], &other.nodes[two as usize]);
+            let [low, high] = a.bounds().map(|corner| corner + from);
+            if gap([low - reach, high + reach], b.bounds()) > LET {
+                continue;
+            }
+            if let Some(pairs) = opened([one, two], [a, b]) {
+                next.extend(pairs);
+                continue;
+            }
+            for &face in self.faces_of(a) {
+                let corners = self.triangle(face).corners;
+                let moved = triangle(corners.map(|corner| nudge.put(&self.frame, corner)));
+                for &across in other.faces_of(b) {
+                    work.look()?;
+                    let way = way_through(&moved, &other.triangle(across), along, slack);
+                    ways.extend(way.filter(|[from, to]| *from < most && *to > -most));
+                }
+            }
+        }
+        Ok(ways)
     }
 
     /// Whether this piece, once it is changed so, crosses another body, or one is inside the other.
@@ -926,6 +1326,11 @@ impl Shape {
                 }
             }
         }
+        self.is_inside(nudge, other, work)
+    }
+
+    /// Whether a skin of this piece, once it is changed so, is inside another body, or one of that body in it.
+    fn is_inside(&self, nudge: &Nudge, other: &Self, work: &mut Work) -> Result<bool, Cut> {
         for &skin in &self.skins {
             let place = nudge.put(&self.frame, self.point(skin));
             if other.holds(place, work)? {
@@ -1104,31 +1509,53 @@ fn opened([one, two]: [u32; 2], [a, b]: [&Node; 2]) -> Option<[[u32; 2]; 2]> {
 /// Whether two triangles go through each other: no axis tells them apart, but for `slack`. Two of one
 /// plane never do.
 fn go_through(one: &Triangle, two: &Triangle, slack: f64) -> bool {
-    let along = |triangle: &Triangle, axis: DVec3| {
+    way_through(one, two, DVec3::ZERO, slack).is_some()
+}
+
+/// How far the first of two triangles goes `along` a way for them to go through each other, as
+/// [`go_through`] says it: from a length to another one. None when they never do.
+fn way_through(one: &Triangle, two: &Triangle, along: DVec3, slack: f64) -> Option<[f64; 2]> {
+    let reach = |triangle: &Triangle, axis: DVec3| {
         let places = triangle.corners.map(|corner| corner.dot(axis));
         let low = places.into_iter().fold(f64::INFINITY, f64::min);
         let high = places.into_iter().fold(f64::NEG_INFINITY, f64::max);
         [low, high]
     };
-    let is_between = |axis: DVec3| {
-        let ([low, high], [other_low, other_high]) = (along(one, axis), along(two, axis));
-        axis != DVec3::ZERO && (high - other_low).min(other_high - low) <= slack
+    let mut way = [f64::NEG_INFINITY, f64::INFINITY];
+    // Whether this axis tells them apart, however far the first one goes in what is left of the way.
+    let mut is_between = |axis: DVec3| {
+        if axis == DVec3::ZERO {
+            return false;
+        }
+        let ([low, high], [other_low, other_high]) = (reach(one, axis), reach(two, axis));
+        let (from, to) = (other_low - high + slack, other_high - low - slack);
+        let step = along.dot(axis);
+        if step.abs() < 1e-9 {
+            return from >= 0.0 || to <= 0.0;
+        }
+        let [from, to] = match step > 0.0 {
+            true => [from / step, to / step],
+            false => [to / step, from / step],
+        };
+        way = [way[0].max(from), way[1].min(to)];
+        way[0] >= way[1]
     };
     if is_between(one.normal) || is_between(two.normal) {
-        return false;
+        return None;
     }
     let sides = [one, two].map(|triangle| {
         let sides = [0, 1, 2].map(|side| triangle.side(side));
         sides.map(|[from, to]| (to - from).normalize_or_zero())
     });
     let [sides, others] = sides;
-    !sides.iter().any(|side| {
+    let is_apart = sides.iter().any(|side| {
         others.iter().any(|other| {
             let axis = side.cross(*other);
             // Two sides that go the same way have none.
             axis.length_squared() > 1e-12 && is_between(axis.normalize_or_zero())
         })
-    })
+    });
+    (!is_apart).then_some(way)
 }
 
 #[cfg(test)]
@@ -1150,8 +1577,8 @@ mod tests {
         put: &[Put<'_>],
         moved: &[Moved<'_>],
     ) -> Vec<Finding> {
-        let work = Work::of(looks);
-        said(model, facts, (put, true), moved, work, &mut Trees::new())
+        let (work, mut trees) = (Work::of(looks), Trees::new());
+        said(model, facts, (put, true), None, moved, work, &mut trees)
     }
 
     #[test]
@@ -1190,8 +1617,9 @@ mod tests {
             key,
             place: "yard.placed.toml:3".to_owned(),
             meant: &[],
+            is_added: false,
         });
-        assert_eq!(of(&reading.model, &facts, &put, &[]), []);
+        assert_eq!(of(&reading.model, &facts, &put, None, &[]), []);
         let findings = said_within(0, &reading.model, &facts, &put, &[]);
         let [finding] = &findings[..] else {
             panic!("{findings:?}");
@@ -1233,5 +1661,56 @@ mod tests {
         let what = "of the 2 pieces put by hand, the first 2 were looked at where they are, and the \
                     first 0 on the way of what moves: the model takes too long";
         assert_eq!(finding.what, what);
+    }
+    #[test]
+    fn a_depth_that_is_too_long_to_look_at_is_not_said() {
+        // Two sheets that cross in their middles.
+        let sheet = |corners: [[f32; 3]; 3]| Mesh {
+            name: String::new(),
+            surfaces: vec![Surface {
+                positions: corners.map(Vec3::from).to_vec(),
+                normals: vec![Vec3::Y; 3],
+                triangles: vec![[0, 1, 2]],
+                ..Surface::default()
+            }],
+        };
+        let part = |name: &str, mesh: usize| Part {
+            name: name.to_owned(),
+            rank: 1,
+            parent: None,
+            local: Mat4::IDENTITY,
+            world: Mat4::IDENTITY,
+            mesh: Some(mesh),
+            volume: None,
+        };
+        let model = Model {
+            parts: vec![part("slab", 0), part("lamp", 1)],
+            meshes: vec![
+                sheet([[-1.0, 0.0, -1.0], [1.0, 0.0, -1.0], [0.0, 0.0, 1.0]]),
+                sheet([[-1.0, -1.0, 0.0], [1.0, -1.0, 0.0], [0.0, 1.0, 0.0]]),
+            ],
+            ..Model::default()
+        };
+        let reading = Reading {
+            model,
+            findings: Vec::new(),
+        };
+        let folder = tempfile::tempdir().unwrap();
+        let folder = Folder::open(folder.path()).unwrap();
+        let facts = Facts::of(Path::new("yard.glb"), &reading, &folder).unwrap();
+        let deep = |looks: usize| {
+            let kept = (Work::of(LOOKS), Trees::new());
+            let mut space = Space::of(&reading.model, &facts, &[], None, kept);
+            space.measuring = looks;
+            let through = space.through(1, 0, When::Now).ok().flatten();
+            assert!(through.is_some());
+            space.deep([1, 0], When::Now).ok().flatten()
+        };
+        assert!(deep(0).is_some());
+        assert_eq!(deep(LOOKS_TO_MEASURE), None);
+        assert_eq!(
+            goes_through("lamp", "yard/slab", None),
+            "lamp goes through \"yard/slab\""
+        );
     }
 }

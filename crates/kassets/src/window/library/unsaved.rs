@@ -17,7 +17,7 @@ use kassets_core::by_hand::writing::{Change, NotWritten};
 use kassets_core::by_hand::{self, is_by_hand};
 use kassets_core::folder::FolderError;
 use kassets_core::scripts::MOST_BYTES;
-use kassets_core::scripts::asking::{asking, names};
+use kassets_core::scripts::asking::{asking, its_model, names};
 use kassets_core::solids::grouped;
 use kassets_core::typed::{
     self, Line, NotSaved, Saved, Typed, changed, is_gone, save_again, save_all, undo_all,
@@ -296,8 +296,9 @@ fn line_for(
     };
     let unsure = || {
         NotSaved::Refused(format!(
-            "it is not sure where {name} is to ask for its places: write placed = \"./{places}\" in its \
-             ka.model, then save again"
+            "it is not sure where {name} is to ask for its places: write placed = \"./{places}\" in {}, \
+             then save again",
+            its_model(&text)
         ))
     };
     let Some(after) = asking(&typed::shown(&text), &format!("./{places}")) else {

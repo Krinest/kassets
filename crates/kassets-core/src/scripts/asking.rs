@@ -2,6 +2,7 @@
 //! written in its text. Only the text is read: a run says whether the line does what it is there for.
 
 use std::ffi::OsStr;
+use std::ops::Range;
 use std::path::{Path, PathBuf};
 
 use super::{MOST_BYTES, Words, depth_after, is_script, quoted, words_of};
@@ -16,18 +17,12 @@ const PLACED: &str = "placed";
 /// table in one `ka.model({ … })`, or that table may ask for some already.
 pub fn asking(text: &str, places: &str) -> Option<String> {
     let all = words_of(text);
-    let word = |at: usize| {
-        all.get(at)
-            .map_or(&b""[..], |at| &text.as_bytes()[at.clone()])
+    let word = |at: usize| word_at(text, &all, at);
+    let calls = calls(text, &all);
+    let &[first] = &calls[..] else {
+        return None;
     };
-    let is_call = |at: &usize| {
-        let at = *at;
-        let is_own = at == 0 || !matches!(word(at - 1), b"." | b":");
-        is_own && word(at) == b"ka" && word(at + 1) == b"." && word(at + 2) == b"model"
-    };
-    let mut calls = (0..all.len()).filter(is_call);
-    let (first, other) = (calls.next()?, calls.next());
-    if other.is_some() || word(first + 3) != b"(" || word(first + 4) != b"{" {
+    if word(first + 3) != b"(" || word(first + 4) != b"{" {
         return None;
     }
     let open = first + 4;
@@ -74,6 +69,41 @@ pub fn asking(text: &str, places: &str) -> Option<String> {
     Some(format!("{}{line}{}", &text[..at], &text[at..]))
 }
 
+fn word_at<'a>(text: &'a str, all: &[Range<usize>], at: usize) -> &'a [u8] {
+    all.get(at)
+        .map_or(&b""[..], |at| &text.as_bytes()[at.clone()])
+}
+
+/// Where a script writes `ka.model`, among its words.
+fn calls(text: &str, all: &[Range<usize>]) -> Vec<usize> {
+    let word = |at: usize| word_at(text, all, at);
+    let is_call = |at: &usize| {
+        let at = *at;
+        let is_own = at == 0 || !matches!(word(at - 1), b"." | b":");
+        is_own && word(at) == b"ka" && word(at + 1) == b"." && word(at + 2) == b"model"
+    };
+    (0..all.len()).filter(is_call).collect()
+}
+
+/// Which `ka.model` of a script asks for its places, for whoever writes the line: the one that it gives back,
+/// when it writes several.
+pub fn its_model(text: &str) -> String {
+    let all = words_of(text);
+    let calls = calls(text, &all);
+    if calls.len() < 2 {
+        return "its ka.model".to_owned();
+    }
+    let is_given = |at: &&usize| **at > 0 && word_at(text, &all, **at - 1) == b"return";
+    let given = calls.iter().rev().find(is_given);
+    match given {
+        Some(at) => {
+            let line = text[..all[*at].start].matches('\n').count() + 1;
+            format!("the ka.model that it gives back, line {line}")
+        }
+        None => "the ka.model that it gives back".to_owned(),
+    }
+}
+
 /// Whether a script has a plain text that leads to a file of this name. What a comment says is none.
 pub fn names(text: &str, file: &str) -> bool {
     let mut plain = plain_texts(text);
@@ -107,15 +137,17 @@ pub fn not_asked(folder: &Folder, script: &Path) -> Option<Finding> {
     if scripts.any(is_asked_by) {
         return None;
     }
+    let text = folder.read(&script, MOST_BYTES).ok();
+    let text = text.and_then(|bytes| String::from_utf8(bytes).ok());
+    let model = its_model(&text.unwrap_or_default());
     let name = |path: &Path| {
         let name = path.file_name().unwrap_or_default();
         name.to_string_lossy().into_owned()
     };
     let (places, script) = (name(&own), name(&script));
     let line = format!("placed = {:?}", ["./", places.as_str()].concat());
-    let what = format!(
-        "{places} is beside it, and {script} does not ask for it: write {line} in its ka.model"
-    );
+    let what =
+        format!("{places} is beside it, and {script} does not ask for it: write {line} in {model}");
     Some(Finding::new(FindingKind::NotPlaced, "", what))
 }
 
@@ -153,6 +185,24 @@ mod tests {
             ),
         ] {
             assert_eq!(asking(text, PLACES).as_deref(), Some(expected), "{text}");
+        }
+    }
+
+    #[test]
+    fn the_ka_model_that_asks_is_the_one_that_is_given_back() {
+        for (text, expected) in [
+            ("return ka.model({ version = 1 })", "its ka.model"),
+            ("return require('./other.kasset')", "its ka.model"),
+            (
+                "local crate = ka.model({ version = 1 })\nreturn ka.model({ version = 1 })",
+                "the ka.model that it gives back, line 2",
+            ),
+            (
+                "local crate = ka.model({})\nlocal yard = ka.model({})\nreturn yard",
+                "the ka.model that it gives back",
+            ),
+        ] {
+            assert_eq!(its_model(text), expected, "{text}");
         }
     }
 

@@ -13,7 +13,7 @@ use std::iter;
 
 use glam::{DMat3, DMat4, DVec3, Mat3, Mat4, Quat, Vec3};
 
-use super::{Body, LET, PASSED, Space};
+use super::{Body, LET, PASSED, Space, When};
 use crate::apart::{Cut, gap};
 use crate::by_hand::standing::{Put, Puts};
 use crate::engine::{Moves, Moving, end_of, flipped};
@@ -312,7 +312,7 @@ impl<'a> Ways<'a> {
                 };
                 // What it goes through at rest is said already. It is asked of the part alone: what holds
                 // it may have more, that does not move.
-                if space.through(piece, mover.body)?.is_some() {
+                if space.through(piece, mover.body, When::Now)?.is_some() {
                     continue;
                 }
                 if is_meant {
@@ -606,9 +606,9 @@ impl Way<'_> {
         if !undone.is_finite() {
             return Ok(false);
         }
-        space.look_at(piece)?;
-        space.look_at(it.body)?;
-        let shapes = [piece, it.body].map(|at| space.bodies[at].shape.as_ref());
+        space.look_at(piece, When::Now)?;
+        space.look_at(it.body, When::Now)?;
+        let shapes = [piece, it.body].map(|at| space.bodies[at].shape(When::Now));
         let [Some(one), Some(two)] = shapes else {
             return Ok(false);
         };
