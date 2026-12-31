@@ -63,6 +63,24 @@ pub fn choose_placed(
     true
 }
 
+/// The same while what it is made with otherwise is not known, as when another variant was just given to it:
+/// the value stays, whatever it is. `settings` are those of its script.
+pub fn put_placed(
+    trial: &mut Trial,
+    key: &str,
+    settings: &[Setting],
+    name: &str,
+    value: Given,
+) -> bool {
+    let Some(setting) = settings.iter().find(|it| it.name == name) else {
+        return false;
+    };
+    let order: Vec<&str> = settings.iter().map(|it| it.name.as_str()).collect();
+    let value = setting.nearest(&value.tidy());
+    trial.choose_placed(key, name, Some(value), &order);
+    true
+}
+
 /// The nearest value that a setting can have. None for the one that is written.
 fn differing(setting: &Setting, value: Given) -> Option<Given> {
     if setting.is_as_written(&value) {

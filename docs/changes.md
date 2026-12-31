@@ -60,7 +60,8 @@ settings = { high = 4 }
 
 `variant` is another variant of the model of that piece, by its file without `.toml`. `false` is none, whatever the
 assembly gave: no file is taken for it, as a name is always a text. Without `variant`, the piece has the one that the
-assembly gave.
+assembly gave. A name that no file can have, of more than 255 bytes or with a control character, is said, kept as it
+is, and changes nothing.
 
 It is undone with the rest, and nothing keeps it but the trial: the script of the assembly is what can say it. A
 variant that has such a table was written by hand: it is kept to the letter, and changes nothing.

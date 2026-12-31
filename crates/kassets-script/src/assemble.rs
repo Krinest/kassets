@@ -268,8 +268,15 @@ impl Assembly<'_> {
             }
         }
         let weights = self.dressed.iter();
-        let weights = weights.map(|(it, by, _)| by.places + shown[it.part] * (1 + by.layers));
-        if weights.sum::<u64>() > MOST_DRESSED {
+        let weights = weights.map(|(it, by, _)| {
+            let weight = by.places + shown[it.part] * (1 + by.layers);
+            (it.part, weight)
+        });
+        let weights: Vec<(usize, u64)> = weights.collect();
+        if weights.iter().map(|(_, weight)| weight).sum::<u64>() > MOST_DRESSED {
+            if let Some(tries) = self.tries.as_deref() {
+                tries.blame(&weights, MOST_DRESSED, &self.model, self.bench);
+            }
             return Err(Said {
                 kind: ScriptErrorKind::TooMuchMemory,
                 ..Said::failed("the variants that are placed change too many parts")

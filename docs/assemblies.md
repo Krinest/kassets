@@ -281,9 +281,11 @@ window](window.md#trying-other-settings-on-one). It is a look at one piece in it
 - **Another variant, or none, takes the place of the one that the assembly gave**, and is seen as `:make` would give it:
   its settings, its colours and what it hides. It is under the settings, as [for any
   variant](#with-settings-a-variant-or-a-file): those of the assembly go over it, and what is tried on them over both.
-  What a variant that is placed cannot have, its zones among others, is said in the same findings.
-- **A variant that is not there any more**, or that cannot be read, is said when it is tried in the window: the
-  occurrence has the one of the assembly, and it is not forgotten. On the command line, it is a wrong command.
+  What a variant that is placed cannot have, its zones among others, is said in the same findings, and only of those
+  that the model wears.
+- **A variant that is not there any more**, or that cannot be read, is said when a trial has it: the occurrence has the
+  one of the assembly, and it is not forgotten. Typed, one that is not there is a wrong command, and one that cannot be
+  read is an error, as for one that a script places.
 - **The assembly does not follow.** Its script does not know of it: a cable that it hung at the height that it gave the
   lamp stays there. A piece that was put on a point stays where the point was.
 - **The others stay as they are**, those of the same `:make` too, and still share their mesh. The one that is tried is

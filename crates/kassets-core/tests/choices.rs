@@ -541,8 +541,14 @@ variant = false
     assert_eq!(left, text::write(&alone, &Unknown::default()).unwrap());
 
     // A variant called "false" is one, and what is no name is said and kept.
+    let [longest, too_long] = [255, 256].map(|bytes| "n".repeat(bytes));
+    let [as_long, longer] = [&longest, &too_long].map(|name| format!("\"{name}\""));
     for (written, variant, wrong) in [
         ("\"false\"", TriedVariant::Named("false".into()), 0),
+        (&*as_long, TriedVariant::Named(longest), 0),
+        // No file has such a name.
+        (&*longer, TriedVariant::AsPlaced, 1),
+        ("\"worn\\n2k4p\"", TriedVariant::AsPlaced, 1),
         ("true", TriedVariant::AsPlaced, 1),
         ("\"\"", TriedVariant::AsPlaced, 1),
         ("3", TriedVariant::AsPlaced, 1),

@@ -241,6 +241,33 @@ impl Tries {
         })
     }
 
+    /// The variants that are placed change more than `most`, and `weights` has the part and the weight of each.
+    /// When it is by those of what was made again, the error is about the one that has the most of it.
+    pub fn blame(&self, weights: &[(usize, u64)], most: u64, model: &Model, bench: &Bench) {
+        // Which one each part is in: the innermost, as one may hold another.
+        let mut holders: Vec<Option<usize>> = Vec::with_capacity(model.parts.len());
+        for (at, part) in model.parts.iter().enumerate() {
+            let own = self.made.iter().position(|it| it.part == at);
+            let holder = own.or_else(|| part.parent.and_then(|parent| holders[parent]));
+            holders.push(holder);
+        }
+        let mut tried = vec![0_u64; self.made.len()];
+        let mut others = 0_u64;
+        for (part, weight) in weights {
+            match holders[*part] {
+                Some(at) => tried[at] += weight,
+                None => others += weight,
+            }
+        }
+        let heaviest = tried
+            .iter()
+            .zip(&self.made)
+            .max_by_key(|(weight, _)| **weight);
+        if let (Some((_, it)), Some(trying), true) = (heaviest, &bench.trying, others <= most) {
+            *trying.now.borrow_mut() = Some(it.key.clone());
+        }
+    }
+
     /// What came of each key, once the model is there.
     pub fn end(
         self,
@@ -418,13 +445,17 @@ fn worn(
         TriedVariant::Without => return Ok((None, None)),
         TriedVariant::Named(file) => file,
     };
-    match scripts.variant(bench, making, file) {
+    match scripts.tried_variant(bench, making, file) {
         Ok(found) => Ok((Some(found), None)),
         Err(said) => match said.kind {
             ScriptErrorKind::Failed | ScriptErrorKind::Unreadable => {
                 // The run may have to stop, which is no fault of the variant.
                 bench.go_on()?;
-                let what = format!("its variant is the one of the assembly: {}", said.what);
+                let has = match was.variant {
+                    Some(_) => "its variant is the one of the assembly",
+                    None => "it has no variant, as in the assembly",
+                };
+                let what = format!("{has}: {}", said.what);
                 Ok((was.variant.clone(), Some(what)))
             }
             _ => Err(said),

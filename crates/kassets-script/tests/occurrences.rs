@@ -11,6 +11,7 @@ use kassets_core::made_of::{MadeWith, Source, ValueFrom};
 use kassets_script::motions::note;
 use kassets_script::{
     Again, Asked, Instead, Made, ScriptError, ScriptErrorKind, Stop, Untried, choose_placed,
+    put_placed,
 };
 
 use common::Project;
@@ -739,7 +740,8 @@ fn a_setting_that_is_tried_goes_over_the_variant() {
     assert_eq!(value(&tried.under, "high"), number(4.0, ValueFrom::Variant));
     assert_eq!(value(&tried.under, "sunk"), number(0.5, ValueFrom::Given));
 
-    // So the value of the script is one that is tried, and that of the variant leaves nothing.
+    // So the value of the script is one that is tried, and that of the variant leaves nothing, unless what
+    // it is made with otherwise is not known.
     let mut trial = Trial::default();
     let mut choose = |high: f64| {
         let high = Given::Number(high);
@@ -753,6 +755,19 @@ fn a_setting_that_is_tried_goes_over_the_variant() {
         !trial.changes().is_empty()
     };
     assert!(choose(3.0) && !choose(4.0));
+    let settings = &tried.under.settings;
+    for (given, stays) in [(4.0, 4.0), (9.0, 6.0)] {
+        let given = Given::Number(given);
+        assert!(put_placed(
+            &mut trial,
+            "yard/lamp_2",
+            settings,
+            "high",
+            given
+        ));
+        let high = trial.changes().placed()["yard/lamp_2"].settings.get("high");
+        assert_eq!(high, Some(&Given::Number(stays)));
+    }
 
     // What the assembly gives goes over a variant too, as with `:make`.
     let project = dressed_yard("one");
@@ -772,9 +787,10 @@ fn a_variant_that_is_gone_leaves_the_occurrence_as_it_was_placed() {
     let of_yard = BARE.replace("lamp.kasset", "yard.kasset");
     project.write("kassets/variants/of-yard.toml", of_yard.as_bytes());
     project.write("kassets/variants/broken.toml", b"version = [");
+    // One that is gone is said alone: a run for each move of a hand does not look for the one that was meant.
     for (file, says) in [
-        ("worn-2k4q", "has no variant \"worn-2k4q\": \"worn-2k4p\"?"),
-        ("of-yard", "has no variant \"of-yard\""),
+        ("worn-2k4q", "lamp.kasset has no variant \"worn-2k4q\""),
+        ("of-yard", "lamp.kasset has no variant \"of-yard\""),
         ("broken", "the variant \"broken\" of lamp.kasset: "),
     ] {
         let asked = kept(named(file), &[("high", 5.0)]);
@@ -782,10 +798,137 @@ fn a_variant_that_is_gone_leaves_the_occurrence_as_it_was_placed() {
         let tried = again(&made, "yard/lamp_2");
         let why = tried.unworn.as_deref().unwrap_or_default();
         assert!(why.contains(says), "{file}: {why}");
+        assert!(file == "broken" || why.ends_with(says), "{file}: {why}");
         assert_eq!(tried.variant.as_deref(), Some("bare"), "{file}");
         // What is tried on its settings stays.
         assert_eq!(height(&made.reading.model, "yard/lamp_2"), 5.0, "{file}");
     }
+
+    // The assembly may have given none.
+    let project = dressed_yard("one");
+    let asked = kept(named("worn-2k4q"), &[]);
+    let made = right(project.model_with("yard.kasset", &asked).0);
+    let tried = again(&made, "yard/lamp_2");
+    let why = "it has no variant, as in the assembly: lamp.kasset has no variant \"worn-2k4q\"";
+    assert_eq!(tried.unworn.as_deref(), Some(why));
+    assert_eq!(tried.variant, None);
+}
+
+/// With a setting that its lamp has not.
+const ODD: &str = "\
+version = 1
+name = \"Odd\"
+model = \"lamp.kasset\"
+
+[settings]
+depth = 1
+";
+
+#[test]
+fn what_is_wrong_in_a_variant_is_said_while_an_occurrence_wears_it() {
+    let project = dressed_yard("lamp:make({}, { variant = 'odd' })");
+    project.write("kassets/variants/odd.toml", ODD.as_bytes());
+    let said = |asked: &Asked| {
+        let made = right(project.model_with("yard.kasset", asked).0);
+        let findings = made.reading.findings.into_iter();
+        findings.map(|it| it.place).collect::<Vec<_>>()
+    };
+    let of_odd = ["the variant odd.toml of lamp.kasset"];
+    assert_eq!(said(&Asked::default()), of_odd);
+    // Its settings alone are tried: it still wears it.
+    assert_eq!(
+        said(&kept(TriedVariant::AsPlaced, &[("high", 5.0)])),
+        of_odd
+    );
+    for other in [TriedVariant::Without, named("worn-2k4p")] {
+        assert!(said(&kept(other.clone(), &[])).is_empty(), "{other:?}");
+    }
+}
+
+#[test]
+fn a_variant_is_tried_on_a_piece_inside_another_one_that_is_tried() {
+    let gate = |lamp: &str| {
+        format!(
+            "\
+local lamp = require('./lamp.kasset')
+return ka.model({{
+	version = 1,
+	settings = {{ ka.length('wide', 2, {{ min = 1, max = 5 }}) }},
+	make = function(s)
+		return ka.part('gate', {{ ka.box(s.wide, 0.2, 0.2), {lamp}:move(s.wide, 0, 0) }})
+	end,
+}})
+"
+        )
+    };
+    let two = |left: &str| {
+        format!(
+            "\
+local gate, dressed = require('./gate.kasset'), require('./dressed.kasset')
+return ka.model({{ version = 1, make = function()
+	return ka.part('two', {{ {left}:named('left'), gate:make():move(0, 0, 4):named('right') }})
+end }})
+"
+        )
+    };
+    let made_of = |left: &str, asked: &Asked| {
+        let project = Project::new(&[
+            ("two.kasset", &two(left)),
+            ("gate.kasset", &gate("lamp:make()")),
+            (
+                "dressed.kasset",
+                &gate("lamp:make({}, { variant = 'worn-2k4p' })"),
+            ),
+            ("lamp.kasset", LAMP),
+            (WORN_FILE, WORN),
+        ]);
+        right(project.model_with("two.kasset", asked).0)
+    };
+    let mut wide = PieceTried::default();
+    let four = Given::Number(4.0);
+    wide.settings.put("wide", Some(four), &[]);
+    let tried = [
+        ("two/left".to_owned(), wide),
+        ("two/left/lamp".to_owned(), named("worn-2k4p").into()),
+    ];
+    let asked = Asked {
+        placed: Instead::of_trial(&tried.into()),
+        ..Asked::default()
+    };
+    let made = made_of("gate:make()", &asked);
+    // It is the model of scripts that would write both.
+    let written = made_of("dressed:make({ wide = 4 })", &Asked::default());
+    assert_eq!(made.reading.model, written.reading.model);
+    let lamp = again(&made, "two/left/lamp");
+    assert_eq!(lamp.variant.as_deref(), Some("worn-2k4p"));
+    assert_eq!(height(&made.reading.model, "two/right/lamp"), 3.0);
+}
+
+#[test]
+fn a_variant_that_is_typed_goes_over_that_of_a_trial() {
+    let project = dressed_yard("one");
+    project.write("kassets/variants/broken.toml", b"version = [");
+    let run = |tried: &str, over: TriedVariant| {
+        let mut asked = kept(named(tried), &[]);
+        let instead = asked.placed.get_mut("yard/lamp_2").expect("what is tried");
+        instead.typed_variant = over;
+        project.model_with("yard.kasset", &asked).0
+    };
+    for (over, wears) in [
+        (named("worn-2k4p"), Some("worn-2k4p")),
+        (TriedVariant::Without, None),
+    ] {
+        // That of the trial is not even looked for.
+        for tried in ["bare", "worn-2k4q"] {
+            let made = right(run(tried, over.clone()));
+            let again = again(&made, "yard/lamp_2");
+            assert_eq!(again.variant.as_deref(), wears, "{over:?} over {tried}");
+            assert_eq!(again.unworn, None, "{over:?} over {tried}");
+        }
+    }
+    let error = run("bare", named("broken")).unwrap_err();
+    assert_eq!(error.kind, ScriptErrorKind::Unreadable, "{error}");
+    assert_eq!(error.placed.as_deref(), Some("yard/lamp_2"), "{error}");
 }
 
 #[test]
@@ -811,5 +954,6 @@ fn a_variant_that_is_typed_goes_by_its_name_or_its_file() {
     let twin = "kassets/variants/worn-9z9z.toml";
     project.write(twin, WORN.as_bytes());
     let two = refused("Worn");
-    assert!(two.contains("\"worn-2k4p\" or \"worn-9z9z\""), "{two}");
+    let files = "\"worn-2k4p.toml\" or \"worn-9z9z.toml\"";
+    assert!(two.contains(files), "{two}");
 }

@@ -39,6 +39,8 @@ const PLACED: &str = "placed";
 const KEY: &str = "key";
 /// The variant that a piece is seen with: the name of its file, or `false` for none.
 const VARIANT: &str = "variant";
+/// The bytes of the name of a file, at the most.
+const LONGEST_FILE: usize = 255;
 const CHANGE: &str = "change";
 const ON: &str = "on";
 /// What makes a zone.
@@ -546,12 +548,16 @@ fn piece(
     Ok((key.to_owned(), tried))
 }
 
-/// None when it is not understood.
+/// None when it is not understood, as a name that no file can have.
 fn tried_variant(item: &Item) -> Option<TriedVariant> {
     if item.as_bool() == Some(false) {
         return Some(TriedVariant::Without);
     }
-    let file = item.as_str().filter(|file| !file.is_empty())?;
+    let file = item.as_str()?;
+    let can_be = (1..=LONGEST_FILE).contains(&file.len()) && !file.contains(char::is_control);
+    if !can_be {
+        return None;
+    }
     Some(TriedVariant::Named(file.to_owned()))
 }
 

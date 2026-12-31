@@ -260,12 +260,21 @@ impl Variants {
 
     /// All those of the project. No model is read, and only the first lines of each file are.
     pub fn list(&self) -> Result<Listed, VariantError> {
+        self.list_while(&|| true)
+    }
+
+    /// The same, as long as `still_wanted` says so. Stopped, it is cut, and of no use.
+    pub fn list_while(&self, still_wanted: &dyn Fn() -> bool) -> Result<Listed, VariantError> {
         let (paths, cut) = self.files.paths()?;
         let mut listed = Listed {
             cut,
             ..Listed::default()
         };
         for path in paths {
+            if !still_wanted() {
+                listed.cut = true;
+                break;
+            }
             match self.summary(&path) {
                 Ok(summary) => listed.variants.push(summary),
                 // Removed meanwhile.

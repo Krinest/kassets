@@ -50,7 +50,7 @@ pub use error::{ScriptError, ScriptErrorKind};
 pub use files::Files;
 pub use instead::{Again, Instead, Untried};
 pub use lines::{Calls, Line, Lines, RanScript};
-pub use settings::{Chosen, Given, Setting, SettingKind, Unmet, choose, choose_placed};
+pub use settings::{Chosen, Given, Setting, SettingKind, Unmet, choose, choose_placed, put_placed};
 pub use shared::{InPicture, Shared, Shown};
 pub use sleeping::Sleeping;
 pub use value::Value;
@@ -595,7 +595,7 @@ impl Ran<'_> {
             .kind
             .and_then(|kind| made_of.unlike(kind, &model, root));
         let mut reading = Reading::made(model, self.folder);
-        reading.findings.extend(self.scripts.left());
+        reading.findings.extend(self.scripts.left(&noted));
         let paths: Vec<PathBuf> = ran.iter().map(|ran| ran.path.clone()).collect();
         let found = |kind, said: Said| {
             let ScriptError {
