@@ -271,7 +271,7 @@ two. What is done is done in the order it is written.
 | `ka.part(name, list, { apart, id, matter })` | A part, and what it holds: shapes and parts. `id` is the name it had, once it is renamed: [its identity](assemblies.md#the-identity). `apart = 0.03` is how far, in metres, a piece of it, or of what it holds, may be [from the nearest one](kassets-toml.md#pieces-that-touch-nothing), where the project has a limit `apart`: a wheel with its play. A copy says the same, and no export does. `matter` is [what it is made of](#what-a-part-is-made-of) |
 | `ka.point(name, { id, role })` | A part that holds nothing: a place to attach something to. `role = "socket"` is [what it is for](assemblies.md#points-pivots-what-comes-off-volumes), in a word of the project |
 | `ka.volume(name, shape, options)` | A point that carries a shape, which is [not drawn](assemblies.md#points-pivots-what-comes-off-volumes). `convex = true` carries [the convex form around it](assemblies.md#the-convex-form). Given three lengths, `ka.volume(name, width, height, depth)`, a box around it. `id` as for a part, `role` as for a point |
-| `ka.matter(name, { id, pieces, inside, seed })` | [What a part is made of](#what-a-part-is-made-of), which is no material |
+| `ka.matter(name, { id, pieces, into, inside, seed })` | [What a part is made of](#what-a-part-is-made-of), which is no material |
 | `ka.material(name, options)` | `id`, `texture`, `pattern`, `tint`, `roughness`, `metallic`, `opacity`, `cutout`, `glow`, `strength`, `engine` |
 
 | Shapes | |
@@ -637,7 +637,18 @@ return ka.part("wall", { body, sign }, { matter = concrete })
 - **`pieces` is the size of the pieces that the part is broken into**, in metres, 0.01 at least: smaller ones are dust.
   `inside` is the material of the faces that a break shows, that of the shape without it. `seed`, a whole number as that
   of [`ka.random`](#a-number-of-chance), gives other pieces: without it, it is 0, so they are always the same. Without
-  `pieces`, a matter is a name only, and `inside` or `seed` is then an error: it would do nothing.
+  `pieces`, a matter is a name only, and `into`, `inside` or `seed` is then an error: it would do nothing.
+- **`into = "splinters"` breaks it as wood**, in pieces that are long along the grain, with ends that are aslant:
+  `ka.matter("timber", { pieces = 0.04, into = "splinters", inside = raw })`. `pieces` is then the width of a splinter,
+  which is about 8 times as long. A shape that is under 12 times `pieces` long is not broken across: its splinters go
+  from one end to the other. Write a smaller size for it. Without `into`, they are lumps, as those of concrete.
+- **The grain is of the shape: the longest side as it was made**, before it was moved or turned. So a board that is
+  turned keeps it, and one matter is for all the boards of a crate. Of sides that differ by less than a hundredth, X is
+  taken before Y, before Z. `:lay`, which turns a picture, says nothing of it. [What `:cut` and `:warp` make of
+  it](ways-of-breaking.md#the-grain-is-of-the-shape).
+- **Not all wood is for splinters.** Plywood would fall in planks, and the grain of a stump that is wider than high lies
+  down: leave `into` out for both. For a pole or a leg, write half of its width, or it breaks in lengths of its whole
+  thickness. Make a door of a part for each board, or its splinters go across the joints.
 - **What a part holds has its matter**, unless it says its own. A point and a volume have none.
 - **Nothing says that a part has none.** To keep one whole in a part that is broken, give it the matter without `pieces`,
   `ka.matter("concrete")`: it is still concrete for the game.
@@ -645,15 +656,16 @@ return ka.part("wall", { body, sign }, { matter = concrete })
   placed, so what places it cannot change what it is made of. Say it in the script of that model. `matter` given to
   `:make` is an error that says so, and a matter with `pieces` on a part that holds nothing but such models is a warning.
 - **Pieces that are too large leave a part in one**, as those of 3 m do of a wall of 2 m: it is a warning, as nothing of it
-  can come off. Half of its longest side or less gives several. A crumb is
+  can come off. Half of its longest side or less gives several; for splinters, half of its width or a sixteenth of its
+  length. A part under 1.5 cm wide and 12 cm long is too small for any splinter: leave `into` out, for lumps. A crumb is
   no piece, so a thin pole on a disc may stay in one all the same: the build says it, and `ka validate`, which breaks
   nothing, does not.
 - It is written once, in a `.luau` that several scripts ask for with `require`, as the materials are. `id` is the name it
   had, once it is renamed, as for a material. One name has one `id`, and one `id` has one name, or it is an error with the
   line of the first.
-- **How it breaks is of each call.** `pieces`, `inside` and `seed` may differ from one `ka.matter("concrete", …)` to
-  another: it is one matter for the game. So a wall whose `seed` or `pieces` is a setting is placed twice in a street, and
-  each breaks in its own way.
+- **How it breaks is of each call.** `pieces`, `into`, `inside` and `seed` may differ from one
+  `ka.matter("concrete", …)` to another: it is one matter for the game. So a wall whose `seed` or `pieces` is a setting
+  is placed twice in a street, and each breaks in its own way.
 - **It changes nothing else**: neither a shape, a picture, [a key](assemblies.md#the-key), nor an export of one model. A
   [movement](movements.md) does not change it.
 - `ka inspect` says the matter of each part.
@@ -685,8 +697,8 @@ return ka.model({
 
 - **What is of several parts is held together by the game.** A crate of six boards is six parts, each with its pieces,
   and [no contact goes from one to another](pieces.md#contacts). A point says that [two of them hold](fixings.md), and where.
-- **It breaks as concrete does, whatever its name**: a wall of bricks does not break along its joints. For that, each
-  brick is a part.
+- **It breaks as concrete does unless `into` says otherwise, whatever its name**: `timber` is in lumps without the word,
+  and a wall of bricks does not break along its joints. For that, each brick is a part.
 
 ### A number of chance
 

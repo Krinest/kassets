@@ -354,6 +354,7 @@ mod tests {
             from: shape.broken_from(0.5, seed),
             shape,
             size: 0.5,
+            into: None,
             seed,
         }
     }

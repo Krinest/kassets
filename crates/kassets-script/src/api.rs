@@ -5,6 +5,7 @@
 mod find;
 mod types;
 
+use kassets_core::matters::SMALLEST_PIECE;
 use kassets_core::motions::LONGEST_SECONDS;
 
 use crate::library::{self, Does};
@@ -20,9 +21,6 @@ pub const VERSION: f64 = 1.0;
 const FAR: f64 = 1e6;
 /// The smallest side of something, in metres.
 const SMALLEST: f64 = 1e-5;
-/// The smallest size of the pieces that a part is broken into, in metres: under a centimetre, they are
-/// dust, that a game draws otherwise.
-const SMALLEST_PIECE: f64 = 0.01;
 /// Whole numbers are given as they are up to there.
 const MOST_WHOLE: f64 = 1e9;
 /// The largest seed: no whole number is missing up to there.
@@ -976,6 +974,12 @@ pub const FUNCTIONS: &[Function] = &[
                 "The size of the pieces that a part of it is broken into, where the project turns destruction on",
             ),
             or(
+                "into",
+                Kind::Word(&["splinters"]),
+                Without::Says("lumps, as concrete"),
+                "Splinters are long along the longest side of the shape as it was made, and as wide as pieces says: only with pieces",
+            ),
+            or(
                 "inside",
                 Kind::Material,
                 Without::Says("that of the shape"),
@@ -994,6 +998,14 @@ pub const FUNCTIONS: &[Function] = &[
             mistake(
                 "ka.matter(\"oak\", { pieces = 0 })",
                 "\"pieces\" of ka.matter is 0: from 0.01 to 1000000 metres",
+            ),
+            mistake(
+                "ka.matter(\"oak\", { pieces = 0.04, into = \"splinter\" })",
+                "\"into\" of ka.matter is \"splinter\": \"splinters\"?",
+            ),
+            mistake(
+                "ka.matter(\"oak\", { pieces = 0.04, into = \"lumps\" })",
+                "\"into\" of ka.matter is \"lumps\": leave it out, and the pieces are lumps",
             ),
             mistake(
                 "ka.matter(\"oak\", { seed = 3 })",

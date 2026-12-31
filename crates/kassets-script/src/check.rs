@@ -447,7 +447,13 @@ fn take(kind: &Kind, value: &Value, what: &str, bench: &Bench) -> Result<Taken, 
         Kind::Word(all) => {
             let word = text_of(value, what)?.ok_or_else(wrong)?;
             if !all.contains(&word.as_str()) {
-                let which = or_which(&word, all.iter().copied());
+                let which = match word.as_str() {
+                    // What is made without the option is no word of it, and somebody who chooses writes it.
+                    "lumps" if all.contains(&"splinters") => {
+                        ": leave it out, and the pieces are lumps".to_owned()
+                    }
+                    _ => or_which(&word, all.iter().copied()),
+                };
                 let word = quoted(&word);
                 return Err(Said::failed(format!("{what} is {word}{which}")));
             }

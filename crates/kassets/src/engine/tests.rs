@@ -223,6 +223,35 @@ fn a_project_that_says_something_else_keeps_no_pieces() {
 }
 
 #[test]
+fn the_file_of_a_variant_makes_it_again() {
+    let (project, folder) = project();
+    let red = |tint: &str| {
+        format!(
+            "version = 1\nname = \"Red\"\nmodel = \"kiosk.kasset\"\nengine = \"always\"\n\n\
+             [[change]]\non = \"model\"\ntint = \"{tint}\"\n"
+        )
+    };
+    let variants = project.path().join("kassets/variants");
+    fs::create_dir_all(&variants).unwrap();
+    fs::write(variants.join("red.toml"), red("#aa3322")).unwrap();
+    settled();
+    let memory = Mutex::new(Memory::default());
+    kept(&folder, &memory).write().unwrap();
+    assert_eq!(ran(&memory), 2, "the yard, and the kiosk in red");
+    fs::write(variants.join("red.toml"), red("#cc3322")).unwrap();
+    settled();
+    let again = kept(&folder, &memory);
+    assert_eq!(ran(&memory), 1, "the yard is kept");
+    assert!(
+        !again.write().unwrap().written.is_empty(),
+        "the tint is not the same"
+    );
+    // What a build made from nothing would write is there already.
+    let written = from_nothing(&folder).write().unwrap().written;
+    assert_eq!(written, Vec::<String>::new());
+}
+
+#[test]
 fn a_plan_that_is_stopped_keeps_nothing() {
     let (_project, folder) = project();
     let memory = Mutex::new(Memory::default());

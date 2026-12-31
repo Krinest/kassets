@@ -551,19 +551,20 @@ fn a_model_that_places_nothing_is_judged_as_before() {
     ];
     let (model, made_of) = room(parts);
     let found = judged_in_room(model.clone(), &made_of);
-    let what =
-        "a piece of the part \"chest/drawer\" is 5 mm away from the rest of it, 2 mm at most";
-    assert_eq!(
-        said(&found),
-        [("chest/drawer", what), ("chest/drawer", what)]
-    );
+    let what = ["(0, 0.07, 0.215)", "(-0.125, 0.11, 0.215)"].map(|place| {
+        format!(
+            "a piece of the part \"chest/drawer\", around {place}, is 5 mm away from the rest of it, 2 mm at most"
+        )
+    });
+    let wanted = what.each_ref().map(|it| ("chest/drawer", &**it));
+    assert_eq!(said(&found), wanted);
     assert!(found.iter().all(|it| it.count == 1));
     // The same as a file.
     let file: Vec<_> = judged(LIMIT, None, model)
         .into_iter()
         .map(|it| it.what)
         .collect();
-    assert_eq!(file, [what, what]);
+    assert_eq!(file, what);
 }
 
 /// A car: a body of a metre, and a wheel that holds a rim, `gap` metres from the body. The parts say how

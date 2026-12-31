@@ -21,6 +21,7 @@ use std::sync::Arc;
 use std::{iter, mem};
 
 use glam::{DVec2, DVec3, Vec3};
+use serde::Serialize;
 use sha2::{Digest, Sha256};
 
 use self::cells::{Cells, Corner, Grid, Name, common, is_box, sorted};
@@ -39,12 +40,23 @@ const TRIALS: u32 = 8;
 /// Under this, in cubic metres, a bit is nothing: points that are one hold it.
 const NOTHING: f64 = 1e-15;
 /// Under this share of the mean volume of what the cells hold, a bit is too small to be a piece. It is far
-/// under the least cell of a box, which is over a half of it. The volume of a whole square of the grid is
+/// under the least cell of a box, which is about a half of it. The volume of a whole square of the grid is
 /// no measure: no bit of a thin pipe would be large enough.
 const SPLINTER: f64 = 0.05;
 /// Two faces of an envelope that meet at less than this angle, in degrees, are one: it is found with some
 /// rounding.
 const ONE_FACE: f32 = 5.0;
+
+/// How many times as long as it is wide a splinter is, about. **It is judged on a render before it ships.**
+/// Another one gives other splinters, and by itself another [`Solid::broken_from`]. What is left to do by hand is
+/// the documents that say it, the tests that count splinters, and the sentence of `NotBroken::Splinters`, in
+/// `matters.rs`: the sixteenth that it says is `1 / (2 * LONG)`. Another rule than this number and the axis of the
+/// grain, in [`Pieces::shares`], is not read there: the word that [`Solid::broken_from`] adds for them,
+/// `"splinters 2"`, changes with it. [`WAY`] is of lumps too, whose noted pieces would be lost: it goes up only for a
+/// rule that both share.
+const LONG: f64 = 8.0;
+/// The sides of a box that are shorter than its longest by less than this share of it are as long.
+const AS_LONG: f64 = 0.01;
 
 /// How shapes are broken. It goes up when the same shape, size and number give other pieces, so that what
 /// noted some of them is not matched with others: see [`Solid::broken_from`].
@@ -54,6 +66,56 @@ const WAY: u32 = 2;
 /// `ka.random`, as a whole number.
 pub(crate) fn seed_of(seed: u64, name: &str) -> u64 {
     cells::whole(seed, name)
+}
+
+/// What a shape is broken into, where it is not lumps, as those of concrete.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Form {
+    /// Long along the grain, as those of wood.
+    Splinters,
+}
+
+/// What is asked of the pieces of a shape. A size alone asks for lumps.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Pieces {
+    /// In metres. That of splinters is across the grain.
+    pub size: f64,
+    pub into: Option<Form>,
+}
+
+impl From<f64> for Pieces {
+    fn from(size: f64) -> Self {
+        Self { size, into: None }
+    }
+}
+
+impl Pieces {
+    /// How much of a length counts along each axis of a box with these sides, to tell which point is the
+    /// nearest and in how many squares a side is cut: all of it, but along the grain of splinters.
+    fn shares(self, sides: DVec3) -> DVec3 {
+        let mut shares = DVec3::ONE;
+        if let Some(grain) = self.grain(sides) {
+            shares[grain] = 1.0 / LONG;
+        }
+        shares
+    }
+
+    /// The axis of the grain in a box with these sides. None for lumps.
+    fn grain(self, sides: DVec3) -> Option<usize> {
+        (self.into == Some(Form::Splinters)).then(|| grain_of(sides))
+    }
+
+    /// In how many squares each side of a box is cut, 0 for one that is far shorter than a square.
+    pub(super) fn squares(self, sides: DVec3) -> DVec3 {
+        (sides * self.shares(sides) / self.size).round()
+    }
+}
+
+/// The axis that the grain of a box goes along: its longest side, and the first of those that are as long.
+fn grain_of(sides: DVec3) -> usize {
+    let least = sides.max_element() * (1.0 - AS_LONG);
+    (0..3).find(|&axis| sides[axis] >= least).unwrap_or(0)
 }
 
 /// A shape in pieces. The same shape, size and number give the same ones, in the same order.
@@ -145,7 +207,7 @@ impl Piece {
 }
 
 impl Solid {
-    /// Breaks a closed shape into pieces of about `size` metres, by a number of chance. Side by side they
+    /// Breaks a closed shape into the pieces that are asked for, by a number of chance. Side by side they
     /// are the shape: two that touch have the same points there, to the last bit. What was outside keeps
     /// its picture, its light and its marks; the faces inside are flat, laid in metres as those of a cut,
     /// and of the mark `inside`.
@@ -155,35 +217,34 @@ impl Solid {
     /// told: its pieces are closed, or it is refused, but some of them are in others.
     pub fn broken(
         &self,
-        size: f64,
+        pieces: impl Into<Pieces>,
         seed: u64,
         inside: u32,
         budget: &mut Budget,
     ) -> Result<Broken, Refusal> {
-        self.broken_while(size, seed, inside, budget, &|| true)
+        self.broken_while(pieces, seed, inside, budget, &|| true)
     }
 
     /// The same, for whoever may stop it: `go_on` is asked all along, for each face, each cell and each side that is
     /// shared out, and stays false from its first false on.
     pub fn broken_while(
         &self,
-        size: f64,
+        pieces: impl Into<Pieces>,
         seed: u64,
         inside: u32,
         budget: &mut Budget,
         go_on: &dyn Fn() -> bool,
     ) -> Result<Broken, Refusal> {
-        let size = super::size(format_args!("the size of the pieces"), size)?;
+        let pieces = pieces.into();
+        let size = super::size(format_args!("the size of the pieces"), pieces.size)?;
         if size < LEAST {
             let size = Said(size);
             return Err(Refusal::new(format!(
                 "the size of the pieces is {size}: a millimetre at least"
             )));
         }
-        let places = self.geometry.vertices.iter().map(|vertex| vertex.place);
-        let around = [DVec3::INFINITY, DVec3::NEG_INFINITY];
-        let [low, high] = places.fold(around, |[low, high], p| [low.min(p), high.max(p)]);
-        let grid = Grid::new(low, high, size);
+        let [low, high] = self.ends();
+        let grid = Grid::new(low, high, pieces);
         if grid.count() > f64::from(cells::MOST) {
             let (size, count) = (Said(size), grouped(grid.count() as u64));
             let most = grouped(cells::MOST.into());
@@ -234,11 +295,19 @@ impl Solid {
         Err(first.unwrap_or_else(|| crossed().why))
     }
 
+    /// The lowest and the highest corner of its box as it was made, before it was moved or turned.
+    fn ends(&self) -> [DVec3; 2] {
+        let places = self.geometry.vertices.iter().map(|vertex| vertex.place);
+        let around = [DVec3::INFINITY, DVec3::NEG_INFINITY];
+        places.fold(around, |[low, high], p| [low.min(p), high.max(p)])
+    }
+
     /// What the pieces of [`Self::broken`] are made from, in a number: two that have one have the same pieces,
     /// at the same places and in the same order. It goes by what the breaking reads, to the last bit: how many
     /// squares a side is cut in may hang on it. It says nothing of what the faces look like, and breaks
     /// nothing.
-    pub fn broken_from(&self, size: f64, seed: u64) -> [u8; 32] {
+    pub fn broken_from(&self, pieces: impl Into<Pieces>, seed: u64) -> [u8; 32] {
+        let Pieces { size, into } = pieces.into();
         let mut hash = Sha256::new();
         hash.update(WAY.to_le_bytes());
         hash.update(size.to_le_bytes());
@@ -252,6 +321,13 @@ impl Solid {
         }
         for corner in self.geometry.triangles.iter().flatten() {
             hash.update(corner.to_le_bytes());
+        }
+        // Nothing for lumps: what games noted of them stays.
+        if into == Some(Form::Splinters) {
+            let [low, high] = self.ends();
+            hash.update("splinters 2");
+            hash.update([grain_of(high - low) as u8]);
+            hash.update(LONG.to_le_bytes());
         }
         let mut number = [0; 32];
         number.copy_from_slice(&hash.finalize());
@@ -726,7 +802,7 @@ impl<'a> Split<'a> {
 
     /// The way across the plane between two cells, of length 1, from the first to the second.
     fn way(&self, [one, other]: [u32; 2]) -> DVec3 {
-        (self.cells.point(other) - self.cells.point(one)).normalize_or_zero()
+        self.cells.plane(one, other).0.normalize_or_zero()
     }
 
     /// Adds to what two cells share its sides along a third one: the parts of the lines between three
@@ -794,7 +870,8 @@ impl<'a> Split<'a> {
                     }
                     let of = [one, facet.to, third];
                     let from = cells.point(one);
-                    let way = (cells.point(facet.to) - from).cross(cells.point(third) - from);
+                    let [across, over] = [facet.to, third].map(|other| cells.plane(one, other).0);
+                    let way = across.cross(over);
                     let meets = self.meets.remove(&of).unwrap_or_default();
                     let mut meets: Vec<(f64, u32, bool)> = meets
                         .into_iter()

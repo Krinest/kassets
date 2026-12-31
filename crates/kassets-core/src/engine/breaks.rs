@@ -17,7 +17,7 @@ use crate::made_of::{MadeOf, Source};
 use crate::matters::{Breakable, NotBroken};
 use crate::model::Surface;
 use crate::report::quoted;
-use crate::solids::{Axis, Broken, Budget, Refusal, SIGNS, Solid, grouped, seed_of};
+use crate::solids::{Axis, Broken, Budget, Form, Pieces, Refusal, SIGNS, Solid, grouped, seed_of};
 use crate::{Limits, Model, project};
 
 /// The mark of the faces inside. No cut has one so high, and those of the signs come after it.
@@ -35,6 +35,8 @@ pub struct Break {
     /// Where it is in its part: not in a mirror when the output is not.
     pub shape: Solid,
     pub size: f64,
+    /// None for lumps.
+    pub into: Option<Form>,
     pub seed: u64,
     /// See [`Solid::broken_from`].
     pub from: [u8; 32],
@@ -62,12 +64,14 @@ impl Break {
         budget: &mut Budget,
         go_on: &dyn Fn() -> bool,
     ) -> Result<(Broken, Drawn), Refusal> {
-        let (size, seed) = (self.size, self.seed);
-        let broken = self.shape.broken_while(size, seed, INSIDE, budget, go_on)?;
+        let (size, into) = (self.size, self.into);
+        let pieces = Pieces { size, into };
+        let shape = &self.shape;
+        let broken = shape.broken_while(pieces, self.seed, INSIDE, budget, go_on)?;
         if broken.pieces.len() == 1 {
-            let why = match self.shape.stays_whole(size) {
-                true => NotBroken::Whole(size),
-                false => NotBroken::Joined(size),
+            let why = match shape.stays_whole(pieces) {
+                true => NotBroken::too_large(shape, pieces),
+                false => NotBroken::Joined(pieces),
             };
             return Err(Refusal {
                 what: why.to_string(),
@@ -256,7 +260,7 @@ pub(super) fn broken_as(
     }
     let breakable = made_of.breakable.get(part)?.as_ref()?;
     let matter = made_of.matter(part)?;
-    let size = matter.pieces?;
+    let pieces = matter.breaks_into()?;
     if let Some(changed) = changed {
         return Some(Err(changed));
     }
@@ -267,10 +271,11 @@ pub(super) fn broken_as(
     };
     let seed = seed_of(matter.seed.unwrap_or_default(), id);
     Some(Ok(Break {
-        from: shape.broken_from(size, seed),
+        from: shape.broken_from(pieces, seed),
         breakable: Arc::clone(breakable),
         shape,
-        size,
+        size: pieces.size,
+        into: pieces.into,
         seed,
     }))
 }
@@ -528,11 +533,16 @@ mod tests {
 
     use super::*;
     use crate::model::Part;
-    use crate::solids::{Detail, cuboid};
+    use crate::solids::{Detail, cuboid, turned};
 
     /// A cube of a metre, in pieces of this size.
     fn cube(size: f64) -> Break {
         let shape = cuboid([1.0; 3], 0.0, Detail::Fine, &mut Budget::default()).unwrap();
+        broken_into(shape, size.into())
+    }
+
+    fn broken_into(shape: Solid, pieces: Pieces) -> Break {
+        let Pieces { size, into } = pieces;
         Break {
             breakable: Arc::new(Breakable {
                 shape: shape.clone(),
@@ -540,9 +550,10 @@ mod tests {
                 paint: None,
                 inside: None,
             }),
-            from: shape.broken_from(size, 1),
+            from: shape.broken_from(pieces, 1),
             shape,
             size,
+            into,
             seed: 1,
         }
     }
@@ -645,6 +656,36 @@ mod tests {
             panic!("it is broken");
         };
         assert!(!why.over_budget && why.what.starts_with("pieces of 3 m are too large"));
+    }
+
+    /// A long pole on a disc: in two cells along it, one of which has some of the pole alone.
+    #[test]
+    fn what_stays_in_one_says_what_it_was_asked() {
+        let line = [
+            [0.0, 0.0, 0.0],
+            [0.2, 0.0, 0.0],
+            [0.2, 0.3, 0.0],
+            [0.005, 0.3, 0.0],
+            [0.005, 9.0, 0.0],
+            [0.0, 9.0, 0.0],
+        ];
+        let pole = turned(&line, Some(8.0), Detail::Fine, &mut Budget::default()).unwrap();
+        for (into, size, says) in [
+            (None, 5.0, "in pieces of 5 m, what would come off"),
+            (
+                Some(Form::Splinters),
+                0.5,
+                "in splinters of 0.5 m, what would come off",
+            ),
+        ] {
+            let asked = Pieces { size, into };
+            assert!(!pole.stays_whole(asked), "{asked:?}");
+            let one = broken_into(pole.clone(), asked);
+            let Err(Unbroken::Alone(why)) = Together::default().pieces(&one, &|| true) else {
+                panic!("it is broken: {asked:?}");
+            };
+            assert!(why.what.starts_with(says), "{}", why.what);
+        }
     }
 
     #[test]

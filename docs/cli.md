@@ -271,9 +271,10 @@ parts (7)
       steps   24         paint      concrete  not broken: it holds 2 shapes, and one is broken at a time. Give each its own part
 ```
 
-Parts that have the same pieces, as those of a wall that is placed ten times, are broken once: the count is on the first,
-with `×10`, and the others say `the same`. The mean size is the side of a cube of the mean volume: a wall that is thinner than
-its pieces has a smaller one than its script asks for. A part that cannot be broken is no error of the command.
+Parts that have the same pieces, as those of a wall that is placed ten times, are broken once: the count is on the
+first, with `×10`, and the others say `the same`. The mean size is the side of a cube of the mean volume: a wall that is
+thinner than its pieces has a smaller one than its script asks for, and splinters a larger one, as they are long. A part
+that cannot be broken is no error of the command.
 
 All the parts have [one limit](pieces.md#what-is-not-broken) together. Past it, the line of the pieces says how many were
 counted, how many of the parts fit, and from which part on they are not. Those that were not say `not counted`. The code
@@ -508,11 +509,12 @@ error: chair.kasset
 - A part that [its matter](scripts.md#what-a-part-is-made-of) breaks into pieces, and that cannot be, is a warning,
   `cannot_break`, in a project that turns [`destruction`](kassets-toml.md#modules) on. It says why and what to do: the
   part holds more than one shape, its shape is open, a file gives it, it holds only models that are placed, which keep
-  their own matter, or its pieces are too large and leave it in one. Those that one size leaves so have one line, with
-  how many they are. **Nothing is broken for it**, so a script that is right here may be refused by a build, when all its
-  parts together have [too many pieces](pieces.md#what-is-not-broken): `ka export --all --plan` tells. A size that gives too
-  many pieces is said by [`inspect --pieces`](#inspect). In a project that has no line for it, a script
-  that asks for pieces has one warning, `module_not_said`, with the line to write. With `false`, nothing is said.
+  their own matter, or its pieces, or its splinters, are too large and leave it in one. Those that one size leaves so
+  have one line, with how many they are. **Nothing is broken for it**, so a script that is right here may be refused by
+  a build, when all its parts together have [too many pieces](pieces.md#what-is-not-broken): `ka export --all --plan`
+  tells. A size that gives too many pieces is said by [`inspect --pieces`](#inspect). In a project that has no line for
+  it, a script that asks for pieces has one warning, `module_not_said`, with the line to write. With `false`, nothing is
+  said.
 - A [fixing](fixings.md#how-far-a-part-may-be) whose point is more than 0.01 m from one of its parts has an error,
   `holds_nothing`, in a project that turns `destruction` on: how far it is, and from which. The code is 1, and a build
   is made all the same, without it. A script that says a fixing asks for the module as one that asks for pieces does.
@@ -1369,7 +1371,7 @@ not UTF-8 in a file name is replaced by `U+FFFD`.
 | `parts[].volume_triangles` | Those of a volume that is not a box, which no other count holds. `null` for a box, and without a volume |
 | `parts[].volume_corners` | The places where the triangles of such a volume meet, each once, as an engine counts the corners of [a convex form](assemblies.md#the-convex-form). `null` for a box, and without a volume |
 | `sources` | What a script is made of, itself first: see below. `null` for a file |
-| `matters` | [What its parts are made of](scripts.md#what-a-part-is-made-of), each once: `name`, `id` (the one that its script says, or else its name) and `breaks`, each way that the model breaks it once, empty for a name only: `pieces` (their size in metres), `inside` (the material of the faces inside, by its `id` or else its name, or `null` for that of the shape) and `seed`. Empty for a file, and when no part has one |
+| `matters` | [What its parts are made of](scripts.md#what-a-part-is-made-of), each once: `name`, `id` (the one that its script says, or else its name) and `breaks`, each way that the model breaks it once, empty for a name only: `pieces` (their size in metres), `into` (`splinters`, or `null` for lumps), `inside` (the material of the faces inside, by its `id` or else its name, or `null` for that of the shape) and `seed`. Empty for a file, and when no part has one |
 | `materials` | `key` (identifies the material), `id` ([what an engine holds it by](assemblies.md#the-identity): the one that its script says, or else its `key`; for one of a file that is placed, the path of that file and its key there), `name`, `base_color` and `emissive` (linear RGB), `metallic`, `roughness`, `opacity`, `transparency` (`opaque`, `cutout`, `blend`), `alpha_cutoff`, `transmission`, `double_sided`, `textures` |
 | `materials[].textures` | `base_color`, `metallic`, `roughness`, `normal`, `occlusion`, `opacity`, `emissive`: the `index` of a texture, or `null` |
 | `textures` | `index`, `name`, `source` (`embedded`, `file`, `missing`), `path` (of a `file`), `named` (what the model writes for a `missing` one, or the file that Git LFS did not download), `found` (of a `file`: `path`, where the model says; `name`, by the name of the file it writes; `role`, by the name of a material or of the model) |

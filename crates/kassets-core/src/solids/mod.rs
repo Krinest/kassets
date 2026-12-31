@@ -34,7 +34,7 @@ use mesh::{Cut, ON};
 use crate::model::Surface;
 use crate::shape::Groups;
 pub(crate) use broken::seed_of;
-pub use broken::{Broken, Contact, Piece};
+pub use broken::{Broken, Contact, Form, Piece, Pieces};
 pub use forms::{Bar, Open, Outline, cuboid, extruded, flipped_skin, ring, skin, swept, turned};
 pub use place::{Axis, Place};
 pub use rope::{Asked as RopeAsked, Rope, rope};
@@ -566,7 +566,8 @@ impl Solid {
     /// Whether [`Self::broken`] would leave it in one piece, whatever the number of chance: its box is one square
     /// of the grid, and all its faces hold together. It breaks nothing. One that stays whole for another reason,
     /// as a hollow ball, is only known once it is broken.
-    pub fn stays_whole(&self, size: f64) -> bool {
+    pub fn stays_whole(&self, pieces: impl Into<Pieces>) -> bool {
+        let pieces = pieces.into();
         let Geometry {
             vertices,
             triangles,
@@ -575,10 +576,7 @@ impl Solid {
         let places = || vertices.iter().map(|vertex| vertex.place);
         let ends = places().reduce(DVec3::max).zip(places().reduce(DVec3::min));
         // As the grid counts them.
-        let is_one = |(high, low): (DVec3, DVec3)| {
-            let squares = ((high - low) / size).round();
-            squares.max_element() <= 1.0
-        };
+        let is_one = |(high, low): (DVec3, DVec3)| pieces.squares(high - low).max_element() <= 1.0;
         if !ends.is_some_and(is_one) {
             return false;
         }

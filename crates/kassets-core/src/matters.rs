@@ -12,7 +12,11 @@ use crate::made_of::{MadeOf, path_from};
 use crate::model::Surface;
 use crate::project::{self, Modules};
 use crate::report::{Finding, FindingKind};
-use crate::solids::Solid;
+use crate::solids::{Form, Pieces, Solid};
+
+/// The smallest size of the pieces that a matter may ask for, in metres: under a centimetre, they are dust, that a
+/// game draws otherwise.
+pub const SMALLEST_PIECE: f64 = 0.01;
 
 /// What a part is made of. It is no material: that one is how a surface looks. Its name and its `id` are what
 /// a game knows, and go together. How it is broken is of each call: a wall may be large and another one small.
@@ -24,6 +28,8 @@ pub struct Matter {
     pub id: String,
     /// The size of the pieces that it is broken into, in metres. None for one that is only a name.
     pub pieces: Option<f64>,
+    /// None for lumps, and without `pieces`.
+    pub into: Option<Form>,
     /// The material of the faces inside, by the `id` that its script wrote, or else by its name. None for
     /// that of the shape.
     pub inside: Option<String>,
@@ -32,12 +38,25 @@ pub struct Matter {
 }
 
 /// What tells a matter from the others of a script, by its name, and one way to break it from another.
-pub type Way = (String, Option<u64>, Option<String>, Option<u64>);
+pub type Way = (
+    String,
+    Option<u64>,
+    Option<Form>,
+    Option<String>,
+    Option<u64>,
+);
 
 impl Matter {
     pub fn way(&self) -> Way {
         let pieces = self.pieces.map(f64::to_bits);
-        (self.name.clone(), pieces, self.inside.clone(), self.seed)
+        let inside = self.inside.clone();
+        (self.name.clone(), pieces, self.into, inside, self.seed)
+    }
+
+    /// What it breaks a shape into. None for one that is only a name.
+    pub fn breaks_into(&self) -> Option<Pieces> {
+        let into = self.into;
+        self.pieces.map(|size| Pieces { size, into })
     }
 }
 
@@ -54,6 +73,7 @@ pub struct MatterFacts {
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct BreakFacts {
     pub pieces: f64,
+    pub into: Option<Form>,
     pub inside: Option<String>,
     pub seed: u64,
 }
@@ -75,6 +95,7 @@ impl MatterFacts {
             if let Some(pieces) = matter.pieces {
                 all[at].breaks.push(BreakFacts {
                     pieces,
+                    into: matter.into,
                     inside: matter.inside.clone(),
                     seed: matter.seed.unwrap_or_default(),
                 });
@@ -97,11 +118,45 @@ pub enum NotBroken {
     Placed,
     /// Pieces of this size, in metres, leave it in one.
     Whole(f64),
-    /// It is larger than the pieces that its matter asks for, and all that would come off it is too small to be
+    /// Splinters of this size, in metres, leave it in one.
+    Splinters(f64),
+    /// The same, and so would those of [`SMALLEST_PIECE`].
+    Thin(f64),
+    /// It is larger than these pieces, that its matter asks for, and all that would come off it is too small to be
     /// one. Known once it is broken.
-    Joined(f64),
+    Joined(Pieces),
     /// It is a rope, which a game cuts where it chooses: nothing is said of it.
     Rope,
+}
+
+/// See [`NotBroken::same_size`].
+pub(crate) type SameSize = (Option<Form>, bool, u64);
+
+impl NotBroken {
+    /// For a shape that [`Solid::stays_whole`] says of these pieces.
+    pub fn too_large(shape: &Solid, pieces: Pieces) -> Self {
+        let Pieces { size, into } = pieces;
+        let least = Pieces {
+            size: SMALLEST_PIECE,
+            into,
+        };
+        match into {
+            None => Self::Whole(size),
+            Some(Form::Splinters) if shape.stays_whole(least) => Self::Thin(size),
+            Some(Form::Splinters) => Self::Splinters(size),
+        }
+    }
+
+    /// What the parts have in common that one size leaves in one, and whether they are thin: they are said once.
+    /// None for another reason.
+    pub(crate) fn same_size(self) -> Option<SameSize> {
+        match self {
+            Self::Whole(size) => Some((None, false, size.to_bits())),
+            Self::Splinters(size) => Some((Some(Form::Splinters), false, size.to_bits())),
+            Self::Thin(size) => Some((Some(Form::Splinters), true, size.to_bits())),
+            _ => None,
+        }
+    }
 }
 
 impl fmt::Display for NotBroken {
@@ -126,12 +181,29 @@ impl fmt::Display for NotBroken {
                 "pieces of {size} m are too large for it, and leave it in one. Write a smaller size, as half of \
                  its longest side or less"
             ),
-            Self::Joined(size) => write!(
+            Self::Splinters(size) => write!(
                 f,
-                "in pieces of {size} m, what would come off is too small to be a piece, and it stays in one. Write \
-                 a smaller size"
+                "splinters of {size} m are too large for it, and leave it in one. Write a smaller size, as half of \
+                 its width or a sixteenth of its length, and {SMALLEST_PIECE} at least"
             ),
             Self::Rope => f.write_str("it is a rope, which a game cuts where it chooses"),
+            Self::Thin(size) => write!(
+                f,
+                "splinters of {size} m are too large for it, and leave it in one, as the smallest would, of \
+                 {SMALLEST_PIECE} m. Leave \"into\" out, for lumps of half of its longest side or less, or \
+                 \"pieces\" too, to keep it whole"
+            ),
+            Self::Joined(Pieces { size, into }) => {
+                let pieces = match into {
+                    None => "pieces",
+                    Some(Form::Splinters) => "splinters",
+                };
+                write!(
+                    f,
+                    "in {pieces} of {size} m, what would come off is too small to be a piece, and it stays in one. \
+                     Write a smaller size"
+                )
+            }
         }
     }
 }
@@ -212,7 +284,7 @@ pub fn not_said(made_of: &MadeOf, root: &Path) -> Option<Finding> {
 fn cannot_be_broken(made_of: &MadeOf, parts: &[PartFacts]) -> Vec<Finding> {
     let mut findings: Vec<Finding> = Vec::new();
     // Hundreds of posts may be too thin for the same pieces: they are said once, at the first.
-    let mut whole: HashMap<u64, usize> = HashMap::new();
+    let mut whole: HashMap<SameSize, usize> = HashMap::new();
     for (part, why) in parts.iter().zip(&made_of.not_broken) {
         let Some(why) = *why else {
             continue;
@@ -220,9 +292,9 @@ fn cannot_be_broken(made_of: &MadeOf, parts: &[PartFacts]) -> Vec<Finding> {
         if why == NotBroken::Rope {
             continue;
         }
-        if let NotBroken::Whole(size) = why {
+        if let Some(same) = why.same_size() {
             let next = findings.len();
-            let at = *whole.entry(size.to_bits()).or_insert(next);
+            let at = *whole.entry(same).or_insert(next);
             if at < next {
                 findings[at].count += 1;
                 continue;

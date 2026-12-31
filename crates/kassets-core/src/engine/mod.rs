@@ -50,7 +50,7 @@ use crate::glb::WriteError;
 use crate::glb::pictures::Images;
 use crate::layout::Signs;
 use crate::made_of::{MadeOf, PartKind, Source, encoded_path, own_identity, path_from};
-use crate::matters::NotBroken;
+use crate::matters::{NotBroken, SameSize};
 use crate::model::{Material, Mesh, Part, Volume, Volumes};
 use crate::motions::{Clip, Noted, Place as Placed, Track};
 use crate::own_file::refusal;
@@ -1501,7 +1501,7 @@ fn to_break<'a>(
     let made_of = ran.made_of;
     let (mut breaking, mut refused) = (Vec::new(), Vec::new());
     // By the size of the pieces that are too large: the first of the parts that they leave whole, and how many.
-    let mut whole_ones: BTreeMap<u64, (String, usize)> = BTreeMap::new();
+    let mut whole_ones: BTreeMap<SameSize, (String, usize)> = BTreeMap::new();
     if !ran.destruction {
         return (breaking, refused);
     }
@@ -1535,14 +1535,14 @@ fn to_break<'a>(
             Some(Ok(made)) => made,
             Some(Err(said)) => {
                 refused.push(id);
-                match why {
-                    Some(NotBroken::Whole(size)) => {
-                        let first = whole_ones.entry(size.to_bits());
+                match why.and_then(NotBroken::same_size) {
+                    Some(same) => {
+                        let first = whole_ones.entry(same);
                         first.or_insert((not_broken(&path, &said), 0)).1 += 1;
                     }
                     // A game cuts it where it chooses: nothing is lost.
-                    Some(NotBroken::Rope) => {}
-                    _ => shown.lost.push(not_broken(&path, &said)),
+                    None if why == Some(NotBroken::Rope) => {}
+                    None => shown.lost.push(not_broken(&path, &said)),
                 }
                 continue;
             }

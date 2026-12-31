@@ -87,6 +87,9 @@ return ka.model({
   `kassets.toml`: ask before writing that line. `ka api matter` has a wall. Once it is on, `ka inspect chest.kasset --pieces`
   says how many pieces each part gives, or why it is not broken, and `ka render` draws them
   away from each other with `--broken 0.3`. The window draws them apart by hand, under `Pieces`.
+- **Wood breaks in splinters**: `into = "splinters"` beside `pieces`, which is then their width. They go along the longest
+  side of each board as it was made: make it along X, Y or Z, then turn it, and never aslant by its points. For a pole or
+  a leg, `pieces` is half of its width. A door is a part for each board. Plywood and a stump are lumps: no `into`.
 - **What holds two parts together is a point that says it**, for a game that breaks them: a door has two hinges,
   `ka.point("hinge", { role = "hinge" }):holds("frame", "leaf")`, moved to its place and each `:named`. The point is in both
   parts, or 0.01 m from their surface at most. What stands in the ground is anchored: `ka.point("foot"):anchors("post")`.

@@ -5,8 +5,9 @@ the pieces: how they are written there is in [`pieces.md`](pieces.md). `ka inspe
 before there is a build, `ka render --broken` [draws them](cli.md#a-model-in-its-pieces), and the window
 [shows them](window.md#what-a-model-breaks-into), drawn apart by hand. In Rust, it is `Solid::broken`, in `kassets-core`.
 
-A closed shape is broken into pieces before a game runs: a wall, a size for the pieces, a number of chance. The same
-three give the same pieces, to the last bit, in the same order.
+A closed shape is broken into pieces before a game runs: a wall, a size for the pieces, what they are, a number
+of chance. The same four give the same pieces, to the last bit, in the same order. They are lumps, or
+[splinters](#in-splinters).
 
 ## What a piece is
 
@@ -48,7 +49,7 @@ Nothing here knows of a game, a damage or a strength.
    for one that touches nothing: it is a piece as it is.
 
 A cell is never a sliver, but what it has of the shape may be: a corner of it that comes out of a hole is a few
-millimetres. 1/20 is far under the least cell of a box, which has more than a half of the mean: no bit of a box is joined.
+millimetres. 1/20 is far under the least cell of a box, which has about a half of the mean: no bit of a box is joined.
 It is not a share of a whole square, as a cell has little of a thin pipe: all its bits would be too small.
 
 A piece that a bit went with may have a corner that goes in: its envelope holds both, and is a little more in its
@@ -57,7 +58,26 @@ neighbours. The largest contact is where a bit stands out the least.
 The pieces are in the order of the squares, along X, then Y, then Z: one that bits went with keeps its place. The contacts
 are in that of their pieces.
 
-This is how concrete breaks. The long splinters of wood, the rays of glass and the bars in the concrete are not made.
+This is how concrete breaks. The rays of glass and the bars in the concrete are not made.
+
+### In splinters
+
+A matter that says [`into = "splinters"`](scripts.md#what-a-part-is-made-of) breaks as wood does. **It is all of the
+above, with a length that counts 8 times less along the grain**: a square is 8 times as long that way, and so is the
+distance that says which point is the nearest. Across it, a square is of the size that is asked for.
+
+- **The grain is the longest side of the box of the shape as it was made**, before it was moved or turned. Sides that
+  are shorter by less than a hundredth are as long: X is taken before Y, before Z.
+- **The ends are in no row**: each column of squares along the grain starts at another place, taken by chance from the
+  same number, over the length of one square. What is cut off at one end of the box is left to the square at the other
+  one: a column has as many squares as the others, and the two at its ends are a half to one and a half as long. Two
+  points that follow each other there are never nearer than three tenths of a square.
+- The ends are aslant by themselves: two points that follow each other are never quite in one line along the grain, and
+  the plane between them leans the more for it.
+- Everything else holds: closed pieces, flat contacts, the same points on both sides, the limits below. In Rust, it is
+  `Pieces { size, into }` in place of the size.
+
+[Why so, and what each thing done to a shape makes of its grain](ways-of-breaking.md#the-grain-is-of-the-shape).
 
 ## What is refused
 
