@@ -63,6 +63,23 @@ fn gated(places: Option<&str>, cx: &mut TestAppContext) -> (Bench, PathBuf) {
     (bench, folder)
 }
 
+/// Drags the second crate by its lid beside the gate. Seen from the three quarters, its middle is then just over the lid
+/// of crate_3, which is nearer to the eye, and it rests there: the camera turns toward the front first.
+#[track_caller]
+fn drags_by_the_gate(bench: &mut Bench) {
+    for _ in 0..2 {
+        bench.press("left");
+    }
+    drags_second(bench, BY_THE_GATE);
+    let found = pivot(bench, "crate_2");
+    let yaw = (bench.library).read_with(&bench.cx, |library, cx| {
+        let view = library.view.read(cx);
+        view.pose.seen(cx.background_executor().now()).0.yaw
+    });
+    let is_there = found.distance(BY_THE_GATE) < 0.01;
+    assert!(is_there, "crate_2 is at {found}, seen from {yaw} degrees");
+}
+
 fn met(bench: &Bench) -> Vec<String> {
     of_view(bench, ModelView::met_by_hand)
 }
@@ -237,7 +254,7 @@ meant = [\"air\"]
 #[gpui_kit::test]
 fn a_piece_in_the_way_of_a_door_shows_the_moment(cx: &mut TestAppContext) {
     let (mut bench, _) = gated(None, cx);
-    drags_second(&mut bench, BY_THE_GATE);
+    drags_by_the_gate(&mut bench);
     let said = says(&mut bench, 1);
     assert!(said[0].starts_with("crate_2 is in the way of \"yard/gate/leaf\", from 0."));
     let how = "The movement is one that yard_gate.kasset declares.";
@@ -273,7 +290,7 @@ fn a_piece_in_the_way_of_a_door_shows_the_moment(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 fn it_is_right_so_is_written_and_no_longer_said(cx: &mut TestAppContext) {
     let (mut bench, folder) = gated(None, cx);
-    drags_second(&mut bench, BY_THE_GATE);
+    drags_by_the_gate(&mut bench);
     bench.press("pageup");
     let both = says(&mut bench, 2);
     let hanging = "crate_2 touches nothing: 100 mm over \"yard/slab\"";
@@ -486,7 +503,7 @@ fn the_way_of_a_door_is_drawn_while_the_line_speaks_of_it(cx: &mut TestAppContex
     let covers =
         |bench: &Bench, x: f32, z: f32| of_view(bench, |view| view.sweeps_over(Vec2::new(x, z)));
     assert_eq!(covers(&bench, -1.4, -0.9), None);
-    drags_second(&mut bench, BY_THE_GATE);
+    drags_by_the_gate(&mut bench);
     says(&mut bench, 1);
     bench.settle();
     // From the leaf that is closed, along X, to the one that is open, along Z, by where the crate is. Not past
@@ -534,7 +551,7 @@ fn a_run_that_fails_leaves_what_was_found(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 fn what_is_meant_for_nothing_is_not_on_the_line(cx: &mut TestAppContext) {
     let (mut bench, folder) = gated(None, cx);
-    drags_second(&mut bench, BY_THE_GATE);
+    drags_by_the_gate(&mut bench);
     says(&mut bench, 1);
     bench.click("met-right");
     let far = Vec3::new(-1.3, 0.0, 2.3);
@@ -550,7 +567,7 @@ fn what_is_meant_for_nothing_is_not_on_the_line(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 fn two_fast_clicks_make_one_thing_right(cx: &mut TestAppContext) {
     let (mut bench, folder) = gated(None, cx);
-    drags_second(&mut bench, BY_THE_GATE);
+    drags_by_the_gate(&mut bench);
     bench.press("pageup");
     says(&mut bench, 2);
     let right = bench.bounds("met-right");
@@ -566,7 +583,7 @@ fn two_fast_clicks_make_one_thing_right(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 fn the_buttons_leave_room_to_the_words(cx: &mut TestAppContext) {
     let (mut bench, _) = gated(None, cx);
-    drags_second(&mut bench, BY_THE_GATE);
+    drags_by_the_gate(&mut bench);
     says(&mut bench, 1);
     bench.resize(260.0, 900.0);
     let card = bench.bounds("met");
@@ -584,7 +601,7 @@ fn the_buttons_leave_room_to_the_words(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 fn the_messages_over_the_picture_are_one_under_the_other(cx: &mut TestAppContext) {
     let (mut bench, folder) = gated(Some("version = 1\n"), cx);
-    drags_second(&mut bench, BY_THE_GATE);
+    drags_by_the_gate(&mut bench);
     says(&mut bench, 1);
     // The slab is chosen in the list, and a key does not move it: that is said in two lines.
     picks_all(&mut bench, &["yard/slab"]);
@@ -660,7 +677,7 @@ end,
 #[gpui_kit::test]
 fn a_leaf_that_is_open_is_taken_where_it_is_seen(cx: &mut TestAppContext) {
     let (mut bench, folder) = gated(None, cx);
-    drags_second(&mut bench, BY_THE_GATE);
+    drags_by_the_gate(&mut bench);
     says(&mut bench, 1);
     bench.click("met-see");
     let (leaf, is_moved) = shown_at(&bench, "leaf");
@@ -711,7 +728,7 @@ at = [0.5, 0.3, 1]
 #[gpui_kit::test]
 fn the_buttons_of_the_line_are_reached_by_the_keyboard(cx: &mut TestAppContext) {
     let (mut bench, folder) = gated(None, cx);
-    drags_second(&mut bench, BY_THE_GATE);
+    drags_by_the_gate(&mut bench);
     says(&mut bench, 1);
     tabs_to(&mut bench, "met-see");
     bench.press("enter");
@@ -746,7 +763,7 @@ fn waits_for(bench: &mut Bench, motion: &str) {
 #[gpui_kit::test]
 fn the_moment_is_seen_though_a_run_failed(cx: &mut TestAppContext) {
     let (mut bench, folder) = gated(None, cx);
-    drags_second(&mut bench, BY_THE_GATE);
+    drags_by_the_gate(&mut bench);
     says(&mut bench, 1);
     let closed = shown_at(&bench, "leaf");
     chooses(&mut bench, "crate_3");
@@ -854,7 +871,7 @@ at = [0.5, 0.3, 1]
 #[gpui_kit::test]
 fn two_fast_clicks_open_the_gate_once(cx: &mut TestAppContext) {
     let (mut bench, _) = gated(None, cx);
-    drags_second(&mut bench, BY_THE_GATE);
+    drags_by_the_gate(&mut bench);
     says(&mut bench, 1);
     let see = bench.bounds("met-see").center();
     bench.double_clicks(see);
