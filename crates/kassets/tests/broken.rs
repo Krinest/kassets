@@ -3050,7 +3050,7 @@ end })
 }
 
 /// Five boards, each through three battens: all of them are one piece, as their envelopes cannot be parted.
-const CRATE: &str = r##"
+const CROSSED: &str = r##"
 local pine = ka.material("pine", { tint = "#b08a5c" })
 return ka.model({ version = 1, make = function()
 	local t = {}
@@ -3075,7 +3075,7 @@ fn hardly(found: &Value) -> Vec<&Value> {
 #[test]
 fn a_crate_whose_boards_go_through_its_battens_is_said() {
     let workshop = Workshop::new(ON);
-    workshop.put("crate.kasset", CRATE);
+    workshop.put("crate.kasset", CROSSED);
     let found = workshop.says(&["inspect", "crate.kasset", "--pieces", "--json"]);
     let [said] = hardly(&found)[..] else {
         panic!("{found:#}");
