@@ -316,6 +316,17 @@ impl Bench {
         self.cx.update(|window, _| window.try_find(id).is_some())
     }
 
+    /// For what is looked for away from the window.
+    fn wait_to_see(&mut self, id: &str) {
+        let start = Instant::now();
+        while !self.sees(id) {
+            assert!(start.elapsed() < Duration::from_secs(60), "{id}");
+            thread::sleep(Duration::from_millis(5));
+            self.library.update(&mut self.cx, Library::woken);
+            self.cx.run_until_parked();
+        }
+    }
+
     /// For a test that looks at the picture: it has all the pixels of the screen from now on.
     fn draw_whole(&mut self) {
         let whole = |library: &mut Library, cx: &mut Context<Library>| {
