@@ -571,6 +571,16 @@ impl MadeOf {
         self.first_to_break().is_some()
     }
 
+    /// Whether a part draws a rope.
+    pub(crate) fn is_rope(&self, part: usize) -> bool {
+        self.ropes.get(part).is_some_and(Option::is_some)
+    }
+
+    /// Whether a fixing has an end on a rope: what a rope is tied to does not wait for the module `destruction`.
+    pub(crate) fn is_on_rope(&self, fixing: &Fixing) -> bool {
+        fixing.ends.all().iter().any(|end| self.is_rope(end.part))
+    }
+
     /// What a point holds.
     pub(crate) fn fixing_of(&self, point: usize) -> Option<&Fixing> {
         let at = self.fixings.binary_search_by_key(&point, |it| it.point);

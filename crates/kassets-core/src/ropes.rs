@@ -21,6 +21,8 @@ pub struct Along {
     pub metres: f64,
     /// The metres of another place as near, on another bit of the line.
     pub also: Option<f64>,
+    /// The nearest place, in the space of the line.
+    pub at: [f64; 3],
 }
 
 /// The nearest place to a point on the line of a rope, in the space of its line. Two bits of the line that follow
@@ -29,7 +31,7 @@ pub fn along(rope: &Rope, point: [f64; 3]) -> Along {
     let point = DVec3::from_array(point);
     let at = |it: &[f64; 4]| DVec3::new(it[0], it[1], it[2]);
     // For each bit, how far it is and where.
-    let bits: Vec<(f64, f64)> = (rope.line.windows(2))
+    let bits: Vec<(f64, f64, DVec3)> = (rope.line.windows(2))
         .map(|pair| {
             let (from, to) = (at(&pair[0]), at(&pair[1]));
             let step = to - from;
@@ -38,33 +40,36 @@ pub fn along(rope: &Rope, point: [f64; 3]) -> Along {
                 true => ((point - from).dot(step) / long).clamp(0.0, 1.0),
                 false => 0.0,
             };
-            let far = point.distance(from + step * share);
-            (far, pair[0][3] + (pair[1][3] - pair[0][3]) * share)
+            let near = from + step * share;
+            let metres = pair[0][3] + (pair[1][3] - pair[0][3]) * share;
+            (point.distance(near), metres, near)
         })
         .collect();
     let nearest = bits.iter().map(|it| it.0).fold(f64::INFINITY, f64::min);
     // The bits that are as near, in runs of bits that follow each other: each run is one place.
-    let mut places: Vec<(f64, f64)> = Vec::new();
+    let mut places: Vec<(f64, f64, DVec3)> = Vec::new();
     let mut last: Option<usize> = None;
-    for (rank, &(far, metres)) in bits.iter().enumerate() {
-        if far > nearest + ALIKE {
+    for (rank, &bit) in bits.iter().enumerate() {
+        if bit.0 > nearest + ALIKE {
             continue;
         }
         let follows = last.is_some_and(|last| last + 1 == rank);
         last = Some(rank);
         match places.last_mut() {
             Some(place) if follows => {
-                if far < place.0 {
-                    *place = (far, metres);
+                if bit.0 < place.0 {
+                    *place = bit;
                 }
             }
-            _ => places.push((far, metres)),
+            _ => places.push(bit),
         }
     }
-    let first = places.first().map_or(0.0, |it| it.1);
+    // A line has a bit at least.
+    let (_, metres, near) = places.first().copied().unwrap_or((0.0, 0.0, point));
     Along {
-        metres: first,
+        metres,
         also: places.get(1).map(|it| it.1),
+        at: near.to_array(),
     }
 }
 
@@ -270,7 +275,8 @@ mod tests {
             outside,
             Along {
                 metres: 1.0,
-                also: None
+                also: None,
+                at: [1.0, 0.0, 0.0]
             }
         );
     }
@@ -286,6 +292,7 @@ mod tests {
         let found = along(&back, [2.0, 0.0, 0.015]);
         assert!((found.metres - 2.0).abs() < 1e-9, "{found:?}");
         assert!((found.also.unwrap() - 6.03).abs() < 1e-9, "{found:?}");
+        assert_eq!(found.at, [2.0, 0.0, 0.0]);
         let said = doubt("the fixing \"ring\"", "\"cord\"", &found).unwrap();
         assert_eq!(
             said,

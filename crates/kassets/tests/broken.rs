@@ -1764,13 +1764,47 @@ return ka.model({ version = 1, make = function()
 end })
 ";
     workshop.put("yard.kasset", yard);
+    let (built, seen, count) = built_and_seen(&workshop);
+    // The kerb, the wall, the corner and its mirror, the post and the lintel.
+    assert_eq!(count, 6);
+    assert_eq!(seen, built);
+}
+
+#[test]
+fn a_wall_beside_a_rope_is_seen_in_a_mirror_as_it_is_built() {
+    let workshop = Workshop::new(ON);
+    // Each shape is its own mirror. The rope is one as it has an even number of steps: a ring is at its bottom.
+    let yard = "\
+local concrete = require('./concrete.luau')
+local bay = ka.model({ id = 'bay', version = 1, make = function()
+	return ka.part('bay', {
+		ka.part('wall', { ka.box(1, 1, 0.2) }, { matter = concrete }),
+		ka.part('cord', { ka.rope({ { -1, 2, 0 }, { 1, 2, 0 } }, { width = 0.02, length = 2.3 }) }),
+	})
+end })
+return ka.model({ version = 1, make = function()
+	return ka.part('yard', { bay:make():named('plain'), bay:make():mirror('x'):named('other') })
+end })
+";
+    workshop.put("yard.kasset", yard);
+    let (built, seen, count) = built_and_seen(&workshop);
+    // A model that holds a rope is two outputs, and so are its pieces.
+    assert_eq!(count, 2);
+    assert_eq!(seen, built);
+}
+
+/// What parts are made from, with how many pieces each one has.
+type Broken = BTreeSet<([u8; 32], usize)>;
+
+/// Those of the build of `yard.kasset`, those that whoever shows it without a build has, and how many breaks these are.
+fn built_and_seen(workshop: &Workshop) -> (Broken, Broken, usize) {
     workshop.builds("yard.kasset");
     let index = workshop.json("index.json");
     let files = each(&index["outputs"], "file").into_iter();
     let files = files.filter(|file| !workshop.json(file)["pieces"].is_null());
     let built = files.flat_map(|file| workshop.pieces(file).parts);
     let built = built.map(|part| (part.made_from, part.pieces.len()));
-    let built: BTreeSet<([u8; 32], usize)> = built.collect();
+    let built: Broken = built.collect();
 
     let folder = Folder::open(workshop.project.path()).unwrap();
     let folder = folder.known_as_project();
@@ -1787,10 +1821,7 @@ end })
     let all = Breaks::of(model, &made.made_of, &looks, &folder, &|| true).unwrap();
     let seen = all.breaks.iter();
     let seen = seen.map(|it| (it.from, it.pieces().unwrap().pieces.len()));
-    let seen: BTreeSet<([u8; 32], usize)> = seen.collect();
-    // The kerb, the wall, the corner and its mirror, the post and the lintel.
-    assert_eq!(all.breaks.len(), 6);
-    assert_eq!(seen, built);
+    (built, seen.collect(), all.breaks.len())
 }
 
 #[test]

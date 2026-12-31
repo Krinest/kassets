@@ -4,7 +4,7 @@
 #[allow(dead_code)]
 mod common;
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Output;
@@ -197,10 +197,20 @@ fn a_build_holds_the_ropes() {
     let top = &list(&output["fixings"])[0];
     assert_eq!(top["between"][1]["path"], json!(["stay"]));
     assert_eq!(top["between"][1].get("along"), None);
-    // The FBX has the tube, as a shape.
-    assert!(yard.files().contains_key("models/mast.fbx"));
 
     let found = yard.says(&["inspect", "mast.kasset", "--json"], 0);
+    // The FBX has the tube, as a shape.
+    let fbx = &yard.files()["models/mast.fbx"];
+    let scene = ufbx::load_memory(fbx, ufbx::LoadOpts::default());
+    let scene = scene.unwrap_or_else(|error| panic!("{}", error.description));
+    let mut nodes = scene.nodes.iter();
+    let node = nodes.find(|node| node.element.name == "stay");
+    let mesh = node.expect("the stay").mesh.as_deref().expect("its tube");
+    let corners = mesh.vertex_position.indices.len();
+    let mut parts = list(&found["parts"]).iter();
+    let part = parts.find(|it| it["path"] == "mast/stay").unwrap();
+    assert!(corners > 0);
+    assert_eq!(json!(corners / 3), part["triangles"]);
     let rope = &found["ropes"][0];
     assert_eq!(rope["path"], "mast/stay");
     assert!((number(&rope["length"]) - length).abs() < 1e-5);
@@ -213,7 +223,9 @@ fn a_build_holds_the_ropes() {
     assert!(page.contains("ropes (1)"), "{page}");
     assert!(page.contains("1.2 cm wide"), "{page}");
 
-    // A script without a rope has the build of before: nothing of either field.
+    assert!(!page.contains("free"), "{page}");
+
+    // A script without a rope has the fields of before, and no other one.
     let bare = MAST.replace(
         "ka.rope({ top:xyz(), foot:xyz() }, { width = 0.012 })",
         "ka.box(0.1, 0.1, 0.1)",
@@ -223,15 +235,27 @@ fn a_build_holds_the_ropes() {
     for says in [ON, OFF] {
         let yard = Yard::new(says, &[("mast.kasset", &bare)]);
         yard.builds("mast.kasset");
-        for (name, bytes) in yard.files() {
-            if name.ends_with(".json") {
-                let said = text(&bytes);
-                assert!(
-                    !said.contains("\"ropes\"") && !said.contains("\"ties\""),
-                    "{name}"
-                );
-            }
-        }
+        let fields = |value: &Value| -> BTreeSet<String> {
+            value.as_object().unwrap().keys().cloned().collect()
+        };
+        let of_output = [
+            "version",
+            "id",
+            "name",
+            "source",
+            "model",
+            "nodes",
+            "movements",
+        ];
+        let of_index = ["version", "made_by", "outputs", "materials", "pictures"];
+        assert_eq!(
+            fields(&yard.output("mast")),
+            BTreeSet::from(of_output.map(str::to_owned))
+        );
+        assert_eq!(
+            fields(&yard.index()),
+            BTreeSet::from(of_index.map(str::to_owned))
+        );
     }
 }
 
@@ -252,7 +276,25 @@ fn a_fixing_on_a_rope_says_how_far_along_it_is() {
     let wanted =
         json!({ "path": ["post_left"], "position": [0.05, 4, 0], "rotation": [0, 0, 0, 1] });
     assert_eq!(left["other"], wanted);
-    assert_eq!(left["rope"]["path"], json!(["cord"]));
+    let wanted = json!({ "path": ["cord"], "along": 0, "position": [-3, 4, 0] });
+    assert_eq!(left["rope"], wanted);
+
+    // One on the skin of a thick rope says where its middle is.
+    let mooring = "\
+return ka.model({ version = 1, make = function()
+	return ka.part('quay', {
+		ka.part('line', { ka.rope({ { 0, 1, 0 }, { 4, 1, 0 } }, { width = 0.3 }) }),
+		ka.point('ring'):move(1, 1.15, 0):anchors('line'),
+	})
+end })
+";
+    yard.put("quay.kasset", mooring);
+    yard.builds("quay.kasset");
+    let ring = &yard.output("quay")["ties"][0]["rope"];
+    assert_eq!(
+        *ring,
+        json!({ "path": ["line"], "along": 1, "position": [1, 1, 0] })
+    );
 
     // An anchor has its other end outside.
     yard.builds("mast.kasset");
@@ -383,10 +425,10 @@ fn a_rope_is_never_broken_into_pieces() {
 
 #[test]
 fn a_rope_in_a_mirror_has_its_line_in_the_mirror() {
-    // Its shape is its own mirror.
+    // Its shape is its own mirror: it has an even number of steps, and so a ring at its bottom.
     let cord = "\
 return ka.model({ version = 1, make = function()
-	return ka.part('cord', { ka.rope({ { -1, 2, 0 }, { 1, 2, 0 } }, { width = 0.02, length = 2.2 }) })
+	return ka.part('cord', { ka.rope({ { -1, 2, 0 }, { 1, 2, 0 } }, { width = 0.02, length = 2.3 }) })
 end })
 ";
     let pair = "\
@@ -439,4 +481,122 @@ end })
             assert_eq!(ids(&output["fixings_left_out"]), ["stay_top"]);
         }
     }
+}
+
+#[test]
+fn a_rope_in_a_mirror_has_its_ties_in_the_mirror() {
+    let pair = "\
+local mast = require('./mast.kasset')
+return ka.model({ version = 1, make = function()
+	return ka.part('pair', { mast:make(), mast:make():mirror('x'):named('other'):move(0, 0, 2) })
+end })
+";
+    let yard = Yard::new(OFF, &[("mast.kasset", MAST), ("pair.kasset", pair)]);
+    yard.builds("pair.kasset");
+    let (plain, mirrored) = (yard.output("mast"), yard.output("mast~mirrored"));
+    for id in ["stay_top", "stay_foot"] {
+        // It starts at the same end.
+        assert_eq!(along(&plain, id), along(&mirrored, id));
+    }
+    let top = &list(&mirrored["ties"])[0];
+    let wanted = json!({ "path": ["stay"], "along": 0, "position": [-0.06, 5.8, 0] });
+    assert_eq!(top["rope"], wanted);
+    assert_eq!(top["other"]["position"], json!([-0.06, 5.8, 0]));
+    let foot = &list(&mirrored["ties"])[1];
+    assert_eq!(foot["rope"]["position"], json!([-3, 0, 0]));
+}
+
+fn of_kind<'a>(findings: &'a Value, kind: &str) -> Vec<&'a Value> {
+    let all = list(findings).iter();
+    all.filter(|it| it["kind"] == kind).collect()
+}
+
+#[test]
+fn a_tie_that_is_too_far_is_said_whatever_the_module_says() {
+    // 5 cm off the pole.
+    let far = MAST.replace("move(0.06, 5.8, 0)", "move(0.11, 5.8, 0)");
+    let wanted = "the fixing \"stay_top\" is 0.05 m from the part \"pole\": 0.01 m at most";
+    for says in [ON, OFF, ""] {
+        let yard = Yard::new(says, &[("mast.kasset", &far)]);
+        let checked = yard.says(&["validate", "mast.kasset", "--json"], 1);
+        let mut all = vec![checked["models"][0]["findings"].clone()];
+        for more in [&[][..], &["--pieces"]] {
+            let args = [&["inspect", "mast.kasset", "--json"][..], more].concat();
+            all.push(yard.says(&args, 1)["findings"].clone());
+        }
+        for findings in all {
+            let [one] = of_kind(&findings, "holds_nothing")[..] else {
+                panic!("not once with {says:?}: {findings:#}")
+            };
+            assert_eq!(one["object"], "mast/stay_top");
+            assert!(one["message"].as_str().unwrap().starts_with(wanted));
+        }
+    }
+}
+
+#[test]
+fn a_cord_alone_asks_for_no_module() {
+    for says in ["", OFF] {
+        let yard = Yard::new(says, &[("mast.kasset", MAST)]);
+        let report = yard.builds("mast.kasset");
+        assert!(lost(&report).is_empty(), "{report:#}");
+        assert_eq!(ids(&yard.output("mast")["ties"]), ["stay_top", "stay_foot"]);
+        assert_eq!(yard.index().get("left_out"), None);
+        let checked = yard.says(&["validate", "mast.kasset", "--json"], 0);
+        let findings = &checked["models"][0]["findings"];
+        assert_eq!(list(findings).len(), 0, "{findings:#}");
+        let found = yard.says(&["inspect", "mast.kasset", "--json"], 0);
+        assert_eq!(found["destruction"], Value::Null);
+        assert!(of_kind(&found["findings"], "module_not_said").is_empty());
+        let page = text(&yard.run(&["inspect", "mast.kasset"]).stdout);
+        assert!(!page.contains("destruction"), "{page}");
+    }
+
+    // What stands beside it asks as before, and is counted alone.
+    let standing = MAST.replace(
+        "foot:anchors('stay'),",
+        "foot:anchors('stay'),\n\t\tka.point('base'):anchors('pole'),",
+    );
+    let yard = Yard::new("", &[("mast.kasset", &standing)]);
+    let output = yard.run(&["export", "mast.kasset", "--engine"]);
+    assert_eq!(output.status.code(), Some(1));
+    let error = text(&output.stderr);
+    let wanted = "mast.kasset:12 asks for the module destruction";
+    assert!(error.contains(wanted), "{error}");
+    let yard = Yard::new(OFF, &[("mast.kasset", &standing)]);
+    let report = yard.builds("mast.kasset");
+    let wanted = "mast: the anchor \"base\" is left out, as kassets.toml says destruction = false";
+    assert_eq!(lost(&report), [wanted]);
+    let wanted = json!({ "destruction": [], "fixings": ["mast"] });
+    assert_eq!(yard.index()["left_out"], wanted);
+}
+
+#[test]
+fn an_end_that_is_held_near_it_is_not_free() {
+    let bell = |holds: &str| {
+        format!(
+            "\
+return ka.model({{ version = 1, make = function()
+	return ka.part('bell', {{
+		ka.part('beam', {{ ka.box(1, 0.2, 0.2):move(0, 3.095, 0) }}),
+		ka.part('cord', {{ ka.rope({{ {{ 0, 3, 0 }}, {{ 0, 1, 0 }} }}, {{ width = 0.02 }}) }}),
+		{holds}
+	}})
+end }})
+"
+        )
+    };
+    let yard = Yard::new(OFF, &[]);
+    let row = |holds: &str| {
+        yard.put("bell.kasset", &bell(holds));
+        let page = text(&yard.run(&["inspect", "bell.kasset"]).stdout);
+        let mut rows = page.lines().skip_while(|it| !it.starts_with("ropes ("));
+        rows.nth(1).expect("the row of the cord").to_owned()
+    };
+    // 5 mm under the end of the cord, and in the beam.
+    let held = row("ka.point('top'):move(0, 2.995, 0):holds('beam', 'cord'),");
+    assert!(held.contains("bell/top at 0.5 cm"), "{held}");
+    assert!(held.ends_with("its end is free"), "{held}");
+    let free = row("");
+    assert!(free.ends_with("  free"), "{free}");
 }

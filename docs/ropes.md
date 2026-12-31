@@ -118,10 +118,13 @@ length is found step by step: nobody should write it in each script.
 - **It hangs along -Y, in the space where `ka.rope` is called.** A part that is turned afterwards turns the line with it. A
   rope that must hang in a leaning thing is made where that thing already leans, from points read with `:point`.
 - The weight that it carries is not known: the lamp above pulls its cord down because the script says where it hangs.
-- **The line is in even steps between two points**: as many as bring each to 0.25 mm from the true curve, 1 mm in light, as
-  [any round shape](scripts.md#the-functions), from 16 to 256: a taut one bends too, once it is slack.
+- **The line is in even steps between two points**: as many as bring each to 0.25 mm from the true curve where it bends the
+  most, 1 mm in light, as [any round shape](scripts.md#the-functions), from 16 to 256: a taut one bends too, once it is slack.
 - **The tube is that of the line**: a ring on each point, turned as little as can be from the one before, so nobody says a
   side. It has at least 8 sides, by fours, as `ka.turned`. Its two ends are flat.
+- **At a point of the script, a turn is cut as the corner of a picture frame**, as [`ka.swept`](scripts.md#the-functions)
+  does, up to 150 degrees: the tube keeps its width on both sides. The rings that are near lean with the cut.
+- **A rope that goes up over a hook and down is written with two points on the hook**, as far apart as the rope is wide.
 - `:warp`, `:cut` and `:divided` are refused on it: they change the skin, and not the line.
 
 ## What a game bends
@@ -200,9 +203,9 @@ one line for each end of a fixing that is on a rope.
 
 ```json
 "ties": [
-  { "id": "stay_top", "rope": { "path": ["stay"], "along": 0 },
+  { "id": "stay_top", "rope": { "path": ["stay"], "along": 0, "position": [0.06, 5.8, 0] },
     "other": { "path": ["pole"], "position": [0.06, 5.8, 0], "rotation": [0, 0, 0, 1] } },
-  { "id": "stay_foot", "rope": { "path": ["stay"], "along": 6.502584 }, "to": "outside" }
+  { "id": "stay_foot", "rope": { "path": ["stay"], "along": 6.502584, "position": [3, 0, 0] }, "to": "outside" }
 ]
 ```
 
@@ -210,7 +213,7 @@ one line for each end of a fixing that is on a rope.
 |---|---|
 | `ties` | In the order of the points, then of their ends. Only there when a fixing that holds is on a rope |
 | `ties[].id` | That of the point, as in [`fixings`](fixings.md#in-the-build) |
-| `ties[].rope` | The rope: `path`, as that of the end of a fixing, and `along`, at how many metres of its line the point is |
+| `ties[].rope` | The rope: `path`, as that of the end of a fixing, and `along`, at how many metres of its line the point is, and `position`, the point of the line there, in the space of the node of the rope |
 | `ties[].other` | What is at the other end: its `path`, `position` and `rotation`, as in `fixings`. Another rope has a line of its own |
 | `ties[].to` | `"outside"`, for an anchor, in the place of `other` |
 
@@ -218,6 +221,9 @@ one line for each end of a fixing that is on a rope.
   the same `id`. A game that has both joins them by the `id`, and never makes two constraints of one.
 - **`along` is the nearest place on the line at rest.** Between two ties, the rope has the difference of their `along` as
   its length at rest. A ring that slides has that first `along` only.
+- **What holds a thick rope may be on its skin**, half its width from the line: a game keeps the way from
+  `rope.position` to `other.position`, each brought to the world from its own node, or the rope jumps by as much when it is
+  first hung. For a cord it is nothing.
 - **A place that is as near to two bits of the line is said**, when the line comes back on itself or crosses itself: the
   build and `ka inspect` give a warning, `the fixing "lamp_ring" is as near to the rope "cord" at 2.5 m and at 7.5 m, and
   takes 2.5 m: move the point to one of them`, and the tie has the first. Two bits that follow each other around one
@@ -236,6 +242,8 @@ one line for each end of a fixing that is on a rope.
   the mast it should only pull.
 - **`ropes` and `ties` do not wait for the module `destruction`**: a cord sways in a game that breaks nothing. The fixings
   do. With `false`, a game has the line, its ties, and not what is needed to break them.
+- **So a rope and what holds it ask for no line of the module**, and what a build says that it leaves out counts them not:
+  neither its sentence, nor `left_out` of [the index](engine.md#indexjson).
 - **Without `ka.rope`, the build is that of before, to the byte.** A GLB or an FBX of one model has the tube, as a shape.
 
 ## What changes it
@@ -257,23 +265,25 @@ one line for each end of a fixing that is on a rope.
 | Too short | `ka.rope: it is 9.5 m long, and its points are 9.8 m apart: a rope only pulls, and is never shorter than its way` |
 | Too short in a stretch | `ka.rope: it is 2.9 m long from point 1 to point 2, which are 3.03 m apart: a rope only pulls, and is never shorter than its way` |
 | Lengths that are not as many | `ka.rope: it has 3 points and 3 lengths: give one for the whole, or 2, one from each point to the next` |
-| A fold tighter than its width | `ka.rope: from point 1 to point 2 it hangs in a fold narrower than itself: put them farther apart across, or say a point at the bottom` |
+| A fold tighter than its width: the least radius of the curve is under half of it | `ka.rope: from point 1 to point 2 it hangs in a fold narrower than itself: put them farther apart across, or say two points at the bottom, as far apart as it is wide` |
+| A turn of more than 150 degrees at a point | `ka.rope: the line turns back at point 2: say two points there, as far apart as it is wide` |
 | Two points at one place | `ka.rope: points 1 and 2 are 0.0004 m apart: a rope goes from one place to another, 1 mm at least` |
 | Bent, cut or divided | `:warp is not for a rope, whose shape is that of its line: give its points and its length to ka.rope` |
 | Something beside it in its part | `the part "stay" holds a rope and another shape: give each its own part` |
 
 **An end on nothing** is what the fixings check already: a part that is not there is an error of the script, and one that is
 too far has their sentence, `the fixing "stay_top" is 0.034 m from the part "pole": 0.01 m at most`. The distance to the
-rope is to its tube at rest.
+rope is to its tube at rest. **It is said whatever `destruction` says**, by `ka validate` and by `ka inspect`: without that
+fixing, the rope falls in any game.
 
 **An end that nothing holds is said, and is no warning**, as `free` in `ka inspect`. It is right for a rope that hangs, and
-for a model whose cable is tied by what places it.
+for a model whose cable is tied by what places it. An end is held by what is 0.01 m from it at most, along the line.
 
 **When a movement is noted**, it is refused when it changes a rope:
-`the movement open pulls the rope hose at open = 45: a movement that changes a rope is not noted yet. Hold the rope to parts that it does not move`.
+`the movement open pulls the rope hose at open = 22.5: a movement that changes a rope is not noted yet. Hold the rope to parts that it does not move`.
 
 **`ka inspect` has a table** when there is a rope: its path, its width, its length, and what holds it at how many metres. In
-`--json`, it is `ropes`, with the `line` as in the build. In the window, the section of the part says its length and width.
+`--json`, it is `ropes`, with the `line` as in the build. What the window says of a rope is in an issue of its own.
 
 ## What it costs
 
@@ -285,13 +295,16 @@ A cable of 10 m, 0.02 m wide, between two points 9.8 m apart, by hand, from how 
 | Light | 30 | 8 | 496 | 38 KB | 0.8 KB |
 | Taut, fine | 16 | 16 | 544 | 41 KB | 0.4 KB |
 
+A stay that hangs a little, from 10 m up to 1 m across and 10.06 m long, has 64 steps, fine: its bottom is past its end, and
+where it bends the most on its way its radius is 12.7 m.
+
 ## The order
 
 1. **`ka.rope`, `ropes` and `ties`**, with the errors and `ka inspect`, after the fixings. It is worth a version alone:
    stays and cords are no longer bars. A movement that changes a rope is refused, in a sentence of its own.
 2. **A movement lets a rope through**, for hoses: its shape and its line may change along it, and neither is noted. The
    clip moves the door, the hose is at rest, in the window too, and the game bends it from its ties. One too short for the
-   whole way is an error at that value. **The window** says the length and the width.
+   whole way is an error at that value. What the window says of a rope, its length and its width, is in an issue of its own.
 3. **The links of a chain**, and what the adapter for Unity makes of a rope, once a game asks for them.
 
 ## Where the code goes
@@ -314,15 +327,26 @@ A cable of 10 m, 0.02 m wide, between two points 9.8 m apart, by hand, from how 
 | `a_rope_shorter_than_its_way_is_refused` | Each sentence of [the checks](#what-is-checked), with its line |
 | `the_mesh_of_a_rope_has_a_ring_on_each_point_of_its_line` | Closed, and every corner is at half the width from its point, but the middles of the ends |
 | `a_setting_that_moves_an_end_makes_the_line_again` | The same length, another line, then the error past the length |
-| `a_build_holds_the_ropes` | The fields above, whole; the FBX has the tube. Without a rope, no field, and the same bytes |
-| `a_fixing_on_a_rope_says_how_far_along_it_is` | At both ends, in the middle, for an anchor, and for a rope inside an occurrence |
+| `a_build_holds_the_ropes` | The fields above, whole; the FBX has the tube. Without a rope, the fields of before |
+| `a_rope_that_turns_at_a_point_keeps_its_width` | Over a beam as wide as the rope: each corner is at half the width from the line, and the tube holds what a straight one does |
+| `a_rope_goes_straight_down` | And up: as wide along both axes |
+| `a_steep_rope_whose_bottom_is_past_its_end_has_the_steps_it_needs` | 64, by where it bends the most on its way |
+| `a_rope_with_both_ends_at_one_place_has_two_places_there` | At 0, and at its length |
+| `the_metres_of_a_rope_are_rounded_as_its_places` | To the micrometre |
+| `a_fixing_on_a_rope_says_how_far_along_it_is` | At both ends, in the middle, for an anchor, on the skin of a thick rope, and for a rope inside an occurrence |
+| `a_cord_alone_asks_for_no_module` | No line, or `false`: nothing is asked nor left out. What stands beside it is counted alone |
+| `a_tie_that_is_too_far_is_said_whatever_the_module_says` | Once, by `ka validate` and by `ka inspect` |
+| `an_end_that_is_held_near_it_is_not_free` | 5 mm from the end |
 | `the_ties_of_a_rope_are_there_without_the_module` | `destruction = false`: `ropes` and `ties` are there, `fixings` is not; with it, `fixings` is as it was |
 | `a_place_on_two_bits_of_a_rope_is_said` | A line that comes back on itself: the warning, and the first place. A corner of the line is one place |
 | `a_rope_that_is_cut_twice_keeps_its_metres` | 10 m, cut at 3 then at 7, by the numbers of a build: 3, 4 and 3, and the tie at 5 m on the middle one |
 | `a_rope_is_never_broken_into_pieces` | In a part whose matter has `pieces`: `not_broken`, and no sentence |
 | `a_rope_in_a_mirror_has_its_line_in_the_mirror` | Two outputs, though the shape is its own mirror, and the same start |
+| `a_rope_in_a_mirror_has_its_ties_in_the_mirror` | The same metres, and the places in the mirror |
+| `a_wall_beside_a_rope_is_seen_in_a_mirror_as_it_is_built` | What shows the pieces without a build has those of the build |
 | `a_part_that_a_variant_hides_leaves_the_rope_free` | The rope is there, without that tie |
 | `a_movement_that_changes_a_rope_is_refused` | Its sentence; a rope that a movement does not change is let through |
+| `a_part_that_comes_before_a_rope_does_not_pull_it` | It is said to come, and the rope is not blamed |
 
 ## What was decided
 

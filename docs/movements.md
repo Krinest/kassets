@@ -68,6 +68,10 @@ the movement open makes frame/bolt come at open = 67.5
 the movement open renames frame/lock as lock_open at open = 67.5
 ```
 
+[A rope](ropes.md#what-changes-it) that a movement pulls is refused in a sentence of its own, as only its line at rest is
+written: `the movement open pulls the rope frame/hose at open = 22.5: a movement that changes a rope is not noted yet. Hold
+the rope to parts that it does not move`. One that it moves whole, with the part that holds it, is let through.
+
 So a door is a part that is turned, `door:turn("y", -s.open)`, and not a shape that is: the shape of a part is made
 around its pivot and stays, as in [a setting that moves](scripts.md#a-setting-that-moves). A part that is placed twice,
 the two leaves of a gate, moves as the others, each its own way and at its own time. A lamp that changes its material

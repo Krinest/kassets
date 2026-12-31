@@ -505,12 +505,16 @@ fn axis_of(track: &Track) -> Option<(Vec3, f64)> {
     is_axis.then(|| (own.as_vec3(), far))
 }
 
-/// The first rope whose line a run changes, by its path: only the line at rest is written.
+/// The first rope whose line a run changes, by its path: only the line at rest is written. Another part in its
+/// place is no change of it: [`differs`] says which one came or went.
 fn pulled_rope(rest: &Made, made: &Made) -> Option<String> {
     let (were, are) = (&rest.made_of.ropes, &made.made_of.ropes);
-    let mut both = were.iter().zip(are).enumerate();
-    let (part, _) = both.find(|(_, (was, is))| was.is_some() && was != is)?;
-    Some(rest.reading.model.part_path(part))
+    let changed = were.iter().zip(are).enumerate();
+    let mut changed = changed.filter(|(_, (was, is))| was.is_some() && was != is);
+    changed.find_map(|(part, _)| {
+        let path = rest.reading.model.part_path(part);
+        (made.reading.model.part_path(part) == path).then_some(path)
+    })
 }
 
 /// What a run changes of the model at rest, other than places, in a few words. None when it changes

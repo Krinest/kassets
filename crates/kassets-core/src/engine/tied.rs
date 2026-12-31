@@ -38,6 +38,7 @@ struct TieLine<'a> {
 struct OnRope {
     path: Vec<String>,
     along: Number,
+    position: [Number; 3],
 }
 
 #[derive(Serialize)]
@@ -118,6 +119,7 @@ impl Tied {
                     rope: OnRope {
                         path: path(on.part),
                         along: Number(found.metres as f32),
+                        position: numbers(found.at.map(|it| it as f32)),
                     },
                     other: other.map(|other| OtherEnd {
                         path: path(other.part),

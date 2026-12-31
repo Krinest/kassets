@@ -369,6 +369,8 @@ fn findings(
     let mut findings = mem::take(&mut facts.findings);
     findings.retain(|finding| !allowed.replaces(finding));
     findings.extend(over);
+    let is_on = modules.as_ref().and_then(|it| it.destruction) == Some(true);
+    findings.extend(fixings::findings(model, &made.made_of, is_on));
     if let Some(modules) = modules {
         let root = project::root_of(folder);
         findings.extend(matters::findings(
@@ -377,9 +379,6 @@ fn findings(
             &modules,
             root,
         ));
-        if modules.destruction == Some(true) {
-            findings.extend(fixings::findings(model, &made.made_of));
-        }
     }
     Ok((findings, facts))
 }

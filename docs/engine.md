@@ -236,7 +236,7 @@ It passes over a field that it does not know: one that is added does not make an
 | `pictures[].content` | The SHA-256 of its bytes |
 | `pictures[].holds` | `color`, `normal` (towards +Y, as in glTF) or `data`: only a colour is read as one |
 | `matters` | [What the parts are made of](scripts.md#what-a-part-is-made-of), each once for the project, by `id`: a game finds its own numbers by it. Only there when `destruction` is on and a part has one |
-| `left_out` | What the project chose not to have: `{ "destruction": ["yard"] }`, the outputs with a part that asks for pieces. Beside it, `fixings` has the outputs whose script says [a fixing](fixings.md#without-the-module), only when there is one: `destruction` is then there too, and may be empty. Only there when there is one of either. So an output that has no pieces any more, and is not there, has nothing to break any more |
+| `left_out` | What the project chose not to have: `{ "destruction": ["yard"] }`, the outputs with a part that asks for pieces. Beside it, `fixings` has the outputs whose script says [a fixing](fixings.md#without-the-module) that is not on a rope, only when there is one: `destruction` is then there too, and may be empty. Only there when there is one of either. So an output that has no pieces any more, and is not there, has nothing to break any more |
 
 - **A picture is a PNG or a JPEG**, as its extension says. Any other, as a TGA or a WebP, is made a PNG.
 - **A picture keeps its name when what it holds changes.** One that a script names, and that is used as it is, goes by its
@@ -294,7 +294,7 @@ It passes over a field that it does not know: one that is added does not make an
 | `fixings` | [What the points of its script hold together](fixings.md#in-the-build), and where, with the pieces that carry it. Only there when `destruction` is on and the script says one: an empty list when none holds |
 | `fixings_left_out` | [Those that do not hold](fixings.md#what-is-left-out): `id`, `reason` (`too_far` or `hidden`) and `what`, a sentence. Only there when there is one |
 | `ropes` | [The ropes](ropes.md#in-the-build) that its parts draw, in the order of the nodes: `id`, `width`, and `line`, its points in the space of that node, each with the metres of rope before it. Only there when there is one, whatever `destruction` says |
-| `ties` | [What the ropes are tied to](ropes.md#what-a-rope-is-tied-to), by the fixings that this output says: `id` of the point, `rope` (`path` and `along`, in metres), and `other` (`path`, `position`, `rotation`) or `to`, `"outside"`. Only there when there is one, whatever `destruction` says |
+| `ties` | [What the ropes are tied to](ropes.md#what-a-rope-is-tied-to), by the fixings that this output says: `id` of the point, `rope` (`path`, `along`, in metres, and `position`, the point of its line there), and `other` (`path`, `position`, `rotation`) or `to`, `"outside"`. Only there when there is one, whatever `destruction` says |
 
 - **The FBX has all the nodes of its output**, an occurrence being an empty one: [as any that Kassets
   writes](scripts.md#what-an-fbx-asks), without a picture. Its materials are there by their names, for a tool that opens
@@ -315,7 +315,7 @@ It is said, a sentence each: the place of a root that is asked for by itself, th
 occlusion that is not whole, a picture that is not repeated past its edges, [the one picture](one-picture.md) of a
 script and its numbers for the engine, the pieces of a part that [cannot be broken](pieces.md#what-is-not-broken), a
 [fixing](fixings.md#what-is-left-out) that is too far from its part or whose part is hidden, and all the pieces and the
-fixings of an output when `destruction` is `false`. A fixing between two pieces is said too, and is there, and so is one that is
+fixings of an output when `destruction` is `false`, but for those of its ropes. A fixing between two pieces is said too, and is there, and so is one that is
 [as near to two bits of a rope](ropes.md#what-a-rope-is-tied-to).
 
 So is what a variant changes on a part that is not in its model any more, in the words of `ka export --variant`:

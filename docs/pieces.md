@@ -143,7 +143,7 @@ of it is the points. The count goes with the square of the size of the pieces fo
 
 ## What is not broken
 
-It is said, with the part and why, and the build is made without its pieces, with the part among
+It is said, with the part and why, but for [a rope](ropes.md#what-breaks-of-it), which a game cuts where it chooses, and the build is made without its pieces, with the part among
 [`not_broken`](engine.md#outputsnamejson): a part of several shapes, an open one, a file, one that holds only models
 that are placed, one that its pieces are too large for, which would be one piece, and what [cannot be
 broken](broken.md#what-is-refused), as too many pieces. So is a part that a variant hides

@@ -30,7 +30,10 @@ use glam::{Mat4, Quat, Vec3};
 pub(crate) use self::disk::is_build;
 pub use self::disk::{BUILD, Place, Written};
 
-use self::breaks::{Together, Unbroken, broken_as, changed_in, is_gone, is_symmetric, too_much};
+use self::breaks::{
+    Together, Unbroken, broken_as, changed_in, is_gone, is_symmetric, may_be_its_own_mirror,
+    too_much,
+};
 use self::cut::{Cut, cut, end_of, flipped, is_occurrence, with_textures};
 use self::held::Held;
 use self::pieces::{Breaking, Pieces};
@@ -587,10 +590,8 @@ impl<'a> Building<'a> {
         }
         cutting.around.pop();
 
-        // A mirror may exchange the ends of a line whose shape is the same.
-        let has_rope = (shown.whole.iter())
-            .any(|&whole| made_of.ropes.get(whole).is_some_and(Option::is_some));
-        let is_symmetric = source.motions == 0 && !has_rope && self.is_symmetric(&shown, &placed);
+        let is_symmetric = may_be_its_own_mirror(source, made_of, shown.whole.iter().copied())
+            && self.is_symmetric(&shown, &placed);
         let is_folded = is_mirrored && is_symmetric;
         let id = if is_folded { key.clone() } else { asked_as };
         let identities = &cutting.identities;

@@ -13,7 +13,7 @@ use crate::changes::{Changes, Looks, Piece, Places};
 use crate::export::as_seen;
 use crate::folder::Folder;
 use crate::glb::pictures::Images;
-use crate::made_of::MadeOf;
+use crate::made_of::{MadeOf, Source};
 use crate::matters::{Breakable, NotBroken};
 use crate::model::Surface;
 use crate::report::quoted;
@@ -317,6 +317,17 @@ pub(crate) fn is_gone(
         && materials.all(|material| looks.of(Piece { part, material }).hidden)
 }
 
+/// Whether an output may be its own mirror, whatever its shapes are. `parts` are those that it shows, by their
+/// places in the whole model.
+pub(super) fn may_be_its_own_mirror(
+    source: &Source,
+    made_of: &MadeOf,
+    mut parts: impl Iterator<Item = usize>,
+) -> bool {
+    // A mirror may exchange the ends of a line whose shape is the same.
+    source.motions == 0 && !parts.any(|part| made_of.is_rope(part))
+}
+
 /// Whether nothing tells an output from its mirror: neither its shapes, nor the places in it. `worn` are its
 /// materials, each with whether it wears a picture, and `is_so` says the same of what a part of it places.
 pub(super) fn is_symmetric(
@@ -481,12 +492,19 @@ impl<'a> Mirrors<'a> {
     fn compared(&mut self, at: usize) -> Option<bool> {
         let (model, made_of) = (self.model, self.made_of);
         let ranks = made_of.parts.get(at)?.as_ref()?;
-        if made_of.sources.get(*ranks.first()?)?.motions > 0 {
-            return Some(false);
-        }
+        let source = made_of.sources.get(*ranks.first()?)?;
         let cut = cut(model, made_of, at, "");
         let looks = Places::of(&cut.model).looks(&Changes::default());
         let seen = as_seen(&cut.model, &looks, self.folder, &Limits::default()).ok()?;
+        let mut whole = vec![at; seen.model.parts.len()];
+        for (before, now) in seen.became.iter().enumerate() {
+            if let Some(now) = now {
+                whole[*now] = cut.parts[before];
+            }
+        }
+        if !may_be_its_own_mirror(source, made_of, whole.iter().copied()) {
+            return Some(false);
+        }
         let mut images = Images::new(&seen.model);
         let mut worn = Vec::with_capacity(seen.origins.len());
         for (index, origin) in seen.origins.iter().enumerate() {
@@ -496,12 +514,6 @@ impl<'a> Mirrors<'a> {
             let known = described(&mut images, (&seen.model, index), (&id, &id), self.root).ok()?;
             let is_pictured = known.laid.is_some() || seen.model.materials[index].is_apart;
             worn.push((id, is_pictured));
-        }
-        let mut whole = vec![at; seen.model.parts.len()];
-        for (before, now) in seen.became.iter().enumerate() {
-            if let Some(now) = now {
-                whole[*now] = cut.parts[before];
-            }
         }
         Some(is_symmetric(&seen.model, &worn, |part| {
             let placed = whole[part];

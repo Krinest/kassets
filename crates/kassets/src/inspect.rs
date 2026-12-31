@@ -12,7 +12,7 @@ use kassets_core::export::one::Drawn;
 use kassets_core::facts::{
     self, Facts, MaterialFacts, Memory, PartFacts, PiecesFacts, SourceFacts, TextureFacts,
 };
-use kassets_core::fixings::{self, FixingFacts, Near};
+use kassets_core::fixings::{self, FixingFacts, Near, REACH};
 use kassets_core::folder::FolderError;
 use kassets_core::glam::{DMat2, DVec2};
 use kassets_core::layout::{Picture, Signs, Texels};
@@ -496,7 +496,13 @@ fn inspect(asked: &Asked, noting: bool, breaking: bool) -> Result<Inspection, Fa
     facts
         .findings
         .extend(ropes.iter().flat_map(RopeFacts::findings));
-    let asks = made_of.asks_for_destruction() || !fixings.is_empty();
+    // A rope falls in the game that breaks nothing too.
+    let is_said = |fixing: &FixingFacts| fixing.on_rope && fixing.left_out.is_some();
+    let of_ropes = fixings.iter().filter(|it| is_said(it));
+    facts
+        .findings
+        .extend(of_ropes.flat_map(FixingFacts::findings));
+    let asks = made_of.asks_for_destruction() || fixings.iter().any(|it| !it.on_rope);
     let destruction = asks.then(|| {
         let (is_on, found) = destruction(&opened.folder, &made_of);
         facts.findings.extend(found);
@@ -514,9 +520,10 @@ fn inspect(asked: &Asked, noting: bool, breaking: bool) -> Result<Inspection, Fa
             let changed = (&opened.changes, became.as_deref());
             let into = (&mut facts.parts[..], &mut fixings[..]);
             pieces_stopped = count_pieces(script, run_with, &opened.folder, changed, into)?;
+            let others = fixings.iter().filter(|it| !is_said(it));
             facts
                 .findings
-                .extend(fixings.iter().flat_map(FixingFacts::findings));
+                .extend(others.flat_map(FixingFacts::findings));
         }
     }
     // What its export takes, in its one picture when it is laid.
@@ -949,10 +956,12 @@ fn text(inspection: &Inspection) -> String {
     let is_warned = findings.any(|finding| finding.kind == FindingKind::ModuleNotSaid);
     if inspection.destruction == Some(false) && !is_warned {
         let breaks = facts.matters.iter().any(|matter| !matter.breaks.is_empty());
-        let what = match (breaks, inspection.fixings.is_empty()) {
-            (false, false) => "no fixing is kept",
-            (true, false) => "no part is broken into pieces, and no fixing is kept",
-            (_, true) => "no part is broken into pieces",
+        // Those of a rope are kept, as what it is tied to.
+        let fixings = inspection.fixings.iter().any(|it| !it.on_rope);
+        let what = match (breaks, fixings) {
+            (false, true) => "no fixing is kept",
+            (true, true) => "no part is broken into pieces, and no fixing is kept",
+            (_, false) => "no part is broken into pieces",
         };
         lines.push(format!(
             "modules    destruction is off in {}: {what}",
@@ -1290,10 +1299,11 @@ fn ropes_listed(lines: &mut Vec<String>, ropes: &[RopeFacts]) {
             said
         }));
         // An end that nothing holds hangs free, which is right: it is said, and is no warning.
+        // As far from the end as a point may be from its part.
         let is_held = |metres: f64| {
             rope.ties
                 .iter()
-                .any(|tie| (tie.along - metres).abs() < 1e-3)
+                .any(|tie| (tie.along - metres).abs() <= REACH)
         };
         let free = match (is_held(0.0), is_held(rope.length)) {
             (false, false) => Some("free"),

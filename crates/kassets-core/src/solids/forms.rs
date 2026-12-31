@@ -670,8 +670,13 @@ impl Frame {
     /// Where the edge of the bar that is at this place of its section meets a plane through the line.
     fn cut(&self, at: DVec2, plane: DVec3) -> DVec3 {
         let across = self.side * at.x + self.up * at.y;
-        across - self.along * (across.dot(plane) / self.along.dot(plane))
+        across - self.along * lean(across, self.along, plane)
     }
+}
+
+/// How far back along a line a plane through one of its points is, from a place across it.
+pub(super) fn lean(across: DVec3, along: DVec3, plane: DVec3) -> f64 {
+    across.dot(plane) / along.dot(plane)
 }
 
 /// A place along a bar.

@@ -517,10 +517,12 @@ fn identities_of(model: &Model, made_of: &MadeOf) -> Vec<String> {
     identities.unwrap_or_else(names)
 }
 
-/// What `ka validate` says of the fixings of a script, in a project that turns `destruction` on: those that hold
-/// nothing. Nothing is broken for it.
-pub fn findings(model: &Model, made_of: &MadeOf) -> Vec<Finding> {
-    if made_of.fixings.is_empty() {
+/// What `ka validate` says of the fixings of a script: those that hold nothing. In a project that does not turn
+/// `destruction` on, only those of its ropes, which are kept all the same: not `all`. Nothing is broken for it.
+pub fn findings(model: &Model, made_of: &MadeOf, all: bool) -> Vec<Finding> {
+    let fixings = made_of.fixings.iter();
+    let fixings: Vec<&Fixing> = fixings.filter(|it| all || made_of.is_on_rope(it)).collect();
+    if fixings.is_empty() {
         return Vec::new();
     }
     // What a variant that is placed hides.
@@ -528,7 +530,7 @@ pub fn findings(model: &Model, made_of: &MadeOf) -> Vec<Finding> {
     let looks = is_dressed.then(|| Places::of(model).looks(&Changes::default()));
     let identities = identities_of(model, made_of);
     let mut judge = Judge::new((model, made_of), looks.as_ref(), &identities);
-    let found = made_of.fixings.iter().filter_map(|fixing| {
+    let found = fixings.into_iter().filter_map(|fixing| {
         let left_out = judge.of(fixing).left_out?;
         finding_of(&left_out, model.part_path(fixing.point), false)
     });
@@ -563,6 +565,9 @@ pub struct FixingFacts {
     pub left_out: Option<Reason>,
     #[serde(skip)]
     pub what: Option<String>,
+    /// Whether one of its ends is on a rope: it does not wait for the module `destruction`.
+    #[serde(skip)]
+    pub on_rope: bool,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -603,6 +608,7 @@ pub fn facts(model: &Model, made_of: &MadeOf, looks: &Looks) -> Vec<FixingFacts>
             outside: fixing.ends.all().len() == 1,
             left_out: left_out.as_ref().map(|it| it.reason),
             what: left_out.map(|it| it.what),
+            on_rope: made_of.is_on_rope(fixing),
         }
     });
     facts.collect()

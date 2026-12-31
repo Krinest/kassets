@@ -385,8 +385,8 @@ ask for, and gives a game [what holds them together](fixings.md). The table is w
 | `destruction` | |
 |---|---|
 | `true` | On. [The build for an engine](engine.md#what-is-broken) has the pieces, the window [shows them](window.md#what-a-model-breaks-into), and `ka validate` says [which parts cannot be broken](cli.md#validate), but for too many pieces: `ka inspect --pieces` says that. It says too which [fixings](fixings.md#what-is-checked) hold nothing |
-| `false` | Off: the matters and the fixings are read, and nothing is made of them. `ka inspect` says that it is off, and `ka validate` says nothing: it was chosen. A build is made, and says what it leaves out |
-| No line | The same as off, and `ka inspect` and `ka validate` say once, for a model that asks for pieces or that says a fixing, the line to write. A build stops there: nobody chose |
+| `false` | Off: the matters and the fixings are read, and nothing is made of them. `ka inspect` says that it is off, and `ka validate` says nothing, but for what holds [a rope](ropes.md#what-is-checked): it was chosen. A build is made, and says what it leaves out |
+| No line | The same as off, and `ka inspect` and `ka validate` say once, for a model that asks for pieces or that says a fixing, but for one that holds [a rope](ropes.md#who-does-not-know-of-it), the line to write. A build stops there: nobody chose |
 
 - **A script is understood either way**: no line of the project breaks one. Only a build for an engine asks for the line.
 - A matter without `pieces` asks for nothing.

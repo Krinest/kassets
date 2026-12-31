@@ -219,16 +219,18 @@ The numbers of the pieces are only an example. The bolt of the trolley has `["de
 
 ### Without the module
 
-With `destruction = false`, the descriptions are those of the same script without `:holds`, to the byte. **`index.json`
-says what was left out on purpose**: `left_out` has `fixings`, the outputs whose script says one, beside `destruction`,
-those that [have something to break](engine.md#indexjson).
+With `destruction = false`, the descriptions are those of the same script without `:holds`, to the byte, but for what holds
+a rope: it is in [`ties`](ropes.md#what-a-rope-is-tied-to) whatever the module says. **`index.json` says what was left out on
+purpose**: `left_out` has `fixings`, the outputs whose script says one that is not on a rope, beside `destruction`, those
+that [have something to break](engine.md#indexjson).
 
 ```json
 "left_out": { "destruction": [], "fixings": ["trolley"] }
 ```
 
 So a reader that had fixings and finds none looks there **before it takes anything away**: an output that is named has
-them still in its script, and the project chose to leave them out; one that is not named does not say them any more.
+them still in its script, and the project chose to leave them out; one that is not named does not say them any more, but
+for those that are in its `ties`.
 
 ### What a game does with it
 
@@ -245,8 +247,8 @@ still holds the rest**: each end has its own piece, and the game follows [the co
 | Does the wall still stand? | Its own count, from the fixings and [the contacts](pieces.md#contacts) |
 | What does it bear? | Its own numbers, by `role` and by the `matter` of the parts |
 
-A rope is not a fixing: its ends are at two places, with a length between them. Nothing here prevents it: each end has its
-own `path` and place already, and a list beside `fixings` could use them.
+A rope is not a fixing: its ends are at two places, with a length between them. Each of them is one, and a list beside
+`fixings` says where on the rope it is: [`ties`](ropes.md#what-a-rope-is-tied-to).
 
 ## How far a part may be
 
@@ -308,7 +310,8 @@ broken for it:
 They are errors, as a script that [is not what it says](assemblies.md#what-a-script-says-it-is): the author wrote that it
 holds. They do not stop a build, which [leaves the fixing out](#what-is-left-out) and says it. Without a line for the
 module, `ka validate` says `module_not_said`, and a build stops, as for [pieces](kassets-toml.md#modules). With `false`,
-`ka validate` says nothing.
+`ka validate` says nothing. **What holds [a rope](ropes.md#what-is-checked) asks for no line**, and one that is too far is said
+whatever the module says.
 
 **In a build and its plan**, among [what is lost](engine.md#what-is-lost), and in `ka inspect --pieces` as warnings:
 

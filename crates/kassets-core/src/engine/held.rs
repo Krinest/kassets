@@ -41,9 +41,11 @@ pub(super) fn of_output<'c>(
     all.filter(move |it| cut.own[it.point - at].is_some())
 }
 
-/// What is said of the fixings of an output in a project that turns `destruction` off. None when it has none.
+/// What is said of the fixings of an output in a project that turns `destruction` off. None when it has none, but
+/// for those of its ropes: [`Tied`](super::tied::Tied) keeps them.
 pub(super) fn left_out(cutting: &Cutting, cut: &Cut, at: usize) -> Option<String> {
-    let mut all = of_output(cutting, cut, at);
+    let made_of = cutting.ran.made_of;
+    let mut all = of_output(cutting, cut, at).filter(|it| !made_of.is_on_rope(it));
     let first = all.next()?;
     let name = quoted(&cutting.identities[first.point]);
     let who = match all.count() {

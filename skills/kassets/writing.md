@@ -93,7 +93,8 @@ return ka.model({
   Kassets knows no strength, and finds none by itself. It asks for `destruction` as the pieces do. `ka api holds` has a
   gate, and `ka inspect gate.kasset` says how far each one is.
 - **A cable, a stay or a cord is a rope, never a bar**: `ka.rope({ top:xyz(), foot:xyz() }, { width = 0.012 })`, alone in
-  its part, taut, or hanging with a `length` longer than its way. Its ends are the points that hold it, with `:holds` and
+  its part, taut, or hanging with a `length` longer than its way. Over a hook and down, it has two points there, as far apart
+  as it is wide. Its ends are the points that hold it, with `:holds` and
   `:anchors`. `ka api rope` has a mast.
 - **Names last.** A tint that is put on a part, and what a game attaches to it, are found by its name. Do not rename a
   part of a script that is used, and never give a name that was used to something else.

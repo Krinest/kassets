@@ -6,6 +6,8 @@ use std::collections::{BTreeMap, HashMap};
 
 use kassets_core::glam::{DVec3, Vec3};
 use kassets_core::matters::NotBroken;
+use kassets_core::motions::Noted;
+use kassets_core::ropes::along;
 use kassets_core::solids::Rope;
 use kassets_script::motions::{Unnoted, note};
 use kassets_script::{Asked, Given, Made, ScriptErrorKind, Stop};
@@ -174,11 +176,29 @@ fn a_rope_shorter_than_its_way_is_refused() {
     ] {
         refused(&rope(options), 2, what);
     }
-    refused(
-        "local cord = ka.rope({ { 0, 0, 0 }, { 0.005, -1, 0 } }, { width = 0.01, length = 1.2 })\nreturn ka.part('cord', { cord })",
-        2,
-        "ka.rope: from point 1 to point 2 it hangs in a fold narrower than itself: put them farther apart across, or say a point at the bottom",
-    );
+    // Its bottom is what is too tight, however far apart its ends are.
+    for rope in [
+        "{ { 0, 0, 0 }, { 0.005, -1, 0 } }, { width = 0.01, length = 1.2 }",
+        "{ { 0, 0, 0 }, { 0.05, 0, 0 } }, { width = 0.04, length = 2 }",
+        "{ { 0, 3, 0 }, { 0.03, 0, 0 } }, { width = 0.02, length = 3.2 }",
+        "{ { 0, 3, 0 }, { 0, 1, 0 } }, { width = 0.02, length = 2.1 }",
+    ] {
+        refused(
+            &format!("local cord = ka.rope({rope})\nreturn ka.part('cord', {{ cord }})"),
+            2,
+            "ka.rope: from point 1 to point 2 it hangs in a fold narrower than itself: put them farther apart across, or say two points at the bottom, as far apart as it is wide",
+        );
+    }
+    // Up over a hook and down, then right back.
+    for last in ["{ 0.05, 0, 0 }", "{ 0, 0, 0 }"] {
+        refused(
+            &format!(
+                "local cord = ka.rope({{ {{ 0, 0, 0 }}, {{ 0, 3, 0 }}, {last} }}, {{ width = 0.02 }})\nreturn ka.part('cord', {{ cord }})"
+            ),
+            2,
+            "ka.rope: the line turns back at point 2: say two points there, as far apart as it is wide",
+        );
+    }
     for (done, what) in [
         (":warp(function(x, y, z) return x, y, z end)", ":warp"),
         (":cut({ 1, 0, 0 }, { 1, 0, 0 })", ":cut"),
@@ -204,12 +224,15 @@ fn a_rope_shorter_than_its_way_is_refused() {
         "width = 1e30",
     ] {
         let make = format!(
-            "return ka.part('cord', {{ ka.rope({{ {{ 0, 0, 0 }}, {{ 3, 0, 0 }} }}, {{ {options} }}) }})"
+            "local cord = ka.rope({{ {{ 0, 0, 0 }}, {{ 3, 0, 0 }} }}, {{ {options} }})\nreturn ka.part('cord', {{ cord }})"
         );
-        assert!(made(&make).is_err(), "{options}");
+        let error = made(&make).expect_err(options);
+        let what = "from 0.00001 to 1000000 metres";
+        assert_error(&error, ScriptErrorKind::Failed, Some(2), what);
     }
     let many = "local points = {}\nfor at = 1, 1000000 do points[at] = { at, 0, 0 } end\nreturn ka.part('cord', { ka.rope(points, { width = 0.01 }) })";
-    assert!(made(many).is_err());
+    let error = made(many).expect_err("a million points");
+    assert_eq!(error.kind, ScriptErrorKind::TooMuchMemory, "{error:?}");
 }
 
 /// The corners of a mesh, each once.
@@ -229,7 +252,7 @@ fn corners_of(made: &Made, path: &str) -> Vec<Vec3> {
 #[test]
 fn the_mesh_of_a_rope_has_a_ring_on_each_point_of_its_line() {
     let made = made_well(&stay(
-        "ka.rope({ { 0, 0, 0 }, { 1, 0.5, 0.3 }, { 2.5, 0.2, 0 } }, { width = 0.04, length = 3 })",
+        "ka.rope({ { 0, 0, 0 }, { 1, 0.5, 0.3 }, { 2.5, 0.2, 0 } }, { width = 0.01, length = 3 })",
     ));
     let rope = rope_of(&made, "mast/stay");
     let corners = corners_of(&made, "mast/stay");
@@ -245,10 +268,22 @@ fn the_mesh_of_a_rope_has_a_ring_on_each_point_of_its_line() {
             far(*a).total_cmp(&far(*b))
         });
         let nearest = nearest.unwrap();
-        let far = at(&rope.line[nearest]).distance(corner);
+        let point = at(&rope.line[nearest]);
+        // At the point of the script it is cut across the corner: it is as wide on both sides of it.
+        let ways = match rope.line[nearest][..3] == [1.0, 0.5, 0.3] {
+            true => vec![nearest - 1, nearest + 1],
+            false => Vec::new(),
+        };
+        let mut fars: Vec<f64> = (ways.into_iter())
+            .map(|beside| (at(&rope.line[beside]) - point).normalize())
+            .map(|way| (corner - point).cross(way).length())
+            .collect();
+        if fars.is_empty() {
+            fars.push(point.distance(corner));
+        }
         assert!(
-            (far - 0.02).abs() < 1e-5,
-            "{corner} is {far} from its point"
+            fars.iter().all(|far| (far - 0.005).abs() < 1e-5),
+            "{corner} is {fars:?} from its point"
         );
         *rings.entry(nearest).or_default() += 1;
     }
@@ -284,6 +319,115 @@ fn the_mesh_of_a_rope_has_a_ring_on_each_point_of_its_line() {
         }
     }
     assert!(sides.values().all(|it| *it == 0));
+}
+
+/// What a closed mesh holds, in cubic metres.
+fn volume_of(made: &Made) -> f64 {
+    let model = &made.reading.model;
+    let surfaces = model.meshes.iter().flat_map(|mesh| &mesh.surfaces);
+    let volumes = surfaces.flat_map(|surface| {
+        surface.triangles.iter().map(|triangle| {
+            let [a, b, c] = triangle.map(|it| surface.positions[it as usize].as_dvec3());
+            a.dot(b.cross(c)) / 6.0
+        })
+    });
+    volumes.sum()
+}
+
+#[test]
+fn a_rope_that_turns_at_a_point_keeps_its_width() {
+    // Over a beam as wide as the rope, as the refusal of a turn right back says to write it.
+    let made = made_well(&stay(
+        "ka.rope({ { 0, 0, 0 }, { 0, 3, 0 }, { 0.3, 3, 0 }, { 0.3, 0, 0 } }, { width = 0.3 })",
+    ));
+    let axes = [
+        (DVec3::ZERO, DVec3::Y),
+        (DVec3::new(0.0, 3.0, 0.0), DVec3::X),
+        (DVec3::new(0.3, 0.0, 0.0), DVec3::Y),
+    ];
+    let corners = corners_of(&made, "mast/stay");
+    let ends = [DVec3::ZERO, DVec3::new(0.3, 0.0, 0.0)];
+    for corner in corners.iter().map(|it| it.as_dvec3()) {
+        if ends.iter().any(|end| end.distance(corner) < 1e-5) {
+            continue;
+        }
+        let fars = axes.map(|(point, way)| (corner - point).cross(way).length());
+        assert!(
+            fars.iter().any(|far| (far - 0.15).abs() < 1e-5),
+            "{corner} is {fars:?} from the middle of the rope"
+        );
+    }
+    // The outside of the first turn goes to its corner.
+    let outside = Vec3::new(-0.15, 3.15, 0.0);
+    assert!(corners.iter().any(|it| it.distance(outside) < 1e-5));
+    // No face goes past another one: it holds what a straight one of that length does.
+    let round = std::f64::consts::PI * 0.15 * 0.15 * 6.3;
+    let share = volume_of(&made) / round;
+    assert!((0.99..1.0).contains(&share), "{share}");
+}
+
+#[test]
+fn a_rope_goes_straight_down() {
+    for (from, to) in [(3, 1), (1, 3)] {
+        let made = made_well(&stay(&format!(
+            "ka.rope({{ {{ 0, {from}, 0 }}, {{ 0, {to}, 0 }} }}, {{ width = 0.02 }})"
+        )));
+        let rope = rope_of(&made, "mast/stay");
+        assert_eq!(rope.line.len(), 17);
+        assert_eq!(rope.line[16], [0.0, f64::from(to), 0.0, 2.0]);
+        let corners = corners_of(&made, "mast/stay");
+        for corner in &corners {
+            let far = f64::from(corner.x).hypot(f64::from(corner.z));
+            // The middle of each end is there too.
+            assert!(far < 1e-5 || (far - 0.01).abs() < 1e-5, "{corner}");
+        }
+        // It is as wide along both axes.
+        for side in [Vec3::X, Vec3::NEG_X, Vec3::Z, Vec3::NEG_Z] {
+            let widest = corners.iter().map(|it| it.dot(side)).fold(0.0, f32::max);
+            assert!((widest - 0.01).abs() < 1e-5, "{side}: {widest}");
+        }
+    }
+}
+
+#[test]
+fn a_steep_rope_whose_bottom_is_past_its_end_has_the_steps_it_needs() {
+    let made = made_well(&stay(
+        "ka.rope({ { 0, 10, 0 }, { 1, 0, 0 } }, { width = 0.02, length = 10.06 })",
+    ));
+    let rope = rope_of(&made, "mast/stay");
+    // It goes down all the way.
+    assert!(rope.line.windows(2).all(|it| it[1][1] < it[0][1]));
+    assert_eq!(*rope.line.last().unwrap(), [1.0, 0.0, 0.0, 10.06]);
+    let steps = steps_of(rope);
+    assert!((10.06 - 1e-3..10.06).contains(&steps), "{steps}");
+    // By where it bends the most on its way, and not by the bottom that it never reaches.
+    assert_eq!(rope.line.len(), 65);
+}
+
+#[test]
+fn a_rope_with_both_ends_at_one_place_has_two_places_there() {
+    let made = made_well(&stay(
+        "ka.rope({ { 0, 3, 0 }, { 1, 3, 0 }, { 1, 2, 0 }, { 0, 3, 0 } }, { width = 0.02 })",
+    ));
+    let rope = rope_of(&made, "mast/stay");
+    let length = rope.line.last().unwrap()[3];
+    assert!((length - (2.0 + 2.0_f64.sqrt())).abs() < 1e-6, "{length}");
+    let found = along(rope, [0.0, 3.0, 0.0]);
+    assert_eq!(found.metres, 0.0);
+    let also = found.also.expect("its other end");
+    assert!((also - length).abs() < 1e-9, "{also}");
+}
+
+#[test]
+fn the_metres_of_a_rope_are_rounded_as_its_places() {
+    let made = made_well(&stay(
+        "ka.rope({ { 0, 0, 0 }, { math.cos(math.rad(37)), 1, 0 }, { 2, 0, 0 } }, { width = 0.02, length = 3 })",
+    ));
+    for point in &rope_of(&made, "mast/stay").line {
+        for number in point {
+            assert_eq!(*number, (number * 1e6).round() / 1e6, "{point:?}");
+        }
+    }
 }
 
 #[test]
@@ -329,6 +473,23 @@ return ka.part('mast', { ka.part('stay', { ka.rope({ { 0, 0, 0 }, { 3, 0, 0 } },
     );
 }
 
+/// Notes the only movement of a script.
+#[track_caller]
+fn noted(script: &str) -> Result<Noted, Unnoted> {
+    let project = Project::new(&[("gate.kasset", script)]);
+    let rest = project
+        .model("gate.kasset")
+        .unwrap_or_else(|error| panic!("{error}"));
+    let run = |asked: &Asked| project.model_with("gate.kasset", asked).0;
+    note(
+        &rest.motions[0],
+        &rest,
+        &Asked::default(),
+        &Stop::default(),
+        run,
+    )
+}
+
 #[test]
 fn a_movement_that_changes_a_rope_is_refused() {
     let gate = |rope_end: &str| {
@@ -345,20 +506,6 @@ fn a_movement_that_changes_a_rope_is_refused() {
 }})"
         )
     };
-    let noted = |script: &str| {
-        let project = Project::new(&[("gate.kasset", script)]);
-        let rest = project
-            .model("gate.kasset")
-            .unwrap_or_else(|error| panic!("{error}"));
-        let run = |asked: &Asked| project.model_with("gate.kasset", asked).0;
-        note(
-            &rest.motions[0],
-            &rest,
-            &Asked::default(),
-            &Stop::default(),
-            run,
-        )
-    };
     // The door pulls its end.
     let pulled = gate("{ math.cos(math.rad(s.open)), 0.5, math.sin(math.rad(s.open)) }");
     let said = match noted(&pulled) {
@@ -371,4 +518,29 @@ fn a_movement_that_changes_a_rope_is_refused() {
     );
     // One that the movement does not change is let through.
     assert!(noted(&gate("{ 1, 0.5, 0 }")).is_ok());
+}
+
+#[test]
+fn a_part_that_comes_before_a_rope_does_not_pull_it() {
+    let gate = "return ka.model({
+	version = 1,
+	settings = { ka.angle('open', 0, { min = 0, max = 90 }) },
+	motions = { ka.motion('open', 'open', 0, 90, { seconds = 1 }) },
+	make = function(s)
+		local parts = { ka.part('leaf', { ka.box(1, 1, 0.04):move(0.5, 0, 0) }):turn('y', -s.open) }
+		if s.open > 45 then
+			table.insert(parts, ka.part('catch', { ka.box(0.1, 0.1, 0.1) }))
+		end
+		table.insert(parts, ka.part('hose', { ka.rope({ { 0, 2, 0 }, { 1, 0.5, 0 } }, { width = 0.02 }) }))
+		return ka.part('frame', parts)
+	end,
+})";
+    let said = match noted(gate) {
+        Err(Unnoted::Refused(what)) => what,
+        other => panic!("it is not refused: {other:?}"),
+    };
+    assert_eq!(
+        said,
+        "the movement open makes frame/catch come at open = 67.5"
+    );
 }
