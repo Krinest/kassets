@@ -650,7 +650,10 @@ pub fn volume(lua: &Lua, desk: &Desk, call: Call) -> Answer {
             }
             let shape = held::<Shape>(&call.value("shape")).ok_or_else(lost)?;
             let is_convex = call.value("convex").as_boolean() == Some(true);
-            Carried::Shape { shape, is_convex }
+            Carried::Shape {
+                shape: Box::new(shape),
+                is_convex,
+            }
         }
     };
     let named = (name, false, call.text("role"));

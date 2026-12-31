@@ -216,7 +216,8 @@ pub enum Carried {
     /// A box, or what a file that is placed gives.
     Given(Volume),
     /// A shape of the script, made with the meshes, or the convex form around it.
-    Shape { shape: Shape, is_convex: bool },
+    // Boxed: a shape is far larger than a box.
+    Shape { shape: Box<Shape>, is_convex: bool },
 }
 
 pub enum Held {
