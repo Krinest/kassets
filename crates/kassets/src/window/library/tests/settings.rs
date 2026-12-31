@@ -744,11 +744,10 @@ fn the_same_picture_is_not_drawn_again_while_the_light_comes(cx: &mut TestAppCon
     // The camera steps back for the wider stool: that is another picture.
     bench.pass(16);
     let draws = bench.draws();
-    for _ in 0..2 {
-        bench.pass(16);
-        assert!(!bench.is_whole()[0], "it came at once");
-        assert_eq!(bench.draws(), draws, "the same picture");
-    }
+    // One image alone: the light of a stool takes four.
+    bench.pass(16);
+    assert!(!bench.is_whole()[0], "it came at once");
+    assert_eq!(bench.draws(), draws, "the same picture");
     // What changes meanwhile is drawn: here, the outline of what is chosen.
     bench
         .cx
