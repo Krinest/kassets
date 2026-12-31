@@ -6,8 +6,8 @@
   "model": "models/parts-lamp-mirrored-184910b1b7.fbx",
   "nodes": [
     {"id":"","parent":null,"name":"lamp","label":null,"kind":"part","position":[0,0,0],"rotation":[0,0,0,1],"scale":[1,1,1]},
-    {"id":"post","parent":"","name":"post","label":null,"kind":"part","position":[0,0,0],"rotation":[0,0,0,1],"scale":[1,1,1],"mesh":{"node":"lamp/post","materials":["brass"]}},
-    {"id":"head","parent":"","name":"head","label":null,"kind":"part","position":[-0.3,3.1,0],"rotation":[0,0,0,1],"scale":[1,1,1],"mesh":{"node":"lamp/head","materials":["glass"]}},
+    {"id":"post","parent":"","name":"post","label":null,"kind":"part","position":[0,0,0],"rotation":[0,0,0,1],"scale":[1,1,1],"mesh":{"node":"lamp/post","materials":["brass"],"bounds":[-0.05,0,-0.05,0.05,3,0.05]}},
+    {"id":"head","parent":"","name":"head","label":null,"kind":"part","position":[-0.3,3.1,0],"rotation":[0,0,0,1],"scale":[1,1,1],"mesh":{"node":"lamp/head","materials":["glass"],"bounds":[-0.3,-0.1,-0.15,0.3,0.1,0.15]}},
     {"id":"light","parent":"","name":"light","label":null,"kind":"point","role":"socket","position":[-0.3,3,0],"rotation":[0,0,0,1],"scale":[1,1,1]}
   ],
   "movements": []
