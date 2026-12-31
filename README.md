@@ -15,6 +15,9 @@ A model can go out with [one picture](docs/one-picture.md) and one
 material, that all its settings share, and a sign or a number is laid on it pixel for pixel. A script says
 [what moves](docs/movements.md), and a door that opens is a clip of the file.
 
+A script says what a part is made of, and [how it breaks](docs/broken.md): the pieces that a game needs for it fit
+together, and are seen before it has them.
+
 [A game engine](docs/engine.md) reads a whole project at once, and nothing that is made there is lost when a model
 changes. The package for [Unity](docs/unity.md) is a trial.
 
