@@ -890,7 +890,7 @@ mod tests {
         let (_folder, script) = yard();
         let none = ModelLimits::default();
         let not_tried = |longest: Duration| {
-            let tried = check(&script, &none, &mut OfFolder::default(), longest).unwrap();
+            let tried = check(&script, &none, None, &mut OfFolder::default(), longest).unwrap();
             let found = tried.findings.into_iter();
             let found = found.filter(|it| it.kind == FindingKind::NotTried);
             found.map(|it| it.what).collect::<Vec<_>>()
@@ -948,7 +948,7 @@ mod tests {
         script.run(&Asked::default()).unwrap();
         assert!(!is_late(&script), "the model at rest does not ask for it");
         let none = ModelLimits::default();
-        check(&script, &none, &mut OfFolder::default(), LONGEST).unwrap();
+        check(&script, &none, None, &mut OfFolder::default(), LONGEST).unwrap();
         assert!(is_late(&script));
     }
 
