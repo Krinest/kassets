@@ -149,8 +149,8 @@ namespace Kassets
                 beyond = Math.Max(beyond, envelope.Beyond);
             })).ToArray();
             if (simpler > 0)
-                Debug.Log(Export.Trial + ": " + path + ": " + Counted(simpler, "convex form") + " around a piece had more than the " + Envelope.MostOfUnity
-                    + " triangles that Unity takes, and was made simpler: its piece goes out of it by " + (1000 * beyond).ToString("0.##", CultureInfo.InvariantCulture) + " mm at most");
+                Debug.Log(Export.Trial + ": " + path + ": " + Counted(simpler, "convex form") + (simpler == 1 ? " around a piece" : " around pieces") + " had more than the " + Envelope.MostOfUnity
+                    + " triangles that Unity takes, and " + (simpler == 1 ? "was made simpler: its piece goes out of it by " : "were made simpler: their pieces go out of them by ") + (1000 * beyond).ToString("0.##", CultureInfo.InvariantCulture) + " mm at most");
             return parts;
         }
 

@@ -223,18 +223,74 @@ fn the_pieces_of_a_wall_are_seen_apart_and_back_together(cx: &mut TestAppContext
     bench.slides("pieces-apart", &[0.3, 0.0]);
     assert_eq!(bench.pieces_drawn(), Some(Breaking::default()));
     assert!((bench.looks().0.distance - camera.distance).abs() < 1e-3);
-    // The slider sees them too, and the key lets go of them.
+    // The key lets go of them.
     bench.press("shift-b");
     assert!(bench.pieces_drawn().is_none() && bench.is_whole_drawn());
-    bench.slides("pieces-apart", &[0.4]);
-    assert!(bench.pieces_drawn().is_some_and(|it| it.apart > 0.3));
-    bench.press("shift-b");
-    assert!(bench.is_whole_drawn());
 
     // Nothing is tried, nor written.
     assert!(bench.choices().is_empty() && !bench.can_undo());
     assert!(!bench.is_dotted(&folder.join("yard.kasset")));
     assert_eq!(content(&folder), before);
+}
+
+#[gpui_kit::test]
+fn the_key_of_the_pieces_works_from_the_panel(cx: &mut TestAppContext) {
+    let (mut bench, _) = yard(ON, cx);
+    // The line that is clicked goes, as what is listed is of the wall from then on.
+    bench.click("pieces-0");
+    assert_eq!(bench.parts_of_choice(), [WALL]);
+    assert!(!bench.sees("pieces-0"));
+    bench.breaks();
+    // Another key of the view, from a line that goes in the same way.
+    bench.chooses_whole();
+    bench.click("pieces-0");
+    let before = bench.looks().0;
+    bench.press("2");
+    assert_ne!(bench.looks().0, before);
+
+    // From what stays: the title of a section, and the slider.
+    bench.click("pieces");
+    bench.press("shift-b");
+    assert!(bench.pieces_drawn().is_none());
+    bench.click("pieces");
+    bench.breaks();
+    bench.slides("pieces-apart", &[0.2, 0.5]);
+    // A letter and a digit that are typed in its field are for the field.
+    let before = bench.looks().0;
+    bench.click("pieces-apart-value");
+    bench.press("shift-b");
+    bench.press("3");
+    assert!(bench.pieces_drawn().is_some());
+    assert_eq!(bench.looks().0, before);
+    bench.press("escape");
+    bench.press("shift-b");
+    assert!(bench.pieces_drawn().is_none());
+}
+
+#[gpui_kit::test]
+fn the_slider_of_the_pieces_is_there_when_they_are(cx: &mut TestAppContext) {
+    let (mut bench, _) = yard(ON, cx);
+    for row in [None, Some(WALL)] {
+        match row {
+            Some(row) => bench.chooses_row(row),
+            None => bench.chooses_whole(),
+        }
+        assert!(!bench.sees("pieces-apart-track"), "{row:?}");
+        assert!(!bench.sees("pieces-show-colours"), "{row:?}");
+        bench.breaks();
+        assert!(bench.sees("pieces-apart-track") && bench.sees("pieces-show-colours"));
+        bench.slides("pieces-apart", &[0.2, 0.6]);
+        let said = bench.label("pieces");
+        bench.press("shift-b");
+        assert!(!bench.sees("pieces-apart-track") && !bench.sees("pieces-show-colours"));
+        // How many there are is of the model.
+        assert_eq!(bench.label("pieces"), said);
+        // As far as they were.
+        bench.breaks();
+        let apart = bench.pieces_drawn().expect("the pieces").apart;
+        assert!((apart - 0.6).abs() < 0.05, "{apart}");
+        bench.press("shift-b");
+    }
 }
 
 #[gpui_kit::test]

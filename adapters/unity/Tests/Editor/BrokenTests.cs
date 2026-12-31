@@ -614,8 +614,31 @@ namespace Kassets.Tests
             // The rest is what a build without them makes.
             AssetDatabase.DeleteAsset(Root);
             WithoutPieces();
+            Edit("index.json", t => Regex.Replace(t, "    \\{\"id\":\"raw\",[^\n]*\n", ""));
             Export.Run(folders);
             NothingWritten(files);
+        }
+
+        [Test]
+        public void the_material_of_the_inside_is_only_made_for_the_pieces()
+        {
+            Broken();
+            var raw = Root + "/Kassets/Materials/raw.mat";
+            LogAssert.Expect(LogType.Warning, Said("com.kassets.unity.pieces"));
+            Export.Run(folders);
+            Assert.That(File.Exists(Root + "/Kassets/Materials/plaster.mat"), "that of the outside");
+            Assert.That(File.Exists(raw), Is.False, "nothing wears it");
+
+            // A part that wears it by itself, then does not any more: what was made stays, and is said.
+            Edit("outputs/parts.wall.json", t => t.Replace("[\"plaster\"]", "[\"raw\"]"));
+            LogAssert.Expect(LogType.Warning, Said("com.kassets.unity.pieces"));
+            Export.Run(folders);
+            Assert.That(File.Exists(raw), "the wall wears it");
+            Edit("outputs/parts.wall.json", t => t.Replace("[\"raw\"]", "[\"plaster\"]"));
+            LogAssert.Expect(LogType.Warning, Said("com.kassets.unity.pieces"));
+            Export.Run(folders);
+            Assert.That(File.Exists(raw), "nothing is taken away");
+            Assert.That(Export.Check(folders).Said, Has.Some.StartsWith(raw + ": it is not in this build, and nothing refers to it"));
         }
 #endif
     }
