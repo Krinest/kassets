@@ -6,6 +6,7 @@ use std::time::Instant;
 
 use glam::{EulerRot, Mat4, Quat, Vec2, Vec3};
 use kassets_core::model::{Bounds, Channel, Material, Surface, Transparency};
+use kassets_core::solids::grouped;
 use kassets_core::{Folder, Limits, Model, read_model};
 use kassets_render::{
     Background, Beside, COLOR_FORMAT, Camera, Error, EyeLevel, Filter, Gpu, Growth, Picture,
@@ -286,8 +287,8 @@ fn a_texture_larger_than_the_card_accepts_is_reduced_and_reported() {
     assert_eq!(findings, []);
     let (reduced, findings) = draw(longest + 2);
     assert_eq!(findings.len(), 1);
-    let sizes = format!("{} x 2 is too large", longest + 2);
-    let shown = format!("shown at {} x 1", longest / 2 + 1);
+    let sizes = format!("{} x 2 is too large", grouped(u64::from(longest + 2)));
+    let shown = format!("shown at {} x 1", grouped(u64::from(longest / 2 + 1)));
     let what = &findings[0].what;
     assert!(what.contains(&sizes) && what.contains(&shown), "{what}");
     assert!(largest_difference(&reduced, &expected) <= 1);
