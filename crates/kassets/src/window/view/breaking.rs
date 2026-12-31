@@ -263,7 +263,12 @@ type Laid = [Vec<[Vec2; 2]>; 3];
 
 impl Drawing {
     /// `inside` is the mark of the faces inside of the pieces of this part.
-    pub(super) fn of(prepared: &Prepared, part: usize, piece: &solids::Piece, inside: u32) -> Self {
+    pub(super) fn of(
+        prepared: &Prepared,
+        part: usize,
+        piece: &solids::PartPiece,
+        inside: u32,
+    ) -> Self {
         let [rest, far] = [0.0, 1.0].map(|apart| prepared.piece_apart(part, piece.centre, apart));
         Self {
             lines: piece.outline(inside),
@@ -293,7 +298,7 @@ impl OnePiece {
     fn new(prepared: &Prepared, part: usize, number: u32, made: &InPieces) -> Option<Self> {
         let pieces = &made.broken.pieces;
         let own = pieces.get(number as usize)?;
-        let drawing = |piece: &solids::Piece| Drawing::of(prepared, part, piece, made.inside);
+        let drawing = |piece: &solids::PartPiece| Drawing::of(prepared, part, piece, made.inside);
         // Two that meet in several places have a contact for each.
         let contacts = made.broken.contacts.iter();
         let others = contacts.filter_map(|contact| match contact.pieces {
@@ -303,8 +308,8 @@ impl OnePiece {
         });
         let others: BTreeSet<u32> = others.collect();
         let touching = others.iter().map(|other| &pieces[*other as usize]);
-        let triangles = touching.clone().map(|piece| piece.shape.triangle_count());
-        let triangles = own.shape.triangle_count() + triangles.sum::<usize>();
+        let triangles = touching.clone().map(|piece| piece.triangle_count());
+        let triangles = own.triangle_count() + triangles.sum::<usize>();
         let touching = touching.filter(|_| triangles <= MOST_OUTLINED);
         Some(Self {
             of: prepared.id,
@@ -504,15 +509,15 @@ fn is_to_break(made_of: &MadeOf, part: usize) -> bool {
 
 fn in_words(why: NotBroken) -> SharedString {
     match why {
-        NotBroken::Shapes(count) => format!("{count} shapes").into(),
-        NotBroken::Open => "open".into(),
+        NotBroken::Open | NotBroken::OneOpen(_) => "open".into(),
         NotBroken::File => "a file".into(),
         NotBroken::Placed => "no shape".into(),
         NotBroken::Rope => "a rope".into(),
         NotBroken::Whole(_)
         | NotBroken::Splinters(_)
         | NotBroken::Thin(_)
-        | NotBroken::Joined(_) => "one piece".into(),
+        | NotBroken::Joined(_)
+        | NotBroken::Tied(_) => "one piece".into(),
     }
 }
 
@@ -1825,7 +1830,7 @@ mod tests {
     use std::sync::atomic::{AtomicUsize, Ordering};
 
     use kassets_core::model::{Part, Surface};
-    use kassets_core::solids::{Broken, Budget, Contact, Detail, cuboid};
+    use kassets_core::solids::{Bit, BrokenPart, Budget, Contact, Detail, cuboid};
     use kassets_core::{Folder, Limits, Model as Geometry};
 
     use super::*;
@@ -1876,12 +1881,15 @@ mod tests {
     /// Crates around another one, all of them in its reach.
     fn crates(around: u32) -> InPieces {
         let shape = cuboid([0.1; 3], 0.0, Detail::Fine, &mut Budget::default()).unwrap();
-        let piece = solids::Piece {
-            shape,
+        let piece = solids::PartPiece {
+            bits: vec![Bit {
+                of: 0,
+                shape,
+                inside: Vec::new(),
+            }],
             envelope: Surface::default(),
             volume: 0.001,
             centre: [0.0; 3],
-            contacts: Vec::new(),
         };
         let contact = |other| Contact {
             pieces: [0, other],
@@ -1891,7 +1899,7 @@ mod tests {
             cracks: Vec::new(),
         };
         InPieces {
-            broken: Arc::new(Broken {
+            broken: Arc::new(BrokenPart {
                 pieces: vec![piece; around as usize + 1],
                 contacts: (1..=around).map(contact).collect(),
             }),

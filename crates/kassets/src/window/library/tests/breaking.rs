@@ -18,8 +18,8 @@ use crate::window::trials::{Change, Way};
 
 const ON: &str = "[modules]\ndestruction = true\n";
 
-/// A wall whose pieces have the size that a setting gives, its coping of another matter, steps of two
-/// shapes, and a lamp that is only named.
+/// A wall whose pieces have the size that a setting gives, its coping of another matter, steps of which
+/// one shape of two is open, and a lamp that is only named.
 const YARD: &str = "\
 local raw = ka.material('raw', { tint = '#c01010', roughness = 1 })
 local plaster = ka.material('plaster', { tint = '#b0b0b0', roughness = 1 })
@@ -32,7 +32,8 @@ local concrete = ka.matter('concrete', { pieces = s.piece, inside = raw })
 return ka.part('yard', {
 ka.part('wall', { ka.box(2, 1.5, 0.2):move(0, 0.75, 0):paint(plaster) }, { matter = concrete }),
 ka.part('coping', { ka.box(2.1, 0.1, 0.3):move(0, 1.55, 0):paint(plaster) }, { matter = stone }),
-ka.part('steps', { ka.box(0.8, 0.2, 0.6):move(0, 0.1, 0.5), ka.box(0.8, 0.2, 0.3):move(0, 0.3, 0.4) },
+ka.part('steps', { ka.box(0.8, 0.2, 0.6):move(0, 0.1, 0.5),
+ka.skin({ ka.ring(0.8, 0.3, 0), ka.ring(0.8, 0.3, 0.2) }, { open = 'end' }):move(0, 0.2, 0.4) },
 { matter = concrete }),
 ka.part('lamp', { ka.box(0.1, s.high, 0.1):move(1.5, s.high / 2, 0.3) }, { matter = steel }) })
 end })
@@ -243,7 +244,8 @@ fn a_part_that_cannot_be_broken_says_why(cx: &mut TestAppContext) {
     let (mut bench, _) = yard(ON, cx);
     // It is known before anything is broken.
     bench.chooses_row(STEPS);
-    let why = "It holds 2 shapes, and one is broken at a time. Give each its own part.";
+    let why = "One of its 2 shapes is open, and has no inside. Close it, as ka.skin does without \"open\", or \
+               give it its own part.";
     assert_eq!(bench.label("pieces-why"), why);
     assert_eq!(bench.label("pieces"), "Pieces, Cannot be broken");
     assert!(!bench.sees("pieces-apart-track"));

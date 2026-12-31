@@ -7,6 +7,7 @@ use std::io::{self, Write};
 use kassets_core::changes::Look;
 use kassets_core::engine::breaks::OfPart;
 use kassets_core::glam::{Mat4, Vec3};
+use kassets_core::matters::Painted;
 use kassets_core::model::{Material, Mesh, Part, Transparency};
 use kassets_core::solids::{Detail, Solid, cuboid};
 use kassets_core::{Folder, Limits, Model};
@@ -37,9 +38,9 @@ fn wall() -> Solid {
     block([2.0, 1.5, 0.2])
 }
 
-fn broken(solid: &Solid, size: f64, seed: u64) -> solids::Broken {
+fn broken(solid: &Solid, size: f64, seed: u64) -> solids::BrokenPart {
     let broken = solid.broken(size, seed, INSIDE, &mut Budget::default());
-    broken.unwrap_or_else(|refusal| panic!("{refusal}"))
+    broken.unwrap_or_else(|refusal| panic!("{refusal}")).into()
 }
 
 /// The pieces of the wall, concrete inside.
@@ -53,7 +54,7 @@ fn pieces() -> InPieces {
     InPieces {
         broken: Arc::new(broken(&wall(), 0.5, 1)),
         inside: INSIDE,
-        faces: [(0, PAINT), (INSIDE, CONCRETE)].map(faces).to_vec(),
+        faces: vec![[(0, PAINT), (INSIDE, CONCRETE)].map(faces).to_vec()],
         is_inside_said: true,
     }
 }
@@ -242,6 +243,55 @@ fn the_pieces_side_by_side_are_the_model_but_for_the_edges() {
     assert_eq!(renderer.picture(&plain, &request).unwrap(), together);
 }
 
+/// The wall of the yard and a beam in front of it, sunk in it by 2 mm: one part, whose matter says nothing of the inside.
+#[test]
+fn the_pieces_of_several_shapes_are_the_picture_of_before() {
+    let beam = block([1.6, 0.2, 0.2]).moved([0.0, 0.3, 0.198]).unwrap();
+    let shapes = [(wall(), PAINT), (beam, IRON)];
+    let surfaces = shapes.iter().map(|(shape, paint)| surface(shape, *paint));
+    let world = Mat4::from_translation(Vec3::Y * 0.75);
+    let model = model([(surfaces.collect(), world)]);
+    let painted = shapes.iter().map(|(shape, paint)| Painted {
+        shape: shape.clone(),
+        faces: vec![Faces {
+            mark: 0,
+            material: Some(*paint),
+            pattern: None,
+            cover: None,
+        }],
+        paint: Some(*paint),
+    });
+    let made = Break {
+        breakable: Arc::new(Breakable {
+            shapes: painted.collect(),
+            inside: None,
+        }),
+        shapes: shapes.iter().map(|(shape, _)| shape.clone()).collect(),
+        ..to_break(0.5)
+    };
+    let mut given = InPieces::of(&made).unwrap();
+    assert!(given.broken.pieces.len() > 12);
+    for contact in &mut Arc::make_mut(&mut given.broken).contacts {
+        contact.cracks.clear();
+    }
+    let joined = given.joined().unwrap();
+    let inside = joined.iter().filter(|own| own.is_inside);
+    let inside: HashSet<Option<usize>> = inside.map(|own| own.surface.material).collect();
+    assert_eq!(inside, HashSet::from([Some(PAINT), Some(IRON)]));
+
+    let mut renderer = renderer();
+    let whole = prepare(&model);
+    let broken = whole.with_pieces(&model, &[(0, Arc::new(given))]).unwrap();
+    let broken = renderer.upload(&broken).unwrap();
+    let mut truth = renderer.upload(&whole).unwrap();
+    light_as(&mut truth, &broken);
+    let camera = Camera::named(View::ThreeQuarters, &whole.bounds.unwrap(), 1.25);
+    let request = Request::new(camera, 320, 256);
+    let truth = renderer.picture(&truth, &request).unwrap();
+    let together = renderer.picture(&broken, &request).unwrap();
+    assert!(is_same(difference("several shapes", &truth, &together)));
+}
+
 #[test]
 fn the_pieces_go_from_each_other_and_show_what_is_inside() {
     let mut renderer = renderer();
@@ -370,7 +420,8 @@ fn a_wall_in_a_mirror_and_a_turned_one_go_apart_the_right_way() {
     let mut truth = Vec::new();
     for (part, world) in walls.into_iter().enumerate() {
         for piece in &given.broken.pieces {
-            let surfaces = piece.shape.surfaces(|_| None, &mut Budget::default());
+            let shape = &piece.bits[0].shape;
+            let surfaces = shape.surfaces(|_| None, &mut Budget::default());
             let surfaces = surfaces
                 .unwrap()
                 .into_iter()
@@ -443,16 +494,18 @@ fn a_part_is_outlined_with_what_is_inside_of_it() {
     let broken = end.broken(0.5, 1, inside, &mut Budget::default());
     let faces = [(0, PAINT), (1, IRON), (inside, CONCRETE)];
     let scene = upload(InPieces {
-        broken: Arc::new(broken.unwrap()),
+        broken: Arc::new(broken.unwrap().into()),
         inside,
-        faces: faces
-            .map(|(mark, material)| Faces {
-                mark,
-                material: Some(material),
-                pattern: None,
-                cover: None,
-            })
-            .to_vec(),
+        faces: vec![
+            faces
+                .map(|(mark, material)| Faces {
+                    mark,
+                    material: Some(material),
+                    pattern: None,
+                    cover: None,
+                })
+                .to_vec(),
+        ],
         is_inside_said: true,
     });
     // One of the two is not the part.
@@ -499,9 +552,7 @@ fn a_model_without_pieces_is_drawn_as_before() {
 fn too_many_pieces_for_the_card_are_refused_in_a_sentence() {
     let given = Arc::new(pieces());
     let triangles = given.broken.pieces.iter();
-    let triangles = triangles
-        .map(|piece| piece.shape.triangle_count())
-        .sum::<usize>();
+    let triangles = triangles.map(|piece| piece.triangle_count()).sum::<usize>();
     let enough = MOST as usize / triangles;
     let parts = vec![(0, given); enough + 1];
     assert!(check(&parts[..enough]).is_ok());
@@ -516,14 +567,16 @@ fn too_many_pieces_for_the_card_are_refused_in_a_sentence() {
 /// What a wall of this material wears, concrete inside.
 fn wearing(paint: usize) -> Arc<Breakable> {
     Arc::new(Breakable {
-        shape: wall(),
-        faces: vec![Faces {
-            mark: 0,
-            material: Some(paint),
-            pattern: None,
-            cover: None,
+        shapes: vec![Painted {
+            shape: wall(),
+            faces: vec![Faces {
+                mark: 0,
+                material: Some(paint),
+                pattern: None,
+                cover: None,
+            }],
+            paint: Some(paint),
         }],
-        paint: Some(paint),
         inside: Some(CONCRETE),
     })
 }
@@ -531,7 +584,7 @@ fn wearing(paint: usize) -> Arc<Breakable> {
 fn to_break(size: f64) -> Break {
     Break {
         breakable: wearing(PAINT),
-        shape: wall(),
+        shapes: vec![wall()],
         size,
         into: None,
         seed: 1,
@@ -566,15 +619,18 @@ fn parts_that_share_a_break_share_their_pieces() {
         panic!("{:?}", shattered.whole);
     };
     assert!(Arc::ptr_eq(one, other));
-    let inside = one.of_mark(one.inside).unwrap();
-    assert_eq!(inside.material, Some(CONCRETE));
+    let shows = |own: &InPieces, mark: u32| {
+        let mut faces = own.faces_on(0).iter();
+        faces.find(|it| it.mark == mark).unwrap().material
+    };
+    assert_eq!(shows(one, one.inside), Some(CONCRETE));
     // Another one breaks alike, and keeps its own material.
     let volumes = |own: &InPieces| {
         let pieces = own.broken.pieces.iter();
         pieces.map(|piece| piece.volume).collect::<Vec<_>>()
     };
     assert_eq!(volumes(one), volumes(iron));
-    let outside = [one, iron].map(|own| own.of_mark(0).unwrap().material);
+    let outside = [one, iron].map(|own| shows(own, 0));
     assert_eq!(outside, [Some(PAINT), Some(IRON)]);
     let whole: Vec<usize> = shattered.whole.iter().map(|(part, _)| *part).collect();
     assert_eq!(whole, [2, 3]);

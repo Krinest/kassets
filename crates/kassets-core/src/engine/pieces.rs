@@ -13,7 +13,7 @@ use super::worn::Laid;
 use crate::fixings::Face;
 use crate::matters::{Matter, cover};
 use crate::model::Surface;
-use crate::solids::Broken;
+use crate::solids::{BrokenPart, Inside};
 
 /// The first bytes of the file.
 const MARK: [u8; 4] = *b"KAPC";
@@ -23,7 +23,7 @@ const VERSION: u32 = 1;
 
 /// What a run has in the place of a contact when it is on the outside of the shape.
 const OUTSIDE: u32 = u32::MAX;
-/// The same for faces inside that are too thin to be a contact.
+/// The same for faces inside that are no contact: too thin, or between two bits of one piece.
 const THIN: u32 = u32::MAX - 1;
 
 /// A number of the file.
@@ -67,6 +67,13 @@ pub(super) struct Breaking<'a> {
 /// A material of the output: its identity, and how its pictures lie.
 pub(super) type Worn = (String, Option<Laid>);
 
+/// What a shape of a part wears in the output.
+pub(super) struct WornShape {
+    /// For each of its [`faces`](crate::matters::Painted::faces).
+    pub faces: Vec<Worn>,
+    pub inside: Worn,
+}
+
 /// The pieces of the parts of an output, as they are added.
 #[derive(Default)]
 pub(super) struct Pieces {
@@ -92,30 +99,34 @@ impl Pieces {
         self.parts.rows == 0
     }
 
-    /// Adds the pieces of a part. `faces` are the materials of its [`Break::breakable`], in the order of its
-    /// faces.
+    /// Adds the pieces of a part. `worn` is for each shape of its [`Break::breakable`].
     pub fn add(
         &mut self,
         part: &Breaking,
-        (broken, drawn): (&Broken, Drawn),
-        faces: &[Worn],
-        inside: &Worn,
+        (broken, drawn): (&BrokenPart, Drawn),
+        worn: &[WornShape],
     ) {
-        let given = &part.made.breakable.faces;
-        let of_mark = |mark: u32| given.iter().position(|it| it.mark == mark);
-
+        let shapes = &part.made.breakable.shapes;
         let (first_piece, first_contact) = (self.pieces.rows, self.contacts.rows);
-        for (piece, surfaces) in broken.pieces.iter().zip(drawn) {
+        let mut drawn = drawn.into_iter();
+        for piece in &broken.pieces {
             let first_run = self.runs.rows;
-            for (mark, mut surface) in surfaces {
-                let Some(at) = of_mark(mark) else {
-                    let material = self.material(&inside.0);
-                    let uvs = laid(&surface, inside);
+            let bits = piece.bits.iter().zip(drawn.by_ref());
+            let surfaces = bits.flat_map(|(bit, own)| own.into_iter().map(move |own| (bit, own)));
+            for (bit, (mark, mut surface)) in surfaces {
+                let of = bit.of as usize;
+                let (given, worn) = (&shapes[of].faces, &worn[of]);
+                let Some(at) = given.iter().position(|it| it.mark == mark) else {
+                    let material = self.material(&worn.inside.0);
+                    let uvs = laid(&surface, &worn.inside);
                     let mut left = &surface.triangles[..];
-                    for same in piece.contacts.chunk_by(|a, b| a == b) {
+                    for same in bit.inside.chunk_by(|a, b| a == b) {
                         let (run, after) = left.split_at(same.len());
                         left = after;
-                        let contact = same[0].map_or(THIN, |contact| first_contact + contact);
+                        let contact = match same[0] {
+                            Inside::Contact(contact) => first_contact + contact,
+                            Inside::Joined | Inside::Other => THIN,
+                        };
                         self.run((&surface, &uvs[..]), run, material, contact);
                     }
                     continue;
@@ -123,8 +134,8 @@ impl Pieces {
                 if let Some(pattern) = given[at].cover {
                     cover(&mut surface, pattern);
                 }
-                let material = self.material(&faces[at].0);
-                let uvs = laid(&surface, &faces[at]);
+                let material = self.material(&worn.faces[at].0);
+                let uvs = laid(&surface, &worn.faces[at]);
                 self.run((&surface, &uvs[..]), &surface.triangles, material, OUTSIDE);
             }
             let first_point = self.envelope_points.rows;

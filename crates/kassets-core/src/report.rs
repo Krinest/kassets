@@ -198,8 +198,8 @@ pub enum FindingKind {
     SideNotSure,
     /// A material is cut out by the alpha of a picture that has none: nothing is cut.
     CutsNothing,
-    /// A part is to be broken into pieces, and cannot be: it is open, a file, more than one shape or none, or
-    /// smaller than its pieces.
+    /// A part is to be broken into pieces, and cannot be: a shape of it is open, it is a file, it has no shape, or
+    /// it is smaller than its pieces.
     CannotBreak,
     /// A fixing is too far from a part that it holds: it holds nothing.
     HoldsNothing,
@@ -308,7 +308,7 @@ impl FindingKind {
                 "times, a piece put by hand is in the way of what moves: move it, or say that it is meant"
             }
             Self::CannotBreak => {
-                "parts cannot be broken into pieces: each is to be one closed shape that a script makes, larger than its pieces"
+                "parts cannot be broken into pieces: each is to be of closed shapes that a script makes, larger than its pieces"
             }
             Self::HoldsNothing => {
                 "fixings hold nothing: each is to be on its parts, or 0.01 m from them at most"

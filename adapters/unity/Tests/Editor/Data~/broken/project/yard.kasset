@@ -15,11 +15,11 @@ return ka.model({
 				ka.part("column", { ka.turned({ { 0.2, 0 }, { 0.2, 2 } }, { sides = 80 }):paint(stone) }, { matter = concrete }),
 			}):move(-3, 0, 1),
 			ka.part("bench", { ka.box(1.2, 0.4, 0.5):move(0, 0.2, 0):paint(stone) }, { matter = concrete }):move(0, 0, 1),
-			-- Of two shapes: Kassets cannot break it.
+			-- In more pieces than a part may have: Kassets cannot break it.
 			ka.part("steps", {
 				ka.box(1, 0.2, 1):move(0, 0.1, 0):paint(stone),
 				ka.box(1, 0.2, 0.5):move(0, 0.3, -0.25):paint(stone),
-			}, { matter = concrete }):move(3, 0, 1),
+			}, { matter = ka.matter("concrete", { pieces = 0.005 }) }):move(3, 0, 1),
 			wall:make():move(-1.5, 0, -1):named("wall"),
 			wall:make():mirror("x"):move(1.5, 0, -1):named("wall_mirrored"),
 		})

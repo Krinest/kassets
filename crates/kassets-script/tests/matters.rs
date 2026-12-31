@@ -300,9 +300,10 @@ return ka.model({
 }
 
 #[test]
-fn a_part_that_is_broken_is_one_closed_shape() {
+fn one_open_shape_keeps_a_part_whole() {
     let made = made_of(
         "ka.part('two', { ka.box(1, 1, 1), ka.box(1, 1, 1):move(2, 0, 0) }),
+		ka.part('tray', { ka.box(1, 1, 1), ka.skin({ ka.ring(1, 1, 0.5), ka.ring(1, 1, 0.8) }, { open = 'end' }) }),
 		ka.part('bowl', { ka.skin({ ka.ring(0.4, 0.4, 0), ka.ring(0.6, 0.6, 0.3) }, { open = 'end' }) }),
 		ka.part('cut', { ka.box(1, 1, 1):cut({ 0, 0, 0 }, { 0, 1, 0 }) }),
 		ka.part('signed', { ka.box(1, 1, 1):sign(raw, { 0, 0, 0.5 }, { 0, 0, 1 }, 0.4, { height = 0.2 }) }),
@@ -311,7 +312,8 @@ fn a_part_that_is_broken_is_one_closed_shape() {
     let model = &made.reading.model;
     for (path, wanted) in [
         ("yard", None),
-        ("yard/two", Some(NotBroken::Shapes(2))),
+        ("yard/two", None),
+        ("yard/tray", Some(NotBroken::OneOpen(2))),
         ("yard/bowl", Some(NotBroken::Open)),
         ("yard/cut", None),
         ("yard/signed", None),
@@ -321,6 +323,10 @@ fn a_part_that_is_broken_is_one_closed_shape() {
         let part = model.part_at(path).unwrap();
         assert_eq!(made.made_of.not_broken[part], wanted, "{path}");
     }
+    let why = NotBroken::OneOpen(4).to_string();
+    let wanted = "one of its 4 shapes is open, and has no inside. Close it, as ka.skin does without \"open\", or \
+                  give it its own part";
+    assert_eq!(why, wanted);
 }
 
 /// Why each of these parts of a yard of concrete is not broken. The yard places a crate that says no matter.
@@ -373,6 +379,8 @@ fn pieces_as_large_as_a_part_leave_it_whole() {
         (legs.to_owned(), whole),
         // What is left of it is its two legs: a piece each.
         (format!("{legs}:cut({{ 0, 0, 0.5 }}, {{ 0, 0, -1 }})"), None),
+        // Two shapes are a piece each.
+        ("ka.box(2, 1, 0.2), ka.box(1, 1, 1)".to_owned(), None),
     ] {
         let part = format!("ka.part('it', {{ {shape} }}, {large})");
         not_broken(&part, &[("yard/it", wanted)]);

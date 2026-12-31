@@ -33,7 +33,7 @@ it holds, but for a model that is placed, whose script says its own. `ka api mat
 - **It breaks as concrete does, whatever its name, unless it says splinters**: `into = "splinters"` beside `pieces`, which is
   then their width. They go along the longest side of each board as it was made: make it along X, Y or Z, then turn it,
   and never aslant by its points. For a pole or a leg, `pieces` is half of its width. Plywood and a stump are lumps.
-- **One closed shape in one part.** Of a crate of planks, each plank is a part. `ka api holds` has a gate.
+- **A part that breaks holds closed shapes**, as many as it needs, and each breaks alone: a crate is one part of planks. `ka api holds` has a gate.
 - **What holds two parts together is a point that says it**: a door has two hinges,
   `ka.point("hinge", { role = "hinge" }):holds("frame", "leaf")`, moved to its place and each `:named`. The point is in
   both parts, or 0.01 m from their surface at most, and `ka inspect gate.kasset` says how far each one is. What stands in

@@ -975,28 +975,31 @@ impl<'a> Building<'a> {
             };
             done += 1;
             let breakable = &part.made.breakable;
-            let materials = breakable.faces.iter().map(|it| it.material);
-            let inside = breakable.inside.or(breakable.paint);
-            let mut worn = Vec::with_capacity(breakable.faces.len() + 1);
-            for (at, material) in materials.chain([inside]).enumerate() {
-                let is_said = at == breakable.faces.len() && breakable.inside.is_some();
-                let mut seen = part.worn.iter().filter(|_| !is_said);
-                if let Some(&(_, own)) = seen.find(|(of, _)| *of == material) {
-                    worn.push((shown.worn[own].0.clone(), shown.laid[own]));
-                    continue;
-                }
-                let known = match alone.entry(material) {
-                    Entry::Occupied(known) => known.into_mut(),
-                    Entry::Vacant(place) => {
-                        place.insert(self.alone(ran, material, &mut shown.lost, from)?)
+            let mut worn = Vec::with_capacity(breakable.shapes.len());
+            for own in &breakable.shapes {
+                let materials = own.faces.iter().map(|it| it.material);
+                let inside = breakable.inside.or(own.paint);
+                let mut faces = Vec::with_capacity(own.faces.len() + 1);
+                for (at, material) in materials.chain([inside]).enumerate() {
+                    let is_said = at == own.faces.len() && breakable.inside.is_some();
+                    let mut seen = part.worn.iter().filter(|_| !is_said);
+                    if let Some(&(_, own)) = seen.find(|(of, _)| *of == material) {
+                        faces.push((shown.worn[own].0.clone(), shown.laid[own]));
+                        continue;
                     }
-                };
-                worn.push(known.clone());
+                    let known = match alone.entry(material) {
+                        Entry::Occupied(known) => known.into_mut(),
+                        Entry::Vacant(place) => {
+                            place.insert(self.alone(ran, material, &mut shown.lost, from)?)
+                        }
+                    };
+                    faces.push(known.clone());
+                }
+                if let Some(inside) = faces.pop() {
+                    worn.push(pieces::WornShape { faces, inside });
+                }
             }
-            let Some((inside, faces)) = worn.split_last() else {
-                continue;
-            };
-            pieces.add(part, (&broken, drawn), faces, inside);
+            pieces.add(part, (&broken, drawn), &worn);
         }
         Ok((!pieces.is_empty()).then(|| pieces.bytes()))
     }

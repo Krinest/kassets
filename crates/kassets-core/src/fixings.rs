@@ -25,7 +25,7 @@ use crate::masks::space::{Triangle, to_segment};
 use crate::project;
 use crate::report::{Finding, FindingKind, LONGEST_NAME, quoted};
 use crate::shape::Groups;
-use crate::solids::{Broken, Budget, Refusal, grouped};
+use crate::solids::{BrokenPart, Budget, Refusal, grouped};
 
 /// How far a point may be from the surface of a part that it holds, in metres.
 pub const REACH: f64 = 0.01;
@@ -102,14 +102,16 @@ impl Near {
     }
 
     /// Those of a part that was just broken: the same ones as the file of a build has.
-    pub fn of_broken(broken: &Broken) -> Result<Self, Refusal> {
+    pub fn of_broken(broken: &BrokenPart) -> Result<Self, Refusal> {
         let mut triangles = Vec::new();
         for (number, piece) in (0..).zip(&broken.pieces) {
-            // A piece is less than its shape, which was in such a budget.
-            for (_, surface) in piece.shape.surfaces(|_| None, &mut Budget::default())? {
-                let corners = surface.triangles.iter();
-                let corners = corners.map(|it| it.map(|corner| surface.positions[corner as usize]));
-                triangles.extend(corners.map(|corners| (number, corners)));
+            for bit in &piece.bits {
+                // A bit is less than its shape, which was in such a budget.
+                for (_, surface) in bit.shape.surfaces(|_| None, &mut Budget::default())? {
+                    let place = |corner: u32| surface.positions[corner as usize];
+                    let corners = surface.triangles.iter().map(|it| it.map(place));
+                    triangles.extend(corners.map(|corners| (number, corners)));
+                }
             }
         }
         Ok(Self::of_pieces(triangles))

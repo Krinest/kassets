@@ -108,10 +108,10 @@ impl MatterFacts {
 /// Why a part is not broken as its matter asks.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum NotBroken {
-    /// It holds so many shapes.
-    Shapes(usize),
     /// Its shape has a hole that nothing closes.
     Open,
+    /// One of so many shapes that it holds has one.
+    OneOpen(usize),
     /// A file gives it. What holds it has the matter, and not itself.
     File,
     /// It holds no shape that has its matter, and models that keep their own.
@@ -125,6 +125,8 @@ pub enum NotBroken {
     /// It is larger than these pieces, that its matter asks for, and all that would come off it is too small to be
     /// one. Known once it is broken.
     Joined(Pieces),
+    /// Its shapes go so far into each other that what they break into is one piece. Known once it is broken.
+    Tied(Pieces),
     /// It is a rope, which a game cuts where it chooses: nothing is said of it.
     Rope,
 }
@@ -162,12 +164,13 @@ impl NotBroken {
 impl fmt::Display for NotBroken {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::Shapes(count) => write!(
-                f,
-                "it holds {count} shapes, and one is broken at a time. Give each its own part"
-            ),
             Self::Open => f.write_str(
                 "its shape is open, and has no inside. Close it, as ka.skin does without \"open\"",
+            ),
+            Self::OneOpen(count) => write!(
+                f,
+                "one of its {count} shapes is open, and has no inside. Close it, as ka.skin does without \"open\", \
+                 or give it its own part"
             ),
             Self::File => f.write_str(
                 "a file gives it, and has no matter. Make its shape in a script, which says its own",
@@ -193,32 +196,49 @@ impl fmt::Display for NotBroken {
                  {SMALLEST_PIECE} m. Leave \"into\" out, for lumps of half of its longest side or less, or \
                  \"pieces\" too, to keep it whole"
             ),
-            Self::Joined(Pieces { size, into }) => {
-                let pieces = match into {
-                    None => "pieces",
-                    Some(Form::Splinters) => "splinters",
-                };
-                write!(
-                    f,
-                    "in {pieces} of {size} m, what would come off is too small to be a piece, and it stays in one. \
-                     Write a smaller size"
-                )
-            }
+            Self::Joined(pieces) => write!(
+                f,
+                "in {} of {} m, what would come off is too small to be a piece, and it stays in one. Write a \
+                 smaller size",
+                called(pieces.into),
+                pieces.size
+            ),
+            Self::Tied(pieces) => write!(
+                f,
+                "in {} of {} m, its shapes go so far into each other that it stays in one. Write a smaller size, or \
+                 give what comes off its own part",
+                called(pieces.into),
+                pieces.size
+            ),
         }
     }
 }
 
-/// The shape of a part that is broken, kept for what breaks it: a model holds only its triangles.
+fn called(into: Option<Form>) -> &'static str {
+    match into {
+        None => "pieces",
+        Some(Form::Splinters) => "splinters",
+    }
+}
+
+/// The shapes of a part that is broken, kept for what breaks it: a model holds only its triangles.
 #[derive(Clone, Debug)]
 pub struct Breakable {
+    /// In the order of the script.
+    pub shapes: Vec<Painted>,
+    /// The material that the matter gives the faces inside, by its place in the model. None for that of each shape.
+    pub inside: Option<usize>,
+}
+
+/// A shape of a part, and what it wears.
+#[derive(Clone, Debug)]
+pub struct Painted {
     /// As the mesh of the part has it, in its mirror too.
     pub shape: Solid,
     /// For each mark of its faces.
     pub faces: Vec<Faces>,
     /// The material of the shape, by its place in the model.
     pub paint: Option<usize>,
-    /// The one that the matter gives the faces inside, in the same way. None for that of the shape.
-    pub inside: Option<usize>,
 }
 
 /// What the faces of a mark of a shape wear.

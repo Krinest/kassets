@@ -1,6 +1,6 @@
 --!strict
--- A low wall and its coping. A matter is what a part is made of, whatever it is painted with, and a part that
--- is broken is one closed shape: the wall is a part, and its coping another one.
+-- A low wall and its coping. A matter is what a part is made of, whatever it is painted with. The coping is of
+-- another matter than the wall: so it is another part.
 
 local plaster = ka.material("plaster", { tint = "#d9d2c4", roughness = 0.9 })
 local rubble = ka.material("rubble", { tint = "#8c8379", roughness = 1 })

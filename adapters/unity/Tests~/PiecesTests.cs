@@ -374,6 +374,39 @@ namespace Kassets.Tests
             throw new Exception("a piece that the wall has not was drawn");
         }
 
+        // A crate of three boards in one part: two of them are one piece, with a face between them that is no contact, and
+        // what the third touches has neither cracks nor triangles. The form around the first piece is short of what is drawn.
+        public static void several_shapes_are_read_by_the_reader_of_today()
+        {
+            var writer = new Writer();
+            foreach (var id in new[] { "oak", "pine" }) writer.Material(id);
+            Run(writer, 0, 0, Outside, 0, 2, 3, 4, 5);
+            Run(writer, 0, 0, Thin, 1);
+            Run(writer, 1, 1, Outside, 0, 1, 2, 3, 4, 5);
+            Cube(writer, 0);
+            Run(writer, 2, 1, Outside, 0, 1, 2, 3, 4, 5);
+            Cube(writer, 2);
+            writer.Contact(0, 1, 1, new[] { 2, 0.5, 0.5 }, new double[] { 1, 0, 0 });
+            writer.Part("crate", 1);
+
+            var file = Read(writer.Bytes());
+            var crate = file.Parts.Single();
+            Check.Equal(2, crate.Pieces.Count, "its pieces");
+            Check.Equal(0, file.Contacts.Single().Cracks.Count, "the cracks of what touches");
+            Check.Equal(0, file.CracksOf(crate).Length, "the cracks of the crate");
+            foreach (var (pieces, cubes) in new[] { (new[] { 0 }, 2), (new[] { 1 }, 1), (new[] { 0, 1 }, 3) })
+            {
+                // Nothing is left out of two that hold together, as nothing is cut between them.
+                var drawn = file.MeshOf(crate, pieces);
+                var what = "the pieces " + string.Join(" ", pieces);
+                Closed(drawn.Points, All(drawn), what);
+                Near(cubes, Volume(drawn.Points, All(drawn)), 1e-6, what + ": their volume");
+                Near(6 * cubes, Area(drawn.Points, All(drawn)), 1e-6, what + ": their area");
+            }
+            Check.Equal("0 1", string.Join(" ", file.MeshOf(crate, new[] { 0 }).Groups.Select(g => g.Material)), "what the first one wears");
+            Check.That(file.EnvelopeOf(crate, 0).Triangles.Length > 0, "the first one has no form around it");
+        }
+
         public static void a_crack_is_known_before_a_piece_comes_off()
         {
             var file = Read(Yard());
