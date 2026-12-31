@@ -83,8 +83,8 @@ struct Judged {
     /// The sentence of that, or that it is as near to two places of its rope. Then the same once the parts are broken,
     /// with that a hair decides which piece carries it.
     said: [Option<SharedString>; 2],
-    /// Which of its ends is on a rope, and the place of its line there, in the space of the part.
-    on_rope: Option<(usize, [f64; 3])>,
+    /// Each of its ends that is on a rope, and the place of its line there, in the space of the part.
+    on_rope: Vec<(usize, [f64; 3])>,
     /// The piece that carries each of its ends, by its number in the part, and its lines.
     carriers: Vec<Option<Carried>>,
 }
@@ -217,9 +217,16 @@ impl Fixings {
         self.is_open || self.is_rope_open
     }
 
-    /// What holds a rope, by the path of its part. None before it is known.
-    pub(super) fn tied(&self, path: &str) -> Option<&Tied> {
-        self.found.as_ref()?.ropes.get(path)
+    /// What holds a rope, by the path of its part, and whether that was found of `model`, and not of the one before.
+    /// None before it is known.
+    pub(super) fn tied(&self, path: &str, model: u64) -> Option<(&Tied, bool)> {
+        let found = self.found.as_ref()?;
+        Some((found.ropes.get(path)?, found.of.model == model))
+    }
+
+    /// The path of the one that is chosen.
+    pub(super) fn chosen(&self) -> Option<&SharedString> {
+        self.chosen.as_ref()
     }
 
     /// How many are listed.
@@ -384,16 +391,20 @@ impl ModelView {
         self.fixing_at(path.filter(|_| fixings.is_looked_at())?)
     }
 
-    /// Where a fixing on a rope is on its line, in the space of the part of that rope. None for another one, and as
-    /// long as it is not known of this very model.
+    /// Where a fixing on a rope is on its line, in the space of the part of that rope: of the rope that is chosen when it
+    /// is between two, otherwise of the first. None for another one, and as long as it is not known of this very model.
     pub(super) fn place_on_rope(&self, at: usize) -> Option<(usize, Vec3)> {
         let shown = self.shown.as_ref()?;
         let read = shown.read.as_ref()?;
         let found = self.fixings.found.as_ref()?;
         let judged = found.judged.get(path_of(read, at));
-        let judged = judged.filter(|_| found.of.model == shown.id());
-        let (end, place) = judged?.on_rope?;
-        let part = read.script.made_of.fixings[at].ends.all().get(end)?.part;
+        let judged = judged.filter(|_| found.of.model == shown.id())?;
+        let ends = read.script.made_of.fixings[at].ends.all();
+        let places = judged.on_rope.iter();
+        let mut places = places.filter_map(|&(end, place)| Some((ends.get(end)?.part, place)));
+        let chosen = self.part_chosen();
+        let first = places.clone().next();
+        let (part, place) = places.find(|(part, _)| Some(*part) == chosen).or(first)?;
         Some((part, Vec3::from_array(place.map(|it| it as f32))))
     }
 
@@ -920,13 +931,16 @@ fn pieces_of(read: &Loaded, part: usize) -> impl Iterator<Item = PieceKey> {
     })
 }
 
-/// What is hidden of the points and of the parts that they hold, always in one order: a colour or a texture changes
-/// nothing of what is said of them.
+/// What is hidden of the points, of the parts that they hold and of the ropes, always in one order: a colour or a
+/// texture changes nothing of what is said of them. A rope that nothing holds is said to be free.
 fn hidden_of(read: &Loaded, looks: &Looks) -> Arc<[bool]> {
-    let all = &read.script.made_of.fixings;
+    let made_of = &read.script.made_of;
+    let all = &made_of.fixings;
     let points = all.iter().map(|fixing| looks.hides(fixing.point));
     let parts = all.iter().flat_map(|fixing| fixing.ends.all());
-    let parts: BTreeSet<usize> = parts.map(|end| end.part).collect();
+    let ropes = made_of.ropes.iter().enumerate();
+    let ropes = ropes.filter_map(|(part, rope)| rope.as_ref().map(|_| part));
+    let parts: BTreeSet<usize> = parts.map(|end| end.part).chain(ropes).collect();
     let parts = parts.into_iter().flat_map(|part| {
         let pieces = pieces_of(read, part).map(move |piece| looks.of(piece).hidden);
         iter::once(looks.hides(part)).chain(pieces)
@@ -1031,11 +1045,11 @@ fn look_at(
         let one = Judged {
             left_out: facts.left_out,
             said: [joined(whole), joined(&said)],
-            on_rope: ties.first().map(|tie| (tie.end, tie.at)),
+            on_rope: ties.iter().map(|tie| (tie.end, tie.at)).collect(),
             carriers: carriers.next().unwrap_or_default(),
         };
         let [_, said] = &one.said;
-        let has_place = said.is_some() || one.on_rope.is_some();
+        let has_place = said.is_some() || !one.on_rope.is_empty();
         let is_carried = one.carriers.iter().any(Option::is_some);
         if one.left_out.is_some() || has_place || is_carried {
             judged.insert(facts.path, one);

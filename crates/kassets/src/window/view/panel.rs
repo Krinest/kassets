@@ -1086,7 +1086,7 @@ impl ModelView {
         drawn.extend(self.pieces_section(is_whole, window, cx));
         drawn.extend(self.fixings_section(is_whole, window, cx));
         if !is_whole {
-            drawn.extend(self.rope_section(cx));
+            drawn.extend(self.rope_section(window, cx));
         }
         drawn.push(self.look_section(is_whole, window, cx));
         if !is_whole {

@@ -1448,6 +1448,7 @@ fn ropes_listed(lines: &mut Vec<String>, ropes: &[RopeFacts]) {
             format!("{} wide", length(rope.width)),
             format!("{} long", length(rope.length)),
         ];
+        row.extend((rope.hangs > 0.0).then(|| format!("hangs {}", length(rope.hangs))));
         row.extend(rope.ties.iter().map(|tie| {
             let mut said = format!("{} at {}", shown(&tie.fixing), length(tie.along));
             if let Some(also) = tie.also {

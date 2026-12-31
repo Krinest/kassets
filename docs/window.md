@@ -660,9 +660,10 @@ those that it is in, and for a point its own.
 - **The line under the pointer lights both its parts**, with the outline of what is pointed at. The one that is chosen
   stays lit, and no part is chosen by it.
 - **As long as the section is open, each of them has a mark at its point**: a square frame, with its name. It needs no
-  [`Points`](#points-and-pivots); with them, the dot of the point is in its frame. That of the line that is lit has the
-  colour of what is chosen, and is over the others. With more than 12, only the name of the one under the pointer and of
-  the one that is lit are read. A mark goes as that of a point does: with a part that is hidden, and while the pieces are
+  [`Points`](#points-and-pivots); with them, the dot of the point is in its frame, or beside it on [a
+  rope](#what-only-pulls), where it takes a click as the frame does. That of the line that is lit has the colour of what is
+  chosen, and is over the others. With more than 12, only the name of the one under the pointer and of the one that is lit
+  are read. A mark goes as that of a point does: with a part that is hidden, and while the pieces are
   apart.
 - **Once [the parts are broken](#what-a-model-breaks-into), the piece that carries each end is lit** in the place of its
   part, and the line has its number, as `ka inspect --pieces` says it. Until the pieces are made, it has the parts alone.
@@ -682,8 +683,11 @@ those that it is in, and for a point its own.
 ### What only pulls
 
 **A part that is [a rope](ropes.md) has a section `Rope`**, under its `Fixings`: how long it is, how wide, and how far it
-hangs under the straight line between its two ends, which is not there for one that is taut. Then what it is tied to, from
-its start to its end: at how many metres, and the part at the other end, or `outside`.
+hangs from the straight line between its two ends, across that line, or under its lower end where it goes deeper: a stay
+with 1 cm of slack, 10 m up and 1 m across, hangs 0.18 m. That is not there for one that is taut from one end to the other.
+It says nothing of what is between two points of the script: a rope over a post hangs from the line between its two ends,
+and not from each of its halves, and one that is taut over a post 1 m lower than its ends hangs 1 m. Then what it is tied
+to, from its start to its end: at how many metres, and the part at the other end, or `outside`.
 
 | | Mouse | Keys |
 |---|---|---|
@@ -691,13 +695,17 @@ its start to its end: at how many metres, and the part at the other end, or `out
 | Go near what it is tied to | Click on its line | Tab, then Enter |
 | Let go of it | Choose something else | Escape |
 
-- **A line does what that of `Fixings` does**, whether that list is folded or not: it lights the rope and what is tied to it.
-  A click goes near what is at the other end alone, as a rope may be as long as the model, and the rope stays chosen.
+- **A line does what that of `Fixings` does**, whether that list is folded or not: it lights the rope and what is tied to
+  it, and the one that is pressed has the background of what is chosen, until Escape. A click goes near what is at the
+  other end alone, as a rope may be as long as the model, and the rope stays chosen.
 - **An end that nothing holds is said**, `Free at its start` or `Free at its end`, as what is only known: it is right for a
   rope that hangs, and for one that is tied by what places its model. It is not said when the fixings [take too long to look
-  at](hostile-files.md#what-bounds-a-reading): nobody knows then.
+  at](hostile-files.md#what-bounds-a-reading): nobody knows then. Nor of a rope that no build has, as each of its materials
+  is hidden. While they are looked for again in a model that changed, the ties of the one before stay, and no end is said to
+  be free.
 - **The mark of a fixing on a rope is on its line**, where [the build](ropes.md#what-a-rope-is-tied-to) says its `position`:
-  the point may be beside it, on the skin of a thick one.
+  the point may be beside it, on the skin of a thick one. Between two ropes, it is on the one that is chosen, or on the
+  first in the order of the parts.
 - **A place that is as near to two bits of the rope** is said on its line under `Fixings`, in the words of `ka inspect`, and
   comes first there. Under `Rope`, it has both numbers: `2.00 m or 6.03 m`.
 - The length, the width and how it hangs are there at once. What holds it comes with what is found for `Fixings`, by the same

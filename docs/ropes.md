@@ -243,7 +243,7 @@ one line for each end of a fixing that is on a rope.
 | What happens | The rope |
 |---|---|
 | A setting moves an end | Another [configuration](assemblies.md#the-configuration), with [its own line](#its-shape-at-rest) |
-| A variant hides what holds it | The rope stays, and that fixing is left out and said, as any: the end is free. When the rope is hidden, it is not in `ropes` and its fixings go |
+| A variant hides what holds it | The rope stays, and that fixing is left out and said, as any: the end is free. When the rope is hidden, or each of its materials, it is not in `ropes` and its fixings go |
 | A hand [moves a piece](assemblies.md#places-given-by-hand) that holds it | The line stays as the script made it. The fixing is then too far from the piece, and it is said: the end is free. So it is, in other words, when the piece is taken away |
 | A mirror | The line is in the mirror, as the mesh, and starts at the same end. **A model that holds a rope is always two outputs, plain and `~mirrored`**, as one that has movements: a mirror may exchange the ends of a line whose shape is the same |
 | A size | A part of a script has none, and [a file that is corrected](kassets-toml.md#scale) holds no rope. A game that gives one to the node gives it to the width and the metres too |
@@ -270,15 +270,16 @@ rope is to its tube at rest. **It is said whatever `destruction` says**, by `ka 
 fixing, the rope falls in any game.
 
 **An end that nothing holds is said, and is no warning**, as `free` in `ka inspect`. It is right for a rope that hangs, and
-for a model whose cable is tied by what places it. An end is held by what is 0.01 m from it at most, along the line.
+for a model whose cable is tied by what places it. An end is held by what is 0.01 m from it at most, along the line, at
+either of [two places as near](#what-a-rope-is-tied-to): a closed rope tied where it closes is held at both ends.
 
 **When a movement is noted**, it is refused when it changes a rope:
 `the movement open pulls the rope hose at open = 22.5: a movement that changes a rope is not noted yet. Hold the rope to parts that it does not move`.
 
-**`ka inspect` has a table** when there is a rope: its path, its width, its length, and what holds it at how many metres. In
-`--json`, it is `ropes`, with the `line` as in the build. No end is said to be free when a fixing on the rope [is not looked
-at](hostile-files.md#what-bounds-a-reading). [The window](window.md#what-only-pulls) says the same in the panel of the rope,
-and how far it hangs.
+**`ka inspect` has a table** when there is a rope: its path, its width, its length, how far it hangs, and what holds it at
+how many metres. In `--json`, it is `ropes`, with the `line` as in the build. No end is said to be free when a fixing on
+the rope [is not looked at](hostile-files.md#what-bounds-a-reading). [The window](window.md#what-only-pulls) says the same
+in the panel of the rope.
 
 ## What it costs
 
@@ -353,16 +354,24 @@ To use what this page says, none of this is needed.
 | `a_fixing_on_a_rope_says_how_far_along_it_is` | At both ends, in the middle, for an anchor, on the skin of a thick rope, and for a rope inside an occurrence |
 | `a_cord_alone_asks_for_no_module` | No line, or `false`: nothing is asked nor left out. What stands beside it is counted alone |
 | `a_tie_that_is_too_far_is_said_whatever_the_module_says` | Once, by `ka validate` and by `ka inspect` |
+| `ka_inspect_says_how_far_a_rope_hangs` | In its text and in `hangs`, the number of the window; not for a taut one |
 | `an_end_that_is_held_near_it_is_not_free` | 5 mm from the end |
 | `a_rope_whose_fixings_are_not_looked_at_is_not_said_to_be_free` | Those of its model alone, or all of them |
+| `a_closed_rope_tied_where_it_closes_is_not_free` | At 0 and at its length, which is said already |
 | `a_rope_hangs_under_the_straight_line_between_its_ends` | Level, steep, taut, straight down, and on its side |
+| `a_steep_rope_hangs_across_its_line_and_not_under_it` | Stays with a little slack, one that goes under its lower end, and a taut one to the side of its ends |
 | `the_panel_of_a_rope_says_its_length_and_what_holds_it` | In the order of the metres |
 | `a_free_end_is_said_and_is_no_fault` | With a tie, with one that is too far, and without any |
 | `an_end_is_not_said_to_be_free_before_it_is_known` | While the fixings are looked for |
+| `an_end_is_not_said_to_be_free_of_the_model_before` | Free in it, tied in the one that is read again |
+| `a_rope_that_is_shown_again_is_said_to_be_free` | Nothing holds it: hidden, then another part, then shown again |
 | `a_tie_that_is_pressed_leads_to_its_part` | The camera, what is lit, and the rope that stays chosen |
+| `the_tie_that_is_pressed_is_said_to_be_chosen` | Until Escape, and the others are not |
 | `a_rope_is_said_where_the_module_is_off` | And where nothing is said of it: the others are counted alone |
 | `a_place_on_two_bits_of_a_rope_is_said_in_the_window` | Under `Fixings`, then under `Rope` |
 | `the_mark_of_a_fixing_on_a_rope_is_on_its_line` | One on the skin of a thick rope is where one on its line is |
+| `with_points_the_dot_of_a_fixing_beside_its_rope_takes_a_click` | 15 cm over the line, it chooses the fixing, and not the rope |
+| `the_mark_of_a_fixing_between_two_ropes_is_on_the_one_that_is_chosen` | Two thick ropes that touch, each chosen in turn |
 | `the_ties_of_a_rope_are_there_without_the_module` | `destruction = false`: `ropes` and `ties` are there, `fixings` is not; with it, `fixings` is as it was |
 | `a_place_on_two_bits_of_a_rope_is_said` | A line that comes back on itself: the warning, and the first place. A corner of the line is one place |
 | `a_rope_that_is_cut_twice_keeps_its_metres` | 10 m, cut at 3 then at 7, by the numbers of a build: 3, 4 and 3, and the tie at 5 m on the middle one |
@@ -371,5 +380,6 @@ To use what this page says, none of this is needed.
 | `a_rope_in_a_mirror_has_its_ties_in_the_mirror` | The same metres, and the places in the mirror |
 | `a_wall_beside_a_rope_is_seen_in_a_mirror_as_it_is_built` | What shows the pieces without a build has those of the build |
 | `a_part_that_a_variant_hides_leaves_the_rope_free` | The rope is there, without that tie |
+| `a_rope_whose_material_is_hidden_is_not_said` | Neither by a build nor by `ka inspect`, and so not free |
 | `a_movement_that_changes_a_rope_is_refused` | Its sentence; a rope that a movement does not change is let through |
 | `a_part_that_comes_before_a_rope_does_not_pull_it` | It is said to come, and the rope is not blamed |

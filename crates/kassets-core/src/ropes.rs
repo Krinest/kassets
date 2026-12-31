@@ -8,6 +8,7 @@ use serde::Serialize;
 
 use crate::Model;
 use crate::changes::Looks;
+use crate::engine::breaks::is_gone;
 use crate::fixings::{FixingFacts, REACH, Reason};
 use crate::made_of::MadeOf;
 use crate::report::{Finding, FindingKind};
@@ -21,6 +22,9 @@ const TAUT: f64 = 1e-5;
 
 /// Two ends whose places from above are nearer than this, in metres, are one over the other.
 const OVER: f64 = 1e-3;
+
+/// Under half a millimetre, a rope does not hang.
+const LEAST: f64 = 5e-4;
 
 /// Where a point is along a rope.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -81,8 +85,9 @@ pub fn along(rope: &Rope, point: [f64; 3]) -> Along {
     }
 }
 
-/// How far a rope hangs under the straight line between its two ends, in metres, where `world` puts its part. Nothing
-/// for one that is taut from the one to the other.
+/// How far a rope hangs from the straight line between its two ends, across that line, or under the lower end where
+/// it goes deeper, in metres, where `world` puts its part. Nothing for one that is taut from the one to the other, or
+/// that hangs by less than half a millimetre.
 pub fn hangs(rope: &Rope, world: &Mat4) -> f64 {
     let world = world.as_dmat4();
     let at = |it: &[f64; 4]| world.transform_point3(DVec3::new(it[0], it[1], it[2]));
@@ -94,19 +99,22 @@ pub fn hangs(rope: &Rope, world: &Mat4) -> f64 {
         return 0.0;
     }
     let above = |way: DVec3| DVec2::new(way.x, way.z);
-    let across = above(to - from);
+    let (across, lower) = (above(to - from), from.y.min(to.y));
     let under = rope.line.iter().map(at).map(|it| {
-        let straight = match across.length() > OVER {
-            true => {
-                let share = above(it - from).dot(across) / across.length_squared();
-                from.y + (to.y - from.y) * share.clamp(0.0, 1.0)
-            }
-            // Under the lower one.
-            false => from.y.min(to.y),
-        };
-        straight - it.y
+        let below = lower - it.y;
+        if across.length() <= OVER {
+            return below;
+        }
+        let share = above(it - from).dot(across) / across.length_squared();
+        if !(0.0..=1.0).contains(&share) {
+            return below;
+        }
+        let gap = from.y + (to.y - from.y) * share - it.y;
+        // Across the line: a steep one is far over what is right beside it.
+        below.max(gap * across.length() / from.distance(to))
     });
-    under.fold(0.0, f64::max)
+    let under = under.fold(0.0, f64::max);
+    if under < LEAST { 0.0 } else { under }
 }
 
 /// What is said of a place that is as near to two bits of a rope. None when there is one.
@@ -131,6 +139,8 @@ pub struct RopeFacts {
     pub width: f64,
     /// At rest, in metres.
     pub length: f64,
+    /// How far it hangs in its model, as `hangs` says it, in metres.
+    pub hangs: f64,
     /// As in a build: `x`, `y`, `z` in the space of its part, then the metres before the point.
     pub line: Vec<[f64; 4]>,
     /// The fixings that hold it, in the order of their points.
@@ -175,8 +185,19 @@ pub fn facts(
     let mut facts: Vec<RopeFacts> = Vec::new();
     // The place of each among them, by its part.
     let mut places: HashMap<usize, usize> = HashMap::new();
+    // As in a build: a part whose every material is hidden is not there either.
+    let is_hidden = |part: usize| {
+        let mesh = model.parts[part]
+            .mesh
+            .map(|mesh| &model.meshes[mesh].surfaces);
+        let drawn = mesh
+            .into_iter()
+            .flatten()
+            .filter(|it| !it.triangles.is_empty());
+        looks.hides(part) || is_gone(looks, part, drawn.map(|surface| surface.material))
+    };
     for (part, rope) in made_of.ropes.iter().enumerate() {
-        let Some(rope) = rope.as_deref().filter(|_| !looks.hides(part)) else {
+        let Some(rope) = rope.as_deref().filter(|_| !is_hidden(part)) else {
             continue;
         };
         places.insert(part, facts.len());
@@ -184,6 +205,7 @@ pub fn facts(
             path: model.part_path(part),
             width: rope.width,
             length: rope.line.last().map_or(0.0, |it| it[3]),
+            hangs: hangs(rope, &model.parts[part].world),
             line: rope.line.clone(),
             ties: Vec::new(),
             unseen: false,
@@ -230,11 +252,12 @@ pub fn facts(
 
 impl RopeFacts {
     /// Whether nothing holds its start, and its end. An end is held by what is as near to it, along the line, as a
-    /// point may be to its part.
+    /// point may be to its part: at either of two places, as where a closed rope is tied, which is said of it already.
     pub fn free(&self) -> [bool; 2] {
         [0.0, self.length].map(|end| {
-            let mut ties = self.ties.iter();
-            !self.unseen && !ties.any(|tie| (tie.along - end).abs() <= REACH)
+            let places = self.ties.iter().flat_map(|tie| [Some(tie.along), tie.also]);
+            let mut places = places.flatten();
+            !self.unseen && !places.any(|at| (at - end).abs() <= REACH)
         })
     }
 
@@ -384,6 +407,76 @@ mod tests {
         assert_eq!(hangs(&down, &Mat4::IDENTITY), 0.0);
         let back = rope(&[[0.0, 3.0, 0.0], [0.2, 1.0, 0.0], [0.0, 3.0, 0.0]]);
         assert!((hangs(&back, &Mat4::IDENTITY) - 2.0).abs() < 1e-6);
+    }
+
+    #[test]
+    fn a_steep_rope_hangs_across_its_line_and_not_under_it() {
+        let hung = |from: [f64; 3], to: [f64; 3], length: f64| {
+            let points = [from, to];
+            let asked = RopeAsked {
+                points: &points,
+                width: 0.012,
+                lengths: &[length],
+            };
+            let shape = made(&asked, Detail::Fine, &mut Budget::default()).unwrap();
+            shape.rope().unwrap()
+        };
+        let stays = [
+            // 10 m up and 1 m across, with 1 cm of slack.
+            (hung([0.0, 0.0, 0.0], [1.0, 10.0, 0.0], 10.06), 0.183),
+            // 5.8 m up and 0.3 m across, with 5 mm.
+            (
+                hung([0.0, 0.0, 0.0], [0.3, 5.8, 0.0], 0.3_f64.hypot(5.8) + 0.005),
+                0.087,
+            ),
+            // The mast of docs/ropes.md, 6.51 m long.
+            (hung([0.06, 5.8, 0.0], [3.0, 0.0, 0.0], 6.51), 0.134),
+            // Its bottom is past its lower end.
+            (hung([0.0, 2.0, 0.0], [0.3, 0.0, 0.0], 2.4), 0.195),
+        ];
+        for (rope, wanted) in stays {
+            let under = hangs(&rope, &Mat4::IDENTITY);
+            assert!((under - wanted).abs() < 2e-3, "{under}, and not {wanted}");
+        }
+        // Taut, and 1 m to the side of its ends: a fifth of a millimetre at one end changes nothing.
+        for x in [0.0011, 0.0009] {
+            let aside = rope(&[[0.0, 4.0, 0.0], [-1.0, 2.0, 0.0], [x, 1.0, 0.0]]);
+            assert_eq!(hangs(&aside, &Mat4::IDENTITY), 0.0, "{x}");
+        }
+    }
+
+    #[test]
+    fn a_closed_rope_tied_where_it_closes_is_not_free() {
+        let closed = rope(&[
+            [0.0, 0.0, 0.0],
+            [1.0, 0.0, 0.0],
+            [1.0, 1.0, 0.0],
+            [0.0, 0.0, 0.0],
+        ]);
+        let length = closed.line.last().unwrap()[3];
+        let knot = along(&closed, [0.0, 0.0, 0.0]);
+        assert_eq!(knot.metres, 0.0);
+        assert!((knot.also.unwrap() - length).abs() < 1e-9, "{knot:?}");
+        let tie = TieFacts {
+            fixing: "loop/knot".to_owned(),
+            along: knot.metres,
+            also: knot.also,
+            other: None,
+            what: None,
+            row: 0,
+            end: 0,
+            at: knot.at,
+        };
+        let cord = RopeFacts {
+            path: "loop/cord".to_owned(),
+            width: closed.width,
+            length,
+            hangs: 0.0,
+            line: closed.line.clone(),
+            ties: vec![tie],
+            unseen: false,
+        };
+        assert_eq!(cord.free(), [false, false]);
     }
 
     #[test]
