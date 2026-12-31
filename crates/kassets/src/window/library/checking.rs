@@ -10,7 +10,7 @@ use std::sync::Arc;
 use gpui_design_system::motion::PANEL;
 use gpui_design_system::{
     Button, EmptyState, Icon, KeyList, Progress, SearchField, Toast, TreeRow, Type, fade, icon,
-    palette, presence, quoted_title,
+    palette, presence, quoted_title, toast,
 };
 use gpui_kit::{
     AnyElement, App, AppContext, ClickEvent, ClipboardItem, Context, ElementId, FocusHandle,
@@ -535,6 +535,8 @@ impl Library {
             .test_support();
         div()
             .relative()
+            // What is done with what was found is often followed by another look, while it is said.
+            .child(toast::uncovered("checks-uncovered"))
             .flex()
             .items_center()
             .gap(px(8.0))
@@ -600,6 +602,7 @@ impl Library {
                 .test_support();
             let glyph = icon(Icon::Lucide("code")).flex_none().size(px(14.0));
             div()
+                .child(toast::uncovered("checks-run-uncovered"))
                 .flex()
                 .items_center()
                 .gap(px(9.0))

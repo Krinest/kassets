@@ -15,7 +15,8 @@ pattern, in both themes. Copies the look of a part, keeps it under a name and pu
 part, by the keys, from the page of the textures and by the menus, in both themes. Puts layers over a part, names them, says where they are, carries one under
 the other and hides it, in both themes. Chooses the seat of a chair that is one mesh, takes some of it
 away with the brush, gives it a colour and corrects it, in both themes. Kills the window while something is tried on a model, finds
-it again, and closes its tab, in both themes. Keeps what is tried under a name, over it and as a new
+it again, and closes its tab, in both themes. Opens the menu of a tab, closes all of them at once, throws away
+what is tried there and takes that back. Keeps what is tried under a name, over it and as a new
 one, points at a variant in the list, and takes one back, in both themes. Looks at the variants of a
 folder, wears them, renames, copies and deletes one, and finds them, in both themes. Gives what a part
 that is gone had to the one that has its place, and the variants of a model that is gone to the same one
@@ -473,6 +474,59 @@ def history_dark(binary, folder, home, environment, mouse):
 @scene
 def kept_dark(binary, folder, home, environment, mouse):
     kept(binary, folder, home, environment, mouse)
+
+
+@scene
+def several_tabs_ask_once(binary, folder, home, environment, mouse):
+    """The menu of a tab by a right click, then the question of all the tabs, which Escape leaves."""
+    opened = models_with_parts(home)
+    with Kassets(binary, folder, environment, opened) as window:
+        before = with_a_trial_in_its_tab(window, mouse, home, "closing")
+        mouse.move(90, TABS // 2)
+        mouse.right()
+        time.sleep(1)
+        window.glance("closing-menu")
+        # It has the keyboard: the tab under it is not closed by this.
+        window.key("Escape")
+        mouse.move(WIDTH - 1, HEIGHT - 1)
+        if difference(before, window.shot("closing-menu-away"), 0) > 0.02:
+            fail("the right button did something else than to open a menu")
+        window.closes_all()
+        asked = window.shot("closing-question")
+        share = difference(before, asked, 0)
+        print(f"the question of all the tabs: {share:.1%} of the window changed")
+        if share < 0.1:
+            fail("nothing is asked")
+        window.key("Escape")
+        if difference(before, window.shot("closing-cancelled"), 0) > 0.02:
+            fail("the tab is not as it was once nothing is closed")
+        window.is_idle()
+
+
+@scene
+def several_tabs_come_back(binary, folder, home, environment, mouse):
+    """All the tabs are closed, what is tried is thrown away, and one key brings back both."""
+    opened = models_with_parts(home)
+    trials = pathlib.Path(home, "kassets/trials")
+    with light(home), Kassets(binary, folder, environment, opened) as window:
+        before = with_a_trial_in_its_tab(window, mouse, home, "closed")
+        window.closes_all()
+        time.sleep(3)
+        window.glance("closed-question-light")
+        # After Cancel comes what throws the trials away.
+        steps = ["-k", "Tab", "-s", "200"] * 2
+        command = ["wtype", "-s", "500", *steps, "-k", "Return", "-s", "500"]
+        subprocess.check_call(command, env=environment)
+        time.sleep(1)
+        window.glance("closed-said-light")
+        until("the end of the trial", 20, lambda: not list(trials.glob("*.toml")))
+        window.key("z", "ctrl")
+        until("the trial again", 20, lambda: list(trials.glob("*.toml")))
+        share = difference(before, window.model("closed-undone-light"), 0)
+        print(f"once the tabs are back: {share:.1%} of the window changed")
+        if share > 0.02:
+            fail("the tab did not come back as it was")
+        window.is_idle()
 
 
 @scene
@@ -1538,6 +1592,25 @@ def history(binary, folder, home, environment, mouse, theme=""):
         mouse.move(WIDTH // 2, 120)
         window.shot(f"undo-holding{theme}")
     mouse.move(WIDTH - 1, HEIGHT - 1)
+
+
+def with_a_trial_in_its_tab(window, mouse, home, name):
+    """Tries the metal of a part of the chair, which gives it a tab, and shows that tab."""
+    window.model(f"{name}-first")
+    click(mouse, COLUMN - 150, 182)
+    mouse.move(WIDTH - 1, HEIGHT - 1)
+    window.model(f"{name}-chair")
+    window.key("p")
+    window.shot(f"{name}-panel")
+    click(mouse, (COLUMN + WIDTH - PANEL) // 2, 440)
+    window.shot(f"{name}-part")
+    click(mouse, WIDTH - PANEL + 160, HEIGHT - BAR - FOOT - 27)
+    trials = pathlib.Path(home, "kassets/trials")
+    until("the trial on the disk", 20, lambda: list(trials.glob("*.toml")))
+    # On its name, after the tab of the library.
+    click(mouse, 90, TABS // 2)
+    mouse.move(WIDTH - 1, HEIGHT - 1)
+    return window.model(f"{name}-tab")
 
 
 def kept(binary, folder, home, environment, mouse, theme=""):
@@ -3949,13 +4022,14 @@ def lost_text(binary, folder, home, environment, mouse, theme=""):
     chair = opened / "seats/chair.kasset"
     # The two buttons at the head of what is over the window, from its right side.
     give_up, save = (WIDTH - 200, 66), (WIDTH - 118, 66)
-    # The button of a message.
-    act = (WIDTH - 300, HEIGHT - 48)
+    # The button of each message, in the middle of the top: under the line of the model, then at the very
+    # top, once something is over the window.
+    see, undo = (WIDTH // 2 + 140, 120), (WIDTH // 2 + 112, 36)
 
     with Kassets(binary, folder, environment, opened) as window:
         window.shot(f"lost-said{theme}")
         window.is_idle()
-        click(mouse, *act)
+        click(mouse, *see)
         window.shot(f"lost-seen{theme}")
         window.is_idle()
         # The keyboard is on the list.
@@ -3973,7 +4047,7 @@ def lost_text(binary, folder, home, environment, mouse, theme=""):
         window.glance(f"lost-given-up{theme}")
         if len(list(texts.glob("*.toml"))) != 1:
             fail("a text that is saved, or given up, is still kept")
-        click(mouse, *act)
+        click(mouse, *undo)
         time.sleep(1)
         window.glance(f"lost-back{theme}")
         if len(list(texts.glob("*.toml"))) != 2:
@@ -5167,8 +5241,9 @@ def limits(binary, folder, home, environment, mouse, theme=""):
         click(mouse, WIDTH - PANEL + 70, TABS + LINE + HEAD // 2)
         away()
         saved = window.shot(f"limits-saved{theme}")
-        page_changed("the limit that is saved", none, saved, 0.003)
-        # The message is over that line, and goes away by itself.
+        # A number and its cross: the message is over the picture.
+        page_changed("the limit that is saved", none, saved, 0.001)
+        # It goes away by itself.
         time.sleep(10)
         # The lines of the limits are more than the page holds.
         mouse.move(WIDTH - 40, HEIGHT // 2)
@@ -5617,6 +5692,11 @@ class Kassets:
         words = ["wtype", "-s", "500", *press, "-k", name, *release, "-s", "500"]
         subprocess.check_call(words, env=self.environment)
 
+    def closes_all(self):
+        """The keys of `Close all`."""
+        keys = ["-M", "ctrl", "-M", "shift", "-k", "w", "-m", "shift", "-m", "ctrl"]
+        subprocess.check_call(["wtype", "-s", "500", *keys, "-s", "500"], env=self.environment)
+
     def leaves(self):
         """In the question of a tab, what leaves all as it is: after what throws it away and Cancel."""
         steps = ["-k", "Tab", "-s", "200"] * 3
@@ -5735,6 +5815,8 @@ GROUPS = {
         broken,
         gone,
         kept_dark,
+        several_tabs_ask_once,
+        several_tabs_come_back,
         variants_dark,
         both_sides_dark,
         library_of_variants_dark,
