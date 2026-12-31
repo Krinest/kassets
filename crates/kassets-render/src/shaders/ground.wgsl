@@ -20,8 +20,6 @@ fn place(uv: vec2<f32>) -> vec2<f32> {
 @fragment
 fn hidden(in: Corner) -> @location(0) vec4<f32> {
     let flat = place(in.uv);
-    let point = vec3(flat.x, lights.ground + lights.lift, flat.y);
-    let at = (point - lights.center.xyz) / lights.center.w;
     let side = f32(textureDimensions(depth_maps).x);
     var sum = vec4(0.0);
     var open = 0.0;
@@ -32,8 +30,8 @@ fn hidden(in: Corner) -> @location(0) vec4<f32> {
     for (var index = 0u; index < count; index++) {
         // Those of the main light are not always next to the others.
         let ray = select(
-            lights.main_rays.x + every / 2u + (index - around) * every,
-            every_around / 2u + index * every_around,
+            lights.main_rays.x + nth(index - around, every),
+            nth(index, every_around),
             index < around,
         );
         let to_light = lights.rays[ray].to_light.xyz;
@@ -42,6 +40,13 @@ fn hidden(in: Corner) -> @location(0) vec4<f32> {
             continue;
         }
         open += light;
+        var ball = lights.center;
+        if ray < AROUND {
+            ball = lights.around[ray];
+        }
+        // How much wider its map is than those of the main light: 1 to the last bit when it is the same.
+        let wider = 1.0 + (ball.w - lights.center.w) / lights.center.w;
+        let at = in_ball(vec3(flat.x, lights.ground + lights.lift * wider, flat.y), ball);
         let across = vec2(dot(at, lights.rays[ray].right.xyz), -dot(at, lights.rays[ray].up.xyz));
         if max(abs(across.x), abs(across.y)) >= 1.0 {
             continue;
@@ -52,7 +57,7 @@ fn hidden(in: Corner) -> @location(0) vec4<f32> {
         let away = depth - nearest;
         // A map is 1 where it holds nothing, and the ground goes on past its end.
         if away > 0.0 && nearest < 1.0 {
-            let found = vec2(light, light * away * 2.0);
+            let found = vec2(light, light * away * 2.0 * wider);
             sum += select(vec4(vec2(0.0), found), vec4(found, vec2(0.0)), ray < AROUND);
         }
     }

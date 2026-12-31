@@ -68,12 +68,16 @@ fn a_text_comes_back_as_it_was_typed_and_is_for_the_user_alone() {
     let text = "\u{feff}-- \"é\" \\ '''\r\nlocal a = [[\u{7f}\u{1b}\t]]\n\n";
     let chair = desk.text("chair.kasset", text);
     let caster = desk.text("caster.luau", "");
+    // What a hand placed is a text too, beside its model.
+    let places = desk.text("chair.placed.toml", "version = 1\n");
     desk.unsaved()
         .keep(&desk.text("chair.kasset", "older"))
         .unwrap();
     desk.unsaved().keep(&chair).unwrap();
     desk.unsaved().keep(&caster).unwrap();
-    assert_eq!(desk.list(), (vec![caster.clone(), chair], Vec::new()));
+    desk.unsaved().keep(&places).unwrap();
+    let all = vec![caster.clone(), chair, places.clone()];
+    assert_eq!(desk.list(), (all, Vec::new()));
     assert_eq!(mode_of(&desk.texts()), 0o700);
     assert_eq!(mode_of(&desk.file()), 0o600);
 
@@ -83,7 +87,7 @@ fn a_text_comes_back_as_it_was_typed_and_is_for_the_user_alone() {
     desk.unsaved()
         .forget(&desk.folder.root().join("chair.kasset"))
         .unwrap();
-    assert_eq!(desk.list().0, [caster]);
+    assert_eq!(desk.list().0, [caster, places]);
     // Those of another folder are not told.
     let other = Folder::open(&desk.root.join("state")).unwrap();
     assert!(desk.unsaved().list(&other).unwrap().texts.is_empty());

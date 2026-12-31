@@ -20,7 +20,7 @@ namespace Kassets.Tests
         public static void every_file_of_an_adapter_says_mit()
         {
             var adapters = Adapters();
-            var said = new[] { ".cs", ".csproj", ".luau", ".kasset", ".toml", ".sh", ".md" };
+            var said = new[] { ".cs", ".csproj", ".luau", ".kasset", ".toml", ".sh", ".md", ".shader" };
             var silent = new[] { ".json", ".asmdef", ".meta", ".png", ".fbx", ".gltf", ".pieces", ".txt" };
             var wrong = new System.Collections.Generic.List<string>();
             var files = Directory.GetFiles(adapters, "*", SearchOption.AllDirectories)

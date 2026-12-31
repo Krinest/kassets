@@ -542,7 +542,7 @@ impl ModelView {
         self.breaking.has_piece = false;
         self.breaking.clicked = there;
         if self.part_chosen() == Some(piece.part) {
-            self.choose_piece(piece.part, number, cx);
+            self.choose_shard(piece.part, number, cx);
         }
     }
 
@@ -552,7 +552,7 @@ impl ModelView {
             .is_some_and(|(prepared, _)| prepared.id == id)
     }
 
-    fn choose_piece(&mut self, part: usize, number: u32, cx: &mut Context<Self>) {
+    fn choose_shard(&mut self, part: usize, number: u32, cx: &mut Context<Self>) {
         let made = self.pieces_framed().and_then(|(prepared, _)| {
             let told = self.breaking.work.as_ref()?.0.told();
             let at = *told.parts.get(part)?.as_ref()?.as_ref().ok()?;
@@ -591,7 +591,7 @@ impl ModelView {
             (None, true) => 0,
             (None, false) => last,
         };
-        self.choose_piece(part, to, cx);
+        self.choose_shard(part, to, cx);
     }
 
     /// Lets go of the piece once it is not one of those that are looked at, or its part is not chosen any
@@ -733,7 +733,14 @@ impl ModelView {
     }
 
     fn see_pieces(&mut self, is_on: bool, cx: &mut Context<Self>) {
-        if !self.can_break() || is_on == self.breaking.is_on {
+        if !self.can_break() {
+            return;
+        }
+        if is_on {
+            // The two write where the parts are.
+            self.leave_place(cx);
+        }
+        if is_on == self.breaking.is_on {
             return;
         }
         match is_on {
@@ -962,12 +969,18 @@ impl ModelView {
         }
     }
 
-    /// Whether the model that is shown is the one that is wanted. A hand that gives it other shapes, a
-    /// movement and a zone that is chosen are seen on the whole model.
+    /// Whether the pieces are to be in the picture: they are those of what the last run made.
+    pub(super) fn are_pieces_looked_at(&self) -> bool {
+        self.breaking.is_on && !self.is_placing()
+    }
+
+    /// Whether the model that is shown is the one that is wanted. A hand that gives it other shapes, or that
+    /// places what it holds, a movement and a zone that is chosen are seen on the whole model.
     fn is_at_rest(&self) -> bool {
         let is_held = self.is_setting_moved()
             || self.moved_by().is_some()
             || self.choosing.is_open()
+            || self.is_placing()
             || self.is_with_zones_soon();
         let is_coming = self.waiting.is_some() || self.coming.is_some() || self.next.is_some();
         let with = self.shown.as_ref().map(|shown| &shown.settings.with);
@@ -1420,12 +1433,12 @@ impl ModelView {
         });
         let there = lines.iter().take(MOST_LINES).enumerate();
         let there: Vec<AnyElement> = there
-            .map(|(at, line)| self.line_of(key, at, line, cx))
+            .map(|(at, line)| self.answer_line(key, at, line, cx))
             .collect();
         div().flex().flex_col().children(there).children(rest)
     }
 
-    fn line_of(
+    fn answer_line(
         &self,
         key: &'static str,
         at: usize,

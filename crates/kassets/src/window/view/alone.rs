@@ -5,7 +5,7 @@ use std::collections::HashSet;
 use std::sync::Arc;
 
 use gpui_design_system::motion::HOVER;
-use gpui_design_system::{Button, CutText, Toast, fade, palette, space, toast};
+use gpui_design_system::{Button, CutText, Toast, fade, palette, toast};
 use gpui_kit::{
     Context, Div, InteractiveElement, ParentElement, Role, SharedString,
     StatefulInteractiveElement, Styled, TestSupportExt, Window, div, px,
@@ -143,9 +143,16 @@ impl ModelView {
         let Some(alone) = &mut self.lonely.alone else {
             return;
         };
-        let places = self.parts.tree().places();
+        let tree = self.parts.tree();
+        let places = tree.places();
         let found: Vec<(Target, usize)> = (alone.targets.iter())
-            .filter_map(|target| Some((target.clone(), *places.get(target)?)))
+            .filter_map(|target| {
+                if let Some(row) = places.get(target) {
+                    return Some((target.clone(), *row));
+                }
+                let row = tree.piece_of(target)?;
+                Some((tree.get(row)?.target.clone(), row))
+            })
             .collect();
         if found.is_empty() {
             let name = alone.name.clone();
@@ -162,7 +169,7 @@ impl ModelView {
     }
 
     /// The pieces that are seen: those of what is alone, with all it holds. A zone has its object.
-    fn alone_pieces(&self) -> HashSet<PieceKey> {
+    pub(super) fn alone_pieces(&self) -> HashSet<PieceKey> {
         let Some(alone) = &self.lonely.alone else {
             return HashSet::new();
         };
@@ -260,13 +267,6 @@ impl ModelView {
             .occlude()
             .child(said)
             .child(back);
-        let line = div()
-            .absolute()
-            .top(space::MD)
-            .left(space::MD)
-            .right(space::MD)
-            .flex()
-            .justify_center();
-        Some(line.opacity(shown).child(card))
+        Some(div().max_w_full().opacity(shown).child(card))
     }
 }

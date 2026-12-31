@@ -112,7 +112,7 @@ pub enum Line {
 struct Places<'a> {
     facts: &'a Facts,
     tree: &'a Tree,
-    targets: HashMap<Target, usize>,
+    targets: &'a HashMap<Target, usize>,
     materials: HashMap<&'a str, usize>,
     by_material: HashMap<usize, Vec<usize>>,
     by_texture: HashMap<usize, Vec<usize>>,

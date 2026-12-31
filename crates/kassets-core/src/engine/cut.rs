@@ -25,7 +25,7 @@ pub(super) struct Cut {
 }
 
 /// The first part after `at` and all that it holds: a part comes just before what it holds.
-pub(super) fn end_of(model: &Model, at: usize) -> usize {
+pub(crate) fn end_of(model: &Model, at: usize) -> usize {
     let after = model.parts.iter().skip(at + 1);
     let held = after.take_while(|part| part.parent.is_some_and(|parent| parent >= at));
     at + 1 + held.count()
@@ -136,7 +136,7 @@ pub(super) fn with_textures(
 }
 
 /// A place in the mirror across X that Kassets puts in the shapes: what is placed there is mirrored too.
-pub(super) fn flipped(local: Mat4) -> Mat4 {
+pub(crate) fn flipped(local: Mat4) -> Mat4 {
     let flip = Mat4::from_scale(Vec3::new(-1.0, 1.0, 1.0));
     flip * local * flip
 }

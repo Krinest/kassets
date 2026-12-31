@@ -1,9 +1,11 @@
 //! The parts that the settings take away, told from those that are gone: `docs/scripts.md`.
 
-use kassets_core::changes::{Changes, Choices, Known, Places, Target};
+use std::collections::BTreeMap;
+
+use kassets_core::changes::{Changes, Choices, Known, PieceTried, Places, Target};
 use kassets_core::trust::Runnable;
 
-use crate::{Asked, Files, Limits, Stop, model};
+use crate::{Asked, Files, Instead, Limits, Stop, model};
 
 /// How many times a script is run to look for parts, for one text of it.
 const MOST_RUNS: usize = 20;
@@ -17,17 +19,33 @@ const MOST_SEEN: usize = 1_000;
 pub struct Sleeping {
     known: Known,
     /// The settings that were run, and whether they gave a model.
-    seen: Vec<(Choices, bool)>,
+    seen: Vec<(With, bool)>,
     runs: usize,
+}
+
+/// The settings of a run, and what is tried on single pieces by their keys.
+#[derive(Clone, Debug, Default, PartialEq)]
+struct With {
+    choices: Choices,
+    placed: BTreeMap<String, PieceTried>,
 }
 
 impl Sleeping {
     /// Remembers a model that was made to be shown: a part that a setting then takes away is known
     /// without a run.
-    pub fn saw(&mut self, settings: &Choices, places: &Places) {
-        if self.result_of(settings).is_none() {
+    pub fn saw(
+        &mut self,
+        settings: &Choices,
+        placed: &BTreeMap<String, PieceTried>,
+        places: &Places,
+    ) {
+        let with = With {
+            choices: settings.clone(),
+            placed: placed.clone(),
+        };
+        if self.result_of(&with).is_none() {
             self.known.add(places);
-            self.remember(settings, true);
+            self.remember(with, true);
         }
     }
 
@@ -49,13 +67,17 @@ impl Sleeping {
         let mut unsure: Vec<Target> = Vec::new();
         for changes in all {
             let mut is_sure = true;
-            for settings in [&Choices::default(), changes.choices()] {
-                if self.missing(shown, changes).next().is_some() {
-                    is_sure &= self.run(script, settings, limits, stop);
+            let own = With {
+                choices: changes.choices().clone(),
+                placed: changes.placed().clone(),
+            };
+            for with in [With::default(), own] {
+                if !self.missing(shown, changes).is_empty() {
+                    is_sure &= self.run(script, with, limits, stop);
                 }
             }
             if !is_sure {
-                unsure.extend(self.missing(shown, changes).cloned());
+                unsure.extend(self.missing(shown, changes));
             }
         }
         let mut known = self.known.clone();
@@ -65,23 +87,22 @@ impl Sleeping {
         known
     }
 
-    fn missing<'a>(
-        &'a self,
-        shown: &'a Places,
-        changes: &'a Changes,
-    ) -> impl Iterator<Item = &'a Target> {
-        let is_there = move |place: &Target| shown.has(place) || self.known.has(place);
-        let all = changes.iter().map(|(place, _)| place);
-        all.filter(move |place| match *place {
+    /// The pieces that something is tried on are parts too.
+    fn missing(&self, shown: &Places, changes: &Changes) -> Vec<Target> {
+        let is_there = |place: &Target| shown.has(place) || self.known.has(place);
+        let pieces = changes.placed().keys().cloned().map(Target::Object);
+        let all = changes.iter().map(|(place, _)| place.clone()).chain(pieces);
+        all.filter(|place| match place {
             // Where a zone is on its object is not for the settings to say.
             Target::Zone { object, .. } => !is_there(&Target::Object(object.clone())),
             place => !is_there(place),
         })
+        .collect()
     }
 
     /// Whether the script gives a model with these settings.
-    fn run(&mut self, script: &Runnable, settings: &Choices, limits: &Limits, stop: &Stop) -> bool {
-        if let Some(is_made) = self.result_of(settings) {
+    fn run(&mut self, script: &Runnable, with: With, limits: &Limits, stop: &Stop) -> bool {
+        if let Some(is_made) = self.result_of(&with) {
             return is_made;
         }
         if self.runs == MOST_RUNS || stop.is_asked() {
@@ -90,7 +111,8 @@ impl Sleeping {
         self.runs += 1;
         // Fine, as what is shown: a script may leave parts out of the light one.
         let asked = Asked {
-            kept: settings.clone(),
+            kept: with.choices.clone(),
+            placed: Instead::of_trial(&with.placed),
             ..Asked::default()
         };
         let made = model(script, &asked, limits, stop, &mut Files::default());
@@ -100,19 +122,18 @@ impl Sleeping {
             // It says nothing of the script.
             return false;
         }
-        self.remember(settings, made.is_ok());
+        self.remember(with, made.is_ok());
         made.is_ok()
     }
 
-    fn result_of(&self, settings: &Choices) -> Option<bool> {
+    fn result_of(&self, with: &With) -> Option<bool> {
         let mut seen = self.seen.iter();
-        seen.find(|(it, _)| it == settings)
-            .map(|(_, is_made)| *is_made)
+        seen.find(|(it, _)| it == with).map(|(_, is_made)| *is_made)
     }
 
-    fn remember(&mut self, settings: &Choices, is_made: bool) {
+    fn remember(&mut self, with: With, is_made: bool) {
         if self.seen.len() < MOST_SEEN {
-            self.seen.push((settings.clone(), is_made));
+            self.seen.push((with, is_made));
         }
     }
 }

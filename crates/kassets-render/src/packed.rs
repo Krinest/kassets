@@ -104,6 +104,12 @@ impl Packed {
         file.map_or(0, |file| file.bytes.len() as u64)
     }
 
+    /// Whether it is decoded from these very bytes, which are then held once.
+    pub fn shares(&self, bytes: &Arc<Vec<u8>>) -> bool {
+        let file = self.file.as_ref();
+        file.is_some_and(|file| Arc::ptr_eq(&file.bytes, bytes))
+    }
+
     /// The same pixels as the first time.
     fn decode(&self, still_wanted: &dyn Fn() -> bool) -> Result<Arc<Pixels>, String> {
         let file = self.file.as_ref();

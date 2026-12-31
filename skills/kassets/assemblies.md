@@ -43,33 +43,22 @@ return ka.model({
   settings is another mesh: three kinds of books, not forty.
 - **The name is the key.** What is changed on `bench_3` stays on it when a fifth one comes. For a text to read, give a
   label: `one:named("bench_3", { label = "The one in the shade" })`.
-- **When you rename a part that an engine already has, say the name it had**: `:named("bench_east", { id = "bench_3" })`,
-  `ka.part("mast", { ... }, { id = "post" })`. The same `id` on `ka.point`, `ka.volume`, `ka.material`, and on
-  `ka.model` with the path its script had, as `"parts/bench"`. Without it, the identity is the name: write one only
-  once something is renamed. `ka inspect <model> --json` says it as `id`.
-- **A variant that was kept can be placed**, by the name of its file in `kassets/variants/`, without `.toml`:
-  `chair:make({ width = 0.62 }, { variant = "meeting-room-4k2p" })`. The settings given come over its own.
+- **A variant can be placed**, by the name of its file in `kassets/variants/`, without `.toml`:
+  `bench:make({ width = 0.90 }, { variant = "bench-no-back" })`. The settings given come over its own.
 - **A model file of the project can be placed**: `ka.file("./bench.glb"):make():named("bench_door")`. It has no
-  settings, keeps the paths of its parts and the size that the project corrected, and its materials are named after it:
-  `wood (bench)`. An export of a script is refused: ask for the script with `require`, with its extension.
+  settings, and its materials are named after it: `wood (bench)`. An export of a script is refused: ask for the script.
 - **Chance belongs to a name**: `ka.random(seed, name, min, max)` always gives the same number for the same words. One
   thing less moves no other. `math.random` moves all those that follow.
-- **To make each one different inside**, give it a seed of its own: the model has a `seed` among its settings, and is
-  asked for with `one:make({ seed = math.floor(ka.random(s.seed, key .. " seed", 0, 10000)) })`. Each seed that changes
-  its shape is another mesh. A few of them, shared by all, often look as good as one for each.
-- **A material is known by its name.** Two that wear other pictures need two names, `wood_worn_1` and `wood_worn_2`: make
-  the few there are, and choose one by a number of chance.
-- **Give each its own room**, rather than against the one before.
+- **To make each one different inside**, give its model a setting `seed`. Each seed that changes its shape is another
+  mesh: a few of them, shared by all, often look as good as one for each.
 - **To put a piece on another one, use their points**, and do not write a length a second time:
   `tap:make():onto("in", one:point("out"))` puts the point `in` of the tap on the point `out` of `one`. Place `one`
   first: a point is read where the part is then. `{ facing = true }` is for two faces that look at each other, and
-  `one:point("out"):xyz()` gives `{ x, y, z }` to count with. Give a model a point wherever something goes, as `tree`
-  above: the game that loads the file finds it too.
+  `{ turn = -s.open }` opens a door on its hinge. Give a model a point wherever something goes, as `tree` above.
 
 - **Two occurrences hold together by a point of one of them**, when a game breaks things:
   `left:point("plate"):named("bolt_left"):holds("deck", "caster_left")`, put beside them. The names are those that they
   have here, and `"caster_left/wheel"` is a part of one. What a model holds inside is said once, in its own script.
 
 `ka inspect meeting_place.kasset` says what it is made of, how many times each is there, and two numbers of triangles:
-those that are drawn, and those that the file holds.
-In the window, `Alone` (O) shows one occurrence by itself, with the settings the assembly gave it.
+those that are drawn, and those that the file holds. [One piece](placing.md) is moved without touching its loop.

@@ -1,5 +1,6 @@
 //! A model on the graphics card.
 
+use std::cell::Cell;
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Weak};
 
@@ -63,12 +64,19 @@ pub struct Scene {
     pub(crate) bounds: Option<Bounds>,
     /// For a model in its pieces, what draws them and where they go: see [`Self::break_up`].
     pub(crate) apart: Option<Pieces>,
-    /// The moment of a movement it shows, if any: see [`Self::pose`].
+    /// The moment of a movement it shows, or what a hand moved, if any: see [`Self::pose`] and
+    /// [`Self::place`].
     pub(crate) posed: Option<Posed>,
     /// The pieces whose shadows are drawn, in the order of the maps: see [`lighting::casters`].
     pub(crate) casters: Vec<u32>,
     /// The same on the card.
     pub(crate) casters_buffer: wgpu::Buffer,
+    /// All its pieces, in the order that a picture draws them: see [`Self::put_in_order`].
+    pub(crate) order: Vec<u32>,
+    /// Of those that a picture draws together, the ones in sight: written for each picture.
+    pub(crate) numbers_in_sight: wgpu::Buffer,
+    /// Where the pieces are, for them.
+    pub(crate) places_group: wgpu::BindGroup,
     /// What each of them has in place of what its material says.
     pub(crate) changed: Changed,
     /// The ball around the model.
@@ -81,6 +89,12 @@ pub struct Scene {
     pub(crate) draft: Option<Draft>,
     /// See [`Self::hold`].
     pub(crate) is_held: bool,
+    /// The draws of its pieces that were asked for and their triangles, its light left out. Only for what
+    /// measures it.
+    pub(crate) asked: Cell<[usize; 2]>,
+    /// Whether each piece is drawn alone, in sight or not.
+    #[cfg(test)]
+    pub(crate) alone: Cell<bool>,
     device: wgpu::Device,
     pub(crate) queue: wgpu::Queue,
     /// The bytes it takes on the card.
@@ -168,6 +182,14 @@ pub(crate) struct Piece {
     pub instead_of: Option<PieceKey>,
     /// Then nothing of it is there, neither its shadow nor a place to click.
     pub is_hidden: bool,
+    /// The same, when a hand took it away.
+    pub is_gone: bool,
+}
+
+impl Piece {
+    pub fn is_shown(&self) -> bool {
+        !self.is_hidden && !self.is_gone
+    }
 }
 
 /// See [`crate::prepared::Over`].
@@ -263,8 +285,10 @@ impl Scene {
         let limits = device.limits();
         let mut findings = Vec::new();
         let (casters, draws) = lighting::casters(prepared);
-        let few = lighting::few(prepared.triangles_drawn(), draws, common.triangles_an_image);
-        let mut memory = lighting::memory(map_side, few);
+        let (triangles, most) = (prepared.triangles_drawn(), common.triangles_an_image);
+        let few = lighting::few(triangles, draws, most);
+        let kept = lighting::kept(few, triangles, draws, most);
+        let mut memory = lighting::memory(map_side, few, kept);
         let count = prepared.pieces.len();
         let changes = vec![Change::NONE; count.max(1)];
         let changes_size = size_of_val(changes.as_slice()) as u64;
@@ -438,6 +462,16 @@ impl Scene {
         let storage = wgpu::BufferUsages::STORAGE;
         let places = filled(device, &mut steps, "places", places, vertex | storage)?;
         let casters_buffer = filled(device, &mut steps, "casters", casters_bytes, vertex)?;
+        let numbers_in_sight = with_memory(device, || {
+            device.create_buffer(&wgpu::BufferDescriptor {
+                label: Some("pieces in sight"),
+                // The same: never empty.
+                size: count.max(1) as u64 * 4,
+                usage: vertex | wgpu::BufferUsages::COPY_DST,
+                mapped_at_creation: false,
+            })
+        })?;
+        memory += numbers_in_sight.size();
         let bytes: &[u8] = bytemuck::cast_slice(&changes);
         let buffer = filled(device, &mut steps, "changes", bytes, storage)?;
         steps.go()?;
@@ -446,7 +480,8 @@ impl Scene {
         common.shapes().keep(new_shapes);
         let colours = colours.as_ref().unwrap_or(&common.no_colours);
         let lighting = with_memory(device, || {
-            Lighting::new(common, map_side, few, [&buffer, &places], colours)
+            let maps = [few, kept];
+            Lighting::new(common, map_side, maps, [&buffer, &places], colours)
         })?;
         let pieces = (0..).zip(&prepared.pieces).zip(over).zip(first_faces);
         let pieces = pieces.map(|(((index, piece), over), first_face)| Piece {
@@ -467,10 +502,13 @@ impl Scene {
             over,
             instead_of: piece.instead_of,
             is_hidden: false,
+            is_gone: false,
         });
+        let resources = vec![places.as_entire_binding()];
+        let places_group = bind(device, "places", &layouts.places, resources);
         // Of all that its pieces reach, so that the light does not move with them.
         let (center, radius, ground) = ball(prepared.bounds_apart(1.0).as_ref());
-        Ok(Self {
+        let mut scene = Self {
             id: prepared.id,
             pieces: pieces.collect(),
             shapes,
@@ -489,6 +527,9 @@ impl Scene {
             posed: None,
             casters,
             casters_buffer,
+            order: Vec::new(),
+            numbers_in_sight,
+            places_group,
             changed: Changed::new(buffer, changes),
             center,
             radius,
@@ -496,11 +537,16 @@ impl Scene {
             lighting,
             draft: None,
             is_held: false,
+            asked: Cell::default(),
+            #[cfg(test)]
+            alone: Cell::default(),
             device: device.clone(),
             queue: queue.clone(),
             memory,
             findings,
-        })
+        };
+        scene.put_in_order();
+        Ok(scene)
     }
 
     /// Says whether a hand is changing what the model is made with. What takes long then waits for it

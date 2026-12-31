@@ -7,8 +7,11 @@ mod back;
 mod behind;
 mod both_sides;
 mod breaking;
+mod by_hand;
+mod by_hand_kept;
 mod checks;
 mod closing;
+mod closing_all;
 mod column;
 mod engine;
 mod exports;
@@ -283,6 +286,17 @@ impl Bench {
             self.library.update(&mut self.cx, Library::woken);
             self.cx.run_until_parked();
         }
+    }
+
+    /// No model is judged as long as it `is_held_back`: what is said meanwhile can be looked at.
+    fn holds_judgement(&mut self, is_held_back: bool) {
+        let hold = |library: &mut Library, cx: &mut Context<Library>| {
+            library
+                .view
+                .update(cx, |view, cx| view.hold_judgement(is_held_back, cx));
+        };
+        self.library.update(&mut self.cx, hold);
+        self.cx.run_until_parked();
     }
 
     fn press(&mut self, key: &str) {
@@ -697,6 +711,7 @@ fn a_box(folder: &Folder) -> Ready {
         spent: Default::default(),
         gaps_wait: false,
         judging: None,
+        laid_out: None,
     }
 }
 

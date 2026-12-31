@@ -82,7 +82,7 @@ impl Row {
 }
 
 /// The file without its extension.
-fn name_of(path: &Path) -> String {
+pub fn name_of(path: &Path) -> String {
     shown(&path.file_stem().unwrap_or_default().to_string_lossy())
 }
 

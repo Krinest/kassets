@@ -83,6 +83,15 @@ impl ModelView {
         true
     }
 
+    /// Whether another model than the one that is shown was read, and is about to be there.
+    pub fn is_another_coming(&self) -> bool {
+        let read = self.shown.as_ref().map(Model::read_id);
+        let putting = self.zoning.putting.as_ref();
+        self.coming.is_some()
+            || self.after.is_some()
+            || putting.is_some_and(|putting| Some(putting.read) != read)
+    }
+
     fn put_zones(&mut self, model: Model, wanted: Wanted, cx: &mut Context<Self>) {
         let (read, asked) = (model.read_id(), wanted.clone());
         let worked = self.zoning.worked(read);

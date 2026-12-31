@@ -13,12 +13,13 @@
 
 use std::cell::Cell;
 use std::collections::HashMap;
+use std::ops::Range;
 use std::sync::Arc;
 
 use bytemuck::{Pod, Zeroable, cast_slice};
 use kassets_core::changes::Tint;
 use kassets_core::engine::breaks::{Break, Breaks, INSIDE, Together, Unbroken, too_much};
-use kassets_core::glam::Vec3;
+use kassets_core::glam::{Vec3, Vec4};
 use kassets_core::matters::{Breakable, Faces, cover};
 use kassets_core::model::{Bounds, Surface};
 use kassets_core::solids::{self, Budget, Refusal};
@@ -181,6 +182,17 @@ pub(crate) struct Joined {
 /// Which piece each vertex of a shape is of: the first vertex of each run of them that are of one, in
 /// their order, with its number.
 pub(crate) type Numbers = Arc<[(u32, u32)]>;
+
+/// Where the triangles of each piece of a shape start, as [`Numbers`] has the vertices.
+pub(crate) type Runs = Arc<[Run]>;
+
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Run {
+    pub first: u32,
+    pub number: u32,
+    /// That of the piece, in the space of its part.
+    pub middle: Vec3,
+}
 
 /// The number of the piece that a vertex is of.
 pub(crate) fn number_of(numbers: &[(u32, u32)], vertex: u32) -> Option<u32> {
@@ -368,12 +380,24 @@ fn join(joined: &mut Vec<Joined>, surface: Surface, is_inside: bool, corner: (Co
 }
 
 impl Joined {
-    /// What each vertex of the shape that was made from its surface has of its piece, and which one it is.
-    pub fn corners(&self, shape: &Shape) -> (Vec<Corner>, Numbers) {
+    /// What each vertex of the shape that was made from its surface has of its piece, and which one it is,
+    /// with where the triangles of each piece start: they follow each other, a piece after the other.
+    pub fn corners(&self, shape: &Shape) -> (Vec<Corner>, Numbers, Runs) {
         let mut corners = vec![(Corner::zeroed(), 0); shape.vertices.len()];
-        for (laid, own) in shape.triangles.iter().zip(&self.surface.triangles) {
+        let mut runs: Vec<Run> = Vec::new();
+        let triangles = shape.triangles.iter().zip(&self.surface.triangles);
+        for (first, (laid, own)) in triangles.enumerate() {
             for (to, from) in laid.iter().zip(own) {
                 corners[*to as usize] = self.of[*from as usize];
+            }
+            let (corner, number) = self.of[own[0] as usize];
+            if runs.last().is_none_or(|run| run.number != number) {
+                let middle = Vec3::from(corner.middle);
+                runs.push(Run {
+                    first: first as u32,
+                    number,
+                    middle,
+                });
             }
         }
         let mut numbers: Vec<(u32, u32)> = Vec::new();
@@ -383,7 +407,7 @@ impl Joined {
             }
         }
         let corners = corners.into_iter().map(|(corner, _)| corner);
-        (corners.collect(), numbers.into())
+        (corners.collect(), numbers.into(), runs.into())
     }
 }
 
@@ -420,6 +444,8 @@ pub(crate) struct Apart {
     pub corners: Vec<Option<Vec<Corner>>>,
     /// The same.
     pub numbers: Vec<Option<Numbers>>,
+    /// The same.
+    pub runs: Vec<Option<Runs>>,
     pub cracks: Vec<Cracks>,
 }
 
@@ -452,6 +478,7 @@ impl Apart {
             ways,
             corners: (0..shapes).map(|_| None).collect(),
             numbers: vec![None; shapes],
+            runs: vec![None; shapes],
             cracks: Vec::new(),
         }
     }
@@ -488,6 +515,16 @@ impl Way {
     }
 }
 
+/// What is drawn at once of a piece that is seen through: all of it, or the triangles of one of its broken
+/// pieces. See [`Scene::farthest_first`].
+pub(crate) struct Through<'a> {
+    pub piece: &'a Piece,
+    pub triangles: Option<Range<usize>>,
+    /// Those of a group follow each other.
+    pub group: u32,
+    nearness: f32,
+}
+
 /// What a scene has of a model in its pieces.
 pub(crate) struct Pieces {
     pipelines: Arc<Broken>,
@@ -497,6 +534,8 @@ pub(crate) struct Pieces {
     corners: Vec<Option<wgpu::Buffer>>,
     /// The same: the card never has them.
     numbers: Vec<Option<Numbers>>,
+    /// The same.
+    runs: Vec<Option<Runs>>,
     /// The corners of all of these: they do not move, and are grey.
     whole: Option<wgpu::Buffer>,
     /// With how many ends there are, and the pieces of [`Cracks`].
@@ -562,6 +601,7 @@ impl Pieces {
             ways: apart.ways.clone(),
             corners,
             numbers: apart.numbers.clone(),
+            runs: apart.runs.clone(),
             whole,
             cracks,
             shown: Cell::default(),
@@ -638,7 +678,7 @@ impl Scene {
     /// Whether a piece is drawn: it is not hidden, and is not between two pieces that touch.
     pub(crate) fn is_shown(&self, piece: &Piece) -> bool {
         let is_shut = self.is_between(piece) && self.breaking().apart < TOGETHER;
-        !piece.is_hidden && !is_shut
+        piece.is_shown() && !is_shut
     }
 
     /// Whether the layers of a piece are drawn: what draws them knows neither the pieces nor their colours.
@@ -677,6 +717,72 @@ impl Scene {
     /// Which of the broken pieces each vertex of a piece is of. None for one that is whole.
     pub(crate) fn numbers(&self, piece: &Piece) -> Option<Numbers> {
         self.apart.as_ref()?.numbers[piece.shape].clone()
+    }
+
+    /// These pieces, seen through, the farthest first from an eye that is towards `back`. A broken piece is
+    /// where it went, with all its faces, those inside too: they are drawn together, as a group. The order of
+    /// the model decides between two that are as far. What it costs is the number of the broken pieces shown,
+    /// with those of the pieces that are whole: not that of the triangles.
+    pub(crate) fn farthest_first<'a>(
+        &'a self,
+        pieces: impl Iterator<Item = &'a Piece>,
+        back: Vec3,
+    ) -> Vec<Through<'a>> {
+        let mut seen = Vec::new();
+        let mut groups: HashMap<(usize, u32), u32> = HashMap::new();
+        let mut count = 0;
+        for piece in pieces {
+            let runs = self
+                .apart
+                .as_ref()
+                .and_then(|own| own.runs[piece.shape].as_ref());
+            let Some(runs) = runs else {
+                let nearness = self.middle(piece).dot(back);
+                seen.push(Through {
+                    piece,
+                    triangles: None,
+                    group: count,
+                    nearness,
+                });
+                count += 1;
+                continue;
+            };
+            // One that is too large for the card has none.
+            let end = self.triangles(piece);
+            for (at, run) in runs.iter().enumerate() {
+                let next = runs.get(at + 1).map_or(end, |next| next.first as usize);
+                let triangles = (run.first as usize).min(end)..next.min(end);
+                if triangles.is_empty() {
+                    continue;
+                }
+                let group = *groups
+                    .entry((piece.key.part, run.number))
+                    .or_insert_with(|| {
+                        count += 1;
+                        count - 1
+                    });
+                let nearness = self.drawn_at(piece, run.middle).dot(back);
+                seen.push(Through {
+                    piece,
+                    triangles: Some(triangles),
+                    group,
+                    nearness,
+                });
+            }
+        }
+        seen.sort_by(|one, other| {
+            let nearness = one.nearness.total_cmp(&other.nearness);
+            nearness.then(one.group.cmp(&other.group))
+        });
+        seen
+    }
+
+    /// Where a point of a piece, in the space of its part, is drawn.
+    fn drawn_at(&self, piece: &Piece, point: Vec3) -> Vec3 {
+        let place = &self.rest[piece.key.part];
+        let row = |row: usize| Vec4::from_slice(&place[row * 4..]).dot(point.extend(1.0));
+        let still = Vec3::new(row(0), row(1), row(2));
+        still + self.gone(piece, still)
     }
 
     /// Draws the cracks over what is there.

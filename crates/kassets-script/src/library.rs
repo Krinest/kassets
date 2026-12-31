@@ -23,16 +23,19 @@ use kassets_core::{Folder, Role, is_texture, pictures, unsaved};
 use mlua::{Lua, Result, Table, Value};
 
 use crate::api::{DETAILS, FUNCTIONS, Function, On, TEXTURES, VERSION};
+use crate::by_hand::ByHand;
 use crate::check::{Bench, Call, each_of, number_of, text_of};
 use crate::error::{Said, ScriptErrorKind, place_in};
 use crate::files::Used;
 use crate::points;
+use crate::remembered::Key;
+use crate::scripts::Scripts;
 use crate::settings::{Given, Setting, SettingKind};
 use crate::shelf::Shelf;
 use crate::things::{
-    Carried, Content, DETAIL, Held, Holding, Home, Image, Look, LookSaid, METHODS, Making, Model,
-    Moving, Occurrence, Other, Paint, Part, Placed, Set, Settings, Shape, Sign, Stuff, Substance,
-    Valued, held, no_setting,
+    Calling, Carried, Content, DETAIL, Held, Holding, Home, Image, Look, LookSaid, METHODS, Making,
+    Model, Moving, Occurrence, Other, Paint, Part, Placed, Set, Settings, Shape, Sign, Stuff,
+    Substance, Valued, held, no_setting,
 };
 use crate::words::{key, kind_of, nearest, or_which, plain, quoted};
 
@@ -73,6 +76,8 @@ pub struct Desk {
     pub models: Rc<Cell<usize>>,
     /// The variants that all of them place.
     pub shelf: Rc<Shelf>,
+    /// All of them, for a model that a hand puts down.
+    pub scripts: Rc<Scripts>,
 }
 
 impl Desk {
@@ -157,6 +162,8 @@ fn give<T: mlua::UserData + 'static>(lua: &Lua, value: T) -> Answer {
 
 // The shapes.
 
+/// `make` reads what `call` was given, the detail, and nothing else: a shape that another run made from the
+/// same is taken as it is.
 fn shape(
     lua: &Lua,
     desk: &Desk,
@@ -166,7 +173,15 @@ fn shape(
         Detail,
     ) -> std::result::Result<solids::Solid, solids::Refusal>,
 ) -> Answer {
-    let solid = desk.bench.shape(|budget, detail| Ok(make(budget, detail)?));
+    let solid = desk.bench.shape(|budget, detail| {
+        let remembered = desk.bench.remembered.as_ref();
+        let known = remembered.and_then(|it| Some((it, Key::of(call, detail)?)));
+        let solid = match known {
+            Some((remembered, key)) => remembered.shape(key, budget, |budget| make(budget, detail)),
+            None => make(budget, detail),
+        };
+        Ok(solid?)
+    });
     let solid = solid.map_err(|said| call.failed(said))?;
     let calls = desk.bench.calls(lua)?;
     let paint = None;
@@ -256,17 +271,15 @@ pub fn skin(lua: &Lua, desk: &Desk, call: Call) -> Answer {
         _ => Open::None,
     };
     let flip = call.value("flip").as_boolean();
-    let is_sure = Cell::new(true);
     let made = shape(lua, desk, &call, |budget, _| {
         let rings = call.rings("rings");
-        let made = match flip {
+        match flip {
             None => solids::skin(rings, open, budget),
             Some(flip) => solids::flipped_skin(rings, open, flip, budget),
-        };
-        is_sure.set(made.as_ref().is_ok_and(solids::Solid::is_side_sure));
-        made
+        }
     })?;
-    if !is_sure.get() {
+    // Asked of the shape, and not as it is made: one that is remembered says it too.
+    if held::<Shape>(&made).is_some_and(|it| !it.solid.is_side_sure()) {
         let kind = FindingKind::SideNotSure;
         desk.bench.warn(kind, Said {
             at: place_in(lua),
@@ -674,10 +687,10 @@ fn identified(lua: &Lua, made: Value, id: Option<&str>) -> Answer {
 
 /// Two parts beside each other may not have one identity when one of them wrote it: an engine would
 /// hold one for the other. Two that only have the same name are told apart by their ranks, as their
-/// paths are, and it is said elsewhere.
-fn one_identity_each(name: &str, things: &[Held]) -> std::result::Result<(), Said> {
+/// paths are, and it is said elsewhere. One that a hand took away keeps its own.
+pub(crate) fn one_identity_each(name: &str, things: &[Held]) -> std::result::Result<(), Said> {
     let parts = things.iter().filter_map(|thing| match thing {
-        Held::Part(part) => Some(part),
+        Held::Part(part) | Held::Gone(part) => Some(part),
         _ => None,
     });
     if parts.clone().all(|part| part.id.is_none()) {
@@ -734,7 +747,7 @@ fn one_name_each(name: &str, things: &[Held]) -> std::result::Result<(), Said> {
 
 /// Where a part was given its identity: where it was named last, or else made. As Luau writes it, so
 /// that the name of the script is put in its place.
-fn identified_at(part: &Part) -> String {
+pub(crate) fn identified_at(part: &Part) -> String {
     let calls = part.named.as_ref().unwrap_or(&part.content.calls);
     match calls.first() {
         Some(line) => format!("@{}:{}", line.script, line.line),
@@ -754,8 +767,48 @@ fn part_of(
     apart: Option<f64>,
 ) -> Answer {
     desk.bench.keep(ONE)?;
+    let (parts, triangles, deep) = weighed(name, &things, &desk.bench)?;
+    let name: Rc<str> = name.into();
+    let content = Content {
+        name: Rc::clone(&name),
+        things,
+        calls: desk.bench.calls(lua)?,
+        parts,
+        triangles,
+        deep,
+        rank: None,
+        volume,
+        is_point,
+        role: role.map(Arc::from),
+        points: OnceCell::new(),
+    };
+    give(
+        lua,
+        Part {
+            name,
+            place: Place::HERE,
+            before: None,
+            content: Rc::new(content),
+            named: None,
+            label: None,
+            id: None,
+            apart,
+            matter: None,
+            given_by: None,
+            holds: None,
+        },
+    )
+}
+
+/// The parts and the triangles of a part that holds these things, itself among them, and how many are
+/// inside each other. It is refused when it is too many.
+pub(crate) fn weighed(
+    name: &str,
+    things: &[Held],
+    bench: &Bench,
+) -> std::result::Result<(u64, u64, usize), Said> {
     let (mut parts, mut triangles, mut deep) = (1_u64, 0_u64, 0);
-    for thing in &things {
+    for thing in things {
         match thing {
             Held::Shape(shape) => {
                 triangles = triangles.saturating_add(shape.solid.triangle_count() as u64);
@@ -766,7 +819,7 @@ fn part_of(
                 deep = deep.max(part.content.deep);
             }
             // Only a file holds one.
-            Held::Mesh(_) => {}
+            Held::Mesh(_) | Held::Gone(_) => {}
         }
     }
     let deep = deep + 1;
@@ -775,41 +828,13 @@ fn part_of(
         let what = format!("in the part {name_said}, more than {DEEPEST} are inside each other");
         return Err(Said::failed(what));
     }
-    let most = desk.bench.most_shown;
+    let most = bench.most_shown;
     let over = if parts > MOST_PARTS {
         format!("the part {name_said} holds {parts} parts: {MOST_PARTS} at most")
     } else if triangles > most {
         format!("the part {name_said} shows {triangles} triangles: {most} at most")
     } else {
-        let name: Rc<str> = name.into();
-        let content = Content {
-            name: Rc::clone(&name),
-            things,
-            calls: desk.bench.calls(lua)?,
-            parts,
-            triangles,
-            deep,
-            rank: None,
-            volume,
-            is_point,
-            role: role.map(Arc::from),
-            points: OnceCell::new(),
-        };
-        return give(
-            lua,
-            Part {
-                name,
-                place: Place::HERE,
-                content: Rc::new(content),
-                named: None,
-                label: None,
-                id: None,
-                apart,
-                matter: None,
-                given_by: None,
-                holds: None,
-            },
-        );
+        return Ok((parts, triangles, deep));
     };
     Err(Said {
         kind: ScriptErrorKind::TooMuchMemory,
@@ -895,11 +920,12 @@ pub fn onto(lua: &Lua, desk: &Desk, call: Call) -> Answer {
     };
     let (_, own) = point_in(desk, &part, call.text("name").unwrap_or_default())?;
     let failed = |refusal: solids::Refusal| call.failed(refusal.into());
-    let mut on = faced(&point.place, &point.name)?;
+    let mut degrees = call.number("turn");
     if call.value("facing").as_boolean() == Some(true) {
-        let half = Place::HERE.turned(Axis::Y, 180.0).map_err(failed)?;
-        on = half.inside(&on);
+        degrees += 180.0;
     }
+    let turn = Place::HERE.turned(Axis::Y, degrees).map_err(failed)?;
+    let on = turn.inside(&faced(&point.place, &point.name)?);
     let place = part.place.onto(&own, &on).map_err(failed)?;
     give(lua, Part { place, ..part })
 }
@@ -1227,6 +1253,14 @@ pub fn why_not(
     refused: &FolderError,
 ) -> String {
     let why = refused.to_string();
+    // By its name alone: the disk is not asked what is there, and a link that leads out is another matter.
+    let is_from_here = !written.starts_with(['/', '\\']);
+    if matches!(refused, FolderError::Outside)
+        && is_from_here
+        && folder.whole(from, written).is_none()
+    {
+        return format!("{why}: open a folder that holds both, with --folder on the command line");
+    }
     if !matches!(refused, FolderError::NotFound) {
         return why;
     }
@@ -1506,6 +1540,10 @@ pub fn model(lua: &Lua, desk: &Desk, call: Call) -> Answer {
         }
         _ => (None, Vec::new()),
     };
+    let by_hand = match call.text("placed") {
+        Some(written) => Some(ByHand::read(lua, desk, written)?),
+        None => None,
+    };
     let making = Making {
         id: id.map(Arc::from),
         settings: settings.into(),
@@ -1517,6 +1555,7 @@ pub fn model(lua: &Lua, desk: &Desk, call: Call) -> Answer {
         sharing,
         motions,
         clips,
+        by_hand,
     };
     give(lua, Model(Rc::new(making)))
 }
@@ -1648,7 +1687,16 @@ fn given_of(name: &str, value: &Value) -> std::result::Result<Given, Said> {
 
 /// A model, of no settings, that is a file of the project.
 pub fn file(lua: &Lua, desk: &Desk, call: Call) -> Answer {
-    let written = call.text("path").unwrap_or_default();
+    let making = filed(lua, desk, call.text("path").unwrap_or_default())?;
+    give(lua, Model(making))
+}
+
+/// The same, by the path that is written of the file from the folder of the script.
+pub(crate) fn filed(
+    lua: &Lua,
+    desk: &Desk,
+    written: &str,
+) -> std::result::Result<Rc<Making>, Said> {
     let calls = desk.bench.calls(lua)?;
     let filed = desk.shelf.file(&desk.bench, &desk.from, written, &calls)?;
     let made = desk.models.get() + 1;
@@ -1673,8 +1721,9 @@ pub fn file(lua: &Lua, desk: &Desk, call: Call) -> Answer {
         sharing: Vec::new(),
         motions: Vec::new(),
         clips: false,
+        by_hand: None,
     };
-    give(lua, Model(Rc::new(making)))
+    Ok(Rc::new(making))
 }
 
 pub fn make(lua: &Lua, desk: &Desk, call: Call) -> Answer {
@@ -1717,19 +1766,22 @@ pub fn make(lua: &Lua, desk: &Desk, call: Call) -> Answer {
         Some(file) => Some(desk.shelf.variant(&desk.bench, &making, file)?),
         None => None,
     };
-    let (part, _) = part_of_model(&desk.bench, &making, given, detail, variant)?;
+    // Looked for only when something is tried on an occurrence.
+    let at = desk.bench.trying.as_ref().and_then(|_| place_in(lua));
+    let (part, _) = part_of_model(&desk.bench, &making, given, detail, variant, at)?;
     give(lua, part)
 }
 
 /// Runs `make`, and says the values it was given. `given` are those that are not as written, by the
 /// place of their settings: the last one counts, and they come over those of the variant. Without a
-/// detail, it is the one around.
+/// detail, it is the one around. `at` is the line that called it, for what is tried on an occurrence.
 pub fn part_of_model(
     bench: &Bench,
     making: &Rc<Making>,
     given: Vec<(usize, Given)>,
     given_detail: Option<Detail>,
     variant: Option<Rc<Placed>>,
+    at: Option<(usize, u32)>,
 ) -> std::result::Result<(Part, Rc<Vec<Valued>>), Said> {
     let detail = given_detail.unwrap_or(bench.detail.get());
     bench.keep(2 * ONE + making.settings.len() * 256)?;
@@ -1789,7 +1841,11 @@ pub fn part_of_model(
         declared: Rc::clone(&making.settings),
         values: Rc::clone(&values),
         motions: making.motions.len(),
-        is_mirrored: part.place.is_mirrored(),
+        place: part.place,
+        calling: bench.trying.as_ref().map(|trying| {
+            trying.keep(making);
+            Box::new(Calling { at })
+        }),
     });
     // One that others gave back too, without an end, does not hold them all.
     let before = part.given_by.iter().flat_map(|all| all.iter().cloned());
@@ -1822,19 +1878,32 @@ fn made_by(
     }
     bench.making.set(making_now + 1);
     let around = bench.detail.replace(settings.detail);
+    let by_hand = making.by_hand.as_ref();
+    let by_hand = by_hand.map(|it| (it, settings.are_as_written()));
     let made = make.call::<Value>(settings);
+    let made = made.map_err(|error| Said::of(&error)).and_then(|made| {
+        let part = held::<Part>(&made).ok_or_else(|| {
+            let is = kind_of(&made);
+            Said {
+                at: making.home.at,
+                ..Said::failed(format!(
+                    "\"make\" gives back {is}: one part is asked for, as ka.part(\"chair\", {{ … }})"
+                ))
+            }
+        })?;
+        // What a hand puts down is made for this model, as what its script places is.
+        let Some((by_hand, is_as_written)) = by_hand else {
+            return Ok(part);
+        };
+        let put = by_hand.put_on(part, is_as_written, bench);
+        put.map_err(|said| Said {
+            at: said.at.or(making.home.at),
+            ..said
+        })
+    });
     bench.detail.set(around);
     bench.making.set(making_now);
-    let made = made.map_err(|error| Said::of(&error))?;
-    held::<Part>(&made).ok_or_else(|| {
-        let is = kind_of(&made);
-        Said {
-            at: making.home.at,
-            ..Said::failed(format!(
-                "\"make\" gives back {is}: one part is asked for, as ka.part(\"chair\", {{ … }})"
-            ))
-        }
-    })
+    made
 }
 
 /// What cannot be: the call was checked.

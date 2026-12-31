@@ -1,13 +1,8 @@
 # Models made by a script
 
-This is a design. Of it, the [functions](#the-functions), which [give a model](#in-the-code), the
-[writing of a GLB](#export), [a model with its changes](#a-model-with-its-changes) and [the list of the trusted
-projects](#the-list-of-the-trusted-projects) are built. So are [the settings in a variant and in a
-trial](#settings-changes-and-variants), and [some of the commands](#the-command-line): `ka api`, `new`, `inspect`,
-`render`, `validate`, `export` with [its records](#an-export-and-what-it-was-made-from), and `trust`. [The window
-shows such a model](window.md#a-model-made-by-a-script), changes [its settings](window.md#its-settings) and shows
-[its text](window.md#the-script-beside-its-model), which can be written. It [starts one](window.md#starting-a-script) too. The rest of the window is in
-[its mockup](mockups/scripts/README.md), which runs the scripts of this page.
+This page says how a script is written, what it is given, how it is closed in, and what its export holds. `ka api` has
+[the functions](#the-functions) of the version that is installed. The commands are in [`cli.md`](cli.md#a-script), and the
+window in [`window.md`](window.md#a-model-made-by-a-script).
 
 **A model is a script.** The script says the settings, and makes the parts from them. The tree of parts
 is what it gives. A GLB or an FBX is what it exports: a consequence, linked to it, never the subject. A
@@ -61,8 +56,6 @@ The demo chair is [`chair.kasset`](scripts/chair.kasset), which uses [`caster.ka
 
 - **A script is saved, a variant is kept.** Two verbs, for two things that are not in the same file.
 - A model without a variant is `As written` when it has a script, `As opened` otherwise.
-- `docs/changes.md` calls "settings" the texture, the tint and the rest of a change. It should say
-  "values", so that a setting is one thing only. The files do not change.
 - Put aside: "generator" and "parameter" (words of a programmer), "recipe" (a picture, to be explained),
   "source" (already the files that are read), "build" (what is done, and never seen).
 
@@ -179,7 +172,7 @@ width = 0.62
 | `made` | A number made from all that went in: the scripts, the textures, the settings and the changes of the variant, the detail, and the version of the shapes of Kassets and of its writing |
 | `content` | The SHA-256 of the written file, to find it once it was moved |
 | `size` | The bytes of that file: only those of this size are read to find it |
-| `sources` | The files that went in, by path: the scripts, their textures, those of the project that the variant puts on, the variants and the files that the scripts place. One that the script looked for and did not find is there too |
+| `sources` | The files that went in, by path: the scripts, their textures, those of the project that the variant puts on, the variants and the files that the scripts place, and the [places given by hand](assemblies.md#places-given-by-hand). One that the script looked for and did not find is there too |
 | `pictures` | Those of an FBX, which are beside it, by their path from its folder: `chair_textures/fabric-0f3a….png`. A GLB holds its own, and has no such key |
 | `part_paths` | The paths of the parts that were written, those that have a name, as an engine finds them in the file: the next export says those that are no longer there. A model without names has no such key, nor has a record of before 1.5 |
 | `parts` | What a Kassets before 1.5 wrote: the names of the parts, each once. The next export compares those names, says the ones that are no longer there, and writes `part_paths` in their place. One of 1.1 has neither |
@@ -197,6 +190,8 @@ says is not exported again until Kassets is updated.
 - `made` is the same on another machine: it holds no whole path. The name of a variant does not count, only
   what it changes. When Git changes the ends of the lines of a script on another system, it is another file, and
   its exports are out of date there: `*.kasset text eol=lf` and `*.luau text eol=lf` in `.gitattributes` avoid it.
+- What the [places given by hand](assemblies.md#places-given-by-hand) say is `meant` does not count: it changes nothing
+  in the model.
 - Two things are not seen: a texture of a variant that is out of the project, which is said when it is
   exported, and a link of the project that now leads to another file.
 - **It is never written again by itself.** It is said, and one click or `ka export --all` does it.
@@ -266,7 +261,7 @@ two. What is done is done in the order it is written.
 
 | Parts and materials | |
 |---|---|
-| `ka.model({ version, id, settings, kind, standalone, motions, clips, picture, make })` | The model. `id = "parts/lamp"` is the path its script had, once it is moved or renamed: [its identity](assemblies.md#the-identity), which an engine holds it by. `make` takes the settings and gives one part. `motions` are [its movements](movements.md), in their order. `clips = "file"` writes them as [the clips of its GLB or its FBX](movements.md#the-clips-of-an-export) when it is exported: without it, none is written. `kind` is `"asset"` or `"assembly"`: [what it says it is](assemblies.md#what-a-script-says-it-is), which is checked. `standalone = true` says that it is [of use alone](assemblies.md#what-a-script-says-it-is) though others place it. `picture = { density = 512, settings = { { lid = true } } }` asks for [one picture](one-picture.md) of so many texels by metre, that the script as written shares with those settings: `ka inspect` lays it, `ka validate` judges it, and a GLB or an FBX is written in it, with the picture of its distances beside. `distances = 32` gives the texels by metre of [its distances](one-picture.md#how-far-from-an-edge-and-a-hollow), from 1 to 4096: a quarter of `density` without it. A file placed with `ka.file`, in the script as written or in one of those settings, gives no picture |
+| `ka.model({ version, id, settings, kind, standalone, motions, clips, placed, picture, make })` | The model. `id = "parts/lamp"` is the path its script had, once it is moved or renamed: [its identity](assemblies.md#the-identity), which an engine holds it by. `make` takes the settings and gives one part. `motions` are [its movements](movements.md), in their order. `clips = "file"` writes them as [the clips of its GLB or its FBX](movements.md#the-clips-of-an-export) when it is exported: without it, none is written. `placed = "./yard.placed.toml"` names a text that gives other places to the pieces that `make` places: [places given by hand](assemblies.md#places-given-by-hand). `kind` is `"asset"` or `"assembly"`: [what it says it is](assemblies.md#what-a-script-says-it-is), which is checked. `standalone = true` says that it is [of use alone](assemblies.md#what-a-script-says-it-is) though others place it. `picture = { density = 512, settings = { { lid = true } } }` asks for [one picture](one-picture.md) of so many texels by metre, that the script as written shares with those settings: `ka inspect` lays it, `ka validate` judges it, and a GLB or an FBX is written in it, with the picture of its distances beside. `distances = 32` gives the texels by metre of [its distances](one-picture.md#how-far-from-an-edge-and-a-hollow), from 1 to 4096: a quarter of `density` without it. A file placed with `ka.file`, in the script as written or in one of those settings, gives no picture |
 | `ka.motion(name, setting, from, to, { seconds })` | [A movement](movements.md): the setting, a length, an angle or a number, goes evenly from one value to the other in so many seconds, and only the places of the parts change |
 | `ka.part(name, list, { apart, id, matter })` | A part, and what it holds: shapes and parts. `id` is the name it had, once it is renamed: [its identity](assemblies.md#the-identity). `apart = 0.03` is how far, in metres, a piece of it, or of what it holds, may be [from the nearest one](kassets-toml.md#pieces-that-touch-nothing), where the project has a limit `apart`: a wheel with its play. A copy says the same, and no export does. `matter` is [what it is made of](#what-a-part-is-made-of) |
 | `ka.point(name, { id, role })` | A part that holds nothing: a place to attach something to. `role = "socket"` is [what it is for](assemblies.md#points-pivots-what-comes-off-volumes), in a word of the project |
@@ -299,7 +294,7 @@ two. What is done is done in the order it is written.
 | `:lay({ at, turn })`, on a shape | The same shape, with the pattern of its material [starting](#where-the-pattern-starts) at a point, and turned |
 | `:named(name, { label, id })`, on a part | The same under another name, for a copy. [`label`](assemblies.md#the-label) is a text to read beside it, and [`id`](assemblies.md#the-identity) the name it had |
 | `:point(path)`, on a part | [The point](#a-piece-on-a-point) of that name that the part holds, where the part is as it is placed |
-| `:onto(name, point, { facing })`, on a part | The same, placed so that its own point of that name is on the other. `facing = true` turns it by half a circle, for two faces that look at each other |
+| `:onto(name, point, { facing, turn })`, on a part | The same, placed so that its own point of that name is on the other. `facing = true` turns it by half a circle, for two faces that look at each other, and `turn` by as many degrees, [as a hinge](#a-hinge) |
 | `:holds(one, other)`, on a point | The same point, that says that two parts [are held together](fixings.md) there. With one name, the other part is the one that the point is put in |
 | `:anchors(part)`, on a point | The same point, that says that a part is held there [by something outside](fixings.md#what-holds-to-the-outside), as the ground. Without a name, it is the part that the point is put in |
 | `:xyz()`, on a point | Its place, `{ x, y, z }`, to count with. Of another part, that of its pivot |
@@ -442,7 +437,8 @@ is never seen in a mirror, `:mirror` included. Round a shape, the pattern of its
 that it holds a whole number of times, by a half at most: no seam is seen there. Round a hole too, by itself. **When less than three
 quarters of a pattern go round**, as on a thin bar with a pattern of 1 m, the picture keeps its metres. It then
 has a seam, along the line where the shape starts. What goes round is the mean of the rings that are laid
-together: a cone is laid in one way from end to end.
+together: a cone is laid in one way from end to end. A box that is told [where the pattern
+starts](#where-the-pattern-starts) keeps its metres too.
 
 #### Where the pattern starts
 
@@ -455,21 +451,57 @@ local top = ka.box(s.width, 0.02, 0.40):lay({ at = { -s.width / 2, 0.01, 0.20 } 
 
 - **`at` is a point of the shape, where it is now. Each piece of the picture is moved whole, for a pattern to start at
   its place that is the nearest to that point**: at a corner, the faces that share it all start there, and what is so far
-  from it is the same of the pattern whatever the lengths are. A piece is what is laid together: what goes round, an
-  end, the face of a cut.
+  from it is the same of the pattern whatever the lengths are, that of the pattern too, which a variant may change. A
+  piece is what is laid together: what goes round, an end, the face of a cut.
+- **Out of the shape, a flat face goes on to `at`**: the pattern is where it would be if it had started there. On what goes
+  round, it is the face whose plane passes the nearest to `at`, and the others follow it. So [several
+  walls](#a-pattern-over-several-shapes) start at one point. Round a drum or a pipe, which has no flat face, the pattern
+  starts at the place that is the nearest to `at`.
 - **`turn` is in degrees, the other way to a clock as each face is seen from outside**, around where the pattern starts,
   or where the shape starts it without `at`. On a box, the pattern lies along X on the four faces that have X, and
   `turn = 90` makes the grain go across. A plank is best made along X, laid, then turned.
-- **Nothing is stretched, and no point is made**: it is the pattern that moves. A shape that never calls `:lay` is as
+- **No place is made**: it is the pattern that moves. A shape that never calls `:lay` is as
   before, to the byte. One of the two is needed; given both ways, in two calls, the last call is right and is not added
   to the first.
-- **Round a shape, the pattern still meets itself** wherever it starts, and once turned by 90, 180 or 270 degrees. With
-  any other `turn`, it has a seam along the line where the shape starts, which a box has on an edge.
+- **With `at`, what goes round and has a flat face keeps its metres**, and is not stretched: a box, a board, a bar with
+  flat sides. Its pattern does not meet itself: it has a seam along the line of the shape that is the farthest from
+  the start. On a box laid from a corner, it is the edge across.
+- **Round a drum, a pipe or a hole, the pattern still meets itself** wherever it starts, and once turned by 90, 180 or 270
+  degrees. With any other `turn`, it has a seam there too, or along the line where the shape starts without `at`.
+- A face is flat when its edges are sharp. When they are round, it is when it takes more than about a seventh of what is
+  laid together.
 - **What is done afterwards keeps it.** The pattern goes with a shape that is moved or turned; in a mirror, it leans as the
   shape does, and is not reversed. What is left of a cut keeps its pattern, and the face of the cut is laid by the same
   rule. `:warp`, which lays the picture again, lays it from where its function moves `at`: the function is asked for that
   point too.
 - A [sign](#a-sign) stays where it is: only the pattern under it moves.
+
+##### A pattern over several shapes
+
+For bricks to go on from one wall to the next, each wall starts at the same point, said where that wall is:
+
+```lua
+local brick = ka.material("brick", { texture = { color = "./brick.png" }, pattern = 0.4 })
+
+return ka.model({
+	version = 1,
+	make = function()
+		local walls, x = {}, 0
+		for i, long in { 1.0, 0.5, 1.0 } do
+			-- The start is the left end of the first, in front: `x` further to the left for this one.
+			local wall = ka.box(long, 0.8, 0.2):move(long / 2, 0.4, 0):lay({ at = { -x, 0, 0.1 } })
+			walls[i] = ka.part("w" .. i, { wall:paint(brick) }):move(x, 0, 0)
+			x += long
+		end
+		return ka.part("row", walls)
+	end,
+})
+```
+
+- **They go on in front and above, whatever their lengths are**: `at` is in the plane of these faces.
+- **Behind, they go on when each length is a whole number of half patterns**, as the pattern comes there round the end of
+  each wall. Of other lengths, the bricks break at each joint behind.
+- A wall that turns a corner is another row: it starts at the corner, which is then `at` for the walls on both sides.
 
 #### A cut
 
@@ -605,11 +637,16 @@ return ka.model({
   part it is a point of that part. It keeps the name, the label, the `id` and the `role` of the one it was read from.
 - `path` is the names from the part down to the point, as the script gave them: `"rack/tap/in"`. A name alone finds the
   point wherever it is under the part. When several have it, the one that the part holds itself is meant, or else it is
-  an error that says their paths. Two of one name in one part are `in` and `in#2`, as in any path.
+  an error that says their paths. Two of one name in one part are an error too, `the part "rail" has 2 points "end": only
+  their order tells them apart, give each a name of its own`: the first of them is not taken for the other. In what is
+  not yours to name, the second is `end#2`, as in any path.
 - **A point that is not there with these settings is an error** that says the nearest name:
   `the part "pipe" has no point "outt": "out"?`.
 - **`part:onto(name, point)`** gives the two points one place, one +Z and one +Y. Where the part was before does not
   matter. It stays the occurrence it was, with [its key](assemblies.md#the-key).
+- **`{ facing = true }` turns the part by half a circle around the +Y of the point it goes to**, for two faces that look
+  at each other, and **`{ turn = degrees }` by that many around the same +Y**, by the right hand, as `:turn("y", degrees)`
+  does. With both, it is turned by their sum.
 - **In a mirror, a point is where the mirror puts it**, with its +Z and its +Y mirrored. The third axis follows from
   these two, so nothing that is placed on a point is mirrored by it. A part that is mirrored, then placed with `:onto`,
   stays mirrored.
@@ -621,6 +658,48 @@ return ka.model({
 - A turn that is undone leaves nothing: a piece with no turn between it and the point is not turned at all.
 - Pieces are placed in the order of the script, once. Nothing holds them together afterwards, but what a point
   [says that it holds](fixings.md), for a game. Nothing says whether they go together: that is a rule of the project.
+
+#### A hinge
+
+A door hangs from its post by a point of each, and `turn` opens it. [`gate.kasset`](scripts/gate.kasset), whole:
+
+```lua
+--!strict
+-- A gate: a door that hangs from a post by a point of each, wherever the post stands.
+
+local steel = ka.material("steel", { tint = "#8d9096", roughness = 0.35, metallic = 1 })
+local oak = ka.material("oak", { tint = "#b98f5d", roughness = 0.6 })
+
+return ka.model({
+	version = 1,
+
+	settings = {
+		ka.angle("open", 0, { min = 0, max = 90, note = "How far the door is open" }),
+	},
+
+	motions = { ka.motion("open", "open", 0, 90, { seconds = 2 }) },
+
+	make = function(s)
+		local post = ka.part("post", {
+			ka.box(0.1, 2, 0.1, { round = 0.004 }):move(0, 1, 0):paint(steel),
+			ka.point("hinge"):move(0.06, 0, 0),
+		}):move(-0.5, 0, 0)
+		local door = ka.part("door", {
+			ka.box(0.8, 1.9, 0.04, { round = 0.004 }):move(0.4, 1, 0):paint(oak),
+			ka.point("hinge"),
+		})
+		return ka.part("gate", { post, door:onto("hinge", post:point("hinge"), { turn = -s.open }) })
+	end,
+})
+```
+
+- **`:turn` on a point goes around the origin of the model**, as on all that is placed, and not around the point:
+  `post:point("hinge"):turn("y", -s.open)` carries the hinge around that origin, and the door with it, away from its
+  post. Write `{ turn = -s.open }` in `:onto`.
+- **A turn of the door before `:onto` does nothing**: `:onto` gives it that of the point.
+- `turn` goes around the +Y of the point. A hinge that lies along another way is a point whose +Y is along it: that of a
+  lid that opens upwards is `ka.point("hinge"):turn("z", 90)`, in the box and in the lid.
+- [The movement](movements.md) is declared as any other: only the door moves along it.
 
 ### What a part is made of
 
@@ -739,8 +818,8 @@ For the first line below: `printf '1\nbook_1 thick' | sha256sum` starts with `87
 `kassets_script::model` runs a script and gives the `Model` that a reader gives. What shows a model, puts
 changes on it or writes it does not see where it comes from. Beside it come the settings with their values,
 those that `make` read, and the time taken by the scripts and by the shapes. The files that were used come
-too, even when the script fails: scripts, textures, variants and files that are placed, and those that were not found. They are what to look at
-to know that the model is no longer the right one.
+too, even when the script fails: scripts, textures, variants and files that are placed, places given by hand, and those
+that were not found. They are what to look at to know that the model is no longer the right one.
 
 - **One table says every function** (`api.rs`): what it takes, its options, their units and limits, and a
   sentence for each, with the mistakes that are easily made and a script that uses it. The check comes from it,
@@ -761,15 +840,14 @@ to know that the model is no longer the right one.
 | Models made inside each other | 50 |
 | Settings of a model, words of a choice, calls to `ka.model` | 1,000 |
 
-### Later, and not in the first set
+### What is not there
 
-| | Why it waits |
+| | Why |
 |---|---|
 | Unions, and one shape taken from another | The demo chair needs none: shapes go into one another. They need a library of solids, and give poor edges on a light model. A cut by a plane is there |
-| Boxes for collisions | A box for each part is easy to compute, and each engine wants it in its own way. With the first who needs it |
 | `:smooth(degrees)` | Until 40 is wrong for something |
 | Settings that are a text or a colour | The colour of a part is changed in the window already |
-| Bones, animation, scenes | |
+| Bones, and materials that change on the way | [A movement](movements.md) only moves parts |
 
 ### The demo chair
 
@@ -1010,31 +1088,15 @@ knows.
 
 ## The window
 
-The [mockup](mockups/scripts/README.md) shows it, and says why. [The script is there
-beside its model](window.md#the-script-beside-its-model), and is [written there](window.md#writing-it). In short,
-with what is still to come:
-
-- **`Parts | Script`, at the top of the panel** (`Ctrl E`). The same model, the same view; a dot on the side
-  that has something not saved or not kept.
-- **Parts**: the settings above, the parts under them. The panel is 300 px, so it is either the settings or
-  the part that is chosen: the other one folds to its title. This is [there](window.md#its-settings); the rest
-  of this list is not yet.
-- **Script**: the panel widens to 42 % of the window, 600 px at most, and the model stays beside. One tab for
-  each script it uses.
-- **What is typed is run at once.** On an error, the last good model stays, with a line over it that says so;
-  the message is at the foot of the text, and [leads to its line](window.md#where-it-is-wrong).
-- **A part leads to its lines, and a line to the parts it makes.** Kassets [notes the calls that led to each
-  shape](#the-lines-of-a-part). It is built: see [`window.md`](window.md#from-a-part-to-its-lines-and-back).
-- **Saved by a button** or `Ctrl S`, with its `Undo`. What another editor saves is seen at once. When the
-  text of the window is not saved either, it asks: `Take it`, or `Keep mine`.
-- **`Export`** is in the line over the picture, with the number of those that are out of date. It is built: see
-  [`window.md`](window.md#exporting-a-script).
+The [script is beside its model](window.md#the-script-beside-its-model), and is [written there](window.md#writing-it):
+`Parts | Script`, at the top of the panel. The [mockup](mockups/scripts/README.md) says why it is so.
 
 ### A text that is not saved
 
 It is kept in `kassets/texts/`, in the state folder of the user (XDG), a file for each script, for them alone. It
 is TOML: the real path of the script, the model it was typed beside, the whole text, and the SHA-256 of the file it
-was typed over, which tells whether that file changed meanwhile.
+was typed over, which tells whether that file changed meanwhile. The [places given by
+hand](assemblies.md#places-given-by-hand) of a model are such a text too.
 
 - Its `version` is `1`. It is raised when one of these changes its meaning, and only then.
 - It is written a moment after the last key, and twice a second at least under a hand that does not rest. It is
@@ -1072,7 +1134,7 @@ instead of 0.72: some 5 µs each time. On the demo chair, which takes 0.1 s ther
 |---|---|
 | `ka api [name] [--json \| --luau]` | The functions: all of them in one page, one with an example, or the types for an editor |
 | `ka new <file.kasset>` | A script that runs, with one setting and one part |
-| `ka inspect <script> [--set name=value]... [--detail light] [--variant <name>]` | As for a file, with the settings, their limits and the exports |
+| `ka inspect <script> [--set name=value]... [--detail light] [--variant <name>]` | As for a file, with the settings, their limits, the movements and what the model is made of |
 | `ka render <script> [--set name=value]... [--detail light] [--variant <name>]` | As for a file |
 | `ka validate <script or folder> [--trust]` | Runs it as written, then each setting at its limits, each choice and each switch, one at a time |
 | `ka export <script> [--to <file>] [--set …] [--variant …] [--detail …]` | Writes the file and its record |
@@ -1084,8 +1146,7 @@ instead of 0.72: some 5 µs each time. On the demo chair, which takes 0.1 s ther
 `ka api` comes from [one table in the code](#in-the-code). The functions, their check, the text, the JSON and the
 types are made from it, so none can say something else.
 
-`api`, `new`, `inspect`, `render`, `validate`, `export` and `trust` are built: [`cli.md`](cli.md#a-script) says them whole.
-`inspect` does not say the exports yet.
+[`cli.md`](cli.md#a-script) says them whole.
 
 **From nothing to a chair**, for an agent who never saw Kassets:
 
@@ -1186,7 +1247,7 @@ inside the file. **So is [that of an FBX](#what-an-fbx-asks)**, with its picture
 | Pictures | Inside, or in `<name>_textures/` beside it | In `<name>_textures/`, the same way |
 | Roughness, metal | As they are, in one picture for both | [No place of their own](#what-an-fbx-asks) |
 | A tint over a picture | [A new picture](#a-model-with-its-changes) | A new picture |
-| Layers | Not at first, and it is said before the export | The same |
+| Layers | Not written, and it is said before the export | The same |
 | [Zones](zones.md) | An object of their own. Their soft edge is lost, and it is said | The same |
 | [Labels](assemblies.md#the-label) | Not written, and it is said | The same |
 
@@ -1243,7 +1304,7 @@ wrote](https://code.blender.org/2013/08/fbx-binary-file-format-specification/), 
 - **A header of 27 bytes, then records**: where it ends, how many properties, their length, a name, the
   properties, the records inside, and 13 empty bytes after those. In 7400 the numbers are of 32 bits; from
   7500 they are of 64, and the empty record is 25. We write 7400.
-- **Lists are compressed or not** (zlib). Not, at first: one thing less to be wrong.
+- **Lists are compressed or not** (zlib). Ours are not.
 - **An end** whose meaning is not known. What other tools write is written: 16 bytes that are always the same,
   4 zeros, then as many as it takes to be at a multiple of 16 (16 when it is there already), the version, 120
   zeros, and 16 more bytes. The bytes are those of `assets/demo/chair.fbx`; the zeros were counted in sixteen
@@ -1306,9 +1367,7 @@ bytes each time.
   name](textures.md), as is done for that of another tool.
 - **1,000 parts inside each other at most**, as when it is read.
 
-In order: one box; the tree; the materials; the pictures. Each step is read back by Kassets, then once by
-hand in an engine; the pictures were by the two importers of Blender 5.3. [`fbxcel`](https://docs.rs/fbxcel) 0.9 says it writes the records; it is of 2022 and was
-not tried. Writing them ourselves is a few hundred lines, and is the plan.
+What is written is read back by Kassets in the tests, and the pictures were read once by the two importers of Blender 5.3.
 
 ## Speed
 
@@ -1322,7 +1381,7 @@ triangles, made then warped), and the star 4 ms. The whole chair takes 80 ms the
 until the model can be sent to the card, of which 31 in the scripts, 46 in the shapes, and 215 to prepare its
 geometry. In `Light`: 89 ms, of which 13, 10 and 66. From the move of the hand to the picture there is 1 s, as the CI
 draws with its processor. When the pictures were decoded and sent for each value, and all the light looked for, these
-were 580 ms, 330 ms and 3 s. A memory of shapes would save little.
+were 580 ms, 330 ms and 3 s. A memory of shapes would save little there.
 
 1. **At first, everything is made again.** In the background, one run at a time. While a setting is dragged,
    the last value wins, and each model that is finished is shown: the hand sees whole models, a little late,
@@ -1332,10 +1391,21 @@ were 580 ms, 330 ms and 3 s. A memory of shapes would save little.
    leaves with the last of them.
 3. **What is known to change is not computed during the gesture**: the small pictures, the masks of the layers,
    what is checked and measured of the model, and how far each piece is from the others wait for the hand to rest. So does the exact light: under the hand, one direction of four lights the model,
-   and the others come over the images that follow.
-4. **Then a memory of shapes, if it is needed.** The same function with the same numbers gives the same
-   shape: a wheel does not change when the back leans. `:warp` is left out, as its function cannot be
-   compared. To be decided on figures, not before.
+   or of eight when it is very large, and the others come over the images that follow.
+4. **A shape made from the same numbers is not made again**: a wheel does not change when the back leans. The
+   window keeps what `ka.box`, `ka.turned`, `ka.swept`, `ka.extruded` and `ka.skin` gave to the model that is looked at, by
+   all that they were given, to the last bit, and by the detail. What it keeps [is bounded](window.md#the-memory) and
+   never on the disk. A shape that is taken counts in the [limits](closed-scripts.md#what-bounds-it) of the run as if it
+   was made. Only the time differs: a model that takes too long from nothing, as for an export, may be made in the
+   window. Past some 380,000 triangles of shapes that are all different, fewer and fewer are kept from a run to the
+   next. `:warp` is left out, as its function cannot be compared, and so is what starts from another shape, as
+   `:cut`. **Each `make` still runs, each time**: it may read what is around it, as a counter or a table of a module, and
+   nothing says so from outside. The command line and the exports make all from nothing.
+   **A part whose shapes are all taken so is not laid again either**, when it has the same name, its shapes are at the
+   same places in it, and their materials have the same patterns and the same places in the list of the model: its mesh
+   is that of the run before. It may be moved, turned, or there four hundred times. A new material that comes before
+   the others moves them all, and their parts are laid again once. One shape that is warped, cut, divided or signed, or
+   whose pattern is laid with `:lay`, and its whole part is laid each time.
 5. The camera does not move while a setting is dragged. It steps back at the end, if the model left the
    picture.
 6. Small pictures of the library are made from the light one, once the project is trusted.
@@ -1351,39 +1421,12 @@ writes [one line for each pose](window.md#the-times) on its error output, step b
 |---|---|
 | Changes | Kept as they are, on the parts and materials of a script. The tint and the texture of a part are found by hand and by eye, which a program does badly |
 | Variants, trials | Kept, with `[settings]`. They gain the most: a variant can at last be another shape |
-| Layers | Kept in the window. **Not exported at first**, and that is their weak point: an engine does not have them. They must be painted into pictures one day |
+| Layers | Kept in the window. **Not exported**, and that is their weak point: an engine does not have them |
 | Views, comparison, favourites, eye level | Kept, unchanged |
 | Categories, search | Kept. A setting is not searched |
 | Giving back a part that is gone | Kept, for renames. Much rarer: a script does not rename its parts by accident |
 | [Correcting a size](kassets-toml.md#scale) | **Useless on a script**, which is in metres. Its line does not apply to one, even through its folder, and `Sizes` shows its numbers without a field. Kept for files |
-| [Zones](zones.md) | Kept as what was done and not as weights, so another setting keeps them. The window does not offer them on a script yet. Who writes the script would rather make a part |
+| [Zones](zones.md) | Kept as what was done and not as weights, so another setting keeps them. The window does not offer them on a script: who writes the script would rather make a part |
 | [Finding textures by their name](textures.md) | Useless on a script, which writes them. Kept for files |
 | `gltf` and `fbx` readers | Kept. They also read back what is exported |
 | Work on files that came from elsewhere | **It stops being the centre.** What is there stays and is repaired. New work goes to scripts first |
-
-## What the kit lacks
-
-Read in the sources of `gpui-design-system` v0.4.0-beta.75 and `gpui-component` 1.1.0. **The kit has its
-`CodeEditor` since**, with all that is asked below, and Kassets gives it the colours of Luau, which it reads
-itself (`window/view/luau.rs`): no tree-sitter. This is why it was asked for.
-
-**There already**: the slider, the number, the switch, the choice in segments, the groups, the list in a
-popover, the question, the message with `Undo`, and the inks of code (`Syntax`).
-
-**Missing then: an editor of code.** `gpui-component` has one (`input::Editor` and its state): numbers of lines,
-colours by tree-sitter with a feature for Lua, search, folds, diagnostics, marks on lines, read only. The kit
-does not use it and only takes that library for its charts, so it is wrapped rather than written again. In a
-generic form, it must:
-
-| | |
-|---|---|
-| Hold a text of 10,000 lines | Typed without waiting, scrolled both ways |
-| Take the colours from `Syntax`, in both themes | The colouring is given by who uses it: the kit knows no language |
-| Mark lines | A band and a sign beside the number, of a given tone: error, chosen, just changed |
-| Say where the caret is, and go to a line | Without taking the focus when it is not asked |
-| Take a text from outside | The caret and the view stay, `Undo` takes it back |
-| Say whether it differs from a text given as the saved one | |
-| Leave with `Escape` | `Tab` writes a tab, so the keyboard needs a way out |
-
-**Not of the kit**: a panel that goes from one width to another when its content changes, which the window does
-itself. Everything else is a matter of putting together.

@@ -1,0 +1,455 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Kassets mockup: other settings on one occurrence, in its place</title>
+<style>
+*{box-sizing:border-box;margin:0}
+html,body{height:100%}
+body{display:flex;flex-direction:column;background:#3b3f46;color:#f2f3f5;font:13px/1.5 Geist,system-ui,sans-serif;font-feature-settings:"tnum";overflow:hidden}
+button,input{font:inherit;color:inherit}
+/* ---- outside of the window: the switch of the mockup, and what is decided */
+.mock{flex:none;display:flex;flex-wrap:wrap;gap:4px 18px;align-items:center;padding:8px 14px;background:#2c2f35;font-size:12px}
+.mock div{display:flex;flex-wrap:wrap;gap:2px;align-items:center}.mock em{font-style:normal;color:#a9aeb7;padding:0 4px}
+.mock button{border:0;background:none;padding:3px 8px;border-radius:5px;cursor:pointer;color:#d3d6db}
+.mock button:hover{background:#41454d}.mock button[aria-pressed=true]{background:#f2f3f5;color:#17181a}
+.mock button:focus-visible,.said summary:focus-visible{outline:2px solid #fff;outline-offset:1px}
+.said{flex:none;background:#2c2f35;border-top:1px solid #41454d;padding:6px 18px 8px;font-size:12px;color:#d3d6db}
+.said summary{cursor:pointer}.said ol{padding:4px 0 0 20px}.said code{font:11.5px "Geist Mono",ui-monospace,monospace;color:#fff}
+.stage{flex:1;min-height:0;overflow:auto;display:grid;place-items:center;padding:14px}
+/* ---- the window: every colour is a token of the kit */
+.win{--body:#0b0b0b;--bg:#141414;--rail:#101010;--side:#121212;--card:#1b1b1b;--card2:#222;--line:#262626;--line2:#303030;--hover:#212121;--sel:#262626;--text:#ececec;--mute:#a3a3a3;--faint:#8a8a8a;--acc:#ececec;--on-acc:#111;--field:#121212;--field-line:#2a2a2a;--focus-line:#3a3a3a;--wait:#f5a524;--fail:#f87171;--fail-bg:#362222;--shadow:#000;
+--ease:cubic-bezier(.215,.61,.355,1);--enter:240ms;--panel:280ms;--hov:140ms;
+position:relative;width:1280px;height:800px;display:flex;flex-direction:column;overflow:hidden;background:var(--bg);color:var(--text);font-size:13.5px;box-shadow:0 12px 40px #0005;user-select:none}
+.win.small{width:1100px;height:700px}
+.win[data-theme=light]{--body:#ebebea;--bg:#fbfbfa;--rail:#f2f2f1;--side:#f5f5f4;--card:#f4f4f3;--card2:#ebebea;--line:#e2e2e0;--line2:#d4d4d2;--hover:#ededec;--sel:#e5e5e3;--text:#171717;--mute:#4f4f4e;--faint:#636362;--acc:#1c1c1c;--on-acc:#fafafa;--field:#fdfdfd;--field-line:#dadad8;--focus-line:#b8b8b6;--wait:#8f5200;--fail:#b3261e;--fail-bg:#fbe7e5;--shadow:#0000004d}
+.win :focus{outline:none}.win :focus-visible{outline:2px solid var(--text);outline-offset:1px}
+svg.i{width:15px;height:15px;flex:none;fill:none;stroke:currentColor;stroke-width:1.75;stroke-linecap:round;stroke-linejoin:round}
+.mono{font-family:"Geist Mono",ui-monospace,monospace;font-size:11.5px}
+.cut{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.dot{flex:none;width:6px;height:6px;border-radius:50%;background:var(--text);opacity:0;transform:scale(.4);transition:opacity var(--hov),transform var(--hov) var(--ease)}.dot.on{opacity:1;transform:none}
+/* tabs, and the line over the picture */
+.tabs{flex:none;display:flex;height:40px;padding:0 8px;background:var(--rail);border-bottom:1px solid var(--line)}
+.tabs button{display:flex;align-items:center;gap:8px;padding:0 12px;border:0;border-bottom:2px solid transparent;background:none;color:var(--faint);font-size:12.5px;cursor:pointer}
+.shut{position:relative;display:grid;place-items:center;width:16px;height:16px}.shut>*{position:absolute;transition:opacity var(--hov)}.shut svg.i{width:12px;height:12px}.shut .dot.on+svg.i,.shut:hover .dot.on{opacity:0}.shut:hover .dot.on+svg.i{opacity:1}
+.tabs [aria-selected=true]{color:var(--text);border-color:var(--acc)}
+.who{flex:none;display:flex;align-items:center;gap:8px;height:46px;padding:0 10px 0 16px;border-bottom:1px solid var(--line)}
+.who>div{flex:1;min-width:0;line-height:17px}.who b{font-weight:600}.who .mono{display:block;color:var(--faint);font-size:11px}
+.pill{display:flex;align-items:center;gap:7px;height:28px;padding:0 10px;border:1px solid var(--field-line);border-radius:7px;background:var(--field);font-size:12.5px}
+.btn{height:28px;padding:0 11px;border-radius:7px;border:1px solid var(--line2);background:transparent;font-size:12.5px;font-weight:500;cursor:pointer;white-space:nowrap;transition:background var(--hov)}
+.btn:hover{background:var(--hover)}.btn.primary{background:var(--acc);border-color:var(--acc);color:var(--on-acc)}.btn.danger{color:var(--fail);border-color:var(--fail)}.btn.danger:hover{background:var(--fail-bg)}
+.quiet{height:24px;padding:0 7px;border:0;border-radius:6px;background:none;color:var(--mute);font-size:12px;cursor:pointer;white-space:nowrap;transition:background var(--hov),color var(--hov)}.quiet:hover{background:var(--hover);color:var(--text)}
+.icon{flex:none;width:26px;height:26px;display:grid;place-items:center;border:0;border-radius:7px;background:none;color:var(--mute);cursor:pointer;transition:background var(--hov),color var(--hov),opacity var(--hov)}
+.icon:hover,.icon[aria-expanded=true]{background:var(--hover);color:var(--text)}.icon:disabled{opacity:.35;cursor:default;background:none;color:var(--mute)}
+.two{flex:1;min-height:0;display:flex}
+/* the picture: its colours never change with the theme */
+.pic{position:relative;flex:1;min-width:0;overflow:hidden;background:#b0b2b5}
+.pic>svg.yard{position:absolute;inset:0;width:100%;height:100%}
+.lamp .post{fill:#3b4046;transform:scaleY(var(--h));transition:transform var(--panel) var(--ease),fill var(--panel)}
+.lamp .head{transform:translateY(calc(var(--h)*-44px));transition:transform var(--panel) var(--ease)}
+.held .lamp .post,.held .lamp .head{transition:none}
+.lamp .arm{transition:opacity var(--panel),transform var(--panel) var(--ease)}.lamp .arm.off{opacity:0;transform:scale(.3)}
+.lamp .arm line{stroke:#3b4046;stroke-width:4;stroke-linecap:round;transition:stroke var(--panel)}
+.lamp .shade{fill:#4a5058;transition:opacity var(--panel),transform var(--panel) var(--ease),fill var(--panel)}.lamp.bare .shade{opacity:0;transform:translateY(-14px)}
+.lamp .bulb,.lamp .pool{fill:#ffd992;transition:fill var(--panel)}.lamp.cold .bulb,.lamp.cold .pool{fill:#d9efff}
+.lamp .pool{opacity:.3}
+.lamp.worn .post{fill:#7a5a45}.lamp.worn .arm line{stroke:#7a5a45}.lamp.worn .shade{fill:#8b6448}
+.lamp.red .shade{fill:#a4473d}
+.on-it{filter:drop-shadow(0 0 1px #fff) drop-shadow(0 0 1.5px #fff)}.judged .on-it{filter:none}
+.gate .l{transform:translateX(calc(var(--w)*-19px));transition:transform var(--panel) var(--ease)}.gate .r{transform:translateX(calc(var(--w)*19px));transition:transform var(--panel) var(--ease)}.gate .beam{transform:scaleX(var(--w));transition:transform var(--panel) var(--ease)}
+.playing .slides{animation:slide 2s linear both}@keyframes slide{from{transform:none}to{transform:translateX(76px)}}
+.over-pic{position:absolute;left:50%;display:flex;align-items:center;gap:10px;padding:8px 10px 8px 13px;background:var(--card);border:1px solid var(--line2);border-radius:10px;box-shadow:0 8px 24px #0004;font-size:13px;opacity:0;visibility:hidden;transform:translate(-50%,6px);transition:opacity var(--panel) var(--ease),transform var(--panel) var(--ease),visibility 0s var(--panel)}
+.over-pic.on{opacity:1;visibility:visible;transform:translate(-50%,0);transition-delay:0s}
+#run{bottom:16px}#wrong{top:14px;width:min(560px,calc(100% - 28px));align-items:flex-start}#wrong div{flex:1;min-width:0}#wrong b{display:block;font-weight:500}#wrong p{color:var(--mute);font-size:12.5px;user-select:text}
+#wrong a{color:var(--fail);text-decoration:underline;cursor:pointer}
+.ring{width:14px;height:14px;border:2px solid var(--line2);border-top-color:var(--text);border-radius:50%;animation:turn 900ms linear infinite}@keyframes turn{to{transform:rotate(1turn)}}
+/* the panel */
+.panel{flex:none;width:300px;display:flex;flex-direction:column;min-height:0;background:var(--side);border-left:1px solid var(--line);transition:width var(--panel) var(--ease)}
+.panel.script{width:42%}
+.sides{flex:none;display:flex;gap:2px;height:38px;padding:5px 10px;border-bottom:1px solid var(--line)}
+.sides button{height:26px;padding:0 10px;border:0;border-radius:6px;background:none;color:var(--mute);font-size:12.5px;cursor:pointer}.sides [aria-selected=true]{background:var(--sel);color:var(--text)}
+.list{flex:none;height:36%;overflow:auto;padding:5px 6px;border-bottom:1px solid var(--line)}
+.row{display:flex;align-items:center;gap:6px;width:100%;height:28px;padding:0 8px;border:0;border-radius:6px;background:none;text-align:left;font-size:12.5px;cursor:pointer;overflow:hidden;opacity:1;transition:height var(--panel) var(--ease),opacity var(--hov),background var(--hov)}
+.row.off{height:0;opacity:0;pointer-events:none;visibility:hidden;transition:height var(--panel) var(--ease),opacity var(--hov),visibility 0s var(--panel)}
+.row:hover{background:var(--hover)}.row[aria-selected=true]{background:var(--sel)}
+.row svg.i{width:13px;height:13px;color:var(--faint)}.row .src{color:var(--faint);font-size:11.5px;margin-left:auto}
+.what{flex:none;padding:9px 14px 7px;border-bottom:1px solid var(--line)}
+.what h2{font-size:13.5px;font-weight:600;line-height:20px}.what .in{color:var(--faint);font-size:12px;line-height:17px}
+.what .line{display:flex;align-items:center;height:26px;color:var(--mute);font-size:12px}.what .line .cut{flex:1}.what .line .quiet:first-child{margin-left:-7px}
+.around{display:flex;align-items:center;gap:5px;height:20px;margin-left:-4px;padding:0 4px;border:0;border-radius:5px;background:none;color:var(--mute);font-size:12px;cursor:pointer}.around svg.i{width:13px;height:13px}.around:hover{background:var(--hover)}
+.rest{flex:1;min-height:0;overflow:auto}
+.sec h3{position:sticky;top:0;z-index:2;display:flex;align-items:center;gap:8px;height:36px;padding:0 8px 0 14px;background:var(--side);font-size:12.5px;font-weight:600}
+.sec h3 .n{flex:1;font-weight:400;color:var(--faint);font-size:11.5px;opacity:0;transition:opacity var(--hov)}.sec h3 .n.on{opacity:1}
+.sec h3 .icon{opacity:0;visibility:hidden}.sec h3 .icon.on{opacity:1;visibility:visible}
+.sec+.sec{border-top:1px solid var(--line)}
+.note{position:relative;height:20px;margin:0 14px 4px;font-size:11.5px;line-height:16px;color:var(--mute)}
+.note span{position:absolute;inset:0;opacity:0;transition:opacity var(--panel);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.note span.on{opacity:1}.note .here{color:var(--text)}
+.ctl{display:flex;align-items:center;gap:8px;height:32px;padding:0 8px 0 14px;border-radius:0;transition:opacity var(--hov)}
+.ctl .nm{flex:none;width:76px;display:flex;align-items:center;gap:5px;font-size:12px;color:var(--faint);transition:color var(--hov)}.ctl.given .nm,.ctl.diff .nm{color:var(--text)}
+.ctl .c{flex:1;min-width:0;display:flex;align-items:center;gap:8px}
+.ctl .val{width:54px;height:24px;border:1px solid transparent;border-radius:6px;background:none;text-align:right;padding:0 5px;color:var(--faint);user-select:text}.ctl.given .val,.ctl.diff .val{color:var(--text)}.ctl .val:hover,.ctl .val:focus{border-color:var(--field-line);background:var(--field);color:var(--text)}
+.ctl .slot{position:relative;flex:none;width:24px;height:24px}.ctl .slot .icon{position:absolute;inset:0;width:24px;height:24px;opacity:0;visibility:hidden;transform:scale(.7);transition:opacity var(--hov),transform var(--hov) var(--ease),background var(--hov)}.ctl .slot .icon.on{opacity:1;visibility:visible;transform:none}.ctl .slot svg.i{width:13px;height:13px}
+.slider{position:relative;flex:1;min-width:0;height:24px;cursor:pointer;touch-action:none;border-radius:6px}
+.slider::before{content:"";position:absolute;left:0;right:0;top:10px;height:4px;border-radius:2px;background:var(--line2)}
+.slider i{position:absolute;left:0;top:10px;width:100%;height:4px;border-radius:2px;background:var(--mute);transform-origin:0 0;transform:scaleX(var(--v));transition:transform var(--panel) var(--ease)}
+.slider u{position:absolute;top:6px;width:2px;height:12px;margin-left:-1px;border-radius:1px;background:var(--faint);left:calc(6px + var(--o)*(100% - 12px));opacity:0;transition:opacity var(--panel)}.ctl.diff .slider u{opacity:1}
+.slider b{position:absolute;left:0;right:12px;top:6px;height:12px;transform:translateX(calc(var(--v)*100%));transition:transform var(--panel) var(--ease);pointer-events:none}.slider b::after{content:"";position:absolute;left:0;width:12px;height:12px;border-radius:50%;background:var(--text);box-shadow:0 0 0 2px var(--side)}
+.held .slider i,.held .slider b{transition:none}
+.step{display:flex;align-items:center;height:26px;border:1px solid var(--field-line);border-radius:7px;background:var(--field)}.step button{width:24px;height:24px;border:0;background:none;color:var(--mute);cursor:pointer}.step output{width:26px;text-align:center}
+.sw{position:relative;width:32px;height:18px;border:0;border-radius:9px;background:var(--line2);cursor:pointer;transition:background var(--hov)}.sw::after{content:"";position:absolute;left:2px;top:2px;width:14px;height:14px;border-radius:50%;background:var(--mute);transition:transform var(--hov) var(--ease),background var(--hov)}.sw[aria-checked=true]{background:var(--acc)}.sw[aria-checked=true]::after{transform:translateX(14px);background:var(--on-acc)}
+.seg{display:flex;padding:2px;height:26px;border:1px solid var(--field-line);border-radius:7px;background:var(--field)}.seg button{height:20px;padding:0 10px;border:0;border-radius:5px;background:none;color:var(--mute);font-size:12px;line-height:20px;cursor:pointer;transition:background var(--hov),color var(--hov)}.seg [aria-checked=true]{background:var(--acc);color:var(--on-acc)}
+.pick{display:flex;align-items:center;justify-content:space-between;gap:6px;flex:1;height:26px;padding:0 9px;border:1px solid var(--field-line);border-radius:7px;background:var(--field);font-size:12px;cursor:pointer}.pick svg.i{width:12px;height:12px;color:var(--mute)}
+.menu{position:absolute;z-index:8;min-width:170px;padding:4px;background:var(--card);border:1px solid var(--line2);border-radius:9px;box-shadow:0 12px 30px color-mix(in srgb,var(--shadow) 50%,transparent);animation:drop var(--hov) var(--ease)}@keyframes drop{from{opacity:0;transform:translateY(-4px)}}
+.menu button{display:block;width:100%;height:28px;padding:0 10px;border:0;border-radius:6px;background:none;text-align:left;font-size:12.5px;cursor:pointer}.menu button:hover,.menu button:focus-visible,.menu [aria-checked=true]{background:var(--hover)}
+/* the line to write: there with the trial, gone with it */
+.towrite{display:grid;grid-template-rows:0fr;opacity:0;visibility:hidden;transition:grid-template-rows var(--panel) var(--ease),opacity var(--panel),visibility 0s var(--panel)}.towrite.on{grid-template-rows:1fr;opacity:1;visibility:visible;transition-delay:0s}
+.towrite>div{overflow:hidden}.towrite .box{display:flex;align-items:center;gap:4px;margin:8px 14px 0;padding:3px 3px 3px 9px;border:1px solid var(--field-line);border-radius:8px;background:var(--field)}
+.towrite code{flex:1;font:11.5px/20px "Geist Mono",ui-monospace,monospace;user-select:text;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.link{margin:2px 10px 0;padding:0 4px;border:0;border-radius:5px;background:none;color:var(--faint);font-size:11.5px;text-decoration:underline;cursor:pointer}.link:hover{color:var(--text)}
+.look{padding:2px 14px 12px;color:var(--mute);font-size:12px}.look div{display:flex;align-items:center;gap:8px;height:28px}.look i{width:14px;height:14px;border-radius:4px;box-shadow:inset 0 0 0 1px #8886}
+.made{display:flex;align-items:center;gap:8px;min-height:28px;padding:0 14px;font-size:12px}.made .cut{flex:1}.made .mono{color:var(--mute)}.made.off{display:none}
+.made.new{animation:come var(--enter) var(--ease)}@keyframes come{from{opacity:0;transform:translateY(-4px)}}
+.anim{display:flex;align-items:center;gap:8px;height:32px;padding:0 14px;font-size:12px}.anim span{flex:1}
+.foot{position:relative;flex:none;display:flex;align-items:center;gap:2px;height:46px;padding:0 9px;background:var(--rail);border-top:1px solid var(--line)}
+.unkept{flex:1;min-width:0;margin-left:4px;font-size:12px;line-height:14px;opacity:0;transition:opacity var(--hov)}.unkept.on{opacity:1}.unkept small{display:block;font-size:11px;color:var(--mute)}
+#keep{opacity:0;visibility:hidden;transition:opacity var(--hov),background var(--hov)}#keep.on{opacity:1;visibility:visible}
+.text{flex:1;min-height:0;overflow:auto;padding:8px 0;background:var(--field);font:12px/19px "Geist Mono",ui-monospace,monospace;tab-size:3;user-select:text}
+.text div{display:flex;white-space:pre;padding-right:12px}.text div::before{content:attr(data-n);flex:none;width:40px;padding-right:12px;text-align:right;color:var(--faint);user-select:none}
+.text .lit{background:var(--sel);animation:lit 1.2s var(--ease)}@keyframes lit{from{background:var(--focus-line)}}
+/* a message, the question, the export */
+.toast{position:absolute;right:316px;bottom:16px;z-index:11;width:340px;display:flex;align-items:center;gap:10px;padding:10px 8px 10px 13px;background:var(--card);border:1px solid var(--line2);border-radius:10px;box-shadow:0 8px 24px color-mix(in srgb,var(--shadow) 40%,transparent);opacity:0;visibility:hidden;transform:translateY(8px);transition:opacity var(--panel) var(--ease),transform var(--panel) var(--ease),visibility 0s var(--panel)}
+.toast.on{opacity:1;visibility:visible;transform:none;transition-delay:0s}.toast div{flex:1}.toast b{display:block;font-weight:500;font-size:13px}.toast span{display:block;color:var(--mute);font-size:12px;line-height:17px}
+.veil{position:absolute;inset:0;z-index:10;display:grid;place-items:center;background:#0008;opacity:0;visibility:hidden;transition:opacity var(--panel) var(--ease),visibility 0s var(--panel)}.veil.on{opacity:1;visibility:visible;transition-delay:0s}
+.ask{width:440px;padding:20px 22px;background:var(--card);border:1px solid var(--line2);border-radius:14px;box-shadow:0 24px 60px color-mix(in srgb,var(--shadow) 60%,transparent);transform:translateY(8px);transition:transform var(--panel) var(--ease)}.veil.on .ask{transform:none}
+.ask h2{font-size:15px;font-weight:600;line-height:22px}.ask p{margin-top:4px;color:var(--mute);font-size:13px;line-height:20px}
+.ask .shot{height:150px;margin:14px 0 0;border-radius:8px;overflow:hidden;background:#b0b2b5}.ask .shot svg{width:100%;height:100%}
+.ask .towrite .box{margin:12px 0 0}.ask input{width:100%;height:30px;margin-top:10px;padding:0 9px;border:1px solid var(--focus-line);border-radius:7px;background:var(--field);user-select:text}
+.ask footer{display:flex;gap:8px;margin-top:16px}.ask footer .danger{margin-right:auto}
+.exp{position:absolute;right:52px;top:80px;z-index:9;width:320px;padding:14px;background:var(--card);border:1px solid var(--line2);border-radius:12px;box-shadow:0 14px 36px color-mix(in srgb,var(--shadow) 50%,transparent);font-size:12.5px;opacity:0;visibility:hidden;transform:translateY(-4px);transition:opacity var(--hov),transform var(--hov) var(--ease),visibility 0s var(--hov)}.exp.on{opacity:1;visibility:visible;transform:none;transition-delay:0s}
+.exp div{display:flex;align-items:center;gap:8px;height:30px}.exp div span:first-child{width:60px;color:var(--mute)}.exp p{margin:6px 0 10px;color:var(--wait);line-height:18px}.exp .btn{width:100%}
+@media (prefers-reduced-motion:reduce){.win *,.win *::before,.win *::after{transition:none!important;animation:none!important}}
+</style>
+</head>
+<body>
+<div class="mock"><div id="states"></div><div id="themes"></div><div id="sizes"></div></div>
+<details class="said" open><summary>What is decided</summary>
+<ol>
+<li>It is a trial of the yard, as a setting of the yard is: its dot, <code>Not kept</code>, one step for a gesture, <code>Undo</code>. It waits with the model when its tab is closed.</li>
+<li><code>Keep</code> never takes it: the line to write is under the settings, to copy. A variant that holds it is worth it the day whole yards are compared by pieces that nobody wants in the script.</li>
+<li>Bright with <code>&lt;&gt;</code>: the yard gave it. Grey: its own script says it. A dot, a notch and an arrow: it is tried. The arrow gives one back, <code>As placed</code> all those of the lamp.</li>
+<li>Another variant is the first line of the same section, with the same dot, the same arrow and the same line to write. A file has that line alone, when it has variants.</li>
+<li><code>Only here: yard.kasset does not follow.</code> takes the place of the sentence that sums up the values. It is said nowhere else. See the cable, which stays at 3 m.</li>
+<li>A part that goes leaves the list, and what was set on it sleeps, as with any setting. The five other lamps are still those of one <code>:make</code>: <code>Made of</code> has two lines.</li>
+<li>A value that is refused leaves the last good model, and says what to do. An export is made without what is tried on a lamp, and says so before.</li>
+<li><code>ka render yard.kasset --set yard/lamp_2:high=4</code>, as <code>--at</code> is already a time and the place of a curtain. <code>ka export</code> refuses it, and gives the line.</li>
+</ol></details>
+<div class="stage"><div class="win" id="win" data-theme="dark"></div></div>
+<script>
+const I={
+ sign:'<path d="m5.500 8.500 3.500 3.500-3.500 3.500L2 12zM12 2l3.500 3.500L12 9 8.500 5.500zM18.500 8.500 22 12l-3.500 3.500L15 12zM12 15l3.500 3.500L12 22l-3.500-3.500z"/>',
+ box:'<path d="M21 8 12 3 3 8v8l9 5 9-5Z"/><path d="m3.300 7.500 8.700 5 8.700-5M12 22v-9.500"/>',
+ back:'<path d="M9 14 4 9l5-5"/><path d="M4 9h10.500a5.500 5.500 0 0 1 0 11H11"/>',
+ again:'<path d="m15 14 5-5-5-5"/><path d="M20 9H9.500a5.500 5.500 0 0 0 0 11H13"/>',
+ all:'<path d="M3 12a9 9 0 1 0 9-9 9.750 9.750 0 0 0-6.740 2.740L3 8"/><path d="M3 3v5h5"/>',
+ code:'<path d="m16 18 6-6-6-6M8 6l-6 6 6 6"/>',
+ tag:'<path d="M12.600 2.600A2 2 0 0 0 11.200 2H4a2 2 0 0 0-2 2v7.200a2 2 0 0 0 .600 1.400l8.700 8.700a2.400 2.400 0 0 0 3.400 0l6.600-6.600a2.400 2.400 0 0 0 0-3.400z"/><path d="M7.500 7.500h.010"/>',
+ copy:'<rect width="13" height="13" x="9" y="9" rx="2"/><path d="M5 15a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2"/>',
+ ok:'<path d="M20 6 9 17l-5-5"/>',more:'<path d="M5 12h.010M12 12h.010M19 12h.010" stroke-width="3"/>',
+ down:'<path d="m6 9 6 6 6-6"/>',x:'<path d="M18 6 6 18M6 6l12 12"/>',play:'<path d="m7 4 13 8-13 8z"/>',stop:'<rect x="6" y="6" width="12" height="12" rx="1"/>',
+ warn:'<path d="m21.700 18-8-14a2 2 0 0 0-3.500 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.700-3M12 9v4M12 17h.010"/>'};
+const icon=n=>`<svg class="i" viewBox="0 0 24 24" aria-hidden="true">${I[n]}</svg>`;
+const esc=t=>String(t).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'})[c]);
+const copyOf=o=>JSON.parse(JSON.stringify(o));
+const $=q=>document.querySelector(q),$$=q=>[...document.querySelectorAll(q)];
+
+/* ---- the invented yard: what its scripts say */
+const YARD=`--!strict
+local lamp = require("./lamp.kasset")
+local crate = require("./crate.kasset")
+local gate = require("./gate.kasset")
+local stone = ka.material("stone", { tint = "#8f8b84" })
+
+return ka.model({
+	version = 1,
+	settings = {
+		ka.length("high", 3, { min = 2, max = 6 }),
+		ka.length("along", 0, { min = 0, max = 2 }),
+	},
+	motions = { ka.motion("slide", "along", 0, 2, { seconds = 2 }) },
+	make = function(s)
+		local one = lamp:make({ high = s.high })
+		local cable = ka.box(12, 0.02, 0.02):move(0, s.high, 1.5)
+		local things = {
+			ka.part("ground", { ka.box(18, 0.1, 8):paint(stone) }),
+			ka.part("cable", { cable:paint(stone) }):move(s.along, 0, 0),
+			gate:make():move(4.5, 0, -4):named("gate"),
+			ka.file("./bench.glb"):make():move(-6, 0, 3.2):named("bench"),
+		}
+		for i = 1, 6 do
+			local x = ((i - 1) % 3 - 1) * 6 + (if i <= 3 then s.along else 0)
+			local z = if i <= 3 then 1.5 else -2.5
+			table.insert(things, one:move(x, 0, z):named("lamp_" .. i))
+		end
+		for i = 1, 2 do
+			table.insert(things, crate:make():move(1.5 * i, 0, 3):named("crate_" .. i))
+		end
+		return ka.part("yard", things)
+	end,
+})`.split('\n');
+const lineOf=words=>YARD.findIndex(l=>l.includes(words))+1;
+const LAMP={src:'lamp.kasset',name:'lamp',variants:{'worn-2k4p':{name:'Worn',set:{light:'cold'}}},settings:[
+ {n:'high',title:'High',kind:'length',min:2,max:6,written:2.5},{n:'arms',title:'Arms',kind:'whole',min:1,max:4,written:1},
+ {n:'shade',title:'Shade',kind:'switch',written:true},{n:'light',title:'Light',kind:'choice',all:['warm','cold'],written:'warm'}]};
+const GATE={src:'gate.kasset',name:'gate',variants:{},settings:[{n:'wide',title:'Wide',kind:'length',min:2,max:5,written:3}]};
+const CRATE={src:'crate.kasset',name:'crate',variants:{},settings:[]};
+const BENCH={src:'bench.glb',name:'bench',isFile:true,variants:{'red-7c1d':{name:'Red'}},settings:[]};
+/* each occurrence: its source, what it was given, who placed it, on which line, and how many parts that line names */
+const OCC={gate:{of:GATE,given:{},by:'yard.kasset',line:lineOf('named("gate")'),same:1},
+ 'gate/lamp_left':{of:LAMP,given:{},by:'gate.kasset',line:9,same:1},'gate/lamp_right':{of:LAMP,given:{},by:'gate.kasset',line:10,same:1},
+ bench:{of:BENCH,given:{},by:'yard.kasset',line:lineOf('named("bench")'),same:1}};
+for(let i=1;i<7;i++)OCC['lamp_'+i]={of:LAMP,given:{high:3},by:'yard.kasset',line:lineOf('named("lamp_"'),same:6};
+for(let i=1;i<3;i++)OCC['crate_'+i]={of:CRATE,given:{},by:'yard.kasset',line:lineOf('named("crate_"'),same:2};
+const ORDER=['ground','cable','gate','gate/lamp_left','gate/lamp_right','bench','lamp_1','lamp_2','lamp_3','lamp_4','lamp_5','lamp_6','crate_1','crate_2'];
+const own=(key,parts)=>parts.map(p=>key+'/'+p);
+const PARTS=['post','arm_1','arm_2','arm_3','arm_4','shade','light'];
+
+/* ---- what is tried: { lamp_2: { set: { high: 4 }, variant: 'worn-2k4p' } } */
+let s,theme='dark',size='wide',state='rest',timers=[];
+const triedOf=(key,all=s.tried)=>all[key]||{set:{}};
+const base=(key,n,all=s.tried)=>{const o=OCC[key],v=triedOf(key,all).variant,d=o.of.settings.find(d=>d.n===n);
+ return n in o.given?[o.given[n],'assembly']:v&&o.of.variants[v].set&&n in o.of.variants[v].set?[o.of.variants[v].set[n],'variant']:[d.written,'script']};
+const value=(key,n,all=s.tried)=>{const t=triedOf(key,all).set;return n in t?t[n]:base(key,n,all)[0]};
+const count=key=>Object.keys(triedOf(key).set).length+(triedOf(key).variant?1:0);
+const metres=v=>v.toFixed(2)+' m',luau=v=>typeof v==='string'?`"${v}"`:String(v);
+function toWrite(key){const o=OCC[key],t=triedOf(key),set={...o.given,...t.set};
+ const said=o.of.settings.filter(d=>d.n in set).map(d=>`${d.n} = ${luau(set[d.n])}`).join(', ');
+ const what=o.of.isFile?'ka.file("./bench.glb")':o.of.name;
+ return `${what}:make(${said?`{ ${said} }`:t.variant?'{}':''}${t.variant?`, { variant = "${t.variant}" }`:''})`}
+/* lamp.kasset, line 14: four arms ask for a post of 4 m */
+const refused=()=>Object.keys(s.tried).find(k=>OCC[k].of===LAMP&&value(k,'arms')===4&&value(k,'high')<4);
+function put(key,n,v){const t=s.tried[key]=s.tried[key]||{set:{}};
+ if(n==='variant'){if(v)t.variant=v;else delete t.variant;for(const k in t.set)if(t.set[k]===base(key,k)[0])delete t.set[k]}
+ else if(v===base(key,n)[0])delete t.set[n];else t.set[n]=v;
+ if(!count(key))delete s.tried[key]}
+function step(doing){s.done.push(copyOf(s.tried));s.undone=[];doing();sync()}
+function travel(from,to){if(!from.length)return;to.push(copyOf(s.tried));s.tried=from.pop();sync()}
+
+/* ---- the picture */
+const at=(x,z)=>[480+x*38+z*26,430+z*30];
+const ARMS=[[34,0],[-34,0],[15,17],[-15,-17]];
+function lamp(key,x,y){return `<g class="lamp" data-lamp="${key}" transform="translate(${x} ${y})"><ellipse class="pool" cx="14" cy="4" rx="62" ry="22"/><ellipse cx="4" cy="1" rx="11" ry="4" fill="#0003"/><rect class="post" x="-3" y="-44" width="6" height="44"/><g class="head">${ARMS.map(([a,b],i)=>`<g class="arm" data-arm="${i+1}"><line x1="0" y1="0" x2="${a}" y2="${b}"/><circle class="bulb" cx="${a}" cy="${b+8}" r="6"/><path class="shade" d="M${a-13} ${b+7}L${a-6} ${b-5}H${a+6}L${a+13} ${b+7}Z"/></g>`).join('')}</g></g>`}
+function crateAt(x,y){return `<g transform="translate(${x} ${y})"><path d="M-22-28 0-38 26-30 4-19Z" fill="#c39a66"/><path d="M-22-28 4-19V10L-22 0Z" fill="#a67f4f"/><path d="M4-19 26-30V-2L4 10Z" fill="#8d6a40"/></g>`}
+function yard(){
+ const c=(x,z)=>at(x,z).join(' '),[gx,gy]=at(4.5,-4),p=n=>at(((n-1)%3-1)*6,n<4?1.5:-2.5);
+ const back=[4,5,6].map(n=>lamp('lamp_'+n,...p(n))).join(''),front=[1,2,3].map(n=>lamp('lamp_'+n,...p(n))).join('');
+ const [a,b,d]=[p(1),p(2),p(3)],up=132,[bx,by]=at(-6,3.2);
+ return `<svg class="yard" viewBox="0 0 960 640" preserveAspectRatio="xMidYMid meet" role="img" aria-label="A yard with six lamps, a gate, a bench and two crates"><path d="M${c(-9,-4)}L${c(9,-4)}L${c(9,4)}L${c(-9,4)}Z" fill="#8f8b84"/><path d="M${c(-9,4)}L${c(9,4)}l0 9L${at(-9,4)[0]} ${at(-9,4)[1]+9}Z" fill="#6f6b65"/>
+ <g class="gate" data-gate transform="translate(${gx} ${gy})"><g class="l"><rect x="-5" y="-92" width="10" height="92" fill="#6d5f50"/></g><g class="r"><rect x="-5" y="-92" width="10" height="92" fill="#6d5f50"/></g><rect class="beam" x="-19" y="-98" width="38" height="8" fill="#7d6d5c"/><g class="l">${lamp('gate/lamp_left',-14,2)}</g><g class="r">${lamp('gate/lamp_right',14,2)}</g></g>
+ ${back}<g data-bench transform="translate(${bx} ${by})"><path class="seat" d="M-40-18 30-24 44-14-26-8Z" fill="#a88a66"/><path d="M-34-12V4M-24-8V8M36-16V0" stroke="#4a4038" stroke-width="4"/></g>
+ <g class="slides"><path d="M${a[0]} ${a[1]-up}Q${(a[0]+b[0])/2} ${a[1]-up+16} ${b[0]} ${b[1]-up}T${d[0]} ${d[1]-up}" fill="none" stroke="#24282c" stroke-width="2.500"/>${front}</g>${crateAt(...at(1.5,3))}${crateAt(...at(3,3))}</svg>`}
+function light(root,all){
+ root.querySelectorAll('[data-lamp]').forEach(g=>{const k=g.dataset.lamp;g.style.setProperty('--h',value(k,'high',all));
+  g.classList.toggle('bare',!value(k,'shade',all));g.classList.toggle('cold',value(k,'light',all)==='cold');g.classList.toggle('worn',!!triedOf(k,all).variant);
+  g.classList.toggle('red',s.tint&&k==='lamp_2');g.querySelectorAll('[data-arm]').forEach(a=>a.classList.toggle('off',a.dataset.arm>value(k,'arms',all)))});
+ root.querySelector('[data-gate]').style.setProperty('--w',value('gate','wide',all));
+ root.querySelector('.seat').setAttribute('fill',triedOf('bench',all).variant?'#a4473d':'#a88a66')}
+
+/* ---- the window, once for a state */
+function draw(){
+ const w=$('#win');w.dataset.theme=theme;w.className='win'+(size==='small'?' small':'');
+ w.innerHTML=`<div class="tabs" role="tablist"><button role="tab" aria-selected="false">Library</button><button role="tab" aria-selected="true" id="tab">yard <span class="shut" title="Close (Ctrl W)"><span class="dot"></span>${icon('x')}</span></button></div>
+<div class="who"><div><b>yard</b><span class="mono">scenes/yard.kasset</span></div><span class="pill"><span class="dot"></span><span id="wears"></span></span><button class="btn" id="export">Export</button></div>
+<div class="two"><div class="pic" id="pic">${yard()}
+<div class="over-pic" id="run" role="status"><span class="ring"></span><span>Running yard.kasset</span><span class="mono" id="secs"></span><button class="btn" id="stop">Stop</button></div>
+<div class="over-pic" id="wrong" role="alert"><div><b id="why"></b><p id="how"></p></div><button class="btn" id="asplaced">As placed</button></div></div>
+<div class="panel" id="panel"><div class="sides" role="tablist"><button role="tab" id="parts">Parts</button><button role="tab" id="script">Script</button></div><div id="side" style="display:contents"></div></div></div>
+<div class="toast" id="toast" role="status"></div>
+<div class="exp" id="exp" role="dialog" aria-label="Export"><div><span>Model</span><span>As written</span></div><div><span>Format</span><span>GLB, Fine</span></div><div><span>File</span><span class="mono">scenes/yard.glb</span></div><p id="lost"></p><button class="btn primary" id="write">Export</button></div>
+<div class="veil" id="veil"><div class="ask" role="dialog" aria-labelledby="q"><h2 id="q">Close yard?</h2><p id="qs"></p><div class="shot">${yard()}</div><div id="qname"></div><div class="towrite on"><div><div class="box"><code id="qline"></code><button class="icon" id="qcopy" aria-label="Copy the line" title="Copy the line">${icon('copy')}</button></div></div></div><footer><button class="btn danger" id="throw">Throw away</button><button class="btn" id="cancel">Cancel</button><button class="btn" id="leave">Leave it</button><button class="btn primary" id="qkeep">Keep</button></footer></div></div>`;
+ $('#parts').onclick=()=>turn('parts');$('#script').onclick=()=>turn('script');
+ $('.shut').onclick=ask;$('#export').onclick=()=>$('#exp').classList.toggle('on');
+ $('#write').onclick=()=>{$('#exp').classList.remove('on');toast('Exported to scenes/yard.glb',lampsTried()?lost():'')};
+ $('#asplaced').onclick=()=>step(()=>{delete s.tried[refused()]});
+ $('#stop').onclick=()=>{clearRun();toast('Stopped','This is the last model it gave.')};
+ $('#cancel').onclick=shut;$('#leave').onclick=()=>{shut();toast('yard is closed','What is tried waits with it.')};
+ $('#throw').onclick=()=>{shut();step(()=>{s.tried={};s.tint=false});toast('What was tried is thrown away','','Undo',()=>travel(s.done,s.undone))};
+ $('#qkeep').onclick=()=>{shut();keep()};$('#qcopy').onclick=()=>take(firstTried());
+ side();sync()}
+const lampsTried=()=>Object.keys(s.tried).length,firstTried=()=>Object.keys(s.tried)[0];
+const nameOf=key=>key.split('/').pop();
+const lost=()=>{const all=Object.keys(s.tried).map(nameOf);return `${all.join(', ')} ${all.length>1?'are':'is'} written as the yard makes ${all.length>1?'them':'it'}, without what is tried.`};
+const counted=()=>{const all=Object.keys(s.tried),part=s.tint&&value('lamp_2','shade',s.good)?['1 part']:[];
+ return [...part,...all.map(k=>{const n=Object.keys(triedOf(k).set).length,v=triedOf(k).variant;return `${[n?`${n} setting${n>1?'s':''}`:'',v?'the variant':''].filter(Boolean).join(' and ')} of ${nameOf(k)}`})].join(', ')};
+function turn(to){s.side=to;side();sync()}
+
+/* ---- the panel, once for what is chosen */
+function side(){
+ const p=$('#panel');p.classList.toggle('script',s.side==='script');$('#parts').setAttribute('aria-selected',s.side==='parts');$('#script').setAttribute('aria-selected',s.side==='script');
+ if(s.side==='script'){const o=OCC[s.sel],isHere=!o||o.by==='yard.kasset',lit=o&&isHere?o.line:0;
+  $('#side').innerHTML=`<div class="what"><h2>${isHere?'yard.kasset':esc(o.by)}</h2></div><div class="text" tabindex="0">${isHere?YARD.map((l,i)=>`<div data-n="${i+1}"${i+1===lit?' class="lit"':''}>${esc(l)||' '}</div>`).join(''):`<div data-n="${o.line-1}">		return ka.part("gate", {</div><div data-n="${o.line}" class="lit">${esc(`			lamp:make():move(-s.wide / 2, 0, 0):named("${nameOf(s.sel)}"),`)}</div>`}</div>`;
+  const l=$('.lit');if(l)l.scrollIntoView({block:'center'});return}
+ const kids=k=>OCC[k]&&OCC[k].of===LAMP?own(k,PARTS):[];
+ const row=(k,level,sign,src)=>`<button class="row" role="treeitem" data-row="${k}" style="padding-left:${8+level*14}px">${sign?icon(sign):''}<span class="cut">${esc(nameOf(k))}</span><span class="dot"></span>${src?`<span class="src cut">${src}</span>`:''}</button>`;
+ $('#side').innerHTML=`<div class="list" role="tree" aria-label="Parts"><button class="row" role="treeitem" data-row="whole"><span class="cut">Whole model</span><span class="src">yard</span></button>${ORDER.map(k=>row(k,k.split('/').length-1,OCC[k]?'sign':'',OCC[k]?OCC[k].of.src:'')+kids(k).map(c=>row(c,k.split('/').length)).join('')).join('')}</div>
+<div class="what" id="what"></div><div class="rest" id="rest"></div>
+<div class="foot"><button class="icon" id="undo" title="Undo (Ctrl Z)" aria-label="Undo">${icon('back')}</button><button class="icon" id="redo" title="Redo (Ctrl Shift Z)" aria-label="Redo">${icon('again')}</button><button class="icon" id="all" title="All as written" aria-label="All as written">${icon('all')}</button><div class="unkept" id="unkept" role="status">Not kept<small class="cut" id="much"></small></div><button class="btn primary" id="keep">Keep</button></div>`;
+ $$('[data-row]').forEach(r=>r.onclick=()=>choose(r.dataset.row));
+ $('#undo').onclick=()=>travel(s.done,s.undone);$('#redo').onclick=()=>travel(s.undone,s.done);
+ $('#all').onclick=()=>step(()=>{s.tried={};s.tint=false});$('#keep').onclick=keep;
+ chosen();
+ const r=$(`[data-row="${s.sel}"]`);if(r)r.scrollIntoView({block:'center'})}
+function choose(k){s.sel=k;side();sync()}
+function control(key,d){const id=`data-n="${d.n}"`,c={
+  length:`<div class="slider" role="slider" tabindex="0" aria-label="${d.title}" aria-valuemin="${d.min}" aria-valuemax="${d.max}" ${id}><i></i><u></u><b></b></div><input class="val mono" aria-label="${d.title}, typed" ${id}>`,
+  whole:`<div class="step"><button data-by="-1" aria-label="One less" ${id}>&minus;</button><output class="mono" ${id}></output><button data-by="1" aria-label="One more" ${id}>+</button></div>`,
+  switch:`<button class="sw" role="switch" aria-label="${d.title}" ${id}></button>`,
+  choice:`<div class="seg" role="radiogroup" aria-label="${d.title}">${(d.all||[]).map(w=>`<button role="radio" data-word="${w}" ${id}>${w}</button>`).join('')}</div>`,
+  variant:`<button class="pick" aria-haspopup="menu" ${id}><span class="cut"></span>${icon('down')}</button>`}[d.kind];
+ const o=OCC[key];
+ return `<div class="ctl" data-ctl="${d.n}"><span class="nm">${d.title}<span class="dot"></span></span><div class="c">${c}</div><span class="slot"><button class="icon" data-slot="tried" title="As placed (Delete)" aria-label="${d.title} as placed" ${id}>${icon('back')}</button><button class="icon" data-slot="assembly" title="Given by ${o.by}: its line" aria-label="Given by ${o.by}: its line">${icon('code')}</button><span class="icon" data-slot="variant" title="From its variant">${icon('tag')}</span></span></div>`}
+function chosen(){
+ const k=s.sel,o=OCC[k],what=$('#what'),rest=$('#rest');
+ if(k==='whole'){
+  what.innerHTML='<h2>Whole model</h2><div class="in">yard</div>';
+  rest.innerHTML=`<section class="sec"><h3>Animations</h3><div class="anim"><button class="icon" id="play" aria-label="Play slide">${icon('play')}</button><span>slide</span><span class="mono" style="flex:none;color:var(--faint)">2 s</span></div></section><section class="sec"><h3>Made of</h3><div id="made"></div></section>`;
+  $('#play').onclick=()=>{s.plays=!s.plays;sync()};return}
+ if(!o){const up=ORDER.filter(q=>k.startsWith(q+'/')).pop();
+  what.innerHTML=`<h2>${esc(nameOf(k))}</h2><div class="in">${esc(['yard',...k.split('/')].slice(0,-1).join(' / '))}</div>${up?`<button class="around" id="around">${icon('sign')}${esc(nameOf(up))} · ${OCC[up].of.src}</button>`:''}`;
+  rest.innerHTML=look(k);if(up)$('#around').onclick=()=>choose(up);return}
+ const up=ORDER.filter(q=>OCC[q]&&k.startsWith(q+'/')).pop();
+ what.innerHTML=`<h2>${esc(nameOf(k))}</h2>${up?`<button class="around" id="around">${icon('sign')}${esc(nameOf(up))} · ${OCC[up].of.src}</button>`:'<div class="in">yard</div>'}<div class="line"><span class="cut">${o.of.src}</span><button class="quiet" id="them"></button></div><div class="line"><button class="quiet">Alone</button><button class="quiet">Open</button>${o.of.isFile||!o.of.settings.length?'':'<button class="quiet">Open as placed</button>'}</div>`;
+ if(up)$('#around').onclick=()=>choose(up);
+ const all=[...(Object.keys(o.of.variants).length?[{n:'variant',title:'Variant',kind:'variant'}]:[]),...o.of.settings];
+ rest.innerHTML=(all.length?`<section class="sec"><h3>${o.of.isFile?'Variant':'Settings'}<span class="dot" id="secdot"></span><span class="n" id="changed"></span><button class="icon" id="more" aria-haspopup="menu" aria-label="More">${icon('more')}</button></h3><div class="note"><span id="sum"></span><span class="here" id="here">Only here: ${o.by} does not follow.</span></div>${all.map(d=>control(k,d)).join('')}<div class="towrite" id="towrite"><div><div class="box"><code id="line"></code><button class="icon" id="copy" title="Copy the line" aria-label="Copy the line">${icon('copy')}</button></div><button class="link" id="goes">${o.by}:${o.line}</button></div></div><div style="height:10px"></div></section>`:'')+look(k);
+ if(!all.length)return;
+ $('#copy').onclick=()=>take(k);$('#goes').onclick=()=>turn('script');
+ $('#more').onclick=e=>menu(e.currentTarget,[['As placed',()=>step(()=>{delete s.tried[k]})]]);
+ $$('[data-slot=tried]').forEach(b=>b.onclick=()=>step(()=>back(k,b.dataset.n)));
+ $$('[data-slot=assembly]').forEach(b=>b.onclick=()=>turn('script'));
+ $$('[data-ctl]').forEach(c=>c.onkeydown=e=>{if(e.key==='Delete'&&e.target.tagName!=='INPUT')step(()=>back(k,c.dataset.ctl))});
+ $$('[data-by]').forEach(b=>b.onclick=()=>{const d=o.of.settings.find(d=>d.n===b.dataset.n),v=value(k,d.n)+ +b.dataset.by;if(v>=d.min&&v<=d.max)step(()=>put(k,d.n,v))});
+ $$('.sw').forEach(b=>b.onclick=()=>step(()=>put(k,b.dataset.n,!value(k,b.dataset.n))));
+ $$('[data-word]').forEach(b=>b.onclick=()=>step(()=>put(k,b.dataset.n,b.dataset.word)));
+ $$('.val').forEach(b=>b.onchange=()=>{const d=o.of.settings.find(d=>d.n===b.dataset.n),v=parseFloat(b.value);if(!Number.isNaN(v))step(()=>put(k,d.n,near(d,v)));else sync()});
+ $$('.slider').forEach(b=>slide(b,k,o.of.settings.find(d=>d.n===b.dataset.n)));
+ $$('.pick').forEach(b=>b.onclick=()=>menu(b,[['As placed',()=>step(()=>put(k,'variant'))],...Object.entries(o.of.variants).map(([f,v])=>[v.name,()=>step(()=>put(k,'variant',f))])]));
+ rest.onpointerover=()=>$('#pic').classList.add('judged');rest.onpointerleave=()=>$('#pic').classList.remove('judged')}
+const look=k=>`<section class="sec"><h3>Look</h3><div class="look"><div><i style="background:${s.tint&&k.startsWith('lamp_2')?'#a4473d':'#4a5058'}"></i>${k.startsWith('crate')?'wood':k==='ground'||k==='cable'?'stone':'iron'}</div></div></section>`;
+const near=(d,v)=>Math.min(d.max,Math.max(d.min,Math.round(v*20)/20));
+function back(k,n){if(n==='variant')put(k,'variant');else put(k,n,base(k,n)[0])}
+function slide(b,k,d){
+ const to=e=>{const r=b.getBoundingClientRect();put(k,d.n,near(d,d.min+(e.clientX-r.left-6)/(r.width-12)*(d.max-d.min)));sync()};
+ b.onpointerdown=e=>{b.setPointerCapture(e.pointerId);s.done.push(copyOf(s.tried));s.undone=[];$('#win').classList.add('held');b.onpointermove=to;to(e)};
+ b.onpointerup=b.onpointercancel=()=>{b.onpointermove=null;$('#win').classList.remove('held');if(JSON.stringify(s.done[s.done.length-1])===JSON.stringify(s.tried))s.done.pop();sync()};
+ b.onkeydown=e=>{const by={ArrowLeft:-.05,ArrowRight:.05}[e.key];if(by){e.preventDefault();step(()=>put(k,d.n,near(d,value(k,d.n)+by*(e.shiftKey?10:1))))}}}
+function menu(from,all){
+ $$('.menu').forEach(m=>m.remove());const m=document.createElement('div'),w=$('#win').getBoundingClientRect(),r=from.getBoundingClientRect();
+ m.className='menu';m.setAttribute('role','menu');m.style.top=r.bottom-w.top+4+'px';m.style.right=w.right-r.right+'px';
+ for(const[name,run]of all){const b=document.createElement('button');b.setAttribute('role','menuitem');b.textContent=name;b.onclick=()=>{m.remove();run()};m.append(b)}
+ $('#win').append(m);m.firstChild.focus();
+ setTimeout(()=>addEventListener('pointerdown',e=>{if(!m.contains(e.target))m.remove()},{once:true}))}
+
+/* ---- all that follows what is tried. The model is the last good one */
+function sync(){
+ const bad=refused(),isSame=JSON.stringify(s.good)===JSON.stringify(s.tried);
+ if(!bad&&!isSame){if(s.slow)run();else s.good=copyOf(s.tried)}
+ if(isSame&&s.runs)clearRun();
+ const isTried=lampsTried()>0,isUnkept=isTried||s.tint;
+ light($('#pic svg.yard'),s.good);light($('.shot svg'),s.good);
+ $('#pic').classList.toggle('playing',!!s.plays);
+ $$('#pic [data-lamp]').forEach(g=>g.classList.toggle('on-it',g.dataset.lamp===s.sel||s.sel.startsWith(g.dataset.lamp+'/')));
+ $('#pic [data-gate]').classList.toggle('on-it',s.sel==='gate');$('#pic [data-bench]').classList.toggle('on-it',s.sel==='bench');
+ $('#tab .dot').classList.toggle('on',isUnkept);$('.pill .dot').classList.toggle('on',isUnkept);$('#wears').textContent=isUnkept?'Not kept':'As written';
+ $('#wrong').classList.toggle('on',!!bad);
+ if(bad){$('#why').textContent=`${nameOf(bad)} is not made with this`;$('#how').innerHTML='<a>lamp.kasset:14</a>: 4 arms ask for a post of 4 m at least. This is the last model it gave.'}
+ $('#lost').textContent=isTried?lost():'';$('#lost').hidden=!isTried;
+ if(isTried)$('#qline').textContent=toWrite(firstTried());
+ $('#qs').textContent=`Not kept: ${counted()}.${isTried?` Only ${OCC[firstTried()].by} can keep ${nameOf(firstTried())}.`:''}`;
+ $('#qkeep').hidden=!s.tint;$('#leave').classList.toggle('primary',!s.tint);$('#qname').innerHTML=s.tint?'<input aria-label="Name" value="Red shade">':'';
+ if(s.side==='script')return;
+ $$('[data-row]').forEach(r=>{const k=r.dataset.row,up=k.slice(0,k.lastIndexOf('/')),p=k.slice(k.lastIndexOf('/')+1);r.setAttribute('aria-selected',k===s.sel);
+  let isOff=false,isDot=!!s.tried[k];
+  if(OCC[up]&&!OCC[k]){isOff=!(s.sel===up||s.sel.startsWith(up+'/'))||(p==='shade'&&!value(up,'shade',s.good))||(p.startsWith('arm_')&&+p.slice(4)>value(up,'arms',s.good));isDot=s.tint&&k==='lamp_2/shade'}
+  r.classList.toggle('off',isOff);r.tabIndex=isOff?-1:0;const d=r.querySelector('.dot');if(d)d.classList.toggle('on',isDot)});
+ $('#undo').disabled=!s.done.length;$('#redo').disabled=!s.undone.length;$('#all').disabled=!isUnkept;
+ $('#unkept').classList.toggle('on',isUnkept);if(isUnkept)$('#much').textContent=counted();$('#keep').classList.toggle('on',s.tint);
+ const k=s.sel,o=OCC[k];
+ if(k==='whole'){$('#play').innerHTML=icon(s.plays?'stop':'play');$('#play').setAttribute('aria-label',s.plays?'Stop slide':'Play slide');return madeOf()}
+ if(!o)return;
+ const like=q=>OCC[q].of.src+JSON.stringify(OCC[q].of.settings.map(d=>value(q,d.n,s.good)))+(triedOf(q,s.good).variant||''),n=Object.keys(OCC).filter(q=>like(q)===like(k)).length;
+ $('#them').textContent=n>1?`All ${n} of them`:'';$('#them').hidden=n<2;
+ if(!$('#towrite'))return;
+ const c=count(k),given=Object.keys(o.given).length;
+ $('#secdot').classList.toggle('on',c>0);$('#changed').classList.toggle('on',c>0);if(c)$('#changed').textContent=`${c} changed`;$('#more').classList.toggle('on',c>0);$('#more').tabIndex=c?0:-1;
+ $('#sum').textContent=o.of.isFile?'As the file says.':given?`${given} given by ${o.by}, the others as written.`:`All as ${o.of.src} writes them.`;
+ $('#sum').classList.toggle('on',!c);$('#here').classList.toggle('on',c>0);
+ $('#towrite').classList.toggle('on',c>0&&bad!==k);if(c)$('#line').textContent=$('#line').title=toWrite(k);
+ $$('[data-ctl]').forEach(e=>{const name=e.dataset.ctl,t=triedOf(k),isIt=name==='variant'?!!t.variant:name in t.set,from=isIt?'tried':name==='variant'?'script':base(k,name)[1];
+  e.classList.toggle('diff',isIt);e.classList.toggle('given',from==='assembly'||from==='variant');e.querySelector('.nm .dot').classList.toggle('on',isIt);
+  e.querySelectorAll('[data-slot]').forEach(b=>{b.classList.toggle('on',b.dataset.slot===from);if(b.tagName==='BUTTON')b.tabIndex=b.dataset.slot===from?0:-1});
+  if(name==='variant'){e.querySelector('.pick .cut').textContent=t.variant?o.of.variants[t.variant].name:'As placed';return}
+  const d=o.of.settings.find(d=>d.n===name),v=value(k,name),q=x=>e.querySelector(x);
+  if(d.kind==='length'){const share=x=>(x-d.min)/(d.max-d.min),b=q('.slider');b.style.setProperty('--v',share(v));b.style.setProperty('--o',share(base(k,name)[0]));b.setAttribute('aria-valuenow',v);b.setAttribute('aria-valuetext',metres(v));q('.val').value=metres(v)}
+  if(d.kind==='whole')q('output').textContent=v;
+  if(d.kind==='switch')q('.sw').setAttribute('aria-checked',v);
+  if(d.kind==='choice')e.querySelectorAll('[data-word]').forEach(b=>b.setAttribute('aria-checked',b.dataset.word===v))})}
+function madeOf(){
+ const rows=new Map();
+ for(const k of ORDER.filter(k=>OCC[k])){const o=OCC[k],v=triedOf(k,s.good).variant;
+  const more=o.of.settings.filter(d=>value(k,d.n,s.good)!==d.written&&!(v&&(o.of.variants[v].set||{})[d.n]===value(k,d.n,s.good))).map(d=>d.kind==='length'?metres(value(k,d.n,s.good)):d.kind==='switch'?`without ${d.n}`:`${d.n} ${value(k,d.n,s.good)}`);
+  const name=[o.of.isFile?o.of.src:o.of.name,...more,...(v?[o.of.variants[v].name]:[])].join(', '),was=rows.get(name)||{n:0,dot:false};
+  rows.set(name,{n:was.n+1,dot:was.dot||!!s.good[k]})}
+ $('#made').innerHTML='<div class="made"><span class="cut">yard</span><span class="mono">×1</span></div>'+[...rows].map(([n,r])=>`<div class="made${r.dot?' new':''}"><span class="cut">${esc(n)}</span><span class="dot${r.dot?' on':''}"></span><span class="mono">×${r.n}</span></div>`).join('')}
+
+/* ---- what is said, asked and waited for */
+function toast(title,detail,label,run){const t=$('#toast');
+ t.innerHTML=`<div><b>${esc(title)}</b>${detail?`<span>${esc(detail)}</span>`:''}</div>${label?`<button class="btn" id="does">${label}</button>`:''}<button class="icon" id="shuts" aria-label="Dismiss">${icon('x')}</button>`;
+ $('#shuts').onclick=()=>t.classList.remove('on');if(label)$('#does').onclick=()=>{t.classList.remove('on');run()};requestAnimationFrame(()=>t.classList.add('on'))}
+function take(k){const o=OCC[k],text=toWrite(k);if(navigator.clipboard)navigator.clipboard.writeText(text).catch(()=>{});
+ const b=$('#copy');if(b){b.innerHTML=icon('ok');later(()=>{const c=$('#copy');if(c)c.innerHTML=icon('copy')},1400)}
+ toast('The line is copied',o.same>1?`${o.by}:${o.line} places ${o.same} of them: give ${nameOf(k)} its own.`:`It goes in ${o.by}, line ${o.line}.`)}
+function keep(){if(!s.tint)return;s.tint=false;s.done=[];s.undone=[];sync();toast('Kept as Red shade',lampsTried()?`${nameOf(firstTried())} is still tried: only ${OCC[firstTried()].by} can keep it.`:'')}
+function ask(){if(lampsTried()||s.tint)$('#veil').classList.add('on');else toast('yard is closed','')}
+function shut(){$('#veil').classList.remove('on')}
+const later=(f,ms)=>{timers.push(setTimeout(f,ms))};
+function run(){if(s.runs)return;const from=Date.now();s.runs=setInterval(()=>{const t=(Date.now()-from)/1000;$('#secs').textContent=`${Math.floor(t)} s`;if(t>.5)$('#run').classList.add('on');if(t>4){clearRun();s.good=copyOf(s.tried);sync()}},100)}
+function clearRun(){clearInterval(s.runs);s.runs=0;$('#run').classList.remove('on')}
+
+/* ---- the states */
+const HIGH={lamp_2:{set:{high:4}}};
+const STATES={
+ rest:['At rest',{}],
+ tried:['One setting tried',{then:[[600,()=>step(()=>put('lamp_2','high',4))]]}],
+ line:['The line taken',{tried:HIGH,then:[[500,()=>take('lamp_2')]]}],
+ text:['Its line in the script',{tried:HIGH,side:'script'}],
+ back:['Given back',{tried:{lamp_2:{set:{high:4,arms:2}}},then:[[900,()=>step(()=>back('lamp_2','high'))],[2100,()=>step(()=>{delete s.tried.lamp_2})]]}],
+ variant:['Another variant',{then:[[600,()=>step(()=>put('lamp_2','variant','worn-2k4p'))]]}],
+ gone:['A part gone',{tint:true,then:[[900,()=>step(()=>put('lamp_2','shade',false))]]}],
+ copies:['One of six',{sel:'whole',then:[[800,()=>step(()=>put('lamp_2','high',4))]]}],
+ nested:['Inside another',{sel:'gate/lamp_left',tried:{gate:{set:{wide:4}}},then:[[700,()=>step(()=>put('gate/lamp_left','high',4))]]}],
+ motion:['A movement',{sel:'whole',tried:HIGH,plays:!matchMedia('(prefers-reduced-motion:reduce)').matches}],
+ file:['From a file',{sel:'bench',then:[[700,()=>step(()=>put('bench','variant','red-7c1d'))]]}],
+ refused:['Refused',{then:[[700,()=>step(()=>put('lamp_2','arms',4))]]}],
+ long:['It takes long',{slow:true,then:[[500,()=>step(()=>put('lamp_2','high',4.5))]]}],
+ close:['Closing the tab',{tried:HIGH,then:[[400,ask]]}],
+ more:['Closing, with more',{tried:HIGH,tint:true,then:[[400,ask]]}],
+ export:['Exporting',{tried:HIGH,then:[[400,()=>$('#exp').classList.add('on')]]}]};
+const GROUPS=[['The trial',['rest','tried','line','text','back','variant']],['Around it',['gone','copies','nested','motion','file']],['Trouble',['refused','long']],['Leaving',['close','more','export']]];
+function show(k){
+ timers.forEach(clearTimeout);timers=[];if(s&&s.runs)clearInterval(s.runs);
+ state=k;const d=STATES[k][1],tried=copyOf(d.tried||{});
+ s={sel:d.sel||'lamp_2',side:d.side||'parts',tint:!!d.tint,plays:!!d.plays,slow:!!d.slow,tried,good:copyOf(tried),done:[],undone:[],runs:0};
+ draw();(d.then||[]).forEach(([ms,f])=>later(f,ms));strip()}
+function strip(){
+ const button=(name,isOn,set)=>{const b=document.createElement('button');b.textContent=name;b.setAttribute('aria-pressed',isOn);b.onclick=set;return b};
+ $('#states').innerHTML='';for(const[g,all]of GROUPS){const e=document.createElement('em');e.textContent=g;$('#states').append(e,...all.map(k=>button(STATES[k][0],k===state,()=>show(k))))}
+ $('#themes').replaceChildren(...[['dark','Dark'],['light','Light']].map(([k,n])=>button(n,k===theme,()=>{theme=k;show(state)})));
+ $('#sizes').replaceChildren(...[['wide','1280 x 800'],['small','1100 x 700']].map(([k,n])=>button(n,k===size,()=>{size=k;show(state)})))}
+addEventListener('keydown',e=>{if(e.key==='Escape'){shut();$('#exp').classList.remove('on');$$('.menu').forEach(m=>m.remove())}
+ if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='z'&&e.target.tagName!=='INPUT'){e.preventDefault();if(e.shiftKey)travel(s.undone,s.done);else travel(s.done,s.undone)}});
+const asked=new URLSearchParams(location.hash.slice(1));theme=asked.get('theme')||theme;size=asked.get('size')||size;
+show(STATES[asked.get('state')]?asked.get('state'):'rest');
+</script>
+</body>
+</html>

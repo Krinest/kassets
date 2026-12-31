@@ -24,6 +24,8 @@ use crate::{DEPTH_FORMAT, Error, PieceKey, Renderer, Request, SAMPLES};
 /// The samples along a side of the pixel that is asked about: a wire thinner than it is found too.
 /// The same as in `parts.wgsl`.
 const FINER: usize = 5;
+/// How much wider than that pixel the pieces are looked for in: see [`is_away`].
+const WIDER: f32 = 2.0;
 /// How far an outline goes, in pixels of the interface. The sum of those of `outline.wgsl`.
 const REACH: f32 = 3.0;
 /// The pixels of the picture in one of the interface that an outline follows.
@@ -204,8 +206,8 @@ impl Renderer {
         let beside = beside.filter(|beside| self.has_beside(beside));
         let beside = beside.and(self.beside.as_ref()).map(|there| &there.scene);
         let to_pixel = around_pixel(at, size) * view_projection(request, scene, beside);
-        let pieces = scene.pieces_shown().filter(|piece| {
-            scene.triangles(piece) > 0 && !is_away(&scene.corners(piece), &to_pixel)
+        let pieces = scene.in_order().filter(|piece| {
+            scene.triangles(piece) > 0 && !is_away(&scene.corners(piece), &to_pixel, WIDER)
         });
         let pieces: Vec<&Piece> = pieces.collect();
         if pieces.is_empty() {
@@ -289,15 +291,17 @@ impl Common {
             ..Default::default()
         });
         bind_frame(&mut pass, scene, &frame);
-        let is_solid = |piece: &Piece| scene.materials[piece.material].kind == LookKind::Opaque;
+        let kind_of = |piece: &Piece| scene.materials[piece.material].kind;
         let pipelines = scene.pipelines(self);
         let number = |pass: &mut wgpu::RenderPass, piece: &Piece| {
             pass.set_pipeline(pipelines.number.get(scene.cull(piece)));
             put(pass, scene, piece);
         };
         // The first that is drawn is kept where two are as near: in the picture it is the last of
-        // the solid ones, before all the others.
-        for piece in pieces.iter().rev().filter(|piece| is_solid(piece)) {
+        // the solid ones, before all that is cut out, then what is seen through. Their order is that of the
+        // picture: see `Scene::put_in_order`.
+        let solid = pieces.iter().rev();
+        for piece in solid.filter(|piece| kind_of(piece) == LookKind::Opaque) {
             number(&mut pass, piece);
         }
         if let Some(other) = beside {
@@ -306,8 +310,10 @@ impl Common {
                 put(&mut pass, other, piece);
             }
         }
-        for piece in pieces.iter().filter(|piece| !is_solid(piece)) {
-            number(&mut pass, piece);
+        for kind in [LookKind::Cutout, LookKind::Clear] {
+            for piece in pieces.iter().filter(|piece| kind_of(piece) == kind) {
+                number(&mut pass, piece);
+            }
         }
         drop(pass);
         encoder.copy_texture_to_buffer(
@@ -352,17 +358,17 @@ fn around_pixel(at: [f32; 2], [width, height]: [f32; 2]) -> Mat4 {
     )
 }
 
-/// Whether a box is outside of what is looked at. One that is not sure is not: it goes past the
-/// edges by half of what is seen, more than what the rounding moves.
-fn is_away(corners: &[Vec3; 8], view: &Mat4) -> bool {
+/// Whether a box is outside of what is looked at. One that is not sure is not: what is seen is taken for
+/// `wider` than it is, by more than what the rounding moves.
+pub(crate) fn is_away(corners: &[Vec3; 8], view: &Mat4, wider: f32) -> bool {
     let corners = corners.map(|corner| *view * corner.extend(1.0));
-    let all = |is_out: fn(&Vec4) -> bool| corners.iter().all(is_out);
+    let all = |is_out: &dyn Fn(&Vec4) -> bool| corners.iter().all(is_out);
     // Behind the eye.
-    all(|at| at.w <= 0.0)
-        || all(|at| at.x > at.w * 2.0)
-        || all(|at| at.x < at.w * -2.0)
-        || all(|at| at.y > at.w * 2.0)
-        || all(|at| at.y < at.w * -2.0)
+    all(&|at| at.w <= 0.0)
+        || all(&|at| at.x > at.w * wider)
+        || all(&|at| at.x < at.w * -wider)
+        || all(&|at| at.y > at.w * wider)
+        || all(&|at| at.y < at.w * -wider)
 }
 
 /// Where the marks of what is outlined are drawn.
@@ -538,7 +544,7 @@ impl Scene {
                 }
             }
             let pieces = self.pieces.iter();
-            let pieces = pieces.filter(|piece| with_hidden || !piece.is_hidden);
+            let pieces = pieces.filter(|piece| !piece.is_gone && (with_hidden || !piece.is_hidden));
             let pieces = pieces.filter(|piece| {
                 let is_whole = || whole.get(&piece.key.part) == Some(&true);
                 keys.contains(&piece.key) || (self.is_between(piece) && is_whole())

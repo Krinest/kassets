@@ -10,8 +10,10 @@ use kassets_core::changes::{
 };
 use kassets_core::solids::Detail;
 
+use super::by_hand::of_view;
 use super::scripts::{trusted, workshop};
 use super::*;
+use crate::window::pose::Act;
 use crate::window::trials::{Change, Way};
 
 /// A top as wide as it is said, and a foot that a setting takes away.
@@ -643,7 +645,7 @@ fn a_model_whose_trial_breaks_it_is_shown_as_written(cx: &mut TestAppContext) {
 
 impl Bench {
     /// Whether the model that is shown has its exact light, and whether its masks were looked for.
-    fn is_whole(&self) -> [bool; 2] {
+    pub(super) fn is_whole(&self) -> [bool; 2] {
         self.library.read_with(&self.cx, |library, cx| {
             let view = library.view.read(cx);
             let id = view.shown().expect("a model").id();
@@ -714,6 +716,47 @@ fn the_exact_light_comes_at_rest(cx: &mut TestAppContext) {
     let draws = bench.draws();
     bench.settle();
     assert_eq!(bench.draws(), draws);
+}
+
+/// Crates that are all different: their exact light is more draws than an image may ask for.
+const YARD: &str = "return ka.model({ version = 1, make = function()
+    local all = {}
+    for i = 1, 130 do
+        local crate = ka.part('crate_' .. i, { ka.box(0.1 + i * 0.001, 0.1, 0.1) })
+        all[i] = crate:move(i % 12 * 0.3, 0, i // 12 * 0.3)
+    end
+    return ka.part('yard', all)
+end })";
+
+#[gpui_kit::test]
+fn a_large_model_is_opened_before_its_light_is_exact(cx: &mut TestAppContext) {
+    let (mut bench, _) = trusted(&[("yard.kasset", YARD)], cx);
+    bench.wait("the model", |bench| bench.draws() > 0);
+    assert!(!bench.is_whole()[0], "it waited for its exact light");
+    bench.settle();
+    assert!(bench.is_whole()[0], "no exact light at rest");
+}
+
+#[gpui_kit::test]
+fn the_same_picture_is_not_drawn_again_while_the_light_comes(cx: &mut TestAppContext) {
+    let (mut bench, _) = stool(STOOL, cx);
+    bench.calm(true);
+    bench.stays(0.5);
+    let draws = bench.draws();
+    bench.lets_go("width", 0.5);
+    for _ in 0..2 {
+        bench.pass(16);
+        assert!(!bench.is_whole()[0], "it came at once");
+        assert_eq!(bench.draws(), draws, "the same picture");
+    }
+    // What changes meanwhile is drawn: here, the outline of what is chosen.
+    bench
+        .cx
+        .update(|window, cx| window.click(("part", 1_usize), cx));
+    bench.pass(16);
+    assert!(!bench.is_whole()[0] && bench.draws() > draws);
+    bench.settle();
+    assert!(bench.is_whole()[0], "no exact light at rest");
 }
 
 /// Of the chair of the project: a move, then the picture of its shape.
@@ -945,14 +988,17 @@ impl Bench {
     }
 }
 
-#[gpui_kit::test]
-fn what_is_said_of_a_model_waits_for_the_hand_to_rest(cx: &mut TestAppContext) {
-    // Two legs of one name: what is checked of the stool says it.
+/// Two legs of one name: what is checked of the stool says it.
+fn legged() -> String {
     let legs = "table.insert(parts, ka.part('leg', { ka.box(0.1, 0.4, 0.1):move(-0.3, -0.2, 0) }))\n\
                 table.insert(parts, ka.part('leg', { ka.box(0.1, 0.4, 0.1):move(0.3, -0.2, 0) }))\n\
                 return ka.part('stool', parts)";
-    let legged = STOOL.replace("return ka.part('stool', parts)", legs);
-    let (mut bench, _) = stool(&legged, cx);
+    STOOL.replace("return ka.part('stool', parts)", legs)
+}
+
+#[gpui_kit::test]
+fn what_is_said_of_a_model_waits_for_the_hand_to_rest(cx: &mut TestAppContext) {
+    let (mut bench, _) = stool(&legged(), cx);
     bench.wait("the legs", |bench| bench.to_know() > 0);
     let (known, said) = (bench.to_know(), bench.findings());
     assert!(!said.is_empty());
@@ -984,4 +1030,310 @@ fn what_is_said_of_a_model_waits_for_the_hand_to_rest(cx: &mut TestAppContext) {
     assert_eq!(bench.findings(), said);
     assert_eq!(bench.to_know(), known);
     assert_eq!(bench.label("findings"), words);
+}
+
+impl Bench {
+    /// What was read of the model that is shown.
+    fn read_of_it(&self) -> Loaded {
+        self.library.read_with(&self.cx, |library, cx| {
+            let view = library.view.read(cx);
+            let read = view.shown().and_then(|shown| shown.read.clone());
+            read.expect("a model that was read")
+        })
+    }
+
+    /// Waits for what is checked of the model that is shown, which did not come with it.
+    fn is_judged_after(&mut self) -> Vec<String> {
+        let read = self.read_of_it();
+        assert!(read.judging.is_some() && read.facts.findings.is_empty());
+        self.wait("the findings", |bench| !bench.findings().is_empty());
+        self.settle();
+        assert_eq!(self.read_of_it().prepared.id, read.prepared.id);
+        self.findings()
+    }
+}
+
+#[gpui_kit::test]
+fn a_letter_is_seen_before_what_takes_time_is_judged(cx: &mut TestAppContext) {
+    let wide = legged().replace("s.width", "s.width * wide");
+    let (mut bench, _) = super::typing::typing(&format!("local wide = 1\n{wide}"), cx);
+    // The one that is opened, then the one of the letter.
+    let said = bench.is_judged_after();
+    let known = bench.to_know();
+    let mut first = None;
+    for (letter, width) in [("2", 2.0), ("3", 3.0)] {
+        bench.types(letter);
+        bench.wait_for_width_of_typed(width);
+        assert_eq!(bench.is_judged_after(), said);
+        assert_eq!(bench.to_know(), known);
+        first.get_or_insert_with(|| bench.read_of_it().prepared.id);
+    }
+
+    // One that comes back was judged.
+    bench.types("2");
+    bench.wait_for_width_of_typed(2.0);
+    let back = bench.read_of_it();
+    assert_eq!(Some(back.prepared.id), first);
+    assert!(back.judged().is_some());
+    assert_eq!((bench.findings(), bench.to_know()), (said, known));
+
+    // What is refused does not wait.
+    bench.types("=");
+    bench.wait("the error", |bench| bench.wrong().is_some());
+}
+
+#[gpui_kit::test]
+fn what_was_said_stays_until_the_next_judgement(cx: &mut TestAppContext) {
+    // As many boxes in the top as the first line says, and one more part from 4 on.
+    let top = "local parts = { ka.part('top', { ka.box(s.width, 0.1, 1) }) }\n";
+    let boxes = "local boxes = {}\n\
+                 for i = 1, many do table.insert(boxes, ka.box(s.width, 0.1, 1):move(0, i, 0)) end\n\
+                 local parts = { ka.part('top', boxes) }\n\
+                 if many > 3 then\n\
+                 table.insert(parts, ka.part('pad', { ka.box(0.1, 0.1, 0.1):move(2, 0, 0) }))\n\
+                 end\n";
+    let legged = legged();
+    assert!(legged.contains(top));
+    let text = format!("local many = 1\n{}", legged.replace(top, boxes));
+    let limits = "[limits]\ntriangles = 20\n";
+    let (mut bench, _) = trusted(&[("a.kasset", &*text), ("kassets.toml", limits)], cx);
+    bench.wait("the model", |bench| bench.draws() > 0);
+    bench.settle();
+    bench.press("ctrl-e");
+    bench.wait("the legs and the limit", |bench| bench.to_know() == 2);
+    let (marked, red, judged) = of_view(&bench, ModelView::says);
+    let first = judged.expect("it is judged").0.triangles;
+    assert!(marked > 0);
+    assert_eq!(red, 1);
+    let words = bench.label("findings");
+
+    // What is said each time that a model waits to be judged.
+    let meanwhile = std::rc::Rc::new(RefCell::new(Vec::new()));
+    let seen = meanwhile.clone();
+    bench.library.update(&mut bench.cx, |library, cx| {
+        let look = move |_: &mut Library, view: Entity<ModelView>, cx: &mut Context<Library>| {
+            let view = view.read(cx);
+            if view.shown().is_some_and(|shown| shown.waits_for_facts()) {
+                seen.borrow_mut().push(view.says());
+            }
+        };
+        cx.observe(&library.view, look).detach();
+    });
+    let types = |bench: &mut Bench, letter: &str| {
+        let before = bench.reading();
+        bench.types(letter);
+        bench.wait("another model", |bench| bench.reading() != before);
+        bench.is_done();
+        bench.wait("the findings", |bench| !bench.findings().is_empty());
+        bench.settle();
+    };
+
+    // The same parts: it all stays, with the number that is counted at once.
+    types(&mut bench, "2");
+    let said = meanwhile.take();
+    assert!(!said.is_empty());
+    for (still_marked, still_red, judged) in said {
+        assert_eq!((still_marked, still_red), (marked, 1));
+        let (facts, _) = judged.expect("something is said");
+        assert_eq!(facts.triangles, first + 12);
+        assert!(!facts.findings.is_empty());
+    }
+    assert_eq!(bench.label("findings"), words);
+
+    // Another part: nothing of the model before is said of this one.
+    types(&mut bench, "4");
+    let said = meanwhile.take();
+    assert!(!said.is_empty());
+    for (marked, red, judged) in said {
+        assert_eq!((marked, red), (0, 0));
+        assert!(judged.is_none());
+    }
+    assert_eq!(bench.label("findings"), words);
+}
+
+#[gpui_kit::test]
+fn what_was_said_says_that_it_waits_once_it_is_long(cx: &mut TestAppContext) {
+    let wide = legged().replace("s.width", "s.width * wide");
+    let (mut bench, _) = super::typing::typing(&format!("local wide = 1\n{wide}"), cx);
+    bench.wait("the legs", |bench| bench.to_know() > 0);
+    bench.settle();
+    let words = bench.label("findings");
+    assert!(!words.is_empty());
+
+    bench.holds_judgement(true);
+    let types = |bench: &mut Bench, letter: &str| {
+        let before = bench.reading();
+        bench.types(letter);
+        bench.wait("another model", |bench| bench.reading() != before);
+        bench.pass(16);
+    };
+    types(&mut bench, "2");
+    assert_eq!(bench.label("findings"), words);
+    bench.pass(1000);
+    let waiting = format!("{words}, being checked");
+    assert_eq!(bench.label("findings"), waiting);
+    // Another letter does not begin it again.
+    types(&mut bench, "3");
+    assert_eq!(bench.label("findings"), waiting);
+
+    bench.holds_judgement(false);
+    bench.wait("the findings", |bench| !bench.findings().is_empty());
+    bench.settle();
+    assert_eq!(bench.label("findings"), words);
+}
+
+#[gpui_kit::test]
+fn what_is_judged_comes_once_nothing_moves(cx: &mut TestAppContext) {
+    let (mut bench, _) = stool(&legged(), cx);
+    let said = bench.is_judged_after();
+    // Under the hand, however long it stays there.
+    bench.stays(0.5);
+    let left = bench.read_of_it();
+    assert!(left.judged().is_none(), "judged under the hand");
+    bench.moves("width", 0.6);
+    bench.rests();
+    let last = bench.read_of_it();
+    assert!(last.prepared.id != left.prepared.id);
+    assert!(last.judged().is_none(), "judged under the hand");
+
+    // Then the model that is there, and not the one that was left.
+    bench.lets_go("width", 0.6);
+    bench.wait("the findings", |bench| !bench.findings().is_empty());
+    bench.rests();
+    assert_eq!(bench.findings(), said);
+    assert!(last.judged().is_some());
+    assert!(left.judged().is_none(), "judged for nobody");
+}
+
+/// The thread of a test is that of its window.
+#[gpui_kit::test]
+fn a_model_that_comes_is_laid_out_away_from_the_window(cx: &mut TestAppContext) {
+    let (mut bench, _) = stool(STOOL, cx);
+    let found_in = |bench: &Bench| {
+        let found_in = of_view(bench, |view| view.shown()?.parts.found_in());
+        found_in.expect("all is found with the model")
+    };
+    assert_ne!(found_in(&bench), thread::current().id());
+    // The loader counts what it holds.
+    let laid_out = bench.read_of_it().laid_out.clone();
+    assert!(laid_out.expect("it is laid out").bytes > 0);
+    let before = bench.reading();
+    bench.drags("width", &[0.4, 0.9]);
+    assert_ne!(bench.reading(), before);
+    assert_ne!(found_in(&bench), thread::current().id());
+}
+
+#[gpui_kit::test]
+fn a_slider_does_not_find_the_looks_again(cx: &mut TestAppContext) {
+    let (mut bench, _) = stool(STOOL, cx);
+    let wear = |library: &mut Library, cx: &mut Context<Library>| {
+        library.view.update(cx, |view, cx| {
+            let tint = Setting::Tint(changes::Said::To(Tint([200, 30, 30])));
+            let change = Change::Done(LayerChange::Setting(tint));
+            let targets = || vec![Target::Object("stool/top".to_owned())];
+            view.trials.change(change, None, targets);
+            cx.notify();
+        });
+    };
+    bench.library.update(&mut bench.cx, wear);
+    bench.settle();
+    let found = |bench: &Bench| of_view(bench, |view| view.trials.found());
+    let (before, reading) = (found(&bench), bench.reading());
+    assert!(before > 0);
+    bench.drags("width", &[0.4, 0.7, 0.9]);
+    assert_ne!(bench.reading(), reading);
+    assert_eq!(found(&bench), before);
+    let unkept = of_view(&bench, |view| view.trials.unkept());
+    let settings: Vec<&str> = unkept.settings.iter().map(|it| it.as_ref()).collect();
+    assert_eq!((unkept.count, settings), (1, vec!["width"]));
+
+    // A setting that takes a part away gives a model with looks of its own.
+    bench.click("setting-foot");
+    bench.rests();
+    assert!(found(&bench) > before);
+}
+
+#[gpui_kit::test]
+fn the_rows_are_found_once_while_the_camera_turns(cx: &mut TestAppContext) {
+    let (mut bench, _) = stool(STOOL, cx);
+    bench.resize(WIDE, HIGH);
+    bench.choose_a_part();
+    // Until those that are the same are counted.
+    bench.settle();
+    let made = |bench: &Bench| of_view(bench, |view| view.parts.made());
+    let (before, draws) = (made(&bench), bench.draws());
+    assert!(before.iter().all(|made| *made > 0));
+    for _ in 0..4 {
+        let turn = |library: &mut Library, cx: &mut Context<Library>| {
+            let act = Act::Turn(12.0, 0.0);
+            library.view.update(cx, |view, cx| view.act(act, cx));
+        };
+        bench.library.update(&mut bench.cx, turn);
+        bench.settle();
+    }
+    assert!(bench.draws() >= draws + 4);
+    assert_eq!(made(&bench), before);
+}
+
+#[gpui_kit::test]
+fn the_look_of_the_whole_model_is_found_once_while_nothing_changes(cx: &mut TestAppContext) {
+    let (mut bench, _) = stool(STOOL, cx);
+    bench.resize(WIDE, HIGH);
+    // Folded, its layers are looked for all the same: the page of the textures may be about one.
+    bench.settle();
+    let found = |bench: &Bench| of_view(bench, |view| (view.look_found(), view.parts.made()));
+    let folded = found(&bench);
+    bench.click("look");
+    bench.settle();
+    let (before, draws) = (found(&bench), bench.draws());
+    assert!(before.0 > folded.0, "nothing is said of the look");
+    for _ in 0..4 {
+        let turn = |library: &mut Library, cx: &mut Context<Library>| {
+            let act = Act::Turn(12.0, 0.0);
+            library.view.update(cx, |view, cx| view.act(act, cx));
+        };
+        bench.library.update(&mut bench.cx, turn);
+        bench.settle();
+    }
+    assert!(bench.draws() >= draws + 4);
+    assert_eq!(found(&bench), before);
+
+    // Another look of a part is found, without a word to say so.
+    let tint = |library: &mut Library, cx: &mut Context<Library>| {
+        library.view.update(cx, |view, cx| {
+            let tint = Setting::Tint(changes::Said::To(Tint([200, 30, 30])));
+            let change = Change::Done(LayerChange::Setting(tint));
+            let targets = || vec![Target::Object("stool/top".to_owned())];
+            view.trials.change(change, None, targets);
+            cx.notify();
+        });
+    };
+    bench.library.update(&mut bench.cx, tint);
+    bench.settle();
+    assert!(found(&bench).0 > before.0);
+}
+
+#[gpui_kit::test]
+fn what_is_said_of_the_model_before_chooses_no_part_of_this_one(cx: &mut TestAppContext) {
+    // A narrow stool has one more part, before those that are said.
+    let pad = "if s.width < 0.9 then\n\
+               table.insert(parts, 1, ka.part('pad', { ka.box(0.1, 0.1, 0.1) }))\n\
+               end\n\
+               if s.foot then";
+    let (mut bench, _) = stool(&legged().replace("if s.foot then", pad), cx);
+    bench.wait("the legs", |bench| bench.to_know() > 0);
+    bench.click("findings");
+    // Under the hand, this one is not judged.
+    bench.stays(0.05);
+    assert!(bench.findings().is_empty());
+    bench.click("finding-SameName");
+    let chosen: Vec<String> = of_view(&bench, |view| {
+        let tree = view.parts.tree();
+        let names = view.parts.chosen().iter().filter_map(|row| tree.get(*row));
+        names.map(|part| part.name.to_string()).collect()
+    });
+    assert!(
+        chosen.iter().all(|name| name.starts_with("leg")),
+        "{chosen:?}"
+    );
 }

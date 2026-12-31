@@ -2,6 +2,7 @@
 
 mod alone;
 mod breaking;
+mod by_hand;
 mod changing;
 mod choosing;
 mod eyes;
@@ -13,6 +14,7 @@ mod keeping;
 mod kept;
 mod knowing;
 mod limiting;
+mod look_kept;
 mod looking;
 mod losing;
 mod luau;
@@ -60,7 +62,7 @@ use super::beat::{Beat, PERIOD};
 use super::card::{As, Card, Sent, Wake, is_measured};
 use super::choice::How;
 use super::controls::{self, Click, Hand};
-use super::parts::{Around, Occurrence, Parts};
+use super::parts::{Around, KeptParts, Occurrence};
 use super::pictures::Pictures;
 use super::pose::{Act, Moment, Pose};
 use super::said::{self, Model, Page};
@@ -73,6 +75,8 @@ use crate::output::message_line;
 use alone::Lonely;
 pub use breaking::BreakUp;
 use breaking::{Breaking, PieceLines};
+use by_hand::{ByHand, Guides, Ring, Sweep};
+pub use by_hand::{FindMoves, Found, PutDown};
 use changing::Changing;
 use choosing::Choosing;
 use eyes::Eyeing;
@@ -84,12 +88,13 @@ use guest::Guesting;
 pub use guest::{Ask, Guest, Offer, Who};
 use history::Comparing;
 use keeping::Keeping;
-pub use keeping::{Keep, TakeBack};
+pub use keeping::{Keep, TakeBack, ThrowAll};
 use kept::end_gestures;
 use knowing::Knowing;
 pub use knowing::Sought;
 use limiting::Limiting;
 pub use limiting::{Goes, NoLimits, OnLimits, Set, Would};
+use look_kept::KeptLook;
 use looking::Looking;
 pub use looking::{AboutLook, Onto, Seen};
 use losing::Losing;
@@ -98,7 +103,7 @@ pub use made_of::{OpenSource, UsedBy};
 pub use marking::{ARROW, Drawn, DrawnPoint, Face};
 use marking::{Marking, Marks};
 use motions::Motions;
-pub use motions::NoteMotions;
+pub use motions::{NoteMotions, WantMotions};
 use panel::Panel;
 pub use pixels::KeepPixels;
 use pixels::Pixels as Seeing;
@@ -142,6 +147,16 @@ const LEAST_WORDS: f32 = 240.0;
 
 /// Gives the device that draws the windows now.
 pub type Current = Box<dyn Fn() -> Option<Box<dyn Shared>>>;
+
+/// What is over the picture, laid out before it is painted.
+type Laid = (
+    Vec<Overlay>,
+    [Option<PieceLines>; 2],
+    Option<Marks>,
+    Option<Sweep>,
+    Option<Ring>,
+    Option<Guides>,
+);
 
 /// The user wants the model that is not shown to be read again.
 pub struct Retry;
@@ -200,7 +215,7 @@ pub struct ModelView {
     is_new: bool,
     hand: Hand,
     /// Those of the model that is shown.
-    pub parts: Parts,
+    pub parts: KeptParts,
     /// What is tried on the models of the folder.
     pub trials: Trials,
     panel: Panel,
@@ -217,12 +232,15 @@ pub struct ModelView {
     deciding: Deciding,
     playing: Playing,
     motions: Motions,
+    /// The pieces that a hand places, and the text that says where.
+    by_hand: ByHand,
     /// What the parts of the model break into, when it is looked at.
     breaking: Breaking,
     /// What its points hold together, when that is looked at.
     fixings: Fixings,
     scripting: Scripting,
     changing: Changing,
+    look_kept: KeptLook,
     stacking: Stacking,
     giving: Giving,
     texturing: Texturing,
@@ -334,7 +352,7 @@ impl ModelView {
             next: None,
             is_new: true,
             hand: Hand::default(),
-            parts: Parts::default(),
+            parts: KeptParts::default(),
             trials: Trials::default(),
             panel: Panel::new(window, cx),
             sections: Sections::new(),
@@ -345,10 +363,12 @@ impl ModelView {
             deciding: Deciding::new(cx),
             playing: Playing::default(),
             motions: Motions::default(),
+            by_hand: ByHand::new(cx),
             breaking: Breaking::default(),
             fixings: Fixings::default(),
             scripting: Scripting::default(),
             changing: Changing::new(cx),
+            look_kept: KeptLook::default(),
             stacking: Stacking::new(cx),
             giving: Giving::default(),
             texturing: Texturing::new(window, cx),
@@ -606,6 +626,8 @@ impl ModelView {
         // While another one is waited for, the picture is not the one of this file.
         let is_there = self.shown.is_some() && self.waiting.is_none();
         self.is_gone |= is_there;
+        // The model of the value that was let go does not come either.
+        self.forget_held_moment();
         cx.notify();
         is_there
     }
@@ -655,8 +677,11 @@ impl ModelView {
         self.pose.forget_alone();
         // After it: what is alone keeps the camera that stepped back for the pieces.
         self.pieces_leave(false, cx);
-        self.parts = Parts::default();
+        self.parts = KeptParts::default();
+        // It would hold the looks of a model that is not there.
+        self.look_kept = KeptLook::default();
         self.stacking.leave();
+        self.by_hand.leave();
         self.giving.leave();
         self.keeping = Keeping::default();
         self.sizing.leave();
@@ -761,6 +786,7 @@ impl ModelView {
             card.show(model.id(), cx);
         }
         self.comes_alone = self.shown.is_none();
+        let places = self.places_file();
         let before = self.shown.take().filter(|shown| shown.file == model.file);
         if before.is_none() {
             // It was a way of looking at the model before.
@@ -822,6 +848,9 @@ impl ModelView {
             true => {
                 self.try_again(cx);
                 self.follow_alone(cx);
+                // Its script may ask for other places now.
+                self.by_hand.is_due = true;
+                self.scripting.is_due |= self.places_file() != places;
             }
             false => {
                 self.shut_textures(cx);
@@ -831,6 +860,9 @@ impl ModelView {
                 self.fixings.leave();
                 self.stop_playing(cx);
                 self.leave_motions(cx);
+                self.by_hand.leave();
+                // What was read before it was there is without its places.
+                self.scripting.is_due = true;
                 self.giving.leave();
                 self.keeping = Keeping::default();
             }
@@ -993,6 +1025,7 @@ impl ModelView {
         self.fields.contains_focused(window, cx)
             || self.panel.is_typed(window, cx)
             || self.deciding.is_typed(window, cx)
+            || self.by_hand.is_typed(window, cx)
             || self.scripting.has_keys(window, cx)
             || self.changing.is_typed(window, cx)
             || self.texturing.is_typed(window, cx)
@@ -1046,6 +1079,9 @@ impl ModelView {
         if !self.is_typed(window, cx) && self.paste_reference(&event.keystroke, cx) {
             return cx.stop_propagation();
         }
+        if !self.is_typed(window, cx) && self.place_key(event, cx) {
+            return cx.stop_propagation();
+        }
         if self.panel_key(&event.keystroke, window, cx) {
             return cx.stop_propagation();
         }
@@ -1086,6 +1122,11 @@ impl ModelView {
         if is_brush && self.press_brush(event.position, held.alt, cx) {
             return cx.notify();
         }
+        // Beside the pieces, it is for the camera, or for the light with Ctrl.
+        let is_for_a_piece = event.button == MouseButton::Left && !held.shift;
+        if is_for_a_piece && self.press_piece(event.position, (held.control, held.alt), cx) {
+            return cx.notify();
+        }
         if !self.press_reference(event.button, event.position) {
             self.hand.press(event, &mut self.pose, moment(cx));
         }
@@ -1094,7 +1135,7 @@ impl ModelView {
 
     fn follow(&mut self, event: &MouseMoveEvent, cx: &mut Context<Self>) {
         let is_held = event.pressed_button == Some(MouseButton::Left);
-        if self.drag_brush(event.position, is_held, cx) {
+        if self.drag_brush(event.position, is_held, cx) || self.follow_piece(event, cx) {
             return cx.notify();
         }
         if !self.drag_reference(event, cx) {
@@ -1104,7 +1145,7 @@ impl ModelView {
     }
 
     fn release(&mut self, event: &MouseUpEvent, cx: &mut Context<Self>) {
-        if self.lift_brush() || self.drop_reference() {
+        if self.lift_brush() || self.let_piece_go(cx) || self.drop_reference() {
             return cx.notify();
         }
         if let Some(click) = self.hand.release(event) {
@@ -1186,7 +1227,7 @@ impl ModelView {
         bounds: Bounds<Pixels>,
         window: &mut Window,
         cx: &mut Context<Self>,
-    ) -> (Vec<Overlay>, [Option<PieceLines>; 2], Option<Marks>) {
+    ) -> Laid {
         // What the panel holds was laid out by the height the picture had.
         let is_as_high = bounds.size.height == self.hand.picture.size.height;
         if !is_as_high || Folded::of(bounds.size.width.into()) != self.folded() {
@@ -1254,7 +1295,17 @@ impl ModelView {
             self.lay_carriers(bounds, window),
             self.lay_piece(bounds, window),
         ];
-        (overlay.unwrap_or_default(), pieces, marks)
+        let sweep = self.lay_swept(bounds, window);
+        let ring = self.lay_ring(bounds, window);
+        let guides = self.lay_guides(bounds, window, cx);
+        (
+            overlay.unwrap_or_default(),
+            pieces,
+            marks,
+            sweep,
+            ring,
+            guides,
+        )
     }
 
     /// Shows the picture, drawn first if it is not the one that is there.
@@ -1272,8 +1323,12 @@ impl ModelView {
         let part = self.guest_part(cut, seen.1);
         let growth = self.growth(self.now);
         let (breaking, are_pieces_moved) = self.pieces_asked();
-        let is_moved = self.is_setting_moved() || self.is_motion_played() || are_pieces_moved;
         self.pose_card();
+        let is_moved = self.is_setting_moved()
+            || self.is_motion_played()
+            || self.is_moment_held()
+            || self.is_piece_moved()
+            || are_pieces_moved;
         let Some(id) = self.scene_drawn() else { return };
         let Some(card) = &mut self.card else { return };
         if !card.has(id) {
@@ -1286,6 +1341,10 @@ impl ModelView {
         };
         let looks = looks.filter(|_| !self.zoning.is_worn_still).cloned();
         let looks = looks.map(|looks| self.seen_alone(looks));
+        let looks = looks.map(|looks| match self.comparing.is_on() {
+            true => looks,
+            false => self.met_looks(looks),
+        });
         let (Some(model), Some(card)) = (&self.shown, &mut self.card) else {
             return;
         };
@@ -1364,10 +1423,6 @@ impl ModelView {
             let drawn = card.draw(id, &request, &outline, part, window);
             painted = drawn.map(|measuring| {
                 self.losing.draws(self.now);
-                if card.is_new(id, &request, &outline, part) {
-                    // The light of a large model takes several images.
-                    cx.on_next_frame(window, |_, _, cx| cx.notify());
-                }
                 if let Some(beat) = &mut self.beat {
                     beat.leave_out(measuring);
                 }
@@ -1377,6 +1432,12 @@ impl ModelView {
             {
                 self.draws += 1;
             }
+        } else {
+            card.go_on(id, &request, part);
+        }
+        if painted.is_ok() && card.is_unfinished() {
+            // The light of a large model takes several images.
+            cx.on_next_frame(window, |_, _, cx| cx.notify());
         }
         if painted.is_ok()
             && !card.is_asked()
@@ -1422,12 +1483,16 @@ impl Render for ModelView {
         self.settle_reference(window, cx);
         self.settle_playing(cx);
         self.settle_motions(cx);
+        self.settle_by_hand(window, cx);
         let now = moment(cx).now;
         if self.pose.is_moving(now) || self.guesting.is_moving(now) {
             window.request_animation_frame();
         }
         let is_painting = self.choosing.is_painting();
-        let is_held = self.hand.is_holding() || self.is_dragging_reference() || is_painting;
+        let is_held = self.hand.is_holding()
+            || self.is_dragging_reference()
+            || self.is_piece_held()
+            || is_painting;
         self.trials.settle();
         self.settle_zones(cx);
         self.settle_pieces(window, cx);
@@ -1460,6 +1525,13 @@ impl Render for ModelView {
         let unmet = self.unmet(cx);
         let strange = self.strange_card(window, cx);
         let moved = self.moved_card(window, cx);
+        let disputed = self.disputed_card(window, cx);
+        // Where the pointer is, or among the messages.
+        let (told_over, told) = match self.told_over(window, cx) {
+            Some((true, told)) => (None, Some(told)),
+            told => (told.map(|(_, told)| told), None),
+        };
+        let met = self.met_card(window, cx);
         let (panel, covered) = self.panel(window, cx);
         self.settle_fixings(window, cx);
         let before = self.before_button(window, cx);
@@ -1471,6 +1543,7 @@ impl Render for ModelView {
         let compare = self.compare_button(cx);
         let extras = Extras {
             eyes: self.eyes_in_bar(),
+            place: self.place_button(window, cx),
             keep: self.eye_keep(window, cx),
             asked: self.eye_name(cx),
             before,
@@ -1495,8 +1568,8 @@ impl Render for ModelView {
         };
         let picture = canvas(prepare, {
             let view = view.clone();
-            type Over = (Vec<Overlay>, [Option<PieceLines>; 2], Option<Marks>);
-            move |bounds, (overlays, pieces, marks): Over, window, cx| {
+            move |bounds, laid: Laid, window, cx| {
+                let (overlays, pieces, marks, sweep, ring, guides) = laid;
                 view.update(cx, |this, cx| {
                     this.paint(bounds, window, cx);
                     this.wait_for_layers(window, cx);
@@ -1514,6 +1587,15 @@ impl Render for ModelView {
                 }
                 if let Some(marks) = marks {
                     marks.paint(bounds, window, cx);
+                }
+                if let Some(sweep) = sweep {
+                    sweep.paint(bounds, window);
+                }
+                if let Some(ring) = ring {
+                    ring.paint(bounds, window);
+                }
+                if let Some(guides) = guides {
+                    guides.paint(bounds, window, cx);
                 }
                 end_gestures(view.clone(), window);
                 if is_held {
@@ -1559,7 +1641,7 @@ impl Render for ModelView {
             div().absolute().inset_0().opacity(gone).child(gone_card)
         });
         let is_said = moved.is_some() || not_there.is_some() || unmet.is_some() || wrong.is_some();
-        let is_said = is_said || strange.is_some();
+        let is_said = is_said || strange.is_some() || disputed.is_some();
         let notices = is_said.then(|| {
             // No wider than what the panel leaves.
             let cards = div()
@@ -1568,19 +1650,34 @@ impl Render for ModelView {
                 .flex_col()
                 .gap(space::SM)
                 .children(moved)
+                .children(disputed)
                 .children(wrong)
                 .children(not_there)
                 .children(unmet)
                 .children(strange);
-            div()
-                .absolute()
-                .top(space::MD)
-                .left(space::MD)
-                .right(space::MD)
-                .flex()
-                .items_start()
-                .child(cards)
+            let line = div().flex().items_start();
+            line.opacity(1.0 - late).child(cards)
         });
+        let met = met.map(|met| div().max_w_full().opacity(1.0 - late).child(met));
+        let in_the_middle = div()
+            .flex()
+            .flex_col()
+            .items_center()
+            .gap(space::SM)
+            .children(alone)
+            .children(told)
+            .children(met);
+        // One under the other, however tall each is: none of them is over another one.
+        let messages = div()
+            .absolute()
+            .top(space::MD)
+            .left(space::MD)
+            .right(space::MD)
+            .flex()
+            .flex_col()
+            .gap(space::SM)
+            .children(notices)
+            .child(in_the_middle);
         let picture = div()
             .relative()
             .flex_1()
@@ -1599,6 +1696,7 @@ impl Render for ModelView {
                 view.look_again(cx);
                 view.hover_zone(event.position, cx);
                 view.hover_mark(event.position, cx);
+                view.hover_piece(event.position, cx);
             }))
             .on_drag_move(
                 cx.listener(|view, event: &DragMoveEvent<ExternalPaths>, _, cx| {
@@ -1615,6 +1713,7 @@ impl Render for ModelView {
                 (true, _) if self.giving.is_taking() || self.choosing.is_open() => {
                     picture.bg(rgb(STUDIO)).cursor_crosshair()
                 }
+                (true, _) if self.is_over_piece() => picture.bg(rgb(STUDIO)).cursor_move(),
                 (true, _) => picture.bg(rgb(STUDIO)).cursor_grab(),
             })
             .child(
@@ -1627,6 +1726,7 @@ impl Render for ModelView {
             .children(reference_over)
             .children(guest_over)
             .children(zone_over)
+            .children(told_over)
             .child(
                 div()
                     .absolute()
@@ -1634,10 +1734,9 @@ impl Render for ModelView {
                     .right(px(covered))
                     .children(page)
                     .children(lost)
-                    .children(notices.map(|notices| div().opacity(1.0 - late).child(notices)))
                     .children(gone)
                     .children(hidden)
-                    .children(alone)
+                    .child(messages)
                     .children((said > 0.0).then(|| {
                         let coming = said::coming(&self.name, id.is_some(), cx);
                         div().absolute().inset_0().opacity(said).child(coming)
@@ -1662,6 +1761,9 @@ impl Render for ModelView {
             .track_focus(&self.focus)
             .on_key_down(cx.listener(Self::key))
             .on_key_up(cx.listener(Self::key_up))
+            .on_modifiers_changed(cx.listener(|view, _, window, cx| {
+                view.turn_free(window.mouse_position(), window.modifiers().alt, cx);
+            }))
             .child(picture)
             .child(bar(
                 &view,

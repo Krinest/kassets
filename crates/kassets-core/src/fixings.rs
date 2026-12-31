@@ -195,7 +195,7 @@ impl Near {
             while let Some(node) = next.pop() {
                 work.look()?;
                 let node = &self.nodes[node as usize];
-                if !meets(node.bounds(), point, along) {
+                if meets(node.bounds(), point, along).is_none() {
                     continue;
                 }
                 if let Some(inside) = node.inside {
@@ -209,7 +209,7 @@ impl Near {
                     }
                     let triangle = self.triangle(at);
                     let is_left = triangle.normal.dot(along) > 0.0;
-                    if crosses(triangle, point, along) {
+                    if crosses(triangle.corners, point, along) {
                         let piece = left.entry(self.triangles[at].0).or_default();
                         *piece += if is_left { 1 } else { -1 };
                     }
@@ -456,7 +456,7 @@ impl<'a> Judge<'a> {
             identities,
             known: HashMap::new(),
             models: models.collect(),
-            all: Work::of_most(MOST_LOOKS),
+            all: Work::of(MOST_LOOKS),
             refused: Vec::new(),
         }
     }
@@ -912,7 +912,7 @@ pub fn facts(
     let go_on = Rc::new(go_on);
     for of_model in judge.models.values_mut() {
         let go_on = Rc::clone(&go_on);
-        let work = mem::replace(&mut of_model.work, Work::of_most(0));
+        let work = mem::replace(&mut of_model.work, Work::of(0));
         of_model.work = work.asking(move || go_on());
     }
     let left = &mut { MOST_NAMES };
@@ -1227,7 +1227,7 @@ mod tests {
         let near = Near::of_pieces([cube(4, 0.0), cube(1, 1.0), cube(2, 0.25)].concat());
         let points = [0.5, 1.0, 1.5, 3.0].map(at);
         let is_cut = |points: &[DVec3], most: usize| {
-            let work = &mut Work::of_most(most);
+            let work = &mut Work::of(most);
             let mut all = points.iter();
             all.any(|&point| near.carrier_at(point, work).is_err())
         };
@@ -1239,7 +1239,7 @@ mod tests {
         assert!(is_cut(&points, 10) && !is_cut(&points, 1_999));
         // The rays count too.
         let whole = whole(cube(0, 0.0));
-        assert!(whole.far(at(0.5), &mut Work::of_most(3)).is_err());
+        assert!(whole.far(at(0.5), &mut Work::of(3)).is_err());
     }
 
     #[test]
@@ -1260,7 +1260,7 @@ mod tests {
         let mut judge = Judge::new((&model, &made_of), None, &identities, all.iter());
         let left_out = judge.of(&all[0]).unwrap().left_out;
         assert_eq!(left_out.map(|it| it.reason), Some(Reason::TooFar));
-        judge.models.get_mut(&0).unwrap().work = Work::of_most(1);
+        judge.models.get_mut(&0).unwrap().work = Work::of(1);
         // Neither the one that was, nor the other.
         assert!(all.iter().all(|fixing| judge.of(fixing).is_err()));
         let mends = "hold parts of fewer triangles, or say fewer fixings on them";
@@ -1403,7 +1403,7 @@ mod tests {
             assert!(work.take(1).is_err(), "{root}");
         }
         let mut judge = judge();
-        judge.models.get_mut(&3).unwrap().work = Work::of_most(1);
+        judge.models.get_mut(&3).unwrap().work = Work::of(1);
         assert!(judge.of(wall).is_ok() && judge.of(west).is_err() && judge.of(east).is_ok());
         let what = judge.not_looked_at(west);
         let wanted = "the 1 fixing of \"street/west\" is not looked at, as that takes too long, and a build that has it is refused: ";
@@ -1417,7 +1417,7 @@ mod tests {
         let identities = identities_of(&model, &made_of);
         let all = &made_of.fixings;
         let mut judge = Judge::new((&model, &made_of), None, &identities, all.iter());
-        judge.all = Work::of_most(1);
+        judge.all = Work::of(1);
         let what = judge.known(&all[0]).err();
         assert_eq!(what.as_deref(), Some(TOGETHER));
         // Nor is another one looked at, and none of them is refused for itself.

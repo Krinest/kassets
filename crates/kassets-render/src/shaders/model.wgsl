@@ -490,11 +490,11 @@ fn surface_of(in: Point, seen: Seen, skin: Skin) -> Surface {
     );
 }
 
-// From where a surface looks for its light, from the middle of the model in sides of a map.
+// How a surface is lifted to look for its light, in sides of a map: as many pixels, whatever the ball of
+// the map.
 struct Start {
-    middle: vec3<f32>,
-    // Lifted along the normal of the corners, and how far it is lifted along that of the triangle.
-    lifted: vec3<f32>,
+    // How far it is lifted along the normal of the corners, and along that of the triangle.
+    up: vec3<f32>,
     across: vec3<f32>,
     // How much the normal is bent, from 0 to 1, and whether it is too much to leave the triangle.
     bent: f32,
@@ -502,21 +502,19 @@ struct Start {
 }
 
 fn start(s: Surface) -> Start {
-    let middle = (s.position - lights.center.xyz) / lights.center.w;
     let lift = lights.lift / lights.center.w;
     let along = dot(s.flat_normal, s.plane);
     return Start(
-        middle,
-        middle + s.flat_normal * lift,
+        s.flat_normal * lift,
         s.plane * lift,
         1.0 - smoothstep(BENT, FOLLOWS, along),
         along < LIES,
     );
 }
 
-// How much of a ray gets there.
-fn reaches(ray: u32, at: Start) -> f32 {
-    let arrived = arrives(ray, at.lifted);
+// How much of a ray gets to a surface that is there in the ball of its map.
+fn reaches(ray: u32, middle: vec3<f32>, at: Start) -> f32 {
+    let arrived = arrives(ray, middle + at.up);
     if at.bent <= 0.0 || arrived >= 1.0 {
         return arrived;
     }
@@ -527,7 +525,7 @@ fn reaches(ray: u32, at: Start) -> f32 {
     if !behind && !at.lies {
         return arrived;
     }
-    let beside = at.middle + select(at.across, -at.across, behind);
+    let beside = middle + select(at.across, -at.across, behind);
     return max(arrived, at.bent * arrives(ray, beside));
 }
 
@@ -544,13 +542,14 @@ fn studio_light(s: Surface) -> vec3<f32> {
     var seen = 0.0;
     var looked = 1e-4;
     let every_around = max(lights.main_rays.w, 1u);
-    for (var ray = every_around / 2u; ray < AROUND; ray += every_around) {
+    for (var index = 0u; index < AROUND / every_around; index++) {
+        let ray = nth(index, every_around);
         let to_light = lights.rays[ray].to_light.xyz;
         let facing = dot(s.normal, to_light);
         if facing <= 0.0 {
             continue;
         }
-        let arrived = reaches(ray, at);
+        let arrived = reaches(ray, in_ball(s.position, lights.around[ray]), at);
         let light = lights.rays[ray].right.w * facing;
         open += light;
         if ray < AROUND / 2u {
@@ -562,19 +561,22 @@ fn studio_light(s: Surface) -> vec3<f32> {
         looked += near;
         seen += near * arrived;
     }
+    let middle = in_ball(s.position, lights.center);
     var main = 0.0;
     var main_seen = 0.0;
     let every = max(lights.main_rays.z, 1u);
-    for (var ray = lights.main_rays.x + every / 2u; ray < lights.main_rays.y; ray += every) {
+    let steps = (lights.main_rays.y - lights.main_rays.x) / every;
+    for (var index = 0u; index < steps; index++) {
+        let ray = lights.main_rays.x + nth(index, every);
         let facing = dot(s.normal, lights.rays[ray].to_light.xyz);
         if facing <= 0.0 {
             continue;
         }
-        let arrived = reaches(ray, at);
+        let arrived = reaches(ray, middle, at);
         main += lights.rays[ray].right.w * facing * arrived;
         main_seen += arrived;
     }
-    main_seen /= f32((lights.main_rays.y - lights.main_rays.x) / every);
+    main_seen /= f32(steps);
 
     // The ground sends back less where it is in the shadow of the model.
     let height = max(s.position.y - lights.ground, 0.0);

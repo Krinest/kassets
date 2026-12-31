@@ -33,6 +33,7 @@ mod camera;
 mod company;
 mod decoded;
 mod draft;
+mod drawn;
 mod freed;
 mod gpu;
 mod laid;
@@ -78,7 +79,10 @@ pub use kassets_core::eyes::EyeLevel;
 /// How a texture is seen from close.
 pub use kassets_core::pixels::Filter;
 pub use laid::Laid;
-pub use loader::{Judging, Loaded, Loader, Noting, Ready, Shards, Spent, Times, Told, panicked};
+pub use loader::{
+    Judged, Judging, LaidOut, LayOut, Loaded, Loader, Noting, Ready, Shards, Spent, Times, Told,
+    Wanted, panicked,
+};
 pub use memory::{memory, memory_in_picture};
 pub use offscreen::{COLOR_FORMAT, DEPTH_FORMAT, Offscreen, Picture, SAMPLES};
 pub use parts::{Answer, Marked, Outline, Question};
@@ -86,7 +90,7 @@ pub use portrait::Portrait;
 pub use posed::Posing;
 pub use prepared::Prepared;
 pub use reference::{Beside, Reference};
-pub use renderer::{Companion, Guest, Renderer, Uploader};
+pub use renderer::{Companion, Guest, Progress, Renderer, Uploader};
 pub use request::{Background, Breaking, Growth, Light, Request};
 pub use scene::{Counted, Scene};
 pub use script::{Scripted, Scripts, ToWrite, Unread, Untrusted, With, sources_of};

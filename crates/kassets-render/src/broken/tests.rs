@@ -7,11 +7,12 @@ use std::io::{self, Write};
 use kassets_core::changes::Look;
 use kassets_core::engine::breaks::OfPart;
 use kassets_core::glam::{Mat4, Vec3};
-use kassets_core::model::{Material, Mesh, Part};
+use kassets_core::model::{Material, Mesh, Part, Transparency};
 use kassets_core::solids::{Detail, Solid, cuboid};
 use kassets_core::{Folder, Limits, Model};
 
 use super::*;
+use crate::prepared::LookKind;
 use crate::renderer::view_projection;
 use crate::{
     Answer, Background, COLOR_FORMAT, Camera, Driver, FIELD_OF_VIEW, Gpu, Marked, Outline, Picture,
@@ -21,6 +22,8 @@ use crate::{
 const PAINT: usize = 0;
 const CONCRETE: usize = 1;
 const IRON: usize = 2;
+const GLASS: usize = 3;
+const AMBER: usize = 4;
 
 const INSIDE: u32 = 1;
 const LAMP: Vec3 = Vec3::new(1.5, 0.3, 0.3);
@@ -754,4 +757,257 @@ fn the_box_of_the_faces_inside_goes_as_far_as_they_do() {
             assert!(at.distance(near) < 1e-4, "{number}: {at} out of {around:?}");
         }
     }
+}
+
+/// Glass of a colour: a near one dims the light of a far one, and the order is read in a pixel.
+fn glass(colour: Vec3) -> Material {
+    Material {
+        base_color: colour,
+        opacity: 0.8,
+        transparency: Transparency::Blend,
+        ..Material::default()
+    }
+}
+
+/// Those of [`materials`], then a blue glass and an amber one.
+fn glassy() -> Vec<Material> {
+    let mut all = materials();
+    all.extend([
+        glass(Vec3::new(0.1, 0.2, 0.6)),
+        glass(Vec3::new(0.6, 0.35, 0.05)),
+    ]);
+    all
+}
+
+/// A glass of each of the colours of the pieces, at its place among [`HUES`]: as they are drawn with
+/// all their colour.
+fn hued() -> Vec<Material> {
+    let hue = |colour: [u8; 3]| {
+        let [r, g, b, _] = Corner::new(Vec3::ZERO, colour).colour.map(f32::from);
+        glass(Vec3::new(r, g, b) / 255.0)
+    };
+    HUES.map(hue).to_vec()
+}
+
+/// The pieces of a shape of blue glass, amber inside.
+fn of_glass(solid: &Solid, size: f64) -> Arc<InPieces> {
+    let faces = |(mark, material)| Faces {
+        mark,
+        material: Some(material),
+        pattern: None,
+        cover: None,
+    };
+    Arc::new(InPieces {
+        broken: Arc::new(broken(solid, size, 1)),
+        inside: INSIDE,
+        faces: [(0, GLASS), (INSIDE, AMBER)].map(faces).to_vec(),
+        is_inside_said: true,
+    })
+}
+
+/// Each piece of these parts as a part of its own, where it is drawn when they are so far apart. `worn`
+/// gives the material of its faces of a mark, from the place of its colour among [`HUES`]. A whole model
+/// sorts what is seen through by its parts: it is right for these ones.
+fn as_parts(
+    broken: &[(&InPieces, Mat4)],
+    foot: Vec3,
+    apart: f32,
+    worn: impl Fn(u32, usize) -> usize,
+) -> Vec<(Vec<Surface>, Mat4)> {
+    let mut parts = Vec::new();
+    for (given, world) in broken {
+        let pieces = given.broken.pieces.iter().zip(colours(&given.broken));
+        for (piece, hue) in pieces {
+            let surfaces = piece.shape.surfaces(|_| None, &mut Budget::default());
+            let surfaces = surfaces
+                .unwrap()
+                .into_iter()
+                .map(|(mark, surface)| Surface {
+                    material: Some(worn(mark, hue)),
+                    ..surface
+                });
+            let middle = world.transform_point3(middle(piece));
+            let place = Mat4::from_translation((middle - foot) * apart) * *world;
+            parts.push((surfaces.collect(), place));
+        }
+    }
+    parts
+}
+
+/// Looking at a point from a little above, turned by so many degrees from the front.
+fn around(target: Vec3, yaw: f32, distance: f32) -> Request {
+    let camera = Camera {
+        target,
+        yaw,
+        pitch: 10.0,
+        distance,
+        field_of_view: FIELD_OF_VIEW,
+    };
+    Request {
+        camera,
+        ..in_front()
+    }
+}
+
+/// Two in front of each other have two colours: in the wrong order, the far one is lit through the near one.
+#[test]
+fn the_pieces_of_a_pane_are_drawn_the_farthest_first() {
+    let mut renderer = renderer();
+    let solid = block([1.0, 1.0, 1.0]);
+    let world = Mat4::from_translation(Vec3::Y * 0.5);
+    let mut model = model([(vec![surface(&solid, GLASS)], world)]);
+    model.materials = glassy();
+    let whole = prepare(&model);
+    let given = of_glass(&solid, 0.5);
+    let prepared = whole.with_pieces(&model, &[(0, given.clone())]).unwrap();
+    let scene = renderer.upload(&prepared).unwrap();
+    let foot = foot(&whole.bounds.unwrap());
+    let mut truth = self::model(as_parts(&[(&given, world)], foot, 0.3, |_, hue| hue));
+    truth.materials = hued();
+    let mut truth = renderer.upload(&prepare(&truth)).unwrap();
+    light_as(&mut truth, &scene);
+    // The order of the model is that of the pieces from one side: they are seen from both.
+    for yaw in [20.0, 200.0] {
+        let request = at(&around(Vec3::Y * 0.5, yaw, 5.0), 0.3, 1.0);
+        let seen = renderer.picture(&scene, &request).unwrap();
+        let truth = renderer.picture(&truth, &request).unwrap();
+        assert!(is_same(difference(&format!("from {yaw}"), &truth, &seen)));
+    }
+}
+
+#[test]
+fn two_panes_apart_are_sorted_by_where_their_pieces_are() {
+    let mut renderer = renderer();
+    // The long one goes from behind the short one to before it, and its middle is behind it.
+    let solids = [block([3.0, 1.0, 0.1]), block([1.0, 1.0, 0.1])];
+    let worlds = [
+        Mat4::from_translation(Vec3::new(-0.35, 0.5, -0.8))
+            * Mat4::from_rotation_y(-60_f32.to_radians()),
+        Mat4::from_translation(Vec3::new(0.65, 0.5, -0.2)),
+    ];
+    let parts = solids.iter().zip(worlds);
+    let mut model = model(parts.map(|(solid, world)| (vec![surface(solid, GLASS)], world)));
+    model.materials = glassy();
+    let whole = prepare(&model);
+    let given = solids.each_ref().map(|solid| of_glass(solid, 0.5));
+    let parts = [(0, given[0].clone()), (1, given[1].clone())];
+    let scene = renderer
+        .upload(&whole.with_pieces(&model, &parts).unwrap())
+        .unwrap();
+    let foot = foot(&whole.bounds.unwrap());
+    let broken = [(&*given[0], worlds[0]), (&*given[1], worlds[1])];
+    let mut truth = self::model(as_parts(&broken, foot, 0.2, |_, hue| hue));
+    truth.materials = hued();
+    let mut truth = renderer.upload(&prepare(&truth)).unwrap();
+    light_as(&mut truth, &scene);
+    let request = at(&around(Vec3::new(-0.1, 0.5, -0.6), -20.0, 6.0), 0.2, 1.0);
+    let seen = renderer.picture(&scene, &request).unwrap();
+    let truth = renderer.picture(&truth, &request).unwrap();
+    assert!(is_same(difference("two panes", &truth, &seen)));
+}
+
+/// What is seen through in a picture, as it is drawn.
+fn through<'a>(scene: &'a Scene, request: &Request) -> Vec<Through<'a>> {
+    let clear = scene.pieces_shown().filter(|piece| {
+        piece.over.is_none() && scene.materials[piece.material].kind == LookKind::Clear
+    });
+    scene.farthest_first(clear, request.camera.axes()[2])
+}
+
+/// The yard, with a pane of glass before the wall when it is asked for.
+fn yard_and(pane: bool) -> (Model, Vec<(Vec<Surface>, Mat4)>) {
+    let standing = Mat4::from_translation(Vec3::Y * 0.75);
+    let mut whole = vec![lamp()];
+    if pane {
+        let pane = surface(&block([1.0, 1.0, 0.05]), GLASS);
+        whole.push((vec![pane], Mat4::from_translation(Vec3::new(0.3, 0.6, 0.6))));
+    }
+    let parts = [(vec![surface(&wall(), PAINT)], standing)]
+        .into_iter()
+        .chain(whole.clone());
+    let mut model = model(parts);
+    model.materials = glassy();
+    (model, whole)
+}
+
+/// The same yard, its wall in its pieces as parts and the rest where it goes: what a model that is not in
+/// its pieces draws.
+fn yard_apart(model: &Model, whole: Vec<(Vec<Surface>, Mat4)>, given: &InPieces) -> Model {
+    let from = foot(&prepare(model).bounds.unwrap());
+    let standing = Mat4::from_translation(Vec3::Y * 0.75);
+    let worn = |mark: u32, _: usize| if mark == INSIDE { CONCRETE } else { PAINT };
+    let mut parts = as_parts(&[(given, standing)], from, 0.3, worn);
+    for (surfaces, world) in whole {
+        let corners = surfaces.iter().flat_map(|surface| &surface.positions);
+        let corners = corners.map(|at| world.transform_point3(*at));
+        let bounds = corners
+            .map(|at| Bounds { min: at, max: at })
+            .reduce(Bounds::and);
+        let way = (foot(&bounds.expect("it has corners")) - from) * 0.3;
+        parts.push((surfaces, Mat4::from_translation(way) * world));
+    }
+    let mut truth = self::model(parts);
+    truth.materials = glassy();
+    truth
+}
+
+#[test]
+fn pieces_that_go_out_of_sight_are_not_drawn() {
+    let model = yard();
+    let broken = prepare(&model).with_pieces(&model, &[(0, Arc::new(pieces()))]);
+    let mut renderer = renderer();
+    let scene = renderer.upload(&broken.unwrap()).unwrap();
+    let mut close = in_front();
+    close.camera.target = LAMP;
+    close.camera.distance = 0.6;
+    // The lamp alone at first. Then it leaves, and the wall comes.
+    for apart in [0.0, 0.5, 1.0] {
+        let request = at(&close, apart, 0.0);
+        let mut drawn = |alone| {
+            scene.alone.set(alone);
+            scene.asked.take();
+            let picture = renderer.picture(&scene, &request).unwrap();
+            (picture, scene.asked.take())
+        };
+        let (picture, [draws, _]) = drawn(false);
+        let (whole, [all, _]) = drawn(true);
+        assert!(draws < all, "{apart}: {draws} draws of {all}");
+        assert!(picture == whole, "{apart}: it is not the same picture");
+    }
+}
+
+#[test]
+fn an_opaque_model_apart_is_drawn_as_before() {
+    let mut renderer = renderer();
+    let (model, whole) = yard_and(false);
+    let given = Arc::new(without_cracks());
+    let prepared = prepare(&model).with_pieces(&model, &[(0, given.clone())]);
+    let scene = renderer.upload(&prepared.unwrap()).unwrap();
+    let truth = prepare(&yard_apart(&model, whole, &given));
+    let mut truth = renderer.upload(&truth).unwrap();
+    light_as(&mut truth, &scene);
+    let request = at(&around(Vec3::new(0.3, 0.75, 0.0), 30.0, 7.0), 0.3, 0.0);
+    assert!(through(&scene, &request).is_empty());
+    let seen = renderer.picture(&scene, &request).unwrap();
+    let truth = renderer.picture(&truth, &request).unwrap();
+    assert!(is_same(difference("opaque", &truth, &seen)));
+}
+
+#[test]
+fn a_whole_pane_is_drawn_as_before() {
+    let mut renderer = renderer();
+    let (model, whole) = yard_and(true);
+    let given = Arc::new(without_cracks());
+    let prepared = prepare(&model).with_pieces(&model, &[(0, given.clone())]);
+    let scene = renderer.upload(&prepared.unwrap()).unwrap();
+    let truth = prepare(&yard_apart(&model, whole, &given));
+    let mut truth = renderer.upload(&truth).unwrap();
+    light_as(&mut truth, &scene);
+    let request = at(&around(Vec3::new(0.3, 0.75, 0.0), 30.0, 7.0), 0.3, 0.0);
+    // In one draw for each side, as it ever was.
+    let drawn = through(&scene, &request);
+    assert!(matches!(&drawn[..], [one] if one.triangles.is_none()));
+    let seen = renderer.picture(&scene, &request).unwrap();
+    let truth = renderer.picture(&truth, &request).unwrap();
+    assert!(is_same(difference("a whole pane", &truth, &seen)));
 }

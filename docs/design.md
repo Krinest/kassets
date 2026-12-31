@@ -10,9 +10,9 @@ result at the distance it will be seen from, and find that configuration again l
 line gives the same results, so that a script or an agent can do it too.
 
 **A model is made by a script**, whose settings are changed in the window and which exports a GLB or an
-FBX: see [`scripts.md`](scripts.md). The window shows such a model with its text beside it, changes its settings
-and exports it, and the commands inspect, draw, check and export it, as a GLB; its text is only read in the
-window yet. A file that has no script is read and changed as this page says.
+FBX: see [`scripts.md`](scripts.md). The window shows such a model with its text beside it, where it is written, changes
+its settings and exports it, and the commands inspect, draw, check and
+export it. A file that has no script is read and changed as this page says.
 
 Kassets is generic. It knows models, parts, materials, textures and layers. It knows no game, no
 engine and no naming scheme of a given project. "Wear", "rust" or "snow" are names a user gives to
@@ -55,10 +55,17 @@ The light of a model is found there too, a few directions at a time: its first p
 than the next ones. Each direction draws the pieces of one mesh together, in one draw. While the
 light of a very large model moves, an image asks the card for 8 million triangles and 8,000 draws at
 most to light it: the main light then has 8 to 16 directions instead of 64, and
-the exact ones are drawn over the images that follow the end of the move. Only the window does so.
-A model whose settings are under a hand is lit from one direction of four, the exact ones among them,
-until the hand rests. Its textures are those of the model before, on the card too, when their files
-did not change.
+the exact ones are drawn over the images that follow the end of the move. Such a model is also seen before
+its light is exact: it comes with one direction of four, 48 maps and not 192, and the others follow the same way.
+Only the window does so.
+A model whose settings are under a hand is lit from one direction of four, or of eight when it is very large,
+the exact ones among them, until the hand rests, and until the model of the last value is there. While the others are
+drawn, the picture is not: the light that is seen is the same until they are all there. Its textures are those of the model before, on the card too, when their files
+did not change, or the files that hold them. What is checked and measured of the model that is looked at never
+stands before its picture: it is judged once nothing moves, and given up when another one is shown.
+A picture draws the pieces of one mesh and one material together too, and leaves out those that the camera
+does not see: it asks no more of the card for what is beside it or behind it. A piece with a texture or
+layers of its own is drawn alone, and so is what is seen through, the farthest first.
 The card keeps the model that is shown and, within 512 MB, the last ones before it, whatever tabs
 they are in: there is one view for all the tabs, and one that is not shown holds neither a model nor
 anything of the card. The model it is compared with is kept beside them as long as it is, and counts in
@@ -84,8 +91,9 @@ first. Neither the camera nor the ground moves for it.
 
 A moment of a movement that was noted is played the same way, without its script: the places of the pieces
 that move, and of what they hold, are written over those of the model, 96 bytes each, and the light is drawn
-again, coarsely while it moves. The ball and the ground of the model are those of the whole movement, so they do
-not move with each image. The loader notes the movements of the model that is shown, on a thread of its own,
+again, coarsely while it moves. Of a model whose few directions are too much for one image, what does not move
+is kept apart for that, in 8 more maps, 4 MB: an image only draws the shadow of what moves. The ball and the
+ground of the model are those of the whole movement, so they do not move with each image. The loader notes the movements of the model that is shown, on a thread of its own,
 and leaves as soon as something else is asked: see [`movements.md`](movements.md#a-moment-without-the-script).
 
 The textures of the changes are files, so a `Wardrobe` of `kassets-render` reads them, with two threads of its
@@ -232,7 +240,7 @@ hollows, computed once for a model, and two formulas. See [`masks.md`](masks.md)
 
 ## Not now
 
-Anchors and scenes: nothing is prepared for them in the code. The first engine adapter, for Unity, is a trial:
+Scenes: nothing is prepared for them in the code. The first engine adapter, for Unity, is a trial:
 [`unity.md`](unity.md). What is decided for the engine adapters:
 
 - **They are optional, and apart.** An adapter reads the files that Kassets exports, and holds no code of the crates.

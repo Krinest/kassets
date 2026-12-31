@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::Arc;
 
+use kassets_core::by_hand::standing::Before;
 use kassets_core::changes::{Changes, Tint};
 use kassets_core::layout;
 use kassets_core::made_of::ModelKind;
@@ -20,6 +21,7 @@ use mlua::{
 };
 
 use crate::api::{DETAILS, FUNCTIONS, On};
+use crate::by_hand::ByHand;
 use crate::error::Said;
 use crate::lines::Calls;
 use crate::points::Points;
@@ -65,6 +67,8 @@ pub struct Image {
 pub struct Part {
     pub name: Rc<str>,
     pub place: Place,
+    /// Where it was before a hand put it there. None when none did.
+    pub before: Option<Rc<Before>>,
     pub content: Rc<Content>,
     /// Where it was given another name, which makes a copy of it.
     pub named: Option<Calls>,
@@ -121,8 +125,6 @@ pub struct Noted {
     /// The place of its matter among those of the model, its own or that of what holds it.
     pub matter: Option<usize>,
     pub not_broken: Option<NotBroken>,
-    /// Where it is in what holds it, as the model has it.
-    pub local: Place,
     /// Only when it is asked, and once all the parts are there.
     pub breakable: Option<Arc<Breakable>>,
     pub given_by: GivenBy,
@@ -130,6 +132,8 @@ pub struct Noted {
     pub mirrored: bool,
     /// The line of the rope that it draws, in its space, as its mesh.
     pub rope: Option<Arc<Rope>>,
+    /// Those that a hand took away from it and that wrote an identity, by their names and their ranks.
+    pub gone: Vec<(Rc<str>, usize)>,
 }
 
 /// The calls to `:make` that gave a part, shared by its copies: the last one first, then those whose
@@ -156,8 +160,16 @@ pub struct Occurrence {
     pub values: Rc<Vec<Valued>>,
     /// How many movements its model declares.
     pub motions: usize,
-    /// Whether `make` gave the part in a mirror.
-    pub is_mirrored: bool,
+    /// Where `make` left its part: what was done with it since is the rest of its place.
+    pub place: Place,
+    /// None unless something is tried on an occurrence: see [`crate::instead`].
+    pub calling: Option<Box<Calling>>,
+}
+
+/// What it takes to make an occurrence again in its place.
+pub struct Calling {
+    /// The script and the line that called `:make`.
+    pub at: Option<(usize, u32)>,
 }
 
 /// A variant that a call was given.
@@ -220,14 +232,19 @@ pub enum Carried {
     Shape { shape: Box<Shape>, is_convex: bool },
 }
 
+#[derive(Clone)]
 pub enum Held {
     Shape(Shape),
     Part(Part),
+    /// Nothing: this part was here, and a hand took it away. It keeps its rank and its identity, for no
+    /// other one to take them.
+    Gone(Part),
     /// One of a file that is placed: nothing else is in the part.
     Mesh(Grafted),
 }
 
 /// A mesh of a file that a script placed, as the reader gave it.
+#[derive(Clone)]
 pub struct Grafted {
     pub file: Rc<FileModel>,
     pub mesh: usize,
@@ -238,6 +255,8 @@ pub struct FileModel {
     pub model: FileShapes,
     /// Its real path.
     pub path: Arc<Path>,
+    /// The real paths of all that it was read from, itself first.
+    pub files: Arc<[PathBuf]>,
     /// The name of the file without its extension, which its materials are named after.
     pub stem: String,
 }
@@ -348,6 +367,8 @@ pub struct Making {
     pub motions: Vec<Motion>,
     /// Whether an export writes them as clips in the file of the model.
     pub clips: bool,
+    /// The places that a hand gave to its pieces, when its script asks for them.
+    pub by_hand: Option<ByHand>,
 }
 
 /// What `make` reads.
@@ -356,6 +377,16 @@ pub struct Settings {
     /// In the order of the settings.
     pub values: Rc<Vec<Valued>>,
     pub detail: Detail,
+}
+
+impl Settings {
+    /// Whether it makes the model as its script writes it: with others, a part may not be there, or be
+    /// elsewhere.
+    pub fn are_as_written(&self) -> bool {
+        let mut all = self.of.settings.iter().zip(self.values.iter());
+        let written = all.all(|(setting, valued)| setting.is_as_written(&valued.value));
+        written && self.detail == Detail::Fine
+    }
 }
 
 /// The value of a setting for one call of `make`.

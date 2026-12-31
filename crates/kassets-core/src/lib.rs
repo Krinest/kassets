@@ -1,8 +1,11 @@
 //! Reading, model, variants and checks: no GPU, no window.
 
 mod apart;
+pub mod boxes;
+pub mod by_hand;
 pub mod categories;
 pub mod changes;
+pub mod checking;
 mod checks;
 mod conflicts;
 mod content;
@@ -28,6 +31,7 @@ pub mod looks;
 pub mod made_of;
 pub mod masks;
 pub mod matters;
+pub mod meets;
 mod memory;
 pub mod model;
 pub mod motions;

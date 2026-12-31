@@ -205,7 +205,8 @@ fn a_model_over_a_limit_is_an_error() {
         let output = run(from, &["validate", "stool.gltf"]);
         assert_eq!(output.status.code(), Some(1), "{name}");
         let report = text(&output.stdout);
-        let start = "error: stool.gltf\n  kassets.toml:3: ";
+        // The triangle has no normals, which is a warning: the line says which it is.
+        let start = "error: stool.gltf\n  error: kassets.toml:3: ";
         assert!(report.starts_with(start), "{name}: {report}");
         assert!(report.contains(message), "{name}: {report}");
         let output = run(from, &["validate", ".", "--json"]);

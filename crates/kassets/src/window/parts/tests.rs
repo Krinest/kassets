@@ -1,4 +1,6 @@
-use kassets_core::changes::Given;
+use std::rc::Rc;
+
+use kassets_core::changes::{Choices, Given};
 use kassets_core::declared::SettingKind;
 use kassets_core::facts::{MaterialFacts, PartFacts, Roles, SourceFacts};
 use kassets_core::made_of::{MadeValue, PartKind};
@@ -29,6 +31,9 @@ fn facts(objects: &[(&str, &[&str])]) -> Facts {
             materials: worn.iter().map(|key| (*key).to_owned()).collect(),
             source: None,
             own_box: None,
+            position: [0.0; 3],
+            rotation: None,
+            scale: None,
             volume: None,
             volume_triangles: None,
             volume_corners: None,
@@ -573,6 +578,7 @@ fn street_and(lamps: usize, more: &[(&str, &[&str], Option<usize>)]) -> Arc<Tree
             settings,
             by: (at > 0).then_some(0),
             occurrences: count(at),
+            part: None,
             detail: Detail::Fine,
         };
     let given = vec![
@@ -744,4 +750,131 @@ fn a_part_of_the_script_itself_says_none() {
     parts.choose(3, How::Alone);
     parts.choose(1, How::Also);
     assert_eq!(around(&parts), None);
+}
+
+#[test]
+fn what_is_tried_on_pieces_is_counted_by_their_names() {
+    let tried = |names: &[&str]| {
+        let mut changes = Changes::default();
+        for name in names {
+            let mut choices = Choices::default();
+            choices.put("high", Some(Given::Number(4.0)), &[]);
+            choices.put("lit", Some(Given::Switch(false)), &[]);
+            changes.put_placed(&format!("yard/{name}"), choices.into());
+        }
+        let mut unkept = Unkept::default();
+        Tree::default().say_tried(changes.placed(), &mut unkept);
+        (changes, unkept)
+    };
+    let (one, unkept) = tried(&["lamp_2"]);
+    assert_eq!(unkept.counted().as_deref(), Some("2 settings of lamp_2"));
+    let listed: Vec<String> = unkept.listed().iter().map(ToString::to_string).collect();
+    assert_eq!(listed, ["lamp_2: High, Lit"]);
+    let said = "lamp_2 is still tried: only yard.kasset can keep it.";
+    assert_eq!(
+        still_tried(&one, Some("yard.kasset")).as_deref(),
+        Some(said)
+    );
+    let (two, unkept) = tried(&["gate", "lamp_2"]);
+    let said = "2 settings of gate, 2 settings of lamp_2";
+    assert_eq!(unkept.counted().as_deref(), Some(said));
+    let said = "gate, lamp_2 are still tried: only the script that places them can keep them.";
+    assert_eq!(still_tried(&two, None).as_deref(), Some(said));
+    // The variant is one of what is tried.
+    let mut changes = one.clone();
+    let mut worn = changes.placed()["yard/lamp_2"].clone();
+    worn.variant = TriedVariant::Named("worn-2k4p".to_owned());
+    changes.put_placed("yard/lamp_2", worn);
+    changes.put_placed("yard/gate", TriedVariant::Without.into());
+    let mut unkept = Unkept::default();
+    Tree::default().say_tried(changes.placed(), &mut unkept);
+    let said = "the variant of gate, 2 settings and the variant of lamp_2";
+    assert_eq!(unkept.counted().as_deref(), Some(said));
+    let listed: Vec<String> = unkept.listed().iter().map(ToString::to_string).collect();
+    assert_eq!(listed, ["gate: Variant", "lamp_2: Variant, High, Lit"]);
+    // Many are not named one by one.
+    let (many, unkept) = tried(&["a", "b", "c", "d"]);
+    assert_eq!(unkept.counted().as_deref(), Some("8 settings of 4 pieces"));
+    assert_eq!(pieces_said(&many), Some(("4 pieces".to_owned(), true)));
+    assert_eq!(pieces_said(&Changes::default()), None);
+}
+
+#[test]
+fn a_tree_says_what_it_holds() {
+    let long = "a very long name for a stool in the yard";
+    let of = |name: &str| Tree::of(&"yard".into(), &facts(&[(name, &["Wood"]), ("lamp", &[])]));
+    assert!(of(long).bytes() >= of("a").bytes() + long.len() - 1);
+    // What is found of it once counts with it.
+    assert!(of(long).with_all_found().bytes() > of(long).bytes() + long.len());
+}
+
+/// What the list and the panel are given is what the parts say, and was found once.
+#[track_caller]
+fn assert_kept(kept: &KeptParts, what: &str) {
+    let rows = kept.rows().clone();
+    let said = kept.said();
+    let looked = kept.looked().clone();
+    let made = kept.made();
+    assert!(Rc::ptr_eq(&rows, kept.rows()), "after {what}");
+    assert_eq!(kept.said(), said, "after {what}");
+    assert!(Rc::ptr_eq(&looked, kept.looked()), "after {what}");
+    assert_eq!(kept.made(), made, "after {what}");
+
+    let all: Vec<usize> = rows.all.iter().map(|row| row.part).collect();
+    assert_eq!(all, Parts::rows(kept), "after {what}");
+    for row in &rows.all {
+        assert_eq!(row.unfolded, kept.unfolded(row.part), "after {what}");
+        assert_eq!(row.level, kept.tree().get(row.part).unwrap().level);
+    }
+    let chosen: HashSet<usize> = kept.chosen().iter().copied().collect();
+    assert_eq!(rows.chosen, chosen, "after {what}");
+    let on = rows.on.map(|at| rows.all[at].part);
+    let listed = kept.on().filter(|on| all.contains(on));
+    assert_eq!(on, listed, "after {what}");
+    assert_eq!(rows.is_found, kept.found().is_some(), "after {what}");
+    assert_eq!(said, Parts::said(kept), "after {what}");
+    assert_eq!(looked.pieces, Parts::looked(kept), "after {what}");
+    assert_eq!(looked.targets, kept.look_targets(), "after {what}");
+}
+
+#[test]
+fn what_is_kept_of_the_parts_follows_each_change() {
+    type Change = (&'static str, fn(&mut KeptParts));
+    let changes: [Change; 17] = [
+        ("a model", |parts| parts.show(street(2), false)),
+        ("a choice", |parts| parts.choose(4, How::Alone)),
+        ("a fold", |parts| parts.fold(1, false)),
+        ("an unfolding", |parts| parts.fold(1, true)),
+        ("one more", |parts| parts.choose(2, How::Also)),
+        ("a click", |parts| {
+            let piece = parts.tree().pieces(8).next();
+            parts.click(piece, How::Alone);
+        }),
+        ("a wider choice", |parts| parts.widen()),
+        ("a search", |parts| parts.search("lamp")),
+        ("another search", |parts| parts.search("stool")),
+        ("no search", |parts| parts.search("")),
+        ("the objects that are the same", |parts| {
+            parts.knows_same(Arc::new(Same::default()));
+        }),
+        ("the source", |parts| {
+            parts.choose(4, How::Alone);
+            parts.choose_source();
+        }),
+        ("the model read again", |parts| parts.show(street(3), true)),
+        ("several", |parts| parts.choose_all(&[1, 3])),
+        ("one material", |parts| {
+            let key = parts.worn().pop().map(|material| material.key);
+            parts.narrow(key);
+        }),
+        ("nothing chosen", |parts| parts.clear()),
+        ("another model", |parts| parts.show(tree(&STOOL), false)),
+    ];
+    let mut kept = KeptParts::default();
+    for (what, change) in changes {
+        let before = kept.made();
+        change(&mut kept);
+        assert_kept(&kept, what);
+        assert_eq!(kept.made(), before.map(|made| made + 1), "after {what}");
+    }
 }

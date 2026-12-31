@@ -4,6 +4,7 @@
 //! One script runs at a time. That of the model that is looked at goes first: one that runs for a
 //! small picture is stopped, and is run again later.
 
+use std::collections::BTreeMap;
 use std::fmt;
 use std::path::{Component, Path, PathBuf};
 use std::sync::mpsc::{self, RecvTimeoutError};
@@ -11,7 +12,8 @@ use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::thread;
 use std::time::Duration;
 
-use kassets_core::changes::{Changes, Choices, Known, Places};
+use kassets_core::by_hand::standing::Stands;
+use kassets_core::changes::{Changes, Choices, Known, PieceTried, Places};
 use kassets_core::folder::FolderError;
 use kassets_core::layout::{self, Signs};
 use kassets_core::made_of::{MadeOf, ModelKind};
@@ -24,8 +26,9 @@ use kassets_core::typed::Typed;
 use kassets_core::{Folder, Limits, Model, ReadError, Reading, Sources, read_with_sources};
 use kassets_script::motions::{Unnoted, note};
 use kassets_script::{
-    Asked, Chosen, Files, Inscribed, Lines, Made, ScriptError, ScriptErrorKind, Sleeping, Stop,
-    Took, Unmet, inscribe,
+    Again, Asked, Chosen, Files, Inscribed, Inside, Instead, Lines, Made, PlacesText, Remembered,
+    ScriptError, ScriptErrorKind, Sleeping, Stop, Took, Unmet, Untried, inscribe, model,
+    model_after,
 };
 
 /// How often it is asked whether a model is still wanted.
@@ -40,9 +43,14 @@ struct Inner {
     /// None when nothing can be trusted: no script is run.
     trust: Option<Trust>,
     limits: kassets_script::Limits,
+    /// The shapes of the models that are looked at, for a hand that moves a setting.
+    remembered: Remembered,
     turns: Mutex<Turns>,
     /// A script has ended, or has to.
     changed: Condvar,
+    /// How many runs came to their end to note movements.
+    #[cfg(test)]
+    noted: std::sync::atomic::AtomicUsize,
 }
 
 #[derive(Default)]
@@ -145,6 +153,8 @@ impl std::error::Error for Unread {}
 pub struct With {
     /// What a variant or a trial says of its settings.
     pub kept: Choices,
+    /// What a trial says of single pieces of an assembly, by their keys.
+    pub placed: BTreeMap<String, PieceTried>,
     pub detail: Detail,
     /// The texts that are not saved, which stand for those of the disk.
     pub typed: Typed,
@@ -154,6 +164,7 @@ impl Default for With {
     fn default() -> Self {
         Self {
             kept: Choices::default(),
+            placed: BTreeMap::new(),
             detail: Detail::Fine,
             typed: Typed::default(),
         }
@@ -168,10 +179,18 @@ pub struct Scripted {
     pub settings: Vec<Chosen>,
     /// What was kept of them, and that it does not take as it is.
     pub unmet: Vec<Unmet>,
+    /// What came of each piece of [`With::placed`].
+    pub tried: BTreeMap<String, Result<Again, Untried>>,
     /// The lines that led to each of its parts.
     pub lines: Arc<Lines>,
     /// The movements it declares, in its order: see [`Loader::note`](crate::Loader::note).
     pub motions: Vec<Motion>,
+    /// Where its parts stand, for a hand to put its pieces elsewhere without another run.
+    pub stands: Arc<Stands>,
+    /// The text of the places given by hand. None when it asks for none.
+    pub by_hand: Option<PlacesText>,
+    /// What it says the model is. None when it does not say.
+    pub kind: Option<ModelKind>,
     /// What its parts came from, and are made of: see [`Loader::shatter`](crate::Loader::shatter).
     pub made_of: Arc<MadeOf>,
     /// [`MadeOf::asks_for_destruction`], which looks at all of them, for who asks at each image.
@@ -206,6 +225,9 @@ pub(crate) struct Given {
     pub signs: Signs,
     /// What its script asks of one picture. None when it asks none.
     pub picture: Option<layout::Asked>,
+    /// See [`Made::mesh_numbers`] and [`Made::inside`]. Both empty for a file.
+    pub numbers: Vec<String>,
+    pub inside: Vec<Option<Inside>>,
 }
 
 /// A model that was made to be written in a file.
@@ -319,6 +341,8 @@ impl Scripts {
                 standalone: false,
                 signs: Signs::new(),
                 picture: None,
+                numbers: Vec::new(),
+                inside: Vec::new(),
             });
             return Some(given.map_err(Unread::File));
         }
@@ -328,6 +352,7 @@ impl Scripts {
         };
         let asked = Asked {
             kept: how.with.kept.clone(),
+            placed: Instead::of_trial(&how.with.placed),
             detail: how.with.detail,
             breaks: how.breaks,
             ..Asked::default()
@@ -344,8 +369,12 @@ impl Scripts {
                 with: how.with.clone(),
                 settings: made.settings,
                 unmet: made.unmet,
+                tried: made.tried,
                 lines: Arc::new(made.lines),
                 motions: made.motions,
+                stands: made.stands,
+                by_hand: made.by_hand,
+                kind: made.kind,
                 asks_for_destruction: made.made_of.asks_for_destruction(),
                 made_of: Arc::new(made.made_of),
                 took: made.took,
@@ -354,6 +383,8 @@ impl Scripts {
             standalone: made.standalone,
             signs: made.signs,
             picture: made.picture,
+            numbers: made.mesh_numbers,
+            inside: made.inside,
         });
         Some(given.map_err(Unread::Script))
     }
@@ -426,12 +457,14 @@ impl Scripts {
     }
 
     /// Notes the places of the parts along a movement of the model of a script, with the settings of
-    /// `with`: see [`note`]. Its runs wait for the models that are looked at, and it is given up as
-    /// soon as `go_on` says no.
+    /// `with`: see [`note`]. `rest` is the model as it is shown, from which each of its movements goes:
+    /// the first of them makes it, and the others find it there. Its runs wait for the models that are
+    /// looked at, and it is given up as soon as `go_on` says no.
     pub(crate) fn note(
         &self,
         (folder, path, with): (&Folder, &Path, &With),
         motion: &Motion,
+        rest: &mut Option<Made>,
         go_on: &dyn Fn() -> bool,
     ) -> Result<Noted, Unnoted> {
         let script = self.runnable(folder, path);
@@ -440,6 +473,11 @@ impl Scripts {
         let run = |asked: &Asked| {
             while go_on() {
                 if let Some((made, _)) = self.run(&script, Who::Small, asked, (&|| false, go_on)) {
+                    #[cfg(test)]
+                    {
+                        let noted = &self.0.noted;
+                        noted.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                    }
                     return made;
                 }
             }
@@ -448,19 +486,23 @@ impl Scripts {
                 file: script.path().to_owned(),
                 line: None,
                 what: "it was stopped".to_owned(),
+                placed: None,
             })
         };
         let asked = Asked {
             kept: with.kept.clone(),
+            placed: Instead::of_trial(&with.placed),
             detail: with.detail,
             ..Asked::default()
         };
-        // The model that is shown, from which it goes.
-        let rest = run(&asked).map_err(|error| match error.kind {
-            ScriptErrorKind::Stopped => Unnoted::Stopped,
-            _ => Unnoted::Refused(error.to_string()),
-        })?;
-        note(motion, &rest, &asked, &Stop::default(), run)
+        let made = match rest.take() {
+            Some(made) => made,
+            None => run(&asked).map_err(|error| match error.kind {
+                ScriptErrorKind::Stopped => Unnoted::Stopped,
+                _ => Unnoted::Refused(error.to_string()),
+            })?,
+        };
+        note(motion, rest.insert(made), &asked, &Stop::default(), run)
     }
 
     /// Puts the settings that are tried in the text of a script, which stands for what its file holds:
@@ -482,6 +524,25 @@ impl Scripts {
             let done = inscribe(&script, text, &with.kept, &self.0.limits, &stop);
             if !stop.is_asked() {
                 return done.map_err(Unread::Script);
+            }
+        }
+    }
+
+    /// The places given by hand that a script asks for, with these texts in the place of those of the disk. It
+    /// waits for the models that are looked at, and begins again when one of them comes meanwhile.
+    pub fn asks_for_places(
+        &self,
+        folder: &Folder,
+        path: &Path,
+        typed: &Typed,
+    ) -> Result<Option<PathBuf>, Unread> {
+        loop {
+            // Asked each time: a script that waited may not be trusted any more.
+            let script = self.runnable(folder, path)?.with(typed.clone());
+            let asked = Asked::default();
+            if let Some((made, _)) = self.run(&script, Who::Small, &asked, (&|| false, &|| true)) {
+                let made = made.map_err(Unread::Script)?;
+                return Ok(made.by_hand.map(|asked| asked.path));
             }
         }
     }
@@ -508,12 +569,20 @@ impl Scripts {
             stop.stop();
         }
         let limits = &self.0.limits;
+        // The small pictures would push those of the model that is looked at out of it, and a file is written
+        // from a model that is made from nothing.
+        let remembered = (who == Who::Looked).then_some(&self.0.remembered);
         thread::scope(|scope| {
             let (sender, answer) = mpsc::channel();
             let theirs = stop.clone();
             let work = move || {
                 let mut files = Files::default();
-                let made = kassets_script::model(script, asked, limits, &theirs, &mut files);
+                let made = match remembered {
+                    Some(remembered) => {
+                        model_after(script, asked, limits, &theirs, &mut files, remembered)
+                    }
+                    None => model(script, asked, limits, &theirs, &mut files),
+                };
                 // Before it is told: `go_on` may hold whoever hears it, for a model that waits for
                 // this turn.
                 drop(turn);
@@ -527,6 +596,7 @@ impl Scripts {
                     file: script.path().to_owned(),
                     line: None,
                     what: format!("it is not started: {error}"),
+                    placed: None,
                 };
                 return Some((Err(error), Files::default()));
             }

@@ -91,6 +91,7 @@ impl Project {
             file: name.into(),
             line: None,
             what: error.to_string(),
+            placed: None,
         };
         Runnable::named(&folder, &folder.root().join(name)).map_err(error)
     }

@@ -2,9 +2,9 @@
 //! `camera-times`, which runs on a card. Nothing that draws uses it.
 //!
 //! A picture is timed on the processor step by step (see [`Stages`]), then until the card is done
-//! with it, and on the card by its own clock when it has one. What it asks of the card is counted as
-//! `Renderer::draw_side` asks it of a model without zones, layers, outline nor anything beside it,
-//! which the assemblies are.
+//! with it, and on the card by its own clock when it has one. Its draws and their triangles are those that
+//! were asked for. What changes from one to the next is counted as `Renderer::draw_side` asks it of a
+//! model without zones, layers, outline nor anything beside it, which the assemblies are.
 
 use std::fs;
 use std::hint::black_box;
@@ -19,10 +19,12 @@ use kassets_core::trust::Runnable;
 use kassets_core::{Folder, Limits};
 use kassets_script::{Files, Stop};
 
+use crate::broken::Through;
+use crate::drawn::Run;
 use crate::lighting;
 use crate::offscreen::extent;
 use crate::prepared::LookKind;
-use crate::renderer::Common;
+use crate::renderer::{Common, view_projection};
 use crate::scene::{Piece, Scene};
 use crate::studio::{MAIN, RAYS};
 use crate::{COLOR_FORMAT, Camera, Error, Gpu, Outline, Posing, Prepared, Renderer, Request, View};
@@ -35,6 +37,8 @@ const TURN: f32 = 3.0;
 const LIGHT_TURN: f32 = 15.0;
 /// The images a light that moves may take to be exact again.
 const MOST_IMAGES: usize = 100;
+/// How far from the middle of an assembly the camera is for its pictures from close by, in metres.
+const NEAR: f32 = 1.0;
 
 /// What is measured.
 pub struct Asked<'a> {
@@ -56,8 +60,12 @@ pub struct Measured {
     pub different: bool,
     /// Those of the model on the card.
     pub pieces: usize,
-    /// Those a picture asks for while the camera moves.
+    /// Those of its pieces that a picture asks for while the camera moves, and their triangles.
     pub draws: usize,
+    pub triangles: usize,
+    /// The same from close by, where most of it is out of sight.
+    pub near_draws: usize,
+    pub near_triangles: usize,
     /// Those a map of its light asks for.
     pub map_draws: usize,
     /// Whether every picture was the exact one.
@@ -305,25 +313,42 @@ impl Assembly<'_> {
             format!("  first picture, {maps} draws for its light: {first}"),
         );
 
-        let mut moving = Vec::with_capacity(asked.pictures);
-        for _ in 0..asked.pictures {
-            request.camera.yaw += TURN;
-            let taken = picture(renderer, &scene, &request, &view)?;
-            exact &= taken.exact;
-            moving.push(taken);
+        let mut near = request;
+        near.camera.distance = near.camera.distance.min(NEAR);
+        let mut drawn = [[0; 2]; 2];
+        for ((request, what), drawn) in [
+            (&mut request, "camera moving"),
+            (&mut near, "the same from close by"),
+        ]
+        .into_iter()
+        .zip(&mut drawn)
+        {
+            let mut moving = Vec::with_capacity(asked.pictures);
+            for _ in 0..asked.pictures {
+                request.camera.yaw += TURN;
+                scene.asked.take();
+                let taken = picture(renderer, &scene, request, &view)?;
+                exact &= taken.exact;
+                moving.push(taken);
+            }
+            *drawn = scene.asked.take();
+            let [draws, triangles] = *drawn;
+            let (calls, [choosing, boxes]) = calls(&common, &scene, request);
+            say(
+                out,
+                format!(
+                    "  {what}, its light kept: {}; {draws} draws of {triangles} triangles, {calls}, of \
+                     which choosing and sorting alone {}, and the box of each piece against the view {}",
+                    Taken::median(&moving),
+                    ms(choosing),
+                    ms(boxes)
+                ),
+            );
+            if let Some(slowest) = moving.iter().max_by_key(|taken| taken.until_done) {
+                say(out, format!("    the slowest: {slowest}"));
+            }
         }
-        let (calls, choosing) = calls(&common, &scene, &request);
-        say(
-            out,
-            format!(
-                "  camera moving, its light kept: {}; {calls}, of which choosing and sorting alone {}",
-                Taken::median(&moving),
-                ms(choosing)
-            ),
-        );
-        if let Some(slowest) = moving.iter().max_by_key(|taken| taken.until_done) {
-            say(out, format!("    the slowest: {slowest}"));
-        }
+        let [[draws, triangles_asked], [near_draws, near_triangles]] = drawn;
 
         let mut lit = Vec::with_capacity(asked.lights);
         let mut more = 0;
@@ -413,7 +438,10 @@ impl Assembly<'_> {
             count: self.count,
             different,
             pieces: count,
-            draws: calls.draws,
+            draws,
+            triangles: triangles_asked,
+            near_draws,
+            near_triangles,
             map_draws,
             exact,
         })
@@ -535,10 +563,9 @@ impl std::fmt::Display for Taken {
     }
 }
 
-/// What a picture asks of the card: calls, and those that change what was there.
+/// What a picture sets before its draws: calls, and those that change what was there.
 #[derive(Clone, Copy, Debug, Default)]
 struct Calls {
-    draws: usize,
     pipelines: [usize; 2],
     groups: [usize; 2],
     buffers: [usize; 2],
@@ -551,9 +578,8 @@ impl std::fmt::Display for Calls {
         let [buffers, new_buffers] = self.buffers;
         write!(
             f,
-            "{} draws, {new_pipelines} changes of pipeline of {pipelines} asked, {new_groups} of \
-             bindings of {groups}, {new_buffers} of buffers of {buffers}",
-            self.draws
+            "{new_pipelines} changes of pipeline of {pipelines} asked, {new_groups} of \
+             bindings of {groups}, {new_buffers} of buffers of {buffers}"
         )
     }
 }
@@ -605,7 +631,20 @@ impl Recorder {
         set(buffers, &mut self.vertices[0], at(&shape.vertices));
         set(buffers, &mut self.vertices[1], at(&scene.places));
         set(buffers, &mut self.index, at(&shape.triangles));
-        self.calls.draws += 1;
+    }
+
+    /// As `renderer::put_run`.
+    fn put_run(&mut self, scene: &Scene, run: &Run, pipeline: &wgpu::RenderPipeline) {
+        self.pipeline(pipeline);
+        let Some(shape) = &scene.shapes[run.piece.shape] else {
+            return;
+        };
+        self.group(1, scene.values(run.piece));
+        self.group(3, &scene.places_group);
+        let buffers = &mut self.calls.buffers;
+        set(buffers, &mut self.vertices[0], at(&shape.vertices));
+        set(buffers, &mut self.vertices[1], at(&scene.numbers_in_sight));
+        set(buffers, &mut self.index, at(&shape.triangles));
     }
 
     fn put_with(&mut self, scene: &Scene, piece: &Piece, pipeline: &wgpu::RenderPipeline) {
@@ -615,44 +654,40 @@ impl Recorder {
 }
 
 /// What a picture of this request asks of the card, and the time that choosing and sorting its pieces
-/// take alone.
-fn calls(common: &Common, scene: &Scene, request: &Request) -> (Calls, Duration) {
-    let of_kind = |kind: LookKind| {
-        let pieces = scene.pieces_shown();
-        pieces.filter(move |it| it.over.is_none() && scene.materials[it.material].kind == kind)
-    };
-    let back: Vec3 = request.camera.axes()[2];
-    let nearness = |piece: &Piece| piece.center.dot(back);
-    let sorted = || {
-        let mut clear: Vec<_> = of_kind(LookKind::Clear).collect();
-        clear.sort_by(|a, b| nearness(a).total_cmp(&nearness(b)));
-        clear
-    };
+/// take alone, then what looking at the box of each piece takes of it.
+fn calls(common: &Common, scene: &Scene, request: &Request) -> (Calls, [Duration; 2]) {
+    let view = &view_projection(request, scene, None);
+    let sorted = || scene.clear_in_sight(view, request.camera.axes()[2]);
     let start = Instant::now();
-    for kind in [LookKind::Opaque, LookKind::Opaque, LookKind::Cutout] {
-        black_box(of_kind(kind).count());
-    }
+    let (runs, _) = black_box(scene.at_once(view));
     black_box(sorted());
     let choosing = start.elapsed();
+    let start = Instant::now();
+    let in_sight = scene.pieces_shown();
+    black_box(in_sight.filter(|it| scene.is_in_sight(it, view)).count());
+    let boxes = start.elapsed();
+    let runs_of = |kind: LookKind| {
+        let runs = runs.iter();
+        runs.filter(move |run| scene.materials[run.piece.material].kind == kind)
+    };
 
     let pipelines = &common.pipelines;
     let mut recorder = Recorder::default();
     recorder.pass(scene);
-    let cull = |piece| scene.cull(piece);
-    for piece in of_kind(LookKind::Opaque) {
-        recorder.put_with(scene, piece, pipelines.model.depth.get(cull(piece)));
+    let cull = |run: &Run| scene.cull(run.piece);
+    for run in runs_of(LookKind::Opaque) {
+        recorder.put_run(scene, run, pipelines.model.depth.get(cull(run)));
     }
     recorder.pass(scene);
-    for piece in of_kind(LookKind::Opaque) {
-        recorder.put_with(scene, piece, pipelines.model.lit.solid.get(cull(piece)));
+    for run in runs_of(LookKind::Opaque) {
+        recorder.put_run(scene, run, pipelines.model.lit.solid.get(cull(run)));
     }
     recorder.pipeline(&pipelines.background);
     recorder.group(1, &scene.materials[0].values);
-    recorder.calls.draws += 1;
-    for piece in of_kind(LookKind::Cutout) {
-        recorder.put_with(scene, piece, pipelines.model.lit.cutout.get(cull(piece)));
+    for run in runs_of(LookKind::Cutout) {
+        recorder.put_run(scene, run, pipelines.model.lit.cutout.get(cull(run)));
     }
-    for piece in sorted() {
+    for Through { piece, .. } in sorted() {
         let inside = scene.materials[piece.material].double_sided;
         let faces = [
             inside.then(|| piece.hidden(true)),
@@ -667,8 +702,7 @@ fn calls(common: &Common, scene: &Scene, request: &Request) -> (Calls, Duration)
     (recorder.pipeline, recorder.groups) = Default::default();
     recorder.pipeline(&pipelines.tone);
     set(&mut recorder.calls.groups, &mut recorder.groups[0], 1);
-    recorder.calls.draws += 1;
-    (recorder.calls, choosing)
+    (recorder.calls, [choosing, boxes])
 }
 
 fn ms(time: Duration) -> String {

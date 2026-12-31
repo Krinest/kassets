@@ -18,7 +18,7 @@ use super::*;
 use crate::prepared::Shape;
 use crate::{
     COLOR_FORMAT, Camera, Counted, Driver, Gpu, Loaded, Loader, Noting, Picture, Renderer, Request,
-    Scene, Shards, Times, Told, View, Wardrobe,
+    Scene, Shards, Times, Told, View, Wanted, Wardrobe,
 };
 
 const TOO_LONG: Duration = Duration::from_secs(60);
@@ -649,7 +649,7 @@ fn a_door_is_timed_alone_and_in_its_building() {
             let compared = ms(start.elapsed());
             let start = Instant::now();
             let judging = loaded.judging.as_ref().expect("it is judged at rest");
-            let (_, measures) = judging(&|| true).expect("it is wanted");
+            let (_, measures) = judging.judge(&|| true).expect("it is wanted");
             assert!(measures.is_measured_apart());
             let judged = ms(start.elapsed());
             println!(
@@ -664,6 +664,29 @@ fn a_door_is_timed_alone_and_in_its_building() {
             before.free();
         }
     }
+}
+
+/// What is written in a file is made from nothing, and leaves nothing.
+#[test]
+fn a_hand_takes_the_shapes_of_the_pose_before() {
+    let bench = Bench::trusted(&[("door.kasset", DOOR)]);
+    let path = bench.path("door.kasset");
+    let made = || bench.scripts.0.remembered.made();
+    let written = bench
+        .scripts
+        .make(&bench.folder, &path, &Asked::default(), &|| true);
+    assert!(matches!(written, Some(Ok(_))));
+    assert_eq!(made(), 0);
+    let follow = |degrees| {
+        let with = opened(degrees);
+        bench.loader.follow(&bench.folder, &path, &with);
+        bench.answer().unwrap_or_else(|error| panic!("{error}"));
+    };
+    follow(0.0);
+    let first = made();
+    assert!(first > 0);
+    follow(30.0);
+    assert_eq!(made(), first, "the door turns, and no shape changed");
 }
 
 /// Whether two lists hold the same values, and not only equal ones.
@@ -893,8 +916,12 @@ fn a_model_that_follows_a_hand_is_judged_once_it_rests() {
     assert!(held.facts.findings.is_empty());
     assert_eq!(held.spent.measures + held.spent.gaps, Duration::ZERO);
     let judging = held.judging.as_ref().expect("it is judged at rest");
-    assert!(judging(&|| false).is_none(), "judged for nobody");
-    let (facts, measures) = judging(&|| true).expect("it is wanted");
+    assert!(judging.judge(&|| false).is_none(), "judged for nobody");
+    assert!(held.judged().is_none());
+    let (facts, measures) = judging.judge(&|| true).expect("it is wanted");
+    // Once: it comes back with the model.
+    let again = held.judged().expect("it was judged");
+    assert!(Arc::ptr_eq(&again.0, &facts) && Arc::ptr_eq(&again.1, &measures));
 
     let beside = bench.loader.beside().unwrap();
     beside.ask(&bench.folder, &path, &opened(30.0));
@@ -1162,10 +1189,161 @@ fn a_movement_that_is_refused_says_why() {
     // It keeps its sentence, and is not noted again.
     looked_at(&bench, 1);
     let before = notings(&bench);
+    // Not even for a hand that is on its setting.
+    bench.loader.want(first("open", true));
     bench.loader.note(&loaded);
     looked_at(&bench, 2);
     assert_eq!(notings(&bench)[1], before[1]);
     assert_eq!(loaded.noting("open"), Some(Noting::Refused(why.to_owned())));
+}
+
+#[test]
+fn what_a_hand_needs_to_move_pieces_comes_with_the_model() {
+    let yard = "local crate = require('./crate.kasset')
+        return ka.model({ version = 1, placed = './yard.placed.toml', make = function()
+            return ka.part('yard', { crate:make():named('crate_1') })
+        end })";
+    let plain = yard.replace("placed = './yard.placed.toml', ", "");
+    let moved = "version = 1\n\n[[placed]]\nkey = \"yard/crate_1\"\nat = [1, 0, 0]\n";
+    let bench = Bench::trusted(&[
+        ("yard.kasset", yard),
+        ("crate.kasset", &a_box("1")),
+        ("yard.placed.toml", moved),
+    ]);
+    let loaded = bench.ask("yard.kasset").unwrap();
+    let script = &loaded.script;
+    let asked = script.by_hand.as_ref().expect("it asks for them");
+    assert!(asked.path.ends_with("yard.placed.toml"));
+    assert_eq!(script.stands.pieces.len(), 1);
+    assert_eq!(script.stands.parts.len(), loaded.model.parts.len());
+
+    let path = bench.path("yard.kasset");
+    let asks = |typed: Typed| bench.scripts.asks_for_places(&bench.folder, &path, &typed);
+    let places = bench.path("yard.placed.toml");
+    assert_eq!(asks(Typed::default()), Ok(Some(places)));
+    let typed = Typed::default().with(&path, plain.into());
+    assert_eq!(asks(typed), Ok(None));
+    let typed = Typed::default().with(&path, "return ka.nothing".into());
+    assert!(asks(typed).is_err());
+}
+
+/// Four gates, each with its setting and its movement. The runs that open the first or the third are
+/// long enough for something else to be asked meanwhile.
+const YARD: &str = "local settings, motions = {}, {}
+    for i = 1, 4 do
+        settings[i] = ka.angle('gate_' .. i, 0, { min = 0, max = 90 })
+        motions[i] = ka.motion('open_' .. i, 'gate_' .. i, 0, 90, { seconds = 1 })
+    end
+    return ka.model({ version = 1, settings = settings, motions = motions, make = function(s)
+        if s.gate_1 > 0 or s.gate_3 > 0 then
+            local sum = 0
+            for i = 1, 2000000 do sum += i end
+        end
+        local all = {}
+        for i = 1, 4 do
+            local leaf = ka.part('leaf_' .. i, { ka.box(0.9, 2, 0.04):move(0.45, 1, 0) })
+            table.insert(all, leaf:turn('y', -s['gate_' .. i]):move(i * 2, 0, 0))
+        end
+        return ka.part('yard', all)
+    end })";
+
+const OPENS: [&str; 4] = ["open_1", "open_2", "open_3", "open_4"];
+
+/// The runs of a gate that turns in its place: five moments, and three looks between two of them.
+const OF_A_GATE: usize = 17;
+
+fn first(motion: &str, is_held: bool) -> Wanted {
+    Wanted {
+        first: vec![motion.to_owned()],
+        is_held,
+    }
+}
+
+fn yard(bench: &Bench) -> Loaded {
+    let read = bench.ask("yard.kasset");
+    read.unwrap_or_else(|error| panic!("{error}"))
+}
+
+/// How many runs were made to note movements.
+fn runs(bench: &Bench) -> usize {
+    bench.scripts.0.noted.load(Ordering::Relaxed)
+}
+
+fn until_begun(loaded: &Loaded, motion: &str) {
+    let start = Instant::now();
+    while loaded.noting(motion) == Some(Noting::Waits) {
+        assert!(start.elapsed() < TOO_LONG, "{motion} is not begun");
+        thread::sleep(Duration::from_millis(1));
+    }
+}
+
+#[test]
+fn the_run_at_rest_is_made_once_for_all_the_movements() {
+    let noted_from = |wanted: Wanted| {
+        let bench = Bench::trusted(&[("yard.kasset", YARD)]);
+        let yard = yard(&bench);
+        bench.loader.want(wanted);
+        bench.loader.note(&yard);
+        let noted = OPENS.map(|motion| noted_well(&yard, motion));
+        assert!(noted.iter().all(|noted| noted.times.len() == 5));
+        assert_eq!(runs(&bench), 1 + OPENS.len() * OF_A_GATE);
+        (noted, bench.loader.tried())
+    };
+    let (as_written, order) = noted_from(Wanted::default());
+    assert_eq!(order, OPENS);
+    // What is noted does not go by the order.
+    let (same, order) = noted_from(first("open_4", false));
+    assert_eq!(order, ["open_4", "open_1", "open_2", "open_3"]);
+    assert_eq!(same, as_written);
+}
+
+#[test]
+fn a_movement_that_is_asked_for_while_others_wait_goes_before_them() {
+    let bench = Bench::trusted(&[("yard.kasset", YARD)]);
+    let yard = yard(&bench);
+    bench.loader.note(&yard);
+    until_begun(&yard, "open_1");
+    // As a window says it, at each move.
+    for _ in 0..100 {
+        bench.loader.want(first("open_4", false));
+    }
+    bench.loader.note(&yard);
+    looked_at(&bench, 2);
+    // The one that was on its way came to its end, and nothing began again.
+    let order = ["open_1", "open_4", "open_2", "open_3"];
+    assert_eq!(bench.loader.tried(), order);
+    assert_eq!(runs(&bench), 1 + OPENS.len() * OF_A_GATE);
+}
+
+#[test]
+fn a_movement_goes_on_while_the_hand_moves_its_own_setting() {
+    let bench = Bench::trusted(&[("yard.kasset", YARD)]);
+    let shut = yard(&bench);
+    bench.loader.want(first("open_3", true));
+    bench.loader.note(&shut);
+    until_begun(&shut, "open_3");
+    let mut half = With::default();
+    (half.kept).put("gate_3", Some(Value::Number(45.0)), &["gate_3"]);
+    let path = bench.path("yard.kasset");
+    bench.loader.follow(&bench.folder, &path, &half);
+    let half = bench.answer().unwrap_or_else(|error| panic!("{error}"));
+    // The value was given before the end, and what was noted meanwhile was not lost.
+    let open = noted_well(&half, "open_3");
+    assert!(Arc::ptr_eq(&open, &noted_well(&shut, "open_3")));
+    looked_at(&bench, 1);
+    assert_eq!(runs(&bench), 1 + OF_A_GATE);
+    // The others wait for the hand, for the model of its last value too.
+    bench.loader.note(&half);
+    looked_at(&bench, 2);
+    assert_eq!(bench.loader.tried(), ["open_3"]);
+    // Once it is off, they are noted.
+    bench.loader.want(Wanted::default());
+    bench.loader.note(&half);
+    looked_at(&bench, 3);
+    assert_eq!(
+        bench.loader.tried(),
+        ["open_3", "open_1", "open_2", "open_4"]
+    );
 }
 
 /// A cube so many metres wide, to be broken into pieces of this size.

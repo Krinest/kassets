@@ -238,7 +238,7 @@ impl Layers {
 }
 
 /// The layers of one piece, all places together.
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub(super) struct Stack {
     /// From the lowest to the highest.
     pub all: Arc<[Layer]>,

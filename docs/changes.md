@@ -48,6 +48,24 @@ arms = false
 
 They are changes as the others: what is seen, undone, kept and compared holds both.
 
+**A trial alone** may also say what is [tried on single pieces](assemblies.md#other-settings-tried-on-one) of an
+assembly, each by the path of its part:
+
+```toml
+[[placed]]
+key = "yard/lamp_2"
+variant = "worn-2k4p"
+settings = { high = 4 }
+```
+
+`variant` is another variant of the model of that piece, by its file without `.toml`. `false` is none, whatever the
+assembly gave: no file is taken for it, as a name is always a text. Without `variant`, the piece has the one that the
+assembly gave. A name that no file can have, of more than 255 bytes or with a control character, is said, kept as it
+is, and changes nothing.
+
+It is undone with the rest, and nothing keeps it but the trial: the script of the assembly is what can say it. A
+variant that has such a table was written by hand: it is kept to the letter, and changes nothing.
+
 ## `on`: the place
 
 | `on` | What it is |
@@ -74,7 +92,7 @@ All can be left out: what is absent is left to a wider place, and then to the mo
 | Setting | Value |
 |---|---|
 | `texture` | Pictures that take the place of those of the material, but for its opacity and what it emits: see [below](#a-texture) |
-| `pattern` | How long the pattern of the texture is, in metres, from 0.001 to 1000, to the millimetre: see [below](#the-length-of-a-pattern). It is said apart from the texture, and stays when another one is put in its place |
+| `pattern` | How long the pattern of the texture is, in metres, from 0.001 to 1000, to the millimetre: see [below](#the-length-of-a-pattern). It is said apart from the texture, and stays when another one is put in its place. **Without a `texture` of a change on the part, from this place or another, it changes nothing**: the pictures of the model keep their length. `ka validate` and `ka inspect` say it |
 | `tint` | A colour as it is seen, `#rrggbb` in sRGB. It takes the place of the colour of the material, and keeps the pattern of its picture: see [below](#a-tint) |
 | `roughness`, `metallic` | From 0 to 1, to the thousandth. It takes the place of the number of the material and of its picture: the whole of the material has this one |
 | `hidden` | `true`. `false` says nothing |
@@ -172,6 +190,9 @@ What is drawn of it:
   and the file is said.
 
 ### The length of a pattern
+
+It is that of the `texture` of a change. The pictures of the model itself are not laid again: to change their length,
+give the same picture as a `texture` beside the `pattern`, or change the model.
 
 **With a `pattern`, the picture is that long on the part**, whatever tool made the model:
 
@@ -327,15 +348,20 @@ one](window.md#a-part-that-is-gone) only when no other is there for as good a re
 - **What the new part says already stays**, and the rest is added. Its layers stay over those that are
   given. What both say otherwise is not dropped: it stays on the part that is gone, and still waits.
 - What is not known follows its part, also when it is in `on`.
+- What is tried on a piece, its settings and its variant, follows it in the trials.
 
 ## How it is written
 
 - One table for each place, from the widest to the most precise, then by name, and the zones of an object in
   their order. The same changes always give the same text.
 - **What is not known is kept**: a setting, a table, a key of a layer, a key beside the changes. Comments stay with what
-  they are about, and go away with it.
+  they are about, and go away with it. A key that is not known in a change changes nothing: `ka validate`
+  [says it](cli.md#validate), with its line.
 - **A change whose `on` holds something not known is kept, and changes nothing**: put on a wider place
-  than the one it was made for, it would be wrong.
+  than the one it was made for, it would be wrong. So is a piece of a trial without its `key`, with one that another
+  piece has, or past 1,000 pieces.
+- **A piece whose key another one has goes with it**: once nothing is tried on the first any more, it is not read in its
+  place. Those past the 1,000 stay as they are, and one of them is tried when another one is let go of.
 - **The settings of a script are not touched where they say the same**, to the byte: a value that is
   changed is one line of a Git diff. What is wrong there is said, and stays.
 - A value that is wrong in a change is said and left out, alone. So is what a second change says again of the same
@@ -373,6 +399,8 @@ base = "0f3a…"
 - **`base` is a number made from the changes of the variant when the trial began** (SHA-256 of their
   text, without what is not known, the settings of a script by their names). When the variant says something else, somebody has changed it: it
   is said, and it stays said until the trial is taken away, or the variant says the first thing again. Another name, or a comment, is no change.
+  When nothing else than single pieces is tried, which the same number tells, nothing is said: the trial is what the
+  variant says now, with its pieces.
 - **The changes are all that is seen**, those of the variant with them, and not the difference from
   it. So the trial is still what was judged when the variant is changed by somebody else, or is not
   there any more.

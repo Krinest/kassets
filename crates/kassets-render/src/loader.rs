@@ -27,18 +27,23 @@ use std::ops::Deref;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{self, Receiver, Sender};
-use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError, Weak};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock, PoisonError, Weak};
 use std::time::{Duration, Instant, SystemTime};
 use std::{fs, io, mem, thread};
 
+use kassets_core::by_hand::is_by_hand;
 use kassets_core::changes::{Given as Value, Places};
+use kassets_core::checking::Checking;
 use kassets_core::facts::Facts;
 use kassets_core::limits::{Kind, Measures};
+use kassets_core::model::TextureSource;
 use kassets_core::motions::{Motion, Noted};
 use kassets_core::project::{self, LeftOut, Modules};
 use kassets_core::scripts::{is_luau, is_script};
 use kassets_core::sizes::{Correction, SaidSize};
-use kassets_core::{Folder, Limits, Model, ReadError, ReadErrorKind, Sources, same_pictures};
+use kassets_core::{
+    Finding, FindingKind, Folder, Limits, Model, ReadError, ReadErrorKind, Sources, same_pictures,
+};
 use kassets_script::Took;
 use kassets_script::motions::Unnoted;
 
@@ -46,7 +51,7 @@ use crate::decoded::Decoded;
 use crate::freed;
 use crate::packed::Packed;
 use crate::pixels::Pixels;
-use crate::prepared::Shape;
+use crate::prepared::{Already, Shape};
 use crate::script::{Given, How, Who};
 use crate::thumbnails::{Stamp, Version as Files};
 use crate::{Prepared, Scripted, Scripts, Unread, With, with_signs_shown};
@@ -84,22 +89,80 @@ pub struct Ready {
     pub correction: Option<Correction>,
     pub script: Scripted,
     /// What its zones are put on, away from who draws. Without its textures, whose pictures are in what is
-    /// prepared.
+    /// prepared, but for one that is judged after: what is judged reads them.
     pub model: Arc<Model>,
     /// Where the time of the reading went, after that of its script.
     pub spent: Spent,
     /// The project asks how far its pieces are from each other, and that was left to whoever shows it:
-    /// it may take seconds, and a hand that moves a setting does not wait for it.
+    /// it may take seconds, and its picture does not wait for it.
     pub gaps_wait: bool,
-    /// What is judged of a model that follows a hand, which waits for it to rest: its facts once
-    /// [checked](Facts::check), and its measures, with its gaps when the project asks. Whoever shows it
-    /// asks, and the answer is that of a model read at rest. None is given once the argument says it is
-    /// not wanted any more. None when its facts and measures are whole.
-    pub judging: Option<Box<Judging>>,
+    /// What is judged of a model that is looked at, which comes after its picture, once nothing moves.
+    /// None when its facts and measures are whole.
+    pub judging: Option<Judging>,
+    /// What whoever shows it needs of it, when they [said how it is made](Loader::lay_out_with).
+    pub laid_out: Option<LaidOut>,
 }
 
-/// See [`Ready::judging`].
-pub type Judging = dyn Fn(&dyn Fn() -> bool) -> Option<(Facts, Measures)> + Send + Sync;
+/// What a window makes of a model that was read.
+#[derive(Clone)]
+pub struct LaidOut {
+    /// The window knows what it is.
+    pub what: Arc<dyn Any + Send + Sync>,
+    /// About how many it takes: they are counted with those of the model.
+    pub bytes: u64,
+}
+
+/// Makes it, of a model and its path.
+pub type LayOut = dyn Fn(&Ready, &Path) -> LaidOut + Send + Sync;
+
+/// The facts of a model once [checked](Facts::check), and its measures, with its gaps when the project
+/// asks. They are found by whoever shows it, once: a model that comes back has them.
+pub struct Judging {
+    judged: OnceLock<Judged>,
+    judge: Box<Judge>,
+    /// What is said of the model when it cannot be judged, and its path.
+    counted: Arc<Facts>,
+    path: PathBuf,
+}
+
+/// What was judged of a model.
+pub type Judged = (Arc<Facts>, Arc<Measures>);
+
+/// None once the argument says that it is not wanted any more.
+type Judge = dyn Fn(&dyn Fn() -> bool) -> Option<(Facts, Measures)> + Send + Sync;
+
+impl Judging {
+    /// It may take seconds: away from the window. None once `still_wanted` says no.
+    pub fn judge(&self, still_wanted: &dyn Fn() -> bool) -> Option<Judged> {
+        if let Some(judged) = self.judged.get() {
+            return Some(judged.clone());
+        }
+        // Whoever asks has no thread to lose: a mistake is told, as that of a reader is.
+        let judge = AssertUnwindSafe(|| (self.judge)(still_wanted));
+        let (facts, measures) = match catch_unwind(judge) {
+            Ok(judged) => judged?,
+            Err(cause) => {
+                let mut facts = Facts::clone(&self.counted);
+                let what = panicked(&self.path, &*cause).what;
+                let finding = Finding::new(FindingKind::NotRead, "", what);
+                facts.findings.push(finding);
+                (facts, Measures::default())
+            }
+        };
+        let judged = (Arc::new(facts), Arc::new(measures));
+        Some(self.judged.get_or_init(|| judged).clone())
+    }
+}
+
+impl Ready {
+    /// Its facts and its measures, whole. None as long as they are to be judged.
+    pub fn judged(&self) -> Option<Judged> {
+        match &self.judging {
+            Some(judging) => judging.judged.get().cloned(),
+            None => Some((self.facts.clone(), self.measures.clone())),
+        }
+    }
+}
 
 /// Where the time of a reading goes once its script has given its model: see [`Scripted::took`] for
 /// that of the script.
@@ -109,12 +172,13 @@ pub struct Spent {
     pub meshes: Duration,
     /// The pictures read and decoded, those that were not already.
     pub pictures: Duration,
-    /// Only what is counted, for a model that follows a hand: what is checked waits for it to rest.
+    /// With its box. Only what is counted, for a model that is looked at: what is checked comes after its
+    /// picture.
     pub facts: Duration,
-    /// What the limits ask of it beside its facts. Nothing for a model that follows a hand.
+    /// What the limits ask of it beside its facts. Nothing for a model that is looked at.
     pub measures: Duration,
-    /// How far its pieces are from each other, when the project asks. Nothing for a model that
-    /// follows a hand.
+    /// How far its pieces are from each other, when the project asks. Nothing for a model that is looked
+    /// at.
     pub gaps: Duration,
 }
 
@@ -179,6 +243,16 @@ pub enum Noting {
     Refused(String),
 }
 
+/// The movements that are waited for the most, by their names: see [`Loader::want`].
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Wanted {
+    /// They are noted before the others, in this order.
+    pub first: Vec<String>,
+    /// A hand is on the setting of these. The others are not begun: they would be noted for a value
+    /// that the hand is about to leave.
+    pub is_held: bool,
+}
+
 /// The movements of a model, and what it was asked as: they are noted with its settings.
 struct Notes {
     key: Key,
@@ -222,8 +296,8 @@ type Read = dyn Fn(
 struct Asked {
     /// The project asks how far its pieces are from each other.
     apart: bool,
-    /// A hand moves it.
-    is_held: bool,
+    /// Its picture comes first: what is only judged of it is left to [`Ready::judging`].
+    waits: bool,
     /// The shapes of what is broken of it are kept, for [`Loader::shatter`].
     breaks: bool,
 }
@@ -235,6 +309,8 @@ struct Shared {
     /// Something was asked for, is to be read, or the loader is dropped.
     changed: Condvar,
     read: Arc<Read>,
+    /// See [`Loader::lay_out_with`].
+    lay_out: OnceLock<Arc<LayOut>>,
     wake: Arc<Wake>,
     /// Whose scripts go first.
     who: Who,
@@ -256,9 +332,16 @@ struct State {
     to_note: Option<(Loaded, u64)>,
     /// The model that is to be broken: only the last one that was asked for.
     to_break: Option<ToBreak>,
-    /// How many times the movements of a model were looked at, and how many were noted.
+    /// The movements that go before the others.
+    wanted: Wanted,
+    /// What was asked for last, when it is the model of before with other settings.
+    followed: Option<Ask>,
+    /// How many times the movements of a model were looked at.
     #[cfg(test)]
-    notings: [usize; 2],
+    looked: usize,
+    /// Those that were begun, in their order.
+    #[cfg(test)]
+    tried: Vec<String>,
     /// The one of the last model asked for, until it is taken.
     answer: Option<Result<Loaded, Unread>>,
     /// What the readers are at, wanted or not, by the number of each reading. Those begun before a
@@ -289,14 +372,13 @@ enum Want {
     Reading(u64),
 }
 
+#[derive(Clone)]
 struct Ask {
     folder: Folder,
     path: PathBuf,
     with: With,
     /// Something changed on the disk, maybe not for this model.
     is_again: bool,
-    /// A hand moves a setting, or it is played: what is only judged of the model waits.
-    is_held: bool,
 }
 
 /// What makes two readings the same.
@@ -325,11 +407,6 @@ struct Key {
 impl Key {
     /// Whether it is the same reading but for the value of a setting.
     fn is_same_but(&self, other: &Self, setting: &str) -> bool {
-        let without = |with: &With| {
-            let mut kept = with.kept.clone();
-            kept.put(setting, None, &[]);
-            kept
-        };
         self.folder == other.folder
             && self.file == other.file
             && self.version == other.version
@@ -337,15 +414,26 @@ impl Key {
             && self.left_out == other.left_out
             && self.modules == other.modules
             && self.apart == other.apart
-            && self.with.detail == other.with.detail
-            && self.with.typed == other.with.typed
-            && without(&self.with) == without(&other.with)
+            && is_with_but(&self.with, &other.with, setting)
     }
 
     /// Whether it is of the same file, whatever became of it.
     fn is_of(&self, other: &Self) -> bool {
         self.folder == other.folder && self.file == other.file
     }
+}
+
+/// Whether a script is run with the same but for the value of a setting.
+fn is_with_but(one: &With, other: &With, setting: &str) -> bool {
+    let without = |with: &With| {
+        let mut kept = with.kept.clone();
+        kept.put(setting, None, &[]);
+        kept
+    };
+    one.detail == other.detail
+        && one.typed == other.typed
+        && one.placed == other.placed
+        && without(one) == without(other)
 }
 
 /// The size of the file and its date, when the disk has dates.
@@ -392,7 +480,19 @@ impl Loader {
     /// and what it read is only held by who takes it.
     pub fn beside(&self) -> io::Result<Self> {
         let (wake, read) = (self.shared.wake.clone(), self.shared.read.clone());
-        Self::with(0, Who::Small, self.scripts.clone(), wake, read)
+        let beside = Self::with(0, Who::Small, self.scripts.clone(), wake, read)?;
+        if let Some(lay_out) = self.shared.lay_out.get() {
+            beside.lay_out_with(lay_out.clone());
+        }
+        Ok(beside)
+    }
+
+    /// What is made of each model in the thread that reads it, before its answer is given: it then comes
+    /// with [the model](Ready::laid_out), and whoever takes it does not wait for that. It is said once, before
+    /// anything is asked for.
+    pub fn lay_out_with(&self, lay_out: Arc<LayOut>) {
+        // A second one would find models that the first one laid out.
+        let _ = self.shared.lay_out.set(lay_out);
     }
 
     /// With another way to read, so that a test holds it as long as it wants. It returns nothing
@@ -439,6 +539,7 @@ impl Loader {
                 state: Mutex::default(),
                 changed: Condvar::new(),
                 read,
+                lay_out: OnceLock::new(),
                 wake,
                 who,
                 memory,
@@ -484,10 +585,10 @@ impl Loader {
             path: path.to_owned(),
             with: with.clone(),
             is_again: false,
-            is_held: true,
         };
         let mut state = self.shared.lock();
         state.asked += 1;
+        state.followed = Some(ask.clone());
         let is_running = match state.want {
             Want::Nothing | Want::Asked(_) | Want::ToRead(..) => false,
             Want::Looking => true,
@@ -513,6 +614,7 @@ impl Loader {
     pub fn leave(&self) {
         let mut state = self.shared.lock();
         state.asked += 1;
+        state.followed = None;
         state.want = Want::Nothing;
         state.next = None;
         state.is_stopped = false;
@@ -524,6 +626,7 @@ impl Loader {
     pub fn stop(&self) {
         let mut state = self.shared.lock();
         state.asked += 1;
+        state.followed = None;
         state.next = None;
         state.is_stopped = !matches!(state.want, Want::Nothing);
     }
@@ -534,10 +637,10 @@ impl Loader {
             path: path.to_owned(),
             with: with.clone(),
             is_again,
-            is_held: false,
         };
         let mut state = self.shared.lock();
         state.asked += 1;
+        state.followed = None;
         if is_again {
             state.running.clear();
         }
@@ -549,9 +652,12 @@ impl Loader {
     }
 
     /// Notes the movements that a model declares, those that are not noted yet, one after the other,
-    /// with its settings: the model it was given as is where each starts from. It is for the model
+    /// with its settings: the model it was given as is where each starts from. Those that are
+    /// [wanted](Self::want) go first, then the others in the order of the script. It is for the model
     /// that is shown, once all that is seen of it is there, and it leaves as soon as anything else is
-    /// asked for: a model, or a stop. Never waits. What becomes of each is in [`Loaded::noting`].
+    /// asked for: a model, or a stop. Only the first that is wanted goes on while a hand
+    /// [follows](Self::follow) its own setting. Never waits. What becomes of each is in
+    /// [`Loaded::noting`].
     ///
     /// What is noted is kept with the model, and with the same one at any other value of the setting
     /// of each movement, as long as the script and what it reads are the same.
@@ -561,10 +667,24 @@ impl Loader {
         self.shared.changed.notify_all();
     }
 
-    /// How many times the movements of a model were looked at, and how many of them were noted.
+    /// Says which movements are waited for the most, in place of those said before. It may be said at
+    /// each move of a hand: nothing begins nor stops for it, the one that is on its way ends, and those
+    /// that come after go by it. Never waits.
+    pub fn want(&self, wanted: Wanted) {
+        self.shared.lock().wanted = wanted;
+    }
+
+    /// How many times the movements of a model were looked at, and how many of them were begun.
     #[cfg(test)]
     pub(crate) fn notings(&self) -> [usize; 2] {
-        self.shared.lock().notings
+        let state = self.shared.lock();
+        [state.looked, state.tried.len()]
+    }
+
+    /// The movements that were begun, in their order.
+    #[cfg(test)]
+    pub(crate) fn tried(&self) -> Vec<String> {
+        self.shared.lock().tried.clone()
     }
 
     /// The answer to the last model asked for, once, when it is there. Never waits.
@@ -624,7 +744,7 @@ fn read(
 ) -> Option<Result<Ready, Unread>> {
     let Asked {
         apart,
-        is_held,
+        waits,
         breaks,
     } = asked;
     let how = How {
@@ -633,6 +753,7 @@ fn read(
         is_stopped,
         breaks,
     };
+    let began = SystemTime::now();
     let read = scripts.read(folder, path, limits, how, sources, still_wanted)?;
     let Given {
         mut reading,
@@ -640,6 +761,8 @@ fn read(
         script,
         signs,
         picture,
+        numbers,
+        inside,
         ..
     } = match read {
         Ok(given) => given,
@@ -659,14 +782,19 @@ fn read(
         let now = Instant::now();
         now - mem::replace(&mut start, now)
     };
-    // What is only judged of a model that follows a hand is not on the way to its picture: it waits
-    // for the hand to rest.
-    let waits = is_held && is_script(path);
-    let facts = match (is_script(path), waits) {
-        (true, true) => Facts::counted_of_script(path, &reading.model, folder, &script.made_of),
-        (true, false) => Facts::of_script(path, &reading, folder, &script.made_of),
-        (false, _) => Facts::of(path, &reading, folder),
-    };
+    let boxes = decoded.boxes(&reading.model, &numbers);
+    let made_of = is_script(path).then_some(&*script.made_of);
+    let mut facts = Facts::counted(path, &reading.model, folder, made_of, &boxes);
+    // What is only judged of a model that is looked at is not on the way to its picture.
+    if !waits && let Ok(facts) = &mut facts {
+        let checking = Checking {
+            known: decoded.meshes(),
+            numbers: &numbers,
+            still_wanted,
+        };
+        let findings = reading.findings.clone();
+        facts.check(&reading.model, findings, folder, &checking)?;
+    }
     let mut spent = Spent {
         facts: lap(),
         ..Spent::default()
@@ -674,7 +802,13 @@ fn read(
     Some(facts.map_err(Unread::File).map(|facts| {
         let shown = (picture, &signs);
         let (prepared, pictures) = with_signs_shown(&mut reading.model, shown, limits, |model| {
-            Prepared::after(&textures, model, limits, decoded)
+            let already = Already {
+                bounds: boxes.model,
+                numbers: &numbers,
+                inside: &inside,
+                began,
+            };
+            Prepared::after(&textures, model, already, limits, decoded)
         });
         spent.meshes = lap().saturating_sub(pictures);
         spent.pictures = pictures;
@@ -696,9 +830,16 @@ fn read(
         let judging = waits.then(|| {
             let (model, counted, folder) = (model.clone(), facts.clone(), folder.clone());
             let (findings, on_card) = (reading.findings, prepared.on_card());
+            let known = decoded.meshes().clone();
             let judging = move |still_wanted: &dyn Fn() -> bool| {
-                let mut facts = Facts::clone(&counted);
-                facts.check(&model, findings.clone(), &folder);
+                // It may have waited for its turn.
+                let mut facts = still_wanted().then(|| Facts::clone(&counted))?;
+                let checking = Checking {
+                    known: &known,
+                    numbers: &numbers,
+                    still_wanted,
+                };
+                facts.check(&model, findings.clone(), &folder, &checking)?;
                 let measures = still_wanted().then(|| Measures::of(&model, &textures, on_card))?;
                 let mut measures = measures.with_signs(&model, &signs);
                 if apart && still_wanted() {
@@ -706,7 +847,12 @@ fn read(
                 }
                 still_wanted().then_some((facts, measures))
             };
-            Box::new(judging) as Box<Judging>
+            Judging {
+                judged: OnceLock::new(),
+                judge: Box::new(judging),
+                counted: facts.clone(),
+                path: path.to_owned(),
+            }
         });
         Ready {
             prepared,
@@ -719,6 +865,7 @@ fn read(
             spent,
             gaps_wait: false,
             judging,
+            laid_out: None,
         }
     }))
 }
@@ -794,21 +941,29 @@ impl Shared {
             };
             let asked = Asked {
                 apart: key.apart,
-                is_held: ask.is_held,
+                // One that is only beside it is not judged by whoever shows it.
+                waits: self.who == Who::Looked,
                 breaks: false,
             };
             loop {
                 let mut sources = Sources::default();
                 let (model, began) = (Stamp::of(&key.file), SystemTime::now());
                 let read = || {
-                    (self.read)(
+                    let read = (self.read)(
                         self.who,
                         &ask.folder,
                         &ask.path,
                         (&key.size, &key.with, &is_stopped, asked),
                         &mut sources,
                         &still_wanted,
-                    )
+                    );
+                    read.map(|read| {
+                        read.map(|mut ready| {
+                            let lay_out = self.lay_out.get();
+                            ready.laid_out = lay_out.map(|lay_out| lay_out(&ready, &ask.path));
+                            ready
+                        })
+                    })
                 };
                 let result = match catch_unwind(AssertUnwindSafe(read)) {
                     Ok(result) => result,
@@ -896,8 +1051,9 @@ impl Shared {
                 values,
             }
         });
+        let laid_out = ready.laid_out.as_ref().map_or(0, |laid_out| laid_out.bytes);
         Loaded(Arc::new(Held {
-            memory: ready.prepared.lasting() + geometry(&ready.model),
+            memory: ready.prepared.lasting() + held_by(&ready.model, &ready.prepared) + laid_out,
             ready: Some((ready, made_of)),
             freed: self.freed.clone(),
             from: (key.clone(), path.to_owned()),
@@ -908,45 +1064,58 @@ impl Shared {
     /// The thread that notes movements.
     fn note(&self, scripts: &Scripts) {
         while let Some((loaded, asked)) = self.wait(|state| state.to_note.take()) {
-            let go_on = || {
-                let state = self.lock();
-                state.asked == asked && !state.closed
-            };
-            let notes = loaded.0.notes.iter();
-            let motions = notes.flat_map(|notes| notes.motions.iter().map(move |it| (notes, it)));
-            for (notes, (motion, noting)) in motions {
-                if !go_on() {
-                    break;
-                }
-                {
-                    let mut noting = lock(noting);
-                    if *noting != Noting::Waits {
-                        continue;
-                    }
-                    *noting = Noting::Coming;
-                }
-                #[cfg(test)]
-                {
-                    self.lock().notings[1] += 1;
-                }
-                let from = (&notes.folder, notes.path.as_path(), &notes.key.with);
-                let now = match scripts.note(from, motion, &go_on) {
-                    Ok(noted) => Noting::Noted(Arc::new(noted)),
-                    Err(Unnoted::Stopped) => Noting::Waits,
-                    Err(Unnoted::Run { with, error }) => Noting::Refused(format!(
-                        "the movement {} gives no model with {with}: {error}",
-                        motion.name
-                    )),
-                    Err(other) => Noting::Refused(other.to_string()),
-                };
-                *lock(noting) = now;
-                (self.wake)();
+            if let Some(notes) = &loaded.0.notes {
+                self.note_all(scripts, notes, asked);
             }
             #[cfg(test)]
             {
-                self.lock().notings[0] += 1;
+                self.lock().looked += 1;
             }
         }
+    }
+
+    /// Notes the movements of a model, from one run of it at rest.
+    fn note_all(&self, scripts: &Scripts, notes: &Notes, asked: u64) {
+        let mut rest = None;
+        while let Some(at) = self.next_to_note(notes, asked) {
+            let (motion, noting) = &notes.motions[at];
+            *lock(noting) = Noting::Coming;
+            #[cfg(test)]
+            {
+                self.lock().tried.push(motion.name.clone());
+            }
+            let from = (&notes.folder, notes.path.as_path(), &notes.key.with);
+            let go_on = || self.lock().still_notes((notes, asked), at);
+            let now = match scripts.note(from, motion, &mut rest, &go_on) {
+                Ok(noted) => Noting::Noted(Arc::new(noted)),
+                Err(Unnoted::Stopped) => Noting::Waits,
+                Err(Unnoted::Run { with, error }) => Noting::Refused(format!(
+                    "the movement {} gives no model with {with}: {error}",
+                    motion.name
+                )),
+                Err(other) => Noting::Refused(other.to_string()),
+            };
+            *lock(noting) = now;
+            (self.wake)();
+        }
+    }
+
+    /// The place of the movement to note now: the first that is wanted among those that wait, or the
+    /// first of the script. None when none is to be begun.
+    fn next_to_note(&self, notes: &Notes, asked: u64) -> Option<usize> {
+        let wanted = {
+            let state = self.lock();
+            if state.closed || state.asked != asked {
+                return None;
+            }
+            state.wanted.clone()
+        };
+        let motions = &notes.motions;
+        let place = |name: &String| motions.iter().position(|(it, _)| it.name == *name);
+        let first = wanted.first.iter().filter_map(place);
+        let others = (0..motions.len()).filter(|_| !wanted.is_held);
+        let mut all = first.chain(others);
+        all.find(|at| *lock(&motions[*at].1) == Noting::Waits)
     }
 }
 
@@ -1010,6 +1179,23 @@ impl State {
             Some(Err((made_of.clone(), error.clone())))
         };
         loaded.map(Ok).into_iter().chain(failed()).collect()
+    }
+
+    /// Whether the movement at this place, which is being noted, still is to be: nothing was asked for
+    /// since, or only other values of its own setting, for a hand that waits for it. What is noted is
+    /// then that of these values too: see [`Self::noting_of`].
+    fn still_notes(&self, (notes, asked): (&Notes, u64), at: usize) -> bool {
+        let (motion, _) = &notes.motions[at];
+        let is_along = || {
+            self.wanted.first.first() == Some(&motion.name)
+                && is_within(motion, notes.values[at])
+                && self.followed.as_ref().is_some_and(|ask| {
+                    notes.key.folder == ask.folder.root()
+                        && notes.path == ask.path
+                        && is_with_but(&notes.key.with, &ask.with, &motion.setting)
+                })
+        };
+        !self.closed && (self.asked == asked || is_along())
     }
 
     /// What became of a movement of the same model that differs at most by the value of its setting,
@@ -1134,8 +1320,18 @@ impl Loaded {
 
     /// The scripts that the one of this model read while it ran, by their real paths, itself aside.
     pub fn scripts(&self) -> Vec<PathBuf> {
+        self.read_with(is_luau)
+    }
+
+    /// The texts of places given by hand that it read, by their real paths: its own, and those of the
+    /// models that it places.
+    pub fn places(&self) -> Vec<PathBuf> {
+        self.read_with(is_by_hand)
+    }
+
+    fn read_with(&self, is_one: fn(&Path) -> bool) -> Vec<PathBuf> {
         let made_of = self.made_of();
-        let files = made_of.files.files().filter(|file| is_luau(file));
+        let files = made_of.files.files().filter(|file| is_one(file));
         let root = made_of.folder.root();
         files.map(|file| root.join(file)).collect()
     }
@@ -1234,8 +1430,9 @@ fn held(seen: &VecDeque<(Key, Loaded)>) -> u64 {
     held
 }
 
-/// The bytes of the geometry of a model.
-fn geometry(model: &Model) -> u64 {
+/// The bytes of the geometry of a model, and of the pictures inside it, which stay for what is judged: but for
+/// those that what is prepared of it counts already.
+fn held_by(model: &Model, prepared: &Prepared) -> u64 {
     let surfaces = model.meshes.iter().flat_map(|mesh| &mesh.surfaces);
     let bytes = surfaces.map(|it| {
         let uvs = it.uv_sets.iter().map(|uvs| size_of_val(&**uvs));
@@ -1246,7 +1443,14 @@ fn geometry(model: &Model) -> u64 {
             + size_of_val(&*it.colours)
             + size_of_val(&*it.triangles)
     });
-    bytes.sum::<usize>() as u64
+    let pictures = model.textures.iter().map(|it| match &it.source {
+        TextureSource::Embedded(bytes) => {
+            let is_counted = prepared.pictures.iter().any(|it| it.shares(bytes));
+            if is_counted { 0 } else { bytes.len() }
+        }
+        TextureSource::File(_) | TextureSource::Missing(_) => 0,
+    });
+    (bytes.sum::<usize>() + pictures.sum::<usize>()) as u64
 }
 
 impl Prepared {

@@ -23,6 +23,7 @@ mod listing;
 mod looks;
 mod pixels;
 mod placing;
+mod putting;
 mod recent;
 mod references;
 mod retrying;
@@ -33,6 +34,7 @@ mod shelf;
 mod shots;
 mod sizing;
 mod starting;
+mod tab_menu;
 #[cfg(test)]
 mod tests;
 mod unsaved;
@@ -50,8 +52,8 @@ use std::time::Duration;
 use async_channel::Receiver;
 use gpui_design_system::motion::PANEL;
 use gpui_design_system::{
-    Button, EmptyState, Icon, PulsingLabel, Skeleton, Split, Tabs, Toast, ToastStack, Type, fade,
-    icon, keys_held, look, palette, presence, presence_of, toast,
+    Button, EmptyState, Icon, Menu, PulsingLabel, Skeleton, Split, Tabs, Toast, ToastStack, Type,
+    fade, icon, keys_held, look, palette, presence, presence_of, toast,
 };
 use gpui_kit::base::input::{Redo, Undo};
 use gpui_kit::prelude::FluentBuilder;
@@ -86,6 +88,7 @@ use self::kept::Kept;
 use self::limiting::Limiting;
 use self::listing::List;
 use self::looks::Styling;
+use self::putting::Putting;
 use self::recent::Recent;
 use self::references::Referring;
 use self::retrying::Retrying;
@@ -106,9 +109,10 @@ use super::said::{self, Model, Page as Said, Wrong};
 use super::tabs::{Id, LIBRARY, OpenTabs};
 use super::trials::Way;
 use super::view::{
-    AboutLook, Ask, BreakUp, Give, Keep, KeepPixels, Left, ModelView, NeedsRoom, NoteMotions,
-    OnLimits, OnReference, OnSizes, OnView, OpenPlaced, OpenSource, Resize, Retry, RunScripts,
-    Save, StopRun, TakeBack, Trouble, WriteSettings, size_keys,
+    AboutLook, Ask, BreakUp, FindMoves, Give, Keep, KeepPixels, Left, ModelView, NeedsRoom,
+    NoteMotions, OnLimits, OnReference, OnSizes, OnView, OpenPlaced, OpenSource, PutDown, Resize,
+    Retry, RunScripts, Save, StopRun, TakeBack, ThrowAll, Trouble, WantMotions, WriteSettings,
+    size_keys,
 };
 use super::widths::{self, Widths};
 use crate::output::{message_line, shown};
@@ -120,6 +124,7 @@ actions!(
         NextTab,
         PreviousTab,
         CloseTab,
+        CloseTabs,
         TurnSide,
         UndoChange,
         RedoChange,
@@ -150,6 +155,8 @@ pub struct Library {
     tabs: OpenTabs,
     /// Around the row of the tabs, which keeps the keyboard once it has it.
     strip: FocusHandle,
+    /// What the tab that was pressed last offers.
+    tab_menu: Option<Entity<Menu>>,
     rows: Rows,
     list: List,
     /// None when they cannot be made: there is then only the list, without any.
@@ -188,6 +195,7 @@ pub struct Library {
     scaling: Scaling,
     /// What the model is compared with.
     guests: Guests,
+    putting: Putting,
     /// The files made from the script that is looked at.
     exporting: Exporting,
     /// What the project gives an engine.
@@ -230,14 +238,18 @@ pub struct Library {
     _save: Subscription,
     _write: Subscription,
     _take_back: Subscription,
+    _throw: Subscription,
     _run: Subscription,
     _stop: Subscription,
     _note: Subscription,
+    _find_moves: Subscription,
+    _want: Subscription,
     _breaks: Subscription,
     _room: Subscription,
     _source: Subscription,
     _placed: Subscription,
     _guests: Subscription,
+    _putting: Subscription,
     _active: Subscription,
     _changed: Subscription,
     _sized: Subscription,
@@ -300,6 +312,7 @@ pub fn bind_keys(library: &Entity<Library>, window: AnyWindowHandle, cx: &mut Ap
         KeyBinding::new("ctrl-shift-tab", PreviousTab, None),
         KeyBinding::new("ctrl-pageup", PreviousTab, None),
         KeyBinding::new("ctrl-w", CloseTab, None),
+        KeyBinding::new("ctrl-shift-w", CloseTabs, None),
         KeyBinding::new("ctrl-e", TurnSide, None),
         KeyBinding::new("ctrl-z", UndoChange, None),
         KeyBinding::new("ctrl-shift-z", RedoChange, None),
@@ -330,7 +343,7 @@ pub fn bind_keys(library: &Entity<Library>, window: AnyWindowHandle, cx: &mut Ap
         });
     };
     let [open, find, undo] = [act.clone(), act.clone(), act.clone()];
-    let [redo, turn] = [act.clone(), act.clone()];
+    let [redo, turn, close_all] = [act.clone(), act.clone(), act.clone()];
     let [next, previous] = [act.clone(), act.clone()];
     let [keep, keep_as_new, start] = [act.clone(), act.clone(), act.clone()];
     cx.on_action(move |_: &OpenFolder, cx| {
@@ -394,6 +407,12 @@ pub fn bind_keys(library: &Entity<Library>, window: AnyWindowHandle, cx: &mut Ap
     cx.on_action(move |_: &PreviousTab, cx| {
         previous(
             |library, window, cx| library.go(library.tabs.beside(-1), window, cx),
+            cx,
+        );
+    });
+    cx.on_action(move |_: &CloseTabs, cx| {
+        close_all(
+            |library, window, cx| library.close_tabs(None, window, cx),
             cx,
         );
     });
@@ -469,6 +488,9 @@ impl Library {
             this.write_settings(window, cx);
         });
         let take_back = cx.subscribe(&view, |this, _, _: &TakeBack, cx| this.undo(cx));
+        let throw = cx.subscribe_in(&view, window, |this, _, _: &ThrowAll, window, cx| {
+            this.throw_all_tried(window, cx);
+        });
         let run = cx.subscribe(&view, |this, _, asked: &RunScripts, cx| {
             this.trust(&asked.0, cx);
         });
@@ -476,6 +498,8 @@ impl Library {
             this.stop_run(asked, cx);
         });
         let note = cx.subscribe(&view, |this, _, _: &NoteMotions, cx| this.note_motions(cx));
+        let find_moves = cx.subscribe(&view, |this, _, _: &FindMoves, cx| this.find_moves(cx));
+        let want = cx.subscribe(&view, |this, _, _: &WantMotions, cx| this.want_motions(cx));
         let breaks = cx.subscribe(&view, |this, _, asked: &BreakUp, cx| {
             this.break_up(asked, cx)
         });
@@ -491,6 +515,9 @@ impl Library {
         });
         let guests = cx.subscribe(&view, |this, _, asked: &Ask, cx| {
             this.guest_asked(asked, cx);
+        });
+        let putting = cx.subscribe(&view, |this, _, asked: &PutDown, cx| {
+            this.put_asked(asked, cx);
         });
         let active = cx.observe_window_activation(window, |this, window, cx| {
             if window.is_window_active() {
@@ -515,6 +542,7 @@ impl Library {
             this.give_texts(cx);
             this.set_down(cx);
         });
+        loader.lay_out_with(Arc::new(said::lay_out));
         Self {
             view,
             loader,
@@ -525,6 +553,7 @@ impl Library {
             page: Page::NoFolder,
             tabs: OpenTabs::default(),
             strip: cx.focus_handle(),
+            tab_menu: None,
             rows: Rows::default(),
             list: List::new(cx),
             widths: Widths::new(pictures.is_some()),
@@ -546,6 +575,7 @@ impl Library {
             sizing: Sizing::new(cx),
             scaling: Scaling::default(),
             guests: Guests::default(),
+            putting: Putting::default(),
             exporting: Exporting::new(window, cx),
             engine: ForEngine::default(),
             starting: Starting::new(window, cx),
@@ -577,14 +607,18 @@ impl Library {
             _save: save,
             _write: write,
             _take_back: take_back,
+            _throw: throw,
             _run: run,
             _stop: stop,
             _note: note,
+            _find_moves: find_moves,
+            _want: want,
             _breaks: breaks,
             _room: room,
             _source: source,
             _placed: placed,
             _guests: guests,
+            _putting: putting,
             _active: active,
             _changed: changed,
             _sized: sized,
@@ -712,6 +746,7 @@ impl Library {
         self.pixels = pixels::Reading::default();
         self.scaling.leave();
         self.guests.leave();
+        self.putting.leave();
         self.exporting.leave();
         self.engine.leave();
         self.starting.leave();
@@ -1081,6 +1116,10 @@ impl Library {
                 (!is_whole).then_some(Mark::Incomplete)
             }
             Err(error) => {
+                if !is_played {
+                    // The model that was left for this one may not be judged.
+                    self.count_over(cx);
+                }
                 if self.refuse_played(&error, cx) {
                     return;
                 }
@@ -1359,6 +1398,7 @@ impl Library {
         self.view
             .update(cx, |view, _| view.has_width(left, !is_library, window));
         self.offer_guests(cx);
+        self.offer_to_put(cx);
         self.tell_adrift(cx);
         let is_there = is_library || share > 0.0;
         let column = (is_there && !is_engine).then(|| match self.is_checking() {
@@ -1470,6 +1510,13 @@ impl Library {
                 let _ = library.update(cx, |this, cx| act(this, ids[index], window, cx));
             }
         };
+        let (library, all) = (cx.weak_entity(), ids.clone());
+        let offer = move |index: usize, at, window: &mut Window, cx: &mut App| {
+            // It is what is drawn: it is there.
+            let _ = library.update(cx, |this, cx| {
+                this.open_tab_menu(all[index], at, window, cx);
+            });
+        };
         div()
             .id("tabs-around")
             .flex_none()
@@ -1477,7 +1524,13 @@ impl Library {
             .track_focus(&self.strip)
             // A press, whatever the button, leaves the keyboard where it is.
             .capture_any_mouse_down(|_, window, _| window.prevent_default())
-            .child(tabs.on_choose(on(Self::go)).on_close(on(Self::close)))
+            // What was just done on a tab is often done again on the next one, while it is said.
+            .child(toast::uncovered("tabs-uncovered"))
+            .child(
+                tabs.on_choose(on(Self::go))
+                    .on_close(on(Self::close))
+                    .on_menu(offer),
+            )
     }
 }
 
@@ -1521,10 +1574,17 @@ impl Render for Library {
                     .update(cx, |view, cx| view.key_up(event, window, cx));
             }))
             .child(self.strip(cx))
+            // Not in the row of the tabs, which would keep the keyboard for what is closed there.
+            .child(
+                div()
+                    .relative()
+                    .child(div().absolute().children(self.tab_menu.clone())),
+            )
             .child(div().flex_1().min_h_0().child(self.panes(window, cx)))
             .child(self.toasts.clone());
         // Beside the rest: its keys are not for the list nor for the picture.
         let all = div().size_full().child(whole).child(self.leaving(cx));
+        let all = all.child(self.leaving_together(cx));
         let all = all.child(self.waiting_texts(window, cx));
         all.into_any_element()
     }

@@ -557,6 +557,11 @@ pub const FUNCTIONS: &[Function] = &[
                 "Where an export writes its movements as clips: \"file\", in the GLB of the model, each under its name. Without it, the file is the same as without movements",
             ),
             may(
+                "placed",
+                Kind::Text,
+                "The places that a hand gave to the pieces that make places, in a text beside the script: \"./yard.placed.toml\". They are put on once make has given its part, which knows nothing of them",
+            ),
+            may(
                 "picture",
                 Kind::Picture,
                 "One picture for all its materials, of so many texels by metre, from 16 to 4096, shared by the script as written and by settings, 16 at most: ka inspect lays it and ka validate judges it. distances, from 1 to 4096, are the texels by metre of the picture of how far each place is from an edge and a hollow, shared the same way: a quarter of density without it. A GLB or an FBX is written in it, with the picture of the distances beside",
@@ -581,6 +586,10 @@ pub const FUNCTIONS: &[Function] = &[
             mistake(
                 "ka.model({ version = 1, clips = \"file\", make = function(s) return ka.point(\"a\") end })",
                 "\"clips\" of ka.model writes its movements, and \"motions\" names none",
+            ),
+            mistake(
+                "ka.model({ version = 1, placed = \"./yard.toml\", make = function(s) return ka.point(\"a\") end })",
+                "\"placed\" of ka.model is \"./yard.toml\": a file whose name ends with \".placed.toml\" is asked for",
             ),
             mistake(
                 "ka.model({ version = 1, make = function(s) return ka.box(1, 1, 1) end }):make()",
@@ -1580,7 +1589,7 @@ pub const FUNCTIONS: &[Function] = &[
                 "at",
                 Kind::Way,
                 Without::Says("where the shape starts it"),
-                "Where the pattern starts, on the shape: a corner, for the faces that share it to start there whatever the lengths are",
+                "Where the pattern starts: a corner, for the faces that share it to start there whatever the lengths are. Out of the shape, a flat face goes on to it",
             ),
             or(
                 "turn",
@@ -1653,6 +1662,10 @@ pub const FUNCTIONS: &[Function] = &[
                 "ka.part(\"rack\", { ka.part(\"left\", { ka.point(\"in\") }), ka.part(\"right\", { ka.point(\"in\") }) }):point(\"in\")",
                 "the part \"rack\" has 2 points \"in\": the path tells which, as \"left/in\" or \"right/in\"",
             ),
+            mistake(
+                "ka.part(\"rail\", { ka.point(\"end\"), ka.point(\"end\"):move(1, 0, 0) }):point(\"end\")",
+                "the part \"rail\" has 2 points \"end\": only their order tells them apart, give each a name of its own",
+            ),
         ],
         example: POINTS_EXAMPLE,
         does: library::point_of,
@@ -1665,11 +1678,19 @@ pub const FUNCTIONS: &[Function] = &[
             needed("name", Kind::Text, "Its own point, as :point finds it"),
             needed("point", Kind::Point, "Where it goes, as :point gives it"),
         ],
-        options: &[may(
-            "facing",
-            Kind::Switch,
-            "true turns it by half a circle around the +Y of the point, for two faces that look at each other",
-        )],
+        options: &[
+            may(
+                "facing",
+                Kind::Switch,
+                "true turns it by half a circle around the +Y of the point, for two faces that look at each other",
+            ),
+            or(
+                "turn",
+                ANGLE,
+                Without::Says("0"),
+                "Degrees, around the +Y of the point, as a door on its hinge",
+            ),
+        ],
         gives: Gives::Part,
         says: "Placed so that its own point is on the other: same place, same +Z, same +Y.",
         errors: &[mistake(

@@ -848,17 +848,14 @@ impl Layer<'_> {
                     .zip(shares)
                     .map(|(corner, share)| corner.uv * share)
                     .sum();
-                let around = corners
-                    .iter()
-                    .zip(shares)
-                    .map(|(corner, share)| corner.around * share)
-                    .sum();
                 self.points.push(place);
                 self.vertices.push(Vertex {
                     place,
                     normal,
                     uv,
-                    around,
+                    // One length for the whole face. The sum of its shares is not it to the last bit, and
+                    // the pattern would then go round another number of times at this corner alone.
+                    around: corners[0].around,
                     piece: corners[0].piece,
                 });
                 let (point, spot) = (self.points.len() as u32 - 1, self.vertices.len() as u32 - 1);

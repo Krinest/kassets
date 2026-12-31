@@ -32,9 +32,10 @@ use kassets_core::variants::Variant;
 
 use super::Library;
 use super::filing::DONE;
-use super::unsaved::name_of as name_of_script;
+use super::unsaved::{counted, name_of as name_of_script};
 use crate::output::{message_line, shown};
 use crate::window::exporting::{self, Exported, Known, Order, Row, State, Target, Wanted};
+use crate::window::parts::pieces_said;
 use crate::window::said::sentence;
 use crate::window::variants::{NOT_KEPT, Of, as_was};
 use crate::window::view::Draft;
@@ -285,7 +286,7 @@ fn first(drafts: &[(PathBuf, Draft)], is_unkept: bool) -> Option<String> {
     let what = match drafts {
         [] => return None,
         [(script, _)] => name_of_script(script).to_string(),
-        all => format!("{} scripts", all.len()),
+        all => counted(all.iter().map(|(script, _)| script.as_path())),
     };
     let kept = if is_unkept {
         ", and keeps what is tried"
@@ -395,13 +396,31 @@ impl Library {
         .detach();
     }
 
-    /// The variant that is worn, and whether something is tried on it that is not kept.
+    /// The variant that is worn, and whether something is tried on it that has to be kept.
     fn to_export(&self, cx: &App) -> Option<(Of, bool)> {
         let file = self.file_of(self.exporting.of.as_deref()?)?;
         let trials = &self.view.read(cx).trials;
         let worn = trials.variants.worn(&file);
-        let is_unkept = trials.is_unkept(&worn);
+        // What is tried on single pieces is never kept, and never exported: it is said.
+        let is_unkept = trials.has_to_keep(&worn);
         Some((worn, is_unkept))
+    }
+
+    /// The pieces that something is tried on: the file is made without that.
+    fn pieces_left_out(&self, cx: &App) -> Option<SharedString> {
+        let script = self.exporting.of.as_deref()?;
+        let trials = &self.view.read(cx).trials;
+        let worn = trials.variants.worn(&self.file_of(script)?);
+        let (names, are_many) = pieces_said(trials.of(&worn)?)?;
+        let (are, them) = if are_many {
+            ("are", "them")
+        } else {
+            ("is", "it")
+        };
+        let script = name_of_script(script);
+        let said =
+            format!("{names} {are} exported as {script} makes {them}, without what is tried.");
+        Some(said.into())
     }
 
     /// What the list is set to make, of a script and one of its variants.
@@ -640,7 +659,7 @@ impl Library {
         popover.update(cx, |popover, cx| popover.close(window, cx));
         let saved = match &drafts[..] {
             [(script, _)] => name_of_script(script).to_string(),
-            all => format!("{} scripts", all.len()),
+            all => counted(all.iter().map(|(script, _)| script.as_path())),
         };
         let (script, handle) = (self.exporting.of.clone(), window.window_handle());
         let then = move |_: &mut Self, is_done: bool, cx: &mut Context<Self>| {
@@ -1248,6 +1267,7 @@ impl Library {
             None => as_was(&worn.file).into(),
         };
         let is_nameless = is_unkept && worn.variant.is_none();
+        let left_out = self.pieces_left_out(cx);
         let is_working = self.exporting.work.is_some();
         let form = &self.exporting.form;
         let target = form.target.clone().filter(|_| !is_nameless);
@@ -1351,7 +1371,7 @@ impl Library {
         );
         let notice = presence_of(
             "export-notice-there",
-            form.notice.map(Into::into),
+            form.notice.map(Into::into).or(left_out),
             small("export-notice", colors.wait),
         );
         let lost = briefly(&form.lost).unwrap_or_default();

@@ -16,6 +16,7 @@ use std::sync::Arc;
 use rustix::fs::OFlags;
 use toml_edit::{DocumentMut, Item, value};
 
+use crate::by_hand::is_by_hand;
 use crate::changes::text::{later, on_one_line};
 use crate::content::Number;
 use crate::scripts::{self, is_luau};
@@ -313,12 +314,13 @@ fn parse(bytes: &[u8]) -> Result<Text, Refusal> {
         said.ok_or_else(|| damaged(&format!("it does not say its `{key}`")))
     };
     // What was typed may be one of the helpers that the model uses. A text of before, typed beside a
-    // model in `.luau`, stays as it was: it is written for nobody, and is not lost.
-    let whole = |key: &str| {
+    // model in `.luau`, stays as it was: it is written for nobody, and is not lost. The places that a hand
+    // gives are a text beside their model too.
+    let whole = |key: &str, is_one: fn(&Path) -> bool| {
         let path = Path::new(said(key)?);
         let is_whole =
             path.is_absolute() && !path.components().any(|it| it == Component::ParentDir);
-        let is_whole = is_whole && is_luau(path);
+        let is_whole = is_whole && is_one(path);
         let path = is_whole.then(|| path.to_owned());
         path.ok_or_else(|| damaged(&format!("`{key}` is not the whole path of a script")))
     };
@@ -327,8 +329,8 @@ fn parse(bytes: &[u8]) -> Result<Text, Refusal> {
         return Err(damaged("`text` is not the text of a script"));
     }
     Ok(Text {
-        script: whole(SCRIPT)?,
-        model: whole(MODEL)?,
+        script: whole(SCRIPT, |path| is_luau(path) || is_by_hand(path))?,
+        model: whole(MODEL, is_luau)?,
         base: said(BASE)?.to_owned(),
         text: text.into(),
     })

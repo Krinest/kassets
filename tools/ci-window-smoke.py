@@ -15,7 +15,8 @@ pattern, in both themes. Copies the look of a part, keeps it under a name and pu
 part, by the keys, from the page of the textures and by the menus, in both themes. Puts layers over a part, names them, says where they are, carries one under
 the other and hides it, in both themes. Chooses the seat of a chair that is one mesh, takes some of it
 away with the brush, gives it a colour and corrects it, in both themes. Kills the window while something is tried on a model, finds
-it again, and closes its tab, in both themes. Keeps what is tried under a name, over it and as a new
+it again, and closes its tab, in both themes. Opens the menu of a tab, closes all of them at once, throws away
+what is tried there and takes that back. Keeps what is tried under a name, over it and as a new
 one, points at a variant in the list, and takes one back, in both themes. Looks at the variants of a
 folder, wears them, renames, copies and deletes one, and finds them, in both themes. Gives what a part
 that is gone had to the one that has its place, and the variants of a model that is gone to the same one
@@ -36,7 +37,10 @@ both themes. Starts a first script in an empty folder, lets it run, reads why a 
 another one in a folder and takes it back, in both themes. Chooses the parts that are the same as
 one, hides them and takes that back, in both themes. Looks at a model that is made of others: its list,
 one of its occurrences, what it is made of, and a narrow window, in both themes. Chooses a part inside an occurrence,
-which says it, in both themes. Looks at the models that place others, in the list, the grid, their entry
+which says it, in both themes. Drags a crate of a yard onto another one, turns it, saves it and reads
+the text of its place, in both themes. Drags a pile beside another crate, with which it lines up, puts a box
+down beside them and repeats it, in both themes. Drags a crate in a shed, which says it, then in front of a
+gate, which opens up to it, in both themes. Looks at the models that place others, in the list, the grid, their entry
 and the panel of what they place, and in a narrow list, in both themes. Reads what there is to know about a model, goes to
 several parts from one line and to the line of a script, in both themes. Types a limit of the project,
 saves it, reads which model goes over it, and looks at the page of a category and at a file that is not
@@ -478,6 +482,59 @@ def kept_dark(binary, folder, home, environment, mouse):
 
 
 @scene
+def several_tabs_ask_once(binary, folder, home, environment, mouse):
+    """The menu of a tab by a right click, then the question of all the tabs, which Escape leaves."""
+    opened = models_with_parts(home)
+    with Kassets(binary, folder, environment, opened) as window:
+        before = with_a_trial_in_its_tab(window, mouse, home, "closing")
+        mouse.move(90, TABS // 2)
+        mouse.right()
+        time.sleep(1)
+        window.glance("closing-menu")
+        # It has the keyboard: the tab under it is not closed by this.
+        window.key("Escape")
+        mouse.move(WIDTH - 1, HEIGHT - 1)
+        if difference(before, window.shot("closing-menu-away"), 0) > 0.02:
+            fail("the right button did something else than to open a menu")
+        window.closes_all()
+        asked = window.shot("closing-question")
+        share = difference(before, asked, 0)
+        print(f"the question of all the tabs: {share:.1%} of the window changed")
+        if share < 0.1:
+            fail("nothing is asked")
+        window.key("Escape")
+        if difference(before, window.shot("closing-cancelled"), 0) > 0.02:
+            fail("the tab is not as it was once nothing is closed")
+        window.is_idle()
+
+
+@scene
+def several_tabs_come_back(binary, folder, home, environment, mouse):
+    """All the tabs are closed, what is tried is thrown away, and one key brings back both."""
+    opened = models_with_parts(home)
+    trials = pathlib.Path(home, "kassets/trials")
+    with light(home), Kassets(binary, folder, environment, opened) as window:
+        before = with_a_trial_in_its_tab(window, mouse, home, "closed")
+        window.closes_all()
+        time.sleep(3)
+        window.glance("closed-question-light")
+        # After Cancel comes what throws the trials away.
+        steps = ["-k", "Tab", "-s", "200"] * 2
+        command = ["wtype", "-s", "500", *steps, "-k", "Return", "-s", "500"]
+        subprocess.check_call(command, env=environment)
+        time.sleep(1)
+        window.glance("closed-said-light")
+        until("the end of the trial", 20, lambda: not list(trials.glob("*.toml")))
+        window.key("z", "ctrl")
+        until("the trial again", 20, lambda: list(trials.glob("*.toml")))
+        share = difference(before, window.model("closed-undone-light"), 0)
+        print(f"once the tabs are back: {share:.1%} of the window changed")
+        if share > 0.02:
+            fail("the tab did not come back as it was")
+        window.is_idle()
+
+
+@scene
 def variants_dark(binary, folder, home, environment, mouse):
     variants(binary, folder, home, environment, mouse)
 
@@ -823,6 +880,39 @@ def occurrence_around_dark(binary, folder, home, environment, mouse):
 def occurrence_around_light(binary, folder, home, environment, mouse):
     with light(home):
         occurrence_around(binary, folder, home, environment, mouse, "-light")
+
+
+@scene
+def placing_dark(binary, folder, home, environment, mouse):
+    placing(binary, folder, home, environment, mouse)
+
+
+@scene
+def placing_light(binary, folder, home, environment, mouse):
+    with light(home):
+        placing(binary, folder, home, environment, mouse, "-light")
+
+
+@scene
+def piling_dark(binary, folder, home, environment, mouse):
+    piling(binary, folder, home, environment, mouse)
+
+
+@scene
+def piling_light(binary, folder, home, environment, mouse):
+    with light(home):
+        piling(binary, folder, home, environment, mouse, "-light")
+
+
+@scene
+def met_dark(binary, folder, home, environment, mouse):
+    met(binary, folder, home, environment, mouse)
+
+
+@scene
+def met_light(binary, folder, home, environment, mouse):
+    with light(home):
+        met(binary, folder, home, environment, mouse, "-light")
 
 
 @scene
@@ -1562,6 +1652,25 @@ def history(binary, folder, home, environment, mouse, theme=""):
         mouse.move(WIDTH // 2, 120)
         window.shot(f"undo-holding{theme}")
     mouse.move(WIDTH - 1, HEIGHT - 1)
+
+
+def with_a_trial_in_its_tab(window, mouse, home, name):
+    """Tries the metal of a part of the chair, which gives it a tab, and shows that tab."""
+    window.model(f"{name}-first")
+    click(mouse, COLUMN - 150, 182)
+    mouse.move(WIDTH - 1, HEIGHT - 1)
+    window.model(f"{name}-chair")
+    window.key("p")
+    window.shot(f"{name}-panel")
+    click(mouse, (COLUMN + WIDTH - PANEL) // 2, 440)
+    window.shot(f"{name}-part")
+    click(mouse, WIDTH - PANEL + 160, HEIGHT - BAR - FOOT - 27)
+    trials = pathlib.Path(home, "kassets/trials")
+    until("the trial on the disk", 20, lambda: list(trials.glob("*.toml")))
+    # On its name, after the tab of the library.
+    click(mouse, 90, TABS // 2)
+    mouse.move(WIDTH - 1, HEIGHT - 1)
+    return window.model(f"{name}-tab")
 
 
 def kept(binary, folder, home, environment, mouse, theme=""):
@@ -4190,13 +4299,14 @@ def lost_text(binary, folder, home, environment, mouse, theme=""):
     chair = opened / "seats/chair.kasset"
     # The two buttons at the head of what is over the window, from its right side.
     give_up, save = (WIDTH - 200, 66), (WIDTH - 118, 66)
-    # The button of a message.
-    act = (WIDTH - 300, HEIGHT - 48)
+    # The button of each message, in the middle of the top: under the line of the model, then at the very
+    # top, once something is over the window.
+    see, undo = (WIDTH // 2 + 140, 120), (WIDTH // 2 + 112, 36)
 
     with Kassets(binary, folder, environment, opened) as window:
         window.shot(f"lost-said{theme}")
         window.is_idle()
-        click(mouse, *act)
+        click(mouse, *see)
         window.shot(f"lost-seen{theme}")
         window.is_idle()
         # The keyboard is on the list.
@@ -4214,7 +4324,7 @@ def lost_text(binary, folder, home, environment, mouse, theme=""):
         window.glance(f"lost-given-up{theme}")
         if len(list(texts.glob("*.toml"))) != 1:
             fail("a text that is saved, or given up, is still kept")
-        click(mouse, *act)
+        click(mouse, *undo)
         time.sleep(1)
         window.glance(f"lost-back{theme}")
         if len(list(texts.glob("*.toml"))) != 2:
@@ -4678,6 +4788,397 @@ def occurrence_around(binary, folder, home, environment, mouse, theme=""):
         if changed < 0.01:
             fail("nothing is said of the part of the lamp")
         window.is_idle()
+    mouse.move(WIDTH - 1, HEIGHT - 1)
+
+
+# Three crates that one line places, the first one red and the last one blue.
+CRATES = """\
+local crate = require("./yard_crate.kasset")
+local COLOURS = { "red", "grey", "blue" }
+
+return ka.model({
+	version = 1,
+	make = function()
+		local things = { ka.part("slab", { ka.box(6, 0.1, 4):move(0, -0.05, 0) }) }
+		for i = 1, 3 do
+			local one = crate:make({ colour = COLOURS[i] })
+			table.insert(things, one:move(1.6 * i - 3.2, 0, 0):named("crate_" .. i))
+		end
+		return ka.part("yard", things)
+	end,
+})
+"""
+CRATE_OF_THREE = """\
+local TINTS = { grey = "#8f8b84", red = "#d01818", blue = "#1830d0" }
+
+return ka.model({
+	version = 1,
+	settings = { ka.choice("colour", "grey", { "grey", "red", "blue" }) },
+	make = function(s)
+		local paint = ka.material("paint_" .. s.colour, { tint = TINTS[s.colour] })
+		return ka.part("crate", { ka.box(0.8, 0.8, 0.8):move(0, 0.4, 0):paint(paint) })
+	end,
+})
+"""
+
+
+def placing(binary, folder, home, environment, mouse, theme=""):
+    """A crate of a loop that is dragged by its lid onto another one, turned by a key, and saved."""
+    opened = pathlib.Path(home, "yard")
+    opened.mkdir()
+    script, places = opened / "yard.kasset", opened / "yard.placed.toml"
+    script.write_text(CRATES)
+    (opened / "yard_crate.kasset").write_text(CRATE_OF_THREE)
+    trust = [binary, "trust", opened]
+    subprocess.check_call(trust, env=environment, stdout=subprocess.DEVNULL)
+
+    def lid(picture, colour):
+        """The middle of what is red, or blue, in the picture of the model."""
+        wide, pixels = picture
+        found = []
+        for y in range(TABS + LINE, HEIGHT - BAR):
+            for x in range(1, WIDTH - PANEL):
+                at = 3 * (y * wide + x)
+                others = max(pixels[at + other] for other in range(3) if other != colour)
+                if pixels[at + colour] > others + 50:
+                    found.append((x, y))
+        if len(found) < 400:
+            fail(f"a crate is not seen: {len(found)} pixels of its colour")
+        return tuple(round(sum(one) / len(found)) for one in zip(*found))
+
+    mouse.move(WIDTH - 1, HEIGHT - 1)
+    with Kassets(binary, folder, environment, opened) as window:
+        window.model(f"placing-none{theme}")
+        window.key("Return")
+        # From above, the lids are nearly all that is seen of the crates.
+        window.key("6")
+        window.key("g")
+        before = window.shot(f"placing-mode{theme}")
+        red, blue = lid(before, 0), lid(before, 2)
+        print(f"the red crate is at {red}, the blue one at {blue}")
+        carry(mouse, red, blue)
+        window.now(f"placing-held{theme}")
+        mouse.left(0)
+        mouse.move(WIDTH - 1, HEIGHT - 1)
+        window.key("r")
+        turned = window.shot(f"placing-turned{theme}")
+        changed = difference(before, turned, 1)
+        print(f"a crate on another one: {changed:.2%} of the window changed")
+        if places.exists() or script.read_text() != CRATES:
+            fail("a piece that is moved is written before it is saved")
+        window.key("1")
+        window.shot(f"placing-on-another{theme}")
+        window.is_idle()
+        window.key("s", "ctrl")
+        text = until("the places", 60, lambda: places.exists() and places.read_text())
+        print(text)
+        place = re.search(r'key = "yard/crate_1"\nat = \[(\S+), (\S+), (\S+)\]\n', text)
+        if not place or "\nturn = 15\n" not in text or text.count("[[placed]]") != 1:
+            fail("the text does not say where the crate is")
+        x, y, z = map(float, place.groups())
+        if abs(x - 1.6) > 0.35 or y != 0.8 or abs(z) > 0.35:
+            fail(f"the crate is not on the blue one: {x}, {y}, {z}")
+        until("the line", 60, lambda: 'placed = "./yard.placed.toml",' in script.read_text())
+        window.shot(f"placing-saved{theme}")
+        window.is_idle()
+    mouse.move(WIDTH - 1, HEIGHT - 1)
+
+
+# A red crate with a small box on it, and a blue one.
+PILE = """\
+local crate = require("./yard_crate.kasset")
+local box = require("./yard_box.kasset")
+
+return ka.model({
+	version = 1,
+	make = function()
+		return ka.part("yard", {
+			ka.part("slab", { ka.box(8, 0.1, 6):move(0, -0.05, 0) }),
+			crate:make({ colour = "red" }):move(-1.6, 0, 0):named("crate_1"),
+			crate:make({ colour = "blue" }):move(1.6, 0, 0):named("crate_2"),
+			box:make():move(-1.6, 0.8, 0):named("box"),
+		})
+	end,
+})
+"""
+SMALL_BOX = """\
+return ka.model({
+	version = 1,
+	make = function()
+		return ka.part("box", { ka.box(0.4, 0.4, 0.4):move(0, 0.2, 0) })
+	end,
+})
+"""
+
+
+def piling(binary, folder, home, environment, mouse, theme=""):
+    """A crate that goes with what stands on it, in line with another one, then a box that is put down by
+    the list and repeated."""
+    opened = pathlib.Path(home, "pile")
+    opened.mkdir()
+    places = opened / "yard.placed.toml"
+    (opened / "yard.kasset").write_text(PILE)
+    (opened / "yard_crate.kasset").write_text(CRATE_OF_THREE)
+    (opened / "yard_box.kasset").write_text(SMALL_BOX)
+    trust = [binary, "trust", opened]
+    subprocess.check_call(trust, env=environment, stdout=subprocess.DEVNULL)
+
+    def middle(picture, colour):
+        """The middle of what is red, or blue, in the picture of the model."""
+        wide, pixels = picture
+        found = []
+        for y in range(TABS + LINE, HEIGHT - BAR):
+            for x in range(1, WIDTH - PANEL):
+                at = 3 * (y * wide + x)
+                others = max(pixels[at + other] for other in range(3) if other != colour)
+                if pixels[at + colour] > others + 50:
+                    found.append((x, y))
+        if len(found) < 400:
+            fail(f"a crate is not seen: {len(found)} pixels of its colour")
+        return tuple(round(sum(one) / len(found)) for one in zip(*found))
+
+    def bright(picture, x, rows):
+        """How many pixels are nearly white around a column."""
+        wide, pixels = picture
+        all_of = (pixels[3 * (y * wide + at) :][:3] for y in rows for at in range(x - 12, x + 13))
+        return sum(min(one) > 225 for one in all_of)
+
+    mouse.move(WIDTH - 1, HEIGHT - 1)
+    with Kassets(binary, folder, environment, opened) as window:
+        window.model(f"piling-none{theme}")
+        window.key("Return")
+        window.key("6")
+        out = window.shot(f"piling-out{theme}")
+        window.key("g")
+        before = window.shot(f"piling-mode{theme}")
+        # `Place` is lit in the bar, and `Put down` comes at its right.
+        wide = before[0]
+        row = range(HEIGHT - BAR + 4, HEIGHT - 4)
+        lit = [
+            x
+            for x in range(WIDTH)
+            if any(
+                abs(out[1][3 * (y * wide + x)] - before[1][3 * (y * wide + x)]) > 30 for y in row
+            )
+        ]
+        if not lit:
+            fail("nothing comes in the bar with the mode")
+        put_down = (max(lit) - 12, HEIGHT - BAR // 2)
+
+        red, blue = middle(before, 0), middle(before, 2)
+        metre = (blue[0] - red[0]) / 3.2
+        print(f"the red crate is at {red}, the blue one at {blue}, a metre is {metre:.0f} pixels")
+        # By a corner, as the box that stands on it is nearer to the eye than it, to a place in front of
+        # the blue one, some pixels aside.
+        start = (red[0] - 0.3 * metre, red[1] + 0.32 * metre)
+        end = (start[0] + blue[0] - red[0] + 1, start[1] + blue[1] - red[1] + 1.4 * metre)
+        carry(mouse, start, end)
+        held = window.now(f"piling-lined-up{theme}")
+        between = range(round(blue[1] + 0.5 * metre), round(blue[1] + 0.9 * metre))
+        line = bright(held, blue[0], between) - bright(before, blue[0], between)
+        print(f"the line between the two crates: {line} pixels")
+        if line < 8:
+            fail("no line is seen between the two crates")
+        mouse.left(0)
+        mouse.move(WIDTH - 1, HEIGHT - 1)
+        piled = window.shot(f"piling-piled{theme}")
+
+        click(mouse, *put_down)
+        window.shot(f"piling-list{theme}")
+        window.key("Down")
+        window.key("Return")
+        window.shot(f"piling-new{theme}")
+        # Behind the blue one, as far as the red one is before it.
+        red, blue = middle(piled, 0), middle(piled, 2)
+        free = (blue[0], 2 * blue[1] - red[1])
+        mouse.move(*free)
+        window.now(f"piling-under-the-pointer{theme}")
+        click(mouse, *free)
+        mouse.move(WIDTH - 1, HEIGHT - 1)
+        window.shot(f"piling-put-down{theme}")
+        window.key("d", "ctrl")
+        window.key("1")
+        window.shot(f"piling-repeated{theme}")
+        window.is_idle()
+        if places.exists():
+            fail("a piece is written before it is saved")
+        window.key("s", "ctrl")
+        text = until("the places", 60, lambda: places.exists() and places.read_text())
+        print(text)
+        if text.count('model = "./yard_box.kasset"') != 2 or text.count("[[placed]]") != 4:
+            fail("the text has not the two that moved and the two that were put down")
+        crate, box = (
+            re.search(rf'key = "yard/{key}"\nat = \[(\S+), (\S+), (\S+)\]\n', text)
+            for key in ("crate_1", "box")
+        )
+        if not crate or not box:
+            fail("the box did not go with the crate")
+        # In line with the blue one to the millimetre, which the hand was not.
+        if crate[1] != "1.6" or box[1] != "1.6" or box[2] != "0.8" or crate[3] != box[3]:
+            fail("the pile is not in line with the blue crate")
+        window.is_idle()
+    mouse.move(WIDTH - 1, HEIGHT - 1)
+
+
+# A blue crate between a green shed and a gate whose leaf opens over the place beside it.
+MET = """\
+local crate = require("./yard_crate.kasset")
+local gate = require("./yard_gate.kasset")
+local shed = require("./yard_shed.kasset")
+
+return ka.model({
+	version = 1,
+	make = function()
+		return ka.part("yard", {
+			ka.part("slab", { ka.box(7, 0.1, 4):move(0, -0.05, 0) }),
+			gate:make():move(-2.6, 0, -0.9):named("gate"),
+			crate:make({ colour = "blue" }):named("crate"),
+			shed:make():move(2.4, 0, 0):named("shed"),
+		})
+	end,
+})
+"""
+GATE_OF_MET = """\
+return ka.model({
+	version = 1,
+	settings = { ka.angle("open", 0, { min = 0, max = 90 }) },
+	motions = { ka.motion("open", "open", 0, 90, { seconds = 1 }) },
+	make = function(s)
+		local leaf = ka.part("leaf", { ka.box(1.2, 1, 0.06):move(0.6, 0.6, 0) })
+		return ka.part("gate", {
+			ka.part("post", { ka.box(0.1, 1.2, 0.1):move(-0.05, 0.6, 0) }),
+			leaf:turn("y", -s.open),
+		})
+	end,
+})
+"""
+SHED_OF_MET = """\
+return ka.model({
+	version = 1,
+	make = function()
+		local paint = ka.material("paint", { tint = "#18a030" })
+		return ka.part("shed", { ka.box(1.2, 0.7, 1.2):move(0, 0.35, 0):paint(paint) })
+	end,
+})
+"""
+
+
+def met(binary, folder, home, environment, mouse, theme=""):
+    """A crate that is dragged in a shed is red, and said. Dragged in front of a gate it is amber, and the gate
+    opens up to it."""
+    opened = pathlib.Path(home, "yard")
+    opened.mkdir()
+    for name, text in [
+        ("yard", MET),
+        ("yard_crate", CRATE_OF_THREE),
+        ("yard_gate", GATE_OF_MET),
+        ("yard_shed", SHED_OF_MET),
+    ]:
+        (opened / f"{name}.kasset").write_text(text)
+    trust = [binary, "trust", opened]
+    subprocess.check_call(trust, env=environment, stdout=subprocess.DEVNULL)
+
+    def middle(picture, colour):
+        """The middle of what has this colour in the picture of the model. None when there is too little."""
+        wide, pixels = picture
+        found = []
+        for y in range(TABS + LINE + 80, HEIGHT - BAR):
+            for x in range(1, WIDTH - PANEL):
+                at = 3 * (y * wide + x)
+                others = max(pixels[at + other] for other in range(3) if other != colour)
+                if pixels[at + colour] > others + 50:
+                    found.append((x, y))
+        print(f"{len(found)} pixels of the colour {colour}")
+        if len(found) < 400:
+            return None
+        return tuple(round(sum(one) / len(found)) for one in zip(*found))
+
+    mouse.move(WIDTH - 1, HEIGHT - 1)
+    with Kassets(binary, folder, environment, opened) as window:
+        window.model(f"met-none{theme}")
+        window.key("Return")
+        # From above: a metre is as long everywhere on the lids.
+        window.key("6")
+        window.key("g")
+        before = window.shot(f"met-mode{theme}")
+        crate, shed = middle(before, 2), middle(before, 1)
+        if not crate or not shed:
+            fail("the crate or the shed is not seen")
+        metre = (shed[0] - crate[0]) / 2.4
+
+        carry(mouse, crate, (round(crate[0] + 1.6 * metre), crate[1]))
+        if middle(window.now(f"met-held{theme}"), 2) is None:
+            fail("the crate has another colour while it is held")
+        mouse.left(0)
+        mouse.move(WIDTH - 1, HEIGHT - 1)
+
+        def is_red():
+            picture = window.now(f"met-through{theme}")
+            return middle(picture, 0) and not middle(picture, 2)
+
+        until("the crate that goes through the shed is red", 30, is_red)
+        red = middle(window.shot(f"met-through{theme}"), 0)
+
+        beside = (round(crate[0] - 1.9 * metre), crate[1])
+        carry(mouse, red, beside)
+        mouse.left(0)
+        mouse.move(WIDTH - 1, HEIGHT - 1)
+
+        def is_amber():
+            wide, pixels = window.now(f"met-in-the-way{theme}")
+            at = 3 * (beside[1] * wide + beside[0])
+            colour = tuple(pixels[at : at + 3])
+            print(f"the crate in front of the gate is {colour}")
+            return colour[0] > colour[1] > colour[2] and colour[0] >= colour[2] + 60
+
+        # The script of the gate runs alone for its movement.
+        until("the crate in the way of the gate is amber", 60, is_amber)
+        wide, pixels = window.shot(f"met-in-the-way{theme}")
+
+        def moved(picture):
+            """How many pixels around the gate are not as when it is closed."""
+            count = 0
+            for y in range(round(crate[1] - metre), round(crate[1] + metre)):
+                for x in range(round(crate[0] - 2.6 * metre), round(crate[0] - 1.3 * metre)):
+                    at = 3 * (y * wide + x)
+                    count += abs(picture[1][at] - pixels[at]) > 40
+            print(f"around the gate: {count} pixels changed")
+            return count
+
+        def middle_of_line():
+            """The middle of the line, by what it has at the left of its words: one colour from top to bottom."""
+            x, top = (WIDTH - PANEL) // 2 - 272, TABS + LINE + 30
+            of = [pixels[3 * (y * wide + x) :][:3] for y in range(HEIGHT // 2)]
+            first = next(y for y in range(top, 0, -1) if of[y - 1] != of[top])
+            last = next(y for y in range(top, HEIGHT // 2 - 1) if of[y + 1] != of[top])
+            print(f"the line is from {first} to {last}")
+            return (first + last) // 2
+
+        def opens():
+            """Whether the gate opens, in the second that its movement takes."""
+            end = time.monotonic() + 1.5
+            while time.monotonic() < end:
+                if moved(window.now(f"met-seen{theme}")) > 200:
+                    return True
+            return False
+
+        # `See it` is the first button at the right of the words. Its colours are those of the theme, so it is
+        # looked for by what it does.
+        high = middle_of_line()
+        for x in range(550, 880, 14):
+            click(mouse, x, high)
+            if opens():
+                break
+        else:
+            fail("the gate does not open")
+        mouse.move(WIDTH - 1, HEIGHT - 1)
+        # It stays there.
+        if moved(window.shot(f"met-seen{theme}")) < 200:
+            fail("the gate does not stay where it meets the crate")
+        window.is_idle()
+        window.key("Escape")
+        if moved(window.shot(f"met-closed{theme}")) > 200:
+            fail("the gate does not close")
     mouse.move(WIDTH - 1, HEIGHT - 1)
 
 
@@ -5408,8 +5909,9 @@ def limits(binary, folder, home, environment, mouse, theme=""):
         click(mouse, WIDTH - PANEL + 70, TABS + LINE + HEAD // 2)
         away()
         saved = window.shot(f"limits-saved{theme}")
-        page_changed("the limit that is saved", none, saved, 0.003)
-        # The message is over that line, and goes away by itself.
+        # A number and its cross: the message is over the picture.
+        page_changed("the limit that is saved", none, saved, 0.001)
+        # It goes away by itself.
         time.sleep(10)
         # The lines of the limits are more than the page holds.
         mouse.move(WIDTH - 40, HEIGHT // 2)
@@ -5858,6 +6360,11 @@ class Kassets:
         words = ["wtype", "-s", "500", *press, "-k", name, *release, "-s", "500"]
         subprocess.check_call(words, env=self.environment)
 
+    def closes_all(self):
+        """The keys of `Close all`."""
+        keys = ["-M", "ctrl", "-M", "shift", "-k", "w", "-m", "shift", "-m", "ctrl"]
+        subprocess.check_call(["wtype", "-s", "500", *keys, "-s", "500"], env=self.environment)
+
     def leaves(self):
         """In the question of a tab, what leaves all as it is: after what throws it away and Cancel."""
         steps = ["-k", "Tab", "-s", "200"] * 3
@@ -5976,6 +6483,8 @@ GROUPS = {
         broken,
         gone,
         kept_dark,
+        several_tabs_ask_once,
+        several_tabs_come_back,
         variants_dark,
         both_sides_dark,
         library_of_variants_dark,
@@ -6062,6 +6571,9 @@ GROUPS = {
         same_dark,
         made_of_dark,
         occurrence_around_dark,
+        placing_dark,
+        piling_dark,
+        met_dark,
         objects_dark,
         points_dark,
         volumes_dark,
@@ -6079,6 +6591,9 @@ GROUPS = {
         same_light,
         made_of_light,
         occurrence_around_light,
+        placing_light,
+        piling_light,
+        met_light,
         objects_light,
         points_light,
         volumes_light,

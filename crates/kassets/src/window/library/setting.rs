@@ -140,6 +140,9 @@ impl Library {
             kept: changes
                 .map(|changes| changes.choices().clone())
                 .unwrap_or_default(),
+            placed: changes
+                .map(|changes| changes.placed().clone())
+                .unwrap_or_default(),
             detail: Detail::Fine,
             typed: view.typed(),
         }
@@ -171,6 +174,8 @@ impl Library {
     /// waited for the hand goes on only after: the model that is there may be of a value that was
     /// only played.
     pub(super) fn follow_settings(&mut self, cx: &mut Context<Self>) {
+        // Before another value is asked for: the movement that goes on along it is the one that is wanted.
+        self.want_motions(cx);
         self.run_with_settings(cx);
         if !self.is_awaiting() {
             self.view.update(cx, |view, _| view.returned());
@@ -228,14 +233,37 @@ impl Library {
 
     /// What waited for the hand.
     fn rest(&mut self, cx: &mut Context<Self>) {
-        if self.view.read(cx).is_setting_moved() || self.is_awaiting() {
+        if self.is_awaiting() {
             return;
+        }
+        if self.view.read(cx).is_setting_moved() {
+            return self.note_held(cx);
         }
         self.note_soon(cx);
         if mem::take(&mut self.making.is_held) {
             self.pictures_go_on(cx);
         }
         self.look_for_parts(cx);
+    }
+
+    /// Says to the loader which movements are waited for the most. It costs nothing to say it again.
+    pub(super) fn want_motions(&self, cx: &App) {
+        self.loader.want(self.view.read(cx).wanted_motions());
+    }
+
+    /// The movement of the setting that a hand holds, or that is played, is noted without waiting for
+    /// the hand to rest: once it is, the model follows without its script. The others wait.
+    fn note_held(&self, cx: &App) {
+        let view = self.view.read(cx);
+        let wanted = view.wanted_motions();
+        let is_waiting = |name: &String| view.noting(name) == Some(Noting::Waits);
+        // The model of another value may be on its way to the picture: its own rest is the one to go from.
+        if !wanted.is_held || !wanted.first.iter().any(is_waiting) || view.is_another_coming() {
+            return;
+        }
+        if let Some(read) = view.shown().and_then(|shown| shown.read.as_ref()) {
+            self.loader.note(read);
+        }
     }
 
     /// The movements of the model that is shown are noted once it rests: at once in a tab, after a
@@ -278,9 +306,18 @@ impl Library {
             .shown()
             .and_then(|shown| shown.read.clone());
         if let Some(read) = shown {
+            self.want_motions(cx);
             self.making.noting = None;
             self.loader.note(&read);
         }
+    }
+
+    /// A hand placed a piece beside models that move: their scripts run alone for it, by the turns of those
+    /// of the window.
+    pub(super) fn find_moves(&mut self, cx: &mut Context<Self>) {
+        let scripts = self.loader.scripts().clone();
+        self.view
+            .update(cx, |view, cx| view.find_moves(scripts, cx));
     }
 
     /// The pieces of the model that is shown are asked for.
@@ -320,7 +357,9 @@ impl Library {
     /// The script gives nothing with what was tried on it, and no model of it is known: it is run as
     /// it is written, for there to be something to go back from. Whether it is.
     pub(super) fn ask_as_written(&mut self, error: &Unread, cx: &mut Context<Self>) -> bool {
-        let is_tried = matches!(&self.making.asked, Some((_, with)) if !with.kept.is_empty());
+        let asked = self.making.asked.as_ref();
+        let is_tried =
+            asked.is_some_and(|(_, with)| !(with.kept.is_empty() && with.placed.is_empty()));
         if !is_tried || self.making.refused.is_some() || !matches!(error, Unread::Script(_)) {
             return false;
         }
@@ -346,6 +385,11 @@ impl Library {
             return;
         }
         let view = self.view.read(cx);
+        // The one that is still in the picture may be of the text of before: its parts are not known to
+        // be in the new one.
+        if view.is_another_coming() {
+            return;
+        }
         let Some(shown) = view.shown() else { return };
         let is_made = is_script(Path::new(&*shown.file));
         let waiting = view.trials.waiting();
@@ -388,7 +432,7 @@ impl Library {
         let task = cx.spawn(async move |library, cx| {
             // The light one may lack parts that the script gives.
             if is_made && with.detail == Detail::Fine {
-                sleeping.saw(&with.kept, &places);
+                sleeping.saw(&with.kept, &with.placed, &places);
             }
             let mut lost = None;
             if looked.waiting.is_empty() {

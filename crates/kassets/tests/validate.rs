@@ -331,6 +331,81 @@ warning: c.gltf
     assert_eq!(text(&output.stdout), expected);
 }
 
+/// Crates whose two shapes flicker, more of them than all the lines of a model, and steps that cannot break.
+const FLICKERS: &str = "\
+local red = ka.material('red', { tint = '#a03028' })
+local blue = ka.material('blue', { tint = '#2840a0' })
+local stone = ka.matter('stone', { pieces = 0.1 })
+return ka.model({ version = 1, make = function()
+	local all = {}
+	for at = 1, 45 do
+		local one = ka.box(1, 1, 1)
+		all[at] = ka.part('crate_' .. at, { one:paint(red), one:paint(blue) }):move(at * 2, 0, 0)
+	end
+	all[46] = ka.part('steps', { ka.box(1, 0.2, 1), ka.box(0.8, 0.2, 0.5):move(0, 0.2, 0) }, { matter = stone })
+		:move(0, 0, 5)
+	return ka.part('yard', all)
+end })
+";
+
+#[test]
+fn each_kind_of_finding_has_its_own_lines() {
+    let folder = folder(&[
+        ("yard.kasset", FLICKERS.into()),
+        ("kassets.toml", "[modules]\ndestruction = true\n".into()),
+    ]);
+    let output = run(folder.path(), &["validate", "yard.kasset"]);
+    assert_eq!(output.status.code(), Some(0), "{}", text(&output.stderr));
+    let report = text(&output.stdout);
+    let lines: Vec<&str> = report.lines().filter(|it| it.starts_with("  ")).collect();
+    let [flickers @ .., more, steps] = &lines[..] else {
+        panic!("{report}");
+    };
+    assert_eq!(flickers.len(), 5, "{report}");
+    assert!(
+        flickers.iter().all(|it| it.contains("share a plane")),
+        "{report}"
+    );
+    let left = "40 more places have two faces in one plane: they flicker";
+    assert_eq!(*more, format!("  … {left} (all listed with --json)"));
+    let start = "  yard/steps: it cannot be broken into pieces: ";
+    assert!(steps.starts_with(start), "{report}");
+
+    // The error output has the same cut, and the document has them all.
+    let output = run(folder.path(), &["validate", "yard.kasset", "--json"]);
+    let said = text(&output.stderr);
+    assert_eq!(said.lines().count(), 7, "{said}");
+    let more = format!("\nwarning: yard.kasset: {left} (all in the JSON)\n");
+    assert!(said.contains(&more), "{said}");
+    let found = document(&output);
+    let findings = found["models"][0]["findings"].as_array().unwrap();
+    assert_eq!(findings.len(), 46, "{said}");
+}
+
+#[test]
+fn an_error_is_told_from_a_warning_in_text() {
+    let folder = folder(&[
+        ("both.gltf", warned()),
+        ("kassets.toml", "[limits]\nparts = 0\n".into()),
+    ]);
+    let lines = || {
+        let report = text(&run(folder.path(), &["validate", "both.gltf"]).stdout);
+        let lines: Vec<String> = report.lines().take(3).map(str::to_owned).collect();
+        println!("{report}");
+        lines
+    };
+    let both = lines();
+    assert_eq!(both[0], "error: both.gltf");
+    assert!(both[1].starts_with("  error: kassets.toml:2: "), "{both:?}");
+    assert!(both[2].starts_with("  warning: images[0]: "), "{both:?}");
+
+    // With warnings only, the head says it.
+    fs::remove_file(folder.path().join("kassets.toml")).unwrap();
+    let warned = lines();
+    assert_eq!(warned[0], "warning: both.gltf");
+    assert!(warned[1].starts_with("  images[0]: "), "{warned:?}");
+}
+
 /// A change of each of these places.
 fn tinted<const N: usize>(targets: [Target; N]) -> Changes {
     let mut changes = Changes::default();
@@ -424,13 +499,116 @@ fn validate_says_the_parts_a_variant_lost() {
     let lines = report
         .lines()
         .filter(|l| l.contains("the model does not have it"));
-    assert_eq!(lines.count(), 40, "{report}");
-    assert!(
-        report.contains("  … 61 more warnings of parts, all listed with --json\n"),
-        "{report}"
-    );
+    assert_eq!(lines.count(), 5, "{report}");
+    let more = "  … 96 more parts are not in the model any more: what is set on them is not drawn \
+                (all listed with --json)\n";
+    assert!(report.contains(more), "{report}");
     let found = document(&run(&root, &["validate", ".", "--json"]));
     assert_eq!(part_gone(&found["models"][0]).len(), 101, "{found}");
+}
+
+#[test]
+fn a_key_that_is_not_known_in_a_variant_is_a_warning_with_its_line() {
+    let blue = "\
+version = 1
+name = \"Blue\"
+model = \"chair.gltf\"
+
+[[change]]
+on = \"model\"
+tinte = \"#00ff00\"
+texture = { colour = \"blue.png\" }
+
+[[change.layer]]
+id = 1
+name = \"Dust\"
+strengh = 0.5
+";
+    let folder = folder(&[("chair.gltf", right())]);
+    let root = fs::canonicalize(folder.path()).unwrap();
+    variants_of(&root);
+    fs::write(root.join("kassets/variants/blue.toml"), blue).unwrap();
+    let output = run(&root, &["validate", ".", "--json"]);
+    assert_eq!(output.status.code(), Some(0), "{}", text(&output.stderr));
+    let found = document(&output);
+    let findings = found["models"][0]["findings"].as_array().unwrap().iter();
+    let said: Vec<[&str; 3]> = findings
+        .map(|it| ["kind", "place", "message"].map(|key| it[key].as_str().unwrap()))
+        .collect();
+    let expected = [
+        (7, "\"tinte\" is not a setting of a change"),
+        (8, "\"colour\" is not a picture of a texture"),
+        (13, "\"strengh\" is not a setting of a layer"),
+    ]
+    .map(|(line, what)| {
+        (
+            format!("kassets/variants/blue.toml:{line}"),
+            format!("{what}, so it is kept and changes nothing"),
+        )
+    });
+    let expected: Vec<[&str; 3]> = expected
+        .iter()
+        .map(|(place, what)| ["unknown_key", place.as_str(), what.as_str()])
+        .collect();
+    assert_eq!(said, expected);
+}
+
+#[test]
+fn a_pattern_without_a_texture_is_said() {
+    let script = "return ka.model({ version = 1, make = function()
+	return ka.part('thing', { ka.box(1, 0.4, 0.7) })
+end })
+";
+    let folder = folder(&[("crate.gltf", right()), ("crate.kasset", script.to_owned())]);
+    let root = fs::canonicalize(folder.path()).unwrap();
+    let kept = root.join("kassets/variants/large.toml");
+    fs::create_dir_all(kept.parent().unwrap()).unwrap();
+    let texture = "texture = { color = \"brick.png\" }";
+    let of_model = "[[change]]\non = \"model\"\npattern = 0.8\n";
+    let of_object = "[[change]]\non = { object = \"thing\" }\n";
+    for model in ["crate.gltf", "crate.kasset"] {
+        let keep = |changes: &str| {
+            let head = format!("version = 1\nname = \"Large\"\nmodel = \"{model}\"\n\n");
+            fs::write(&kept, head + changes).unwrap();
+        };
+        let findings = || {
+            let output = run(&root, &["validate", model, "--json"]);
+            assert_eq!(output.status.code(), Some(0), "{}", text(&output.stderr));
+            document(&output)["models"][0]["findings"].clone()
+        };
+        let listed = || document(&run(&root, &["inspect", model, "--json"]))["variants"][0].clone();
+
+        keep(of_model);
+        let found = findings();
+        assert_eq!(found.as_array().unwrap().len(), 1, "{found:#}");
+        assert_eq!(found[0]["kind"], "pattern_alone");
+        assert_eq!(found[0]["place"], "the model");
+        let message = found[0]["message"].as_str().unwrap();
+        assert!(message.contains("in the variant `Large`"), "{message}");
+        assert!(message.contains("write the texture beside it"), "{message}");
+        let there = json!([{"object": null, "material": null}]);
+        assert_eq!(listed()["patterns_alone"], there);
+        let shown = text(&run(&root, &["inspect", model]).stdout);
+        assert!(
+            shown.contains("1 change; 1 pattern that changes nothing"),
+            "{shown}"
+        );
+        assert!(
+            shown.contains("    the model: `pattern` changes nothing"),
+            "{shown}"
+        );
+
+        // Its texture is that of the place, or of another one that is worn there. As opened asks for nothing.
+        for changes in [
+            format!("{of_model}{texture}\n"),
+            format!("{of_model}\n{of_object}{texture}\n"),
+            format!("{of_object}pattern = \"as opened\"\n"),
+        ] {
+            keep(&changes);
+            assert_eq!(findings(), json!([]), "{changes}");
+            assert_eq!(listed()["patterns_alone"], json!([]), "{changes}");
+        }
+    }
 }
 
 #[test]

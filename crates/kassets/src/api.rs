@@ -331,6 +331,8 @@ Next
                                               the same beside the stool as it is written
   ka validate stool.kasset                    try every setting at its limits
   ka export stool.kasset                      write stool.glb beside it
+  ka export stool.kasset --engine             write what a game engine gets of it, in kassets/build
+  ka place yard.kasset yard/crate --by 1,0,0  move one piece of a model that places others
 An error says the line, and what may be right."));
     lines.push(String::new());
     lines.join("\n")

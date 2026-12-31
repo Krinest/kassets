@@ -33,6 +33,16 @@ pub struct Gone {
     used: usize,
 }
 
+/// Several tabs that were closed at once, and what it takes to have them all as they were.
+pub struct GoneTogether {
+    /// In the order they were closed.
+    gone: Vec<Gone>,
+    /// All the tabs before, by the last time they were shown.
+    used: Vec<Id>,
+    /// The model of the one that was shown, when it was closed with them.
+    front: Option<PathBuf>,
+}
+
 pub struct OpenTabs {
     /// In the order they were opened.
     models: Vec<Tab>,
@@ -148,6 +158,33 @@ impl OpenTabs {
         let at = gone.at.min(self.models.len());
         self.models.insert(at, gone.tab);
         id
+    }
+
+    /// Closes several of them. The one that was shown last among the others is shown.
+    pub fn close_together(&mut self, ids: &[Id]) -> GoneTogether {
+        let front = self.model().filter(|_| ids.contains(&self.shown()));
+        let front = front.map(|row| row.place.path.clone());
+        let used = self.used.clone();
+        let gone = ids.iter().filter_map(|id| self.close(*id)).collect();
+        GoneTogether { gone, used, front }
+    }
+
+    /// The same tabs again, at their places, but for a model that has another one since. The one that
+    /// was shown is shown again.
+    pub fn bring_back_together(&mut self, closed: GoneTogether) {
+        let shown = self.shown();
+        // Each knows its place among those that were left then.
+        for gone in closed.gone.into_iter().rev() {
+            if self.of(&gone.tab.row.place.path).is_none() {
+                self.bring_back(gone);
+            }
+        }
+        // Those that were opened since come after.
+        let used = closed.used;
+        self.used
+            .sort_by_key(|id| used.iter().position(|it| it == id).unwrap_or(used.len()));
+        let front = closed.front.and_then(|path| self.of(&path));
+        self.show(front.unwrap_or(shown));
     }
 
     pub fn close_all(&mut self) {
@@ -283,6 +320,33 @@ mod tests {
         tabs.close(b);
         assert_eq!(tabs.shown(), c);
         assert!(tabs.close(LIBRARY).is_none());
+    }
+
+    #[test]
+    fn tabs_closed_together_come_back_as_they_were() {
+        let mut tabs = tabs(&["a.glb", "b.glb", "c.glb", "d.glb"]);
+        let before = tabs.ids();
+        let [_, a, b, c, d] = before[..] else {
+            panic!("the library and four models");
+        };
+        tabs.show(b);
+        let used = tabs.used.clone();
+        let gone = tabs.close_together(&[a, b, d]);
+        assert_eq!((tabs.ids(), tabs.shown()), (vec![LIBRARY, c], c));
+        tabs.bring_back_together(gone);
+        assert_eq!((tabs.ids(), &tabs.used), (before, &used));
+
+        // One that has another tab since keeps that one, and what is shown stays.
+        tabs.show(LIBRARY);
+        let gone = tabs.close_together(&[a, b, c, d]);
+        assert!(tabs.is_library());
+        let root = Path::new("/models");
+        let again = tabs.open(Row::of(root, root.join("b.glb")));
+        tabs.bring_back_together(gone);
+        assert_eq!(tabs.shown(), again);
+        let mut ids = tabs.ids();
+        ids.sort_by_key(|id| id.0);
+        assert_eq!(ids, [LIBRARY, a, c, d, again]);
     }
 
     #[test]

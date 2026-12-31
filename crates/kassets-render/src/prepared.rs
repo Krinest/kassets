@@ -16,13 +16,13 @@ use kassets_core::model::{
 use kassets_core::same::{self, Object, Same};
 use kassets_core::solids::Refusal;
 use kassets_core::{Finding, FindingKind, Folder, Limits, Model, tangents, zones};
+use kassets_script::Inside;
 
 use crate::PieceKey;
 use crate::broken::{self, Apart, InPieces, Way};
 use crate::decoded::{Decoded, Source};
 use crate::packed::{InFile, Packed};
 use crate::pixels::{self, Header, Kind, Pixels};
-use crate::thumbnails::Stamp;
 
 /// Position, normal, tangent and its side, two sets of texture coordinates.
 pub(crate) const VERTEX_FLOATS: usize = 14;
@@ -86,6 +86,31 @@ impl Tree {
             parents: parts.iter().map(|part| part.parent).collect(),
             locals: parts.iter().map(|part| part.local).collect(),
         })
+    }
+}
+
+/// What is known of a model before it is prepared, which is not looked for again.
+#[derive(Clone, Copy)]
+pub(crate) struct Already<'a> {
+    /// The box around it.
+    pub bounds: Option<Bounds>,
+    /// The [numbers](kassets_core::model::Mesh::number) of its meshes, in their order. None of them for a file.
+    pub numbers: &'a [String],
+    /// Where its textures that are inside a placed file come from: see
+    /// [`Made::inside`](kassets_script::Made::inside).
+    pub inside: &'a [Option<Inside>],
+    /// When its reading began.
+    pub began: SystemTime,
+}
+
+impl Already<'_> {
+    fn of(model: &Model) -> Self {
+        Self {
+            bounds: model.bounds(),
+            numbers: &[],
+            inside: &[],
+            began: SystemTime::now(),
+        }
     }
 }
 
@@ -409,7 +434,8 @@ impl Prepared {
     /// `limits` holds for the files of the pictures, one by one, and for the memory of all of them
     /// together once decoded.
     pub fn new(folder: &Folder, model: &Model, limits: &Limits) -> Self {
-        Self::after(folder, model, limits, &Decoded::default()).0
+        let already = Already::of(model);
+        Self::after(folder, model, already, limits, &Decoded::default()).0
     }
 
     /// The same after other models, whose pictures it takes when they come from the same files. With
@@ -417,6 +443,7 @@ impl Prepared {
     pub(crate) fn after(
         folder: &Folder,
         model: &Model,
+        already: Already<'_>,
         limits: &Limits,
         decoded: &Decoded,
     ) -> (Self, Duration) {
@@ -424,7 +451,7 @@ impl Prepared {
             longest: u32::MAX,
             at_once: 8,
         };
-        Self::with(folder, model, limits, whole, decoded)
+        Self::with(folder, (model, already), limits, whole, decoded)
     }
 
     /// The same for a small picture, away from the eyes: textures are kept no longer than this on
@@ -434,12 +461,13 @@ impl Prepared {
             longest,
             at_once: 2,
         };
+        let model = (model, Already::of(model));
         Self::with(folder, model, limits, small, &Decoded::default()).0
     }
 
     fn with(
         folder: &Folder,
-        model: &Model,
+        (model, already): (&Model, Already<'_>),
         limits: &Limits,
         detail: Detail,
         decoded: &Decoded,
@@ -456,7 +484,8 @@ impl Prepared {
 
         let from = (folder, decoded);
         let start = Instant::now();
-        let (pictures, known) = pictures(from, model, &materials, limits, detail, &mut findings);
+        let of = (model, already);
+        let (pictures, known) = pictures(from, of, &materials, limits, detail, &mut findings);
         let pictures_took = start.elapsed();
         let looks: Vec<Look> = materials
             .iter()
@@ -466,12 +495,15 @@ impl Prepared {
         // Those that a model still there has are taken as they are.
         let (mut keys, mut surfaces) = (Vec::new(), Vec::new());
         for (mesh_index, mesh) in model.meshes.iter().enumerate() {
-            let mut number = None;
+            let mut number: Option<Arc<str>> = None;
             for (index, surface) in mesh.surfaces.iter().enumerate() {
                 if surface.triangles.is_empty() {
                     continue;
                 }
-                let number = number.get_or_insert_with(|| Arc::<str>::from(mesh.number()));
+                let number = number.get_or_insert_with(|| match already.numbers.get(mesh_index) {
+                    Some(number) => Arc::from(number.as_str()),
+                    None => decoded.number(mesh),
+                });
                 let bare = model.materials.len() + usize::from(is_bare(surface));
                 let material = surface.material.unwrap_or(bare);
                 let normal_map = materials[material].normal_map.as_ref();
@@ -538,7 +570,7 @@ impl Prepared {
             materials: looks,
             pictures,
             apart: None,
-            bounds: model.bounds(),
+            bounds: already.bounds,
             findings,
             same: OnceLock::new(),
         };
@@ -681,7 +713,7 @@ impl Prepared {
                         let material = joined.surface.material;
                         let look = &materials[material.unwrap_or(model.materials.len())];
                         let mut shape = Shape::new(&joined.surface, look.normal_map.as_ref());
-                        let (corners, numbers) = joined.corners(&shape);
+                        let (corners, numbers, runs) = joined.corners(&shape);
                         // A corner of the box goes away as far as any of its pieces: see `Way::gone`.
                         for middle in broken::middles(&given.broken, &numbers) {
                             let [low, high] = shape.around;
@@ -689,6 +721,7 @@ impl Prepared {
                         }
                         apart.corners.push(Some(corners));
                         apart.numbers.push(Some(numbers));
+                        apart.runs.push(Some(runs));
                         worn.push((material, joined.is_inside));
                         shapes.push(Arc::new(shape));
                     }
@@ -1292,7 +1325,7 @@ pub(crate) fn wanted(materials: &[Material]) -> (Vec<(usize, Vec<Kind>)>, HashSe
 /// Decodes what the materials use, unless it was already for a model that is still there.
 fn pictures(
     (folder, decoded): (&Folder, &Decoded),
-    model: &Model,
+    (model, already): (&Model, Already<'_>),
     materials: &[Material],
     limits: &Limits,
     detail: Detail,
@@ -1306,7 +1339,9 @@ fn pictures(
     let files: Vec<Result<File, Refused>> = wanted
         .iter()
         .map(|(texture, kinds)| {
-            let texture = &model.textures[*texture];
+            let inside = already.inside.get(*texture).and_then(Option::as_ref);
+            let inside = inside.map(|inside| (inside, already.began));
+            let texture = (&model.textures[*texture], inside);
             File::open((folder, decoded), texture, kinds, limits.file, &mut left)
         })
         .collect();
@@ -1382,7 +1417,7 @@ enum Refused {
 struct File {
     bytes: Arc<Vec<u8>>,
     header: Header,
-    /// None when it is in the model.
+    /// None when it is in the model, and nobody says from which file.
     source: Option<Source>,
     /// What was made from it for another model. Its bytes are not read then.
     made: Option<Vec<Arc<Packed>>>,
@@ -1391,7 +1426,7 @@ struct File {
 impl File {
     fn open(
         (folder, decoded): (&Folder, &Decoded),
-        texture: &Texture,
+        (texture, inside): (&Texture, Option<(&Inside, SystemTime)>),
         kinds: &[Kind],
         largest: u64,
         left: &mut u64,
@@ -1406,36 +1441,41 @@ impl File {
                 ))
             })
         };
+        let again = match (&texture.source, inside) {
+            (TextureSource::File(path), _) => decoded.find(folder, path, kinds, largest),
+            (TextureSource::Embedded(_), Some((inside, _))) => decoded.find_inside(inside, kinds),
+            (TextureSource::Embedded(_) | TextureSource::Missing(_), _) => None,
+        };
+        if let Some(again) = again {
+            takes(&again.header, again.size)?;
+            return Ok(Self {
+                bytes: Arc::default(),
+                header: again.header,
+                source: None,
+                made: Some(again.made),
+            });
+        }
         let (bytes, tga, source) = match &texture.source {
             TextureSource::Missing(_) => return Err(Refused::Missing),
-            TextureSource::Embedded(bytes) => (bytes.clone(), is_tga(&texture.name), None),
+            TextureSource::Embedded(bytes) => {
+                let size = bytes.len() as u64;
+                let source = inside.and_then(|(inside, began)| Source::inside(inside, began, size));
+                (bytes.clone(), is_tga(&texture.name), source)
+            }
             TextureSource::File(path) => {
-                if let Some(again) = decoded.find(folder, path, kinds, largest) {
-                    takes(&again.header, again.size)?;
-                    return Ok(Self {
-                        bytes: Arc::default(),
-                        header: again.header,
-                        source: None,
-                        made: Some(again.made),
-                    });
-                }
                 let refused = |error: FolderError| Refused::Because(error.to_string());
                 let file = folder.locate(path).map_err(refused)?;
                 let began = SystemTime::now();
                 let bytes = folder.read(&file, largest).map_err(refused)?;
-                let source = Source {
-                    stamp: Stamp::of_read(&file, began),
-                    size: bytes.len() as u64,
-                    file,
-                };
+                let source = Source::of_file(file, began, bytes.len() as u64);
                 let tga = is_tga(&path.to_string_lossy());
-                (bytes, tga, Some(source))
+                (Arc::new(bytes), tga, Some(source))
             }
         };
         let header = pixels::header(&bytes, tga).map_err(Refused::Because)?;
         takes(&header, bytes.len() as u64)?;
         Ok(Self {
-            bytes: Arc::new(bytes),
+            bytes,
             header,
             source,
             made: None,
@@ -1451,6 +1491,7 @@ impl File {
         if let Some(made) = &self.made {
             return Ok(made.clone());
         }
+        decoded.decodes();
         let rgba = pixels::decode(&self.bytes, &self.header)?;
         let make = |&kind: &Kind| {
             let file = InFile {
@@ -1612,8 +1653,8 @@ mod tests {
             ..Material::default()
         };
         let sources = vec![
-            TextureSource::Embedded(b"not a picture".to_vec()),
-            TextureSource::Embedded(b"nor this one".to_vec()),
+            TextureSource::Embedded(b"not a picture".to_vec().into()),
+            TextureSource::Embedded(b"nor this one".to_vec().into()),
             TextureSource::Missing("gone.png".to_owned()),
         ];
         let prepared = prepare(&model(material, sources), &Limits::default());
@@ -1643,7 +1684,7 @@ mod tests {
                 base_color_map: Some(map(0)),
                 ..Material::default()
             };
-            let model = model(material, vec![TextureSource::Embedded(bytes)]);
+            let model = model(material, vec![TextureSource::Embedded(bytes.into())]);
             let prepared = prepare(&model, &Limits::default());
             assert_eq!(prepared.findings.len(), 1);
             let what = &prepared.findings[0].what;

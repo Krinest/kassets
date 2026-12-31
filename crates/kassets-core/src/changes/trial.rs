@@ -1,12 +1,13 @@
 //! What a hand does to the changes of a model, one gesture after the other.
 
 use std::collections::{BTreeMap, BTreeSet, HashSet, VecDeque};
+use std::sync::Arc;
 
 use super::layers::Stacks;
 use super::looks::Place;
 use super::{
-    Appearance, Changes, Choices, Given, Layer, LayerChange, LayerId, Layers, Piece, Places,
-    Setting, Settings, Target, Whole,
+    Appearance, Changes, Choices, Given, Layer, LayerChange, LayerId, Layers, Piece, PieceTried,
+    Places, Setting, Settings, Target, TriedVariant, Whole,
 };
 use crate::zones::Steps;
 
@@ -16,23 +17,57 @@ const MOST_STEPS: usize = 1_000;
 /// The places they have changed, all together: one gesture may change thousands.
 const MOST_CHANGED: usize = 100_000;
 
+/// The bytes of a text that count as one of them.
+const FOR_ONE: usize = 1_000;
+
 /// What was said before a gesture, and after it, where it changed something.
 #[derive(Clone, Debug, Default)]
 struct Step {
     places: BTreeMap<Target, (Whole, Whole)>,
     choices: Option<(Choices, Choices)>,
+    /// Of the pieces of an assembly, by their keys.
+    placed: BTreeMap<String, (PieceTried, PieceTried)>,
+    /// The text of the places given by hand: it is no change, and only its history is here.
+    text: Option<(Arc<str>, Arc<str>)>,
 }
 
 impl Step {
     fn is_empty(&self) -> bool {
-        self.places.is_empty() && self.choices.is_none()
+        self.places.is_empty()
+            && self.choices.is_none()
+            && self.placed.is_empty()
+            && self.text.is_none()
     }
 
     /// What it holds.
     fn len(&self) -> usize {
-        let choices = self.choices.as_ref();
-        self.places.len() + choices.map_or(0, |(was, is)| was.len() + is.len())
+        let choices = self.choices.iter().map(|(was, is)| was.len() + is.len());
+        let placed = self.placed.values().map(|(was, is)| was.len() + is.len());
+        let text = self.text.iter().map(|(_, is)| is.len() / FOR_ONE);
+        self.places.len() + choices.chain(placed).chain(text).sum::<usize>()
     }
+
+    /// Whether it leads to the text that is `near`, or from it when it was undone. The one at its other end
+    /// is then near for the step before it. None is near past one that does not.
+    fn leads(&self, near: &mut Option<Arc<str>>, is_done: bool) -> bool {
+        let Some((was, is)) = &self.text else {
+            return true;
+        };
+        let (own, other) = if is_done { (is, was) } else { (was, is) };
+        let is_right = near.as_ref() == Some(own);
+        *near = is_right.then(|| other.clone());
+        is_right
+    }
+}
+
+/// The steps that are kept, in their order, asked from the last one.
+fn keep_from_the_end(
+    steps: impl DoubleEndedIterator<Item = Step>,
+    keeps: impl FnMut(&Step) -> bool,
+) -> Vec<Step> {
+    let mut kept: Vec<Step> = steps.rev().filter(keeps).collect();
+    kept.reverse();
+    kept
 }
 
 /// What was said before the gesture under way, of what it touched.
@@ -40,6 +75,7 @@ impl Step {
 struct Gesture {
     places: BTreeMap<Target, Whole>,
     choices: Option<Choices>,
+    placed: BTreeMap<String, PieceTried>,
 }
 
 /// The changes of a model while they are made, and their history. It goes by names: it holds on
@@ -50,6 +86,9 @@ pub struct Trial {
     gesture: Option<Gesture>,
     done: VecDeque<Step>,
     undone: Vec<Step>,
+    /// The gesture on the text that may still go on is back where it began: it is no step, and the one
+    /// before it is another gesture.
+    is_text_back: bool,
     /// The highest number a layer has had.
     last_layer: u64,
 }
@@ -95,13 +134,22 @@ impl Trial {
         });
         let is = &self.changes.choices;
         let choices = before.choices.filter(|was| was != is);
+        let placed = before.placed.into_iter().filter_map(|(key, was)| {
+            let is = self.changes.placed.get(&key).cloned().unwrap_or_default();
+            (was != is).then_some((key, (was, is)))
+        });
         let step = Step {
             places: places.collect(),
             choices: choices.map(|was| (was, is.clone())),
+            placed: placed.collect(),
+            text: None,
         };
-        if step.is_empty() {
-            return;
+        if !step.is_empty() {
+            self.push(step);
         }
+    }
+
+    fn push(&mut self, step: Step) {
         self.undone.clear();
         self.done.push_back(step);
         let mut changed: usize = self.done.iter().map(Step::len).sum();
@@ -122,6 +170,9 @@ impl Trial {
         if let Some(was) = before.choices {
             self.changes.choices = was;
         }
+        for (key, was) in before.placed {
+            self.changes.put_placed(&key, was);
+        }
     }
 
     /// Gives a setting to some places, and to all that is inside: what was said there of that
@@ -141,6 +192,45 @@ impl Trial {
         let mut choices = self.changes.choices.clone();
         choices.put(name, value, order);
         self.in_one_step(|trial| trial.put_choices(choices));
+    }
+
+    /// The same for one piece of an assembly, by its key: with none, the assembly says the value. Of no
+    /// effect on one more piece than [there is room for](Changes::has_room_for).
+    pub fn choose_placed(&mut self, key: &str, name: &str, value: Option<Given>, order: &[&str]) {
+        if !self.changes.has_room_for(key) {
+            return;
+        }
+        let mut tried = self.changes.placed.get(key).cloned().unwrap_or_default();
+        tried.settings.put(name, value, order);
+        self.in_one_step(|trial| trial.put_placed(key, tried));
+    }
+
+    /// Tries another variant on a piece, or none, or leaves the one that the assembly gave. What is tried
+    /// on its settings stays. Of no effect where [`Self::choose_placed`] has none.
+    pub fn wear_placed(&mut self, key: &str, variant: TriedVariant) {
+        if !self.changes.has_room_for(key) {
+            return;
+        }
+        let mut tried = self.changes.placed.get(key).cloned().unwrap_or_default();
+        tried.variant = variant;
+        self.in_one_step(|trial| trial.put_placed(key, tried));
+    }
+
+    /// Takes away all that is tried on a piece, there or not: it is as the assembly placed it.
+    pub fn leave_placed(&mut self, key: &str) {
+        self.in_one_step(|trial| trial.put_placed(key, PieceTried::default()));
+    }
+
+    /// What is tried on a piece comes from another trial, or goes to one when nothing is given. It is no
+    /// gesture, and those that were on this piece are forgotten: they would bring it back here.
+    pub fn bring_placed(&mut self, key: &str, tried: PieceTried) {
+        self.end();
+        self.changes.put_placed(key, tried);
+        for step in self.done.iter_mut().chain(&mut self.undone) {
+            step.placed.remove(key);
+        }
+        self.done.retain(|step| !step.is_empty());
+        self.undone.retain(|step| !step.is_empty());
     }
 
     /// Puts one setting back as the model says it.
@@ -314,6 +404,7 @@ impl Trial {
                 trial.put_whole(target, whole);
             }
             trial.put_choices(kept.choices.clone());
+            trial.put_all_placed(&kept.placed);
         });
     }
 
@@ -323,6 +414,50 @@ impl Trial {
 
     pub fn can_redo(&self) -> bool {
         !self.undone.is_empty()
+    }
+
+    /// Notes a gesture on the text of the places given by hand, which was `was` and is `is`: a step of its
+    /// own, or more of the last one when it `goes_on`: back where it began, that one is no step. Whoever has
+    /// the text puts it there.
+    pub fn place(&mut self, was: &Arc<str>, is: &Arc<str>, goes_on: bool) {
+        self.end();
+        let is_back = std::mem::take(&mut self.is_text_back);
+        let goes_on = goes_on && !is_back;
+        let last = self.done.back_mut().and_then(|step| step.text.as_mut());
+        if let Some((first, last)) = last.filter(|(_, last)| goes_on && last == was) {
+            *last = is.clone();
+            self.is_text_back = first == last;
+            if self.is_text_back {
+                self.done.pop_back();
+            }
+            self.undone.clear();
+        } else if was != is {
+            self.push(Step {
+                text: Some((was.clone(), is.clone())),
+                ..Step::default()
+            });
+        }
+    }
+
+    /// The text that the next undo gives back, or that the next redo does.
+    pub fn text_after(&self, is_undo: bool) -> Option<&Arc<str>> {
+        let step = if is_undo {
+            self.done.back()
+        } else {
+            self.undone.last()
+        };
+        let (was, is) = step?.text.as_ref()?;
+        Some(if is_undo { was } else { is })
+    }
+
+    /// The text of the places is this one now, whatever made it so: the steps that do not lead to it, or from
+    /// it, are forgotten, as they would bring back what another one replaced.
+    pub fn follow_text(&mut self, now: &Arc<str>) {
+        let mut near = Some(now.clone());
+        self.done =
+            keep_from_the_end(self.done.drain(..), |step| step.leads(&mut near, true)).into();
+        let mut near = Some(now.clone());
+        self.undone = keep_from_the_end(self.undone.drain(..), |step| step.leads(&mut near, false));
     }
 
     /// Takes back the last gesture. False when there is none.
@@ -336,6 +471,9 @@ impl Trial {
         }
         if let Some((was, _)) = &step.choices {
             self.changes.choices = was.clone();
+        }
+        for (key, (was, _)) in &step.placed {
+            self.changes.put_placed(key, was.clone());
         }
         self.undone.push(step);
         true
@@ -352,6 +490,9 @@ impl Trial {
         }
         if let Some((_, is)) = &step.choices {
             self.changes.choices = is.clone();
+        }
+        for (key, (_, is)) in &step.placed {
+            self.changes.put_placed(key, is.clone());
         }
         self.done.push_back(step);
         true
@@ -388,6 +529,33 @@ impl Trial {
         let was = std::mem::replace(&mut self.changes.choices, choices);
         if let Some(before) = &mut self.gesture {
             before.choices.get_or_insert(was);
+        }
+    }
+
+    /// The only way what is tried on a piece is written during a gesture.
+    fn put_placed(&mut self, key: &str, tried: PieceTried) {
+        let was = self.changes.placed.get(key).cloned().unwrap_or_default();
+        if was == tried {
+            return;
+        }
+        if let Some(before) = &mut self.gesture {
+            before.placed.entry(key.to_owned()).or_insert(was);
+        }
+        self.changes.put_placed(key, tried);
+    }
+
+    /// The same for all of them: nothing is tried on the others any more.
+    pub(super) fn put_all_placed(&mut self, all: &BTreeMap<String, PieceTried>) {
+        let gone = self
+            .changes
+            .placed
+            .keys()
+            .filter(|key| !all.contains_key(*key));
+        for key in gone.cloned().collect::<Vec<_>>() {
+            self.put_placed(&key, PieceTried::default());
+        }
+        for (key, tried) in all {
+            self.put_placed(key, tried.clone());
         }
     }
 

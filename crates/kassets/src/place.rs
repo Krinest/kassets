@@ -1,0 +1,1230 @@
+//! `ka place`: moves, turns, adds, repeats and takes away one piece of an assembly, in the text of the
+//! places given by hand. What stands on a piece goes with it. The script is run before, to know its
+//! pieces, then with the new texts in memory, to know that they are right: only then are they written.
+
+use std::iter;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+
+use clap::Args;
+use kassets_core::by_hand::carrying::Load;
+use kassets_core::by_hand::repeating;
+use kassets_core::by_hand::sliding::Trees;
+use kassets_core::by_hand::standing::{Placer, Puts};
+use kassets_core::by_hand::writing::{
+    Change, Gesture, free_key, from_folder, holds_itself, save, to_millimetre, to_tenth,
+    written_all,
+};
+use kassets_core::by_hand::{self, AIR, Does, Piece};
+use kassets_core::changes::Choices;
+use kassets_core::facts::relative;
+use kassets_core::folder::FolderError;
+use kassets_core::glam::{Mat4, Vec3};
+use kassets_core::made_of::Source;
+use kassets_core::model::Bounds;
+use kassets_core::scripts::asking::asking;
+use kassets_core::scripts::{self, is_script};
+use kassets_core::typed::{self, Typed};
+use kassets_core::zones::Shape;
+use kassets_core::{FindingKind, Folder, Limits, Model};
+use kassets_script::{Fixed, Made, PutByHand, or_which, plain};
+use serde::Serialize;
+
+use crate::asked::{Asked, Making};
+use crate::inspect::not_misnamed;
+use crate::output::{self, Code, Failure, shown};
+use crate::script::Script;
+use crate::tries;
+
+/// The pieces that a wrong key is compared with.
+const MOST_COMPARED: usize = 1_000;
+
+/// Two places nearer than this, in metres, are one. So are two turns, in degrees.
+const SAME: f64 = 1e-6;
+
+/// How far from its middle, in metres, a piece is looked at a second time: a line that falls on the edge of
+/// two triangles may meet neither.
+const ASIDE: f32 = 1e-4;
+
+#[derive(Args)]
+pub struct Options {
+    /// The script of the assembly
+    script: PathBuf,
+    /// The path of the piece, as `ka inspect` says it: yard/crate_7
+    #[arg(required_unless_present = "model")]
+    piece: Option<String>,
+    /// Where its pivot goes, in metres, in what holds it: -1.9,0,1.2
+    #[arg(long, value_name = "X,Y,Z", value_parser = place, allow_hyphen_values = true)]
+    at: Option<[f64; 3]>,
+    /// How far it goes from where it is, in metres: 0.4,0,0
+    #[arg(long, value_name = "X,Y,Z", value_parser = place, allow_hyphen_values = true)]
+    #[arg(conflicts_with_all = ["at", "model"])]
+    by: Option<[f64; 3]>,
+    /// Degrees around the vertical, over the turn that the script gives it
+    #[arg(long, value_name = "DEGREES", value_parser = degrees, allow_hyphen_values = true)]
+    turn: Option<f64>,
+    /// Leave what stands on it where it is, which goes with it otherwise: --by 0,0,1 --alone
+    #[arg(long, conflicts_with_all = ["away", "as_script", "model", "repeat"])]
+    alone: bool,
+    /// With --by, leave it there and put down as many more, each farther than the one before by that
+    /// way: --by 0,0,1.2 --repeat 5
+    #[arg(long, value_name = "HOW MANY", value_parser = how_many, requires = "by")]
+    #[arg(conflicts_with_all = ["at", "turn", "on", "away", "as_script", "model"])]
+    repeat: Option<usize>,
+    /// Take it away
+    #[arg(long, conflicts_with_all = ["at", "by", "turn", "as_script", "model"])]
+    away: bool,
+    /// Put it back where the script puts it, as large and as turned
+    #[arg(long, conflicts_with_all = ["at", "by", "turn", "model"])]
+    as_script: bool,
+    /// Put down one more piece, of this model: a script, a GLB, a glTF or an FBX of the project. It needs
+    /// --at or --on
+    #[arg(long, value_name = "MODEL", conflicts_with = "piece")]
+    model: Option<PathBuf>,
+    /// With --model, on this piece, over its middle
+    #[arg(long, value_name = "PIECE", requires = "model", conflicts_with = "at")]
+    on: Option<String>,
+    /// It is right that it meets this, as `ka validate` says it: yard/slab, or air for one that touches
+    /// nothing. Again for more
+    #[arg(long, value_name = "PATH", conflicts_with_all = ["away", "as_script", "model", "repeat"])]
+    meant: Vec<String>,
+    /// It is not right any more that it meets this: it is warned again
+    #[arg(long, value_name = "PATH", conflicts_with_all = ["away", "as_script", "model", "repeat"])]
+    not_meant: Vec<String>,
+    /// Write nothing, and say what would be done
+    #[arg(long = "try")]
+    is_try: bool,
+    /// The folder files may be read from [default: the project of the script]
+    #[arg(long)]
+    folder: Option<PathBuf>,
+}
+
+fn place(text: &str) -> Result<[f64; 3], &'static str> {
+    let numbers: Option<Vec<f64>> = text.split(',').map(finite).collect();
+    let place = numbers.and_then(|it| <[f64; 3]>::try_from(it).ok());
+    place.ok_or("a place is three numbers, in metres: -1.9,0,1.2")
+}
+
+fn degrees(text: &str) -> Result<f64, &'static str> {
+    finite(text).ok_or("a turn is a number of degrees: 15")
+}
+
+fn how_many(text: &str) -> Result<usize, &'static str> {
+    let count: Option<usize> = text.trim().parse().ok();
+    let count = count.filter(|count| *count > 0);
+    count.ok_or("how many more is a whole number, from 1: 5")
+}
+
+fn finite(text: &str) -> Option<f64> {
+    let number: f64 = text.trim().parse().ok()?;
+    number.is_finite().then_some(number)
+}
+
+/// Described in `docs/cli.md`.
+#[derive(Serialize)]
+struct Report {
+    /// `written`, `unchanged` or `tried`.
+    action: &'static str,
+    /// `moved`, `put_down`, `taken_away`, `as_script`, `repeated` or `meant`.
+    gesture: &'static str,
+    /// The text of the places.
+    file: String,
+    part: String,
+    at: Option<[f64; 3]>,
+    turn: f64,
+    given: Option<[f64; 3]>,
+    model: Option<String>,
+    /// What was added to the script. None when it asks for its places already.
+    script_line: Option<String>,
+    /// How many pieces the text has now.
+    pieces: usize,
+    /// How many others the text had, that are put on now that the script asks for it.
+    others: usize,
+    /// What stood on the piece and went with it.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    carried: Vec<AlsoPlaced>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    repeated: Vec<AlsoPlaced>,
+    /// The paths of what stood on a piece that is taken away.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    over_nothing: Vec<String>,
+    /// Whether there was too much to look at to know what stands on the piece.
+    #[serde(skip_serializing_if = "is_false")]
+    is_load_unknown: bool,
+    /// What it is right that the piece meets, then.
+    meant: Vec<String>,
+    /// What is meant and not known to be met: some of what moves was not looked at.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    not_known: Vec<String>,
+}
+
+fn is_false(it: &bool) -> bool {
+    !it
+}
+
+/// A piece that the gesture of another one places.
+#[derive(Serialize)]
+struct AlsoPlaced {
+    part: String,
+    at: Option<[f64; 3]>,
+    turn: f64,
+    given: Option<[f64; 3]>,
+    model: Option<String>,
+}
+
+/// What is to be done, and how it is said.
+struct Planned {
+    /// None for one that is repeated, which stays as it is.
+    gesture: Option<Gesture>,
+    name: &'static str,
+    key: String,
+    /// After the key.
+    words: String,
+    /// Where it is then. None for one that is taken away.
+    at: Option<[f64; 3]>,
+    turn: f64,
+    /// Where the script puts it. None for one that a hand put down.
+    given: Option<[f64; 3]>,
+    beside: Beside,
+}
+
+/// What a gesture does or says of others than its piece.
+#[derive(Default)]
+struct Beside {
+    /// Those that it places too: what goes with the piece, or each one more.
+    also: Vec<Planned>,
+    /// The paths of what stood on one that is taken away.
+    over_nothing: Vec<String>,
+    /// Whether there was too much to look at to know what stands on it.
+    is_load_unknown: bool,
+}
+
+/// An assembly, as its script makes it, and the text of its places.
+struct Assembly<'a> {
+    script: &'a Script,
+    /// With the places of the text, even when the script does not ask for them yet.
+    made: Made,
+    /// Whether the script asks for the text already.
+    is_asked: bool,
+    /// The real path of the text, whether it is there or not.
+    path: PathBuf,
+    text: Option<String>,
+    /// What the text says.
+    pieces: Vec<Piece>,
+}
+
+pub fn run(options: &Options, json: bool) -> Result<Code, Failure> {
+    let file = &options.script;
+    if !is_script(file) {
+        not_misnamed(file)?;
+        let what = "a file places nothing: a script is asked for, a .kasset";
+        return Err(Failure::usage_of(file, what));
+    }
+    let moves = options.at.is_some() || options.by.is_some() || options.turn.is_some();
+    if options.model.is_some() && options.at.is_none() && options.on.is_none() {
+        let what = "--model needs --at or --on: where the piece goes";
+        return Err(Failure::usage(what));
+    }
+    let means = !options.meant.is_empty() || !options.not_meant.is_empty();
+    if options.model.is_none() && !(moves || means || options.away || options.as_script) {
+        let what = "nothing to do: --at, --by, --turn, --meant, --not-meant, --away or --as-script is \
+                    asked for";
+        return Err(Failure::usage(what));
+    }
+    if let Some(word) = options
+        .meant
+        .iter()
+        .find(|it| options.not_meant.contains(it))
+    {
+        let what = format!("{word} is given to both --meant and --not-meant");
+        return Err(Failure::usage(what));
+    }
+
+    let script = Script::named(file, options.folder.as_deref())?;
+    let assembly = Assembly::of(&script)?;
+    let mut planned = match (&options.model, &options.piece) {
+        (Some(model), _) => assembly.one_more(model, options)?,
+        (None, Some(key)) => match (options.repeat, options.by) {
+            (Some(count), Some(way)) => assembly.repeated(key, count, way)?,
+            _ if means && !moves => assembly.meant_only(key)?,
+            _ => assembly.with_its_load(assembly.piece(key, options)?, options),
+        },
+        // The options were checked.
+        (None, None) => return Err(Failure::usage("the path of a piece is asked for")),
+    };
+    let meant_words = said_of_meant(options);
+    if !meant_words.is_empty() {
+        let words = [planned.words.as_str(), meant_words.as_str()];
+        let words = words.iter().filter(|it| !it.is_empty());
+        planned.words = words.copied().collect::<Vec<_>>().join(", ");
+    }
+    let before = assembly.text();
+    let gestures = planned.all();
+    let gestures = gestures.filter_map(|it| Some((it.key.clone(), it.gesture.clone()?)));
+    let mut gestures: Vec<(String, Gesture)> = gestures.collect();
+    let key = &planned.key;
+    let meant = options.meant.iter().map(|it| Gesture::Means(it.clone()));
+    let not_meant = options.not_meant.iter();
+    let not_meant = not_meant.map(|it| Gesture::TakesBack(it.clone()));
+    gestures.extend(meant.chain(not_meant).map(|it| (key.clone(), it)));
+    let after = written_all(before, &gestures);
+    let after = after.map_err(|why| not_understood(&assembly.name(), why))?;
+    let (bytes, most) = (after.len(), by_hand::MOST_BYTES);
+    if bytes as u64 > most {
+        let what = format!("the text of the places would have {bytes} bytes: {most} at most");
+        return Err(assembly.refused(what));
+    }
+    let line = assembly.line(&planned)?;
+    let is_unchanged = after == before && line.is_none();
+    let read = by_hand::read(&after).ok();
+    let pieces = read.as_ref().map_or(0, |read| read.pieces.len());
+    let mut of_piece = read.iter().flat_map(|read| &read.pieces);
+    let of_piece = of_piece.find(|it| it.key == planned.key);
+    let meant = of_piece.map(|it| it.meant.to_vec()).unwrap_or_default();
+
+    let mut others = 0;
+    let mut not_known = Vec::new();
+    if !is_unchanged {
+        let changes = assembly.changes(&after, line.as_ref());
+        let (now, script) = assembly.checked(&planned, &changes)?;
+        not_known = assembly.met(&script, &now, &planned.key, &options.meant)?;
+        if line.is_some() {
+            // One that is only meant has its table written by the gesture too.
+            let is_own = |it: &Planned| it.gesture.is_some() || it.name == "meant";
+            let is_other = |key: &str| {
+                let mut all = planned.all();
+                all.all(|it| !is_own(it) || it.key != key)
+            };
+            others = now.placed.iter().filter(|it| is_other(&it.key)).count();
+        }
+        if !options.is_try {
+            assembly.write(&changes)?;
+        }
+    }
+    let name = assembly.name().to_string_lossy().into_owned();
+    let line = line.map(|(line, _)| line);
+    if json {
+        let also = planned.beside.also.into_iter().map(|it| AlsoPlaced {
+            model: model_of(it.gesture),
+            part: it.key,
+            at: it.at,
+            turn: it.turn,
+            given: it.given,
+        });
+        let also: Vec<AlsoPlaced> = also.collect();
+        let (carried, repeated) = match planned.gesture {
+            Some(_) => (also, Vec::new()),
+            None => (Vec::new(), also),
+        };
+        let report = Report {
+            action: match (is_unchanged, options.is_try) {
+                (true, _) => "unchanged",
+                (false, true) => "tried",
+                (false, false) => "written",
+            },
+            gesture: planned.name,
+            file: name,
+            part: planned.key,
+            at: planned.at,
+            turn: planned.turn,
+            given: planned.given,
+            model: model_of(planned.gesture),
+            script_line: line,
+            pieces,
+            others,
+            carried,
+            repeated,
+            over_nothing: planned.beside.over_nothing,
+            is_load_unknown: planned.beside.is_load_unknown,
+            meant,
+            not_known,
+        };
+        return Ok(output::print_document(&report, Code::Done));
+    }
+    let (name, of) = (shown(&name), shown(&file.to_string_lossy()));
+    if is_unchanged {
+        let key = shown(&planned.key);
+        let said = format!("{name}: {key} is so already, nothing to change\n");
+        return Ok(output::print(&said, Code::Done));
+    }
+    let mut said = String::new();
+    for it in planned.all() {
+        let (key, words) = (shown(&it.key), shown(&it.words));
+        said.push_str(&format!("{name}: {key} {words}\n"));
+    }
+    for word in &not_known {
+        let (word, key) = (shown(&format!("{word:?}")), shown(&planned.key));
+        said.push_str(&format!(
+            "{name}: {word} is written, and {key} is not known to meet it: some of what moves was not \
+             looked at\n"
+        ));
+    }
+    for key in &planned.beside.over_nothing {
+        let key = shown(key);
+        said.push_str(&format!(
+            "{name}: {key} stood on it, and now hangs over nothing\n"
+        ));
+    }
+    if planned.beside.is_load_unknown {
+        let what = load_unknown(options.away);
+        said.push_str(&format!("{name}: {what}\n"));
+    }
+    if let Some(line) = line {
+        said.push_str(&format!(
+            "{of}: {} is added to its ka.model\n",
+            shown(&line)
+        ));
+    }
+    if others > 0 {
+        let what = match others {
+            1 => "another place was in it already, and is put on too".to_owned(),
+            _ => format!("{others} other places were in it already, and are put on too"),
+        };
+        said.push_str(&format!("{name}: {what}\n"));
+    }
+    if pieces == 0 && assembly.is_asked {
+        said.push_str(&format!(
+            "{name}: no piece is left in it, and {of} still asks for it\n"
+        ));
+    }
+    if options.is_try {
+        said.push_str("nothing is written\n");
+    }
+    Ok(output::print(&said, Code::Done))
+}
+
+/// What is said of what is meant and taken back.
+fn said_of_meant(options: &Options) -> String {
+    let meant = options.meant.iter().map(|word| match word.as_str() {
+        AIR => "may touch nothing".to_owned(),
+        word => format!("may meet {word:?}"),
+    });
+    let not_meant = options.not_meant.iter().map(|word| match word.as_str() {
+        AIR => "is warned again when it touches nothing".to_owned(),
+        word => format!("is warned again when it meets {word:?}"),
+    });
+    meant.chain(not_meant).collect::<Vec<_>>().join(", ")
+}
+
+/// What is said when there was too much to look at to know what stands on a piece.
+fn load_unknown(is_away: bool) -> &'static str {
+    match is_away {
+        true => {
+            "there is too much to look at to know what stood on it, and may now hang over nothing"
+        }
+        false => "there is too much to look at to know what stands on it: nothing else is moved",
+    }
+}
+
+/// The model of one more piece, as it is written.
+fn model_of(gesture: Option<Gesture>) -> Option<String> {
+    match gesture {
+        Some(Gesture::Adds { model, .. }) => Some(model),
+        _ => None,
+    }
+}
+
+fn not_understood(file: &Path, why: String) -> Failure {
+    Failure::of_kind(Code::Unreadable, "not_understood", Some(file), why)
+}
+
+/// The last step of a key: how a piece is said.
+fn last(key: &str) -> &str {
+    key.rsplit_once('/').map_or(key, |(_, last)| last)
+}
+
+fn said([x, y, z]: [f64; 3]) -> String {
+    format!("{}, {}, {}", plain(x), plain(y), plain(z))
+}
+
+fn is_near(one: [f64; 3], other: [f64; 3]) -> bool {
+    let mut both = one.iter().zip(other);
+    both.all(|(one, other)| (one - other).abs() < SAME)
+}
+
+/// A text of the project. None when it is not there.
+fn text_of(
+    folder: &Folder,
+    path: &Path,
+    name: &Path,
+    most: u64,
+) -> Result<Option<String>, Failure> {
+    let bytes = match folder.read(path, most) {
+        Ok(bytes) => bytes,
+        Err(FolderError::NotFound) => return Ok(None),
+        Err(error) => return Err(Failure::unreadable(name, error.to_string())),
+    };
+    let text = String::from_utf8(bytes);
+    let text = text.map_err(|_| not_understood(name, "it is not UTF-8".to_owned()))?;
+    Ok(Some(text))
+}
+
+impl<'a> Assembly<'a> {
+    fn of(script: &'a Script) -> Result<Self, Failure> {
+        let made = script.run(&kassets_script::Asked::default());
+        let (made, _) = made.map_err(|error| script.failure(error))?;
+        let path = match &made.by_hand {
+            Some(asked) => asked.path.clone(),
+            None => own_text(script)?,
+        };
+        let mut assembly = Self {
+            script,
+            is_asked: made.by_hand.is_some(),
+            made,
+            path,
+            text: None,
+            pieces: Vec::new(),
+        };
+        let name = assembly.name();
+        assembly.text = text_of(script.folder(), &assembly.path, &name, by_hand::MOST_BYTES)?;
+        if let Some(text) = &assembly.text {
+            let read = by_hand::read(text).map_err(|why| not_understood(&name, why))?;
+            assembly.pieces = read.pieces;
+        }
+        // The text is put on with the gesture: what stands where is counted from the model that has it. One
+        // that does not run with it is said once the gesture is in it, which may mend it.
+        if !assembly.is_asked
+            && !assembly.pieces.is_empty()
+            && let Ok((_, change)) = assembly.asking()
+        {
+            let asks = (change.path, Arc::<str>::from(change.after));
+            let script = script.with([asks].into_iter().collect::<Typed>());
+            if let Ok((made, _)) = script.run(&kassets_script::Asked::default()) {
+                assembly.made = made;
+            }
+        }
+        Ok(assembly)
+    }
+
+    fn model(&self) -> &Model {
+        &self.made.reading.model
+    }
+
+    fn text(&self) -> &str {
+        self.text.as_deref().unwrap_or_default()
+    }
+
+    fn placer(&self) -> Placer {
+        Placer::new(self.model(), Arc::clone(&self.made.stands))
+    }
+
+    /// The real folder of the script that asks for the places, which may not be the one that was named.
+    fn asked_from(&self) -> &Path {
+        match &self.made.by_hand {
+            Some(asked) => &asked.from,
+            None => {
+                let beside = self.script.path().parent();
+                beside.unwrap_or(self.script.folder().root())
+            }
+        }
+    }
+
+    /// The text of the places, as it is found from the current folder when it is beside the script.
+    fn name(&self) -> PathBuf {
+        let is_beside = self.path.parent() == self.script.path().parent();
+        match self.path.file_name().filter(|_| is_beside) {
+            Some(name) => self.script.given().with_file_name(name),
+            None => relative(self.script.folder(), &self.path).into(),
+        }
+    }
+
+    /// The script that places the pieces, as the warnings say it.
+    fn script_name(&self) -> String {
+        let asked = self.made.by_hand.as_ref();
+        asked.map_or_else(
+            || relative(self.script.folder(), self.script.path()),
+            |asked| asked.script.clone(),
+        )
+    }
+
+    fn refused(&self, what: impl Into<String>) -> Failure {
+        Failure::usage_of(self.script.given(), what)
+    }
+
+    /// What a hand did already to a piece that is there.
+    fn put(&self, key: &str) -> Option<&PutByHand> {
+        self.made.placed.iter().find(|it| it.key == key)
+    }
+
+    /// The source of a part that `:make` gave in this model, by its rank.
+    fn source_of(&self, part: usize) -> Option<usize> {
+        let ranks = self.made.made_of.parts.get(part)?.as_ref()?;
+        // The model itself is given too, before the model whose part it gives back as its own.
+        let own = usize::from(self.model().parts[part].parent.is_none());
+        ranks.get(own).copied()
+    }
+
+    fn is_occurrence(&self, part: usize) -> bool {
+        self.source_of(part).is_some()
+    }
+
+    /// The piece that a part is in, when it is in the model of one: the outermost, as one may hold others.
+    fn piece_around(&self, part: usize) -> Option<usize> {
+        let parts = &self.model().parts;
+        let (mut around, mut above) = (None, parts[part].parent);
+        while let Some(at) = above {
+            if self.is_occurrence(at) {
+                around = Some(at);
+            }
+            above = parts[at].parent;
+        }
+        around
+    }
+
+    /// The part of a key, or which are near.
+    fn part(&self, key: &str) -> Result<usize, Failure> {
+        self.model().part_at(key).ok_or_else(|| self.not_there(key))
+    }
+
+    fn not_there(&self, key: &str) -> Failure {
+        let model = self.model();
+        // The first part is the model itself.
+        let pieces = (1..model.parts.len())
+            .filter(|at| self.is_occurrence(*at) && self.piece_around(*at).is_none());
+        let pieces = pieces.take(MOST_COMPARED).map(|at| model.part_path(at));
+        let pieces: Vec<String> = pieces.collect();
+        let which = or_which(key, pieces.iter().map(String::as_str));
+        self.refused(format!("there is no piece {key:?}{which}"))
+    }
+
+    /// Where the script puts a piece, or why no hand places it.
+    fn given(&self, key: &str) -> Result<[f64; 3], Failure> {
+        // One that was taken away is not in the model.
+        if let Some(given) = self.put(key).and_then(|it| it.given) {
+            return Ok(given);
+        }
+        let at = self.part(key)?;
+        if let Some(around) = self.piece_around(at) {
+            return Err(self.refused(self.is_inside(last(key), around)));
+        }
+        let script = self.script_name();
+        let fixed = match self.model().parts[at].parent {
+            None => Some(Fixed::Itself),
+            Some(_) if !self.is_occurrence(at) => Some(Fixed::Drawn(&script)),
+            Some(_) => None,
+        };
+        if let Some(fixed) = fixed {
+            return Err(self.refused(fixed.said(last(key))));
+        }
+        let part = &self.model().parts[at];
+        let [mut x, y, z] = part.local.w_axis.truncate().as_dvec3().to_array();
+        // In a mirror, the model holds what the script gives the other way round.
+        if part.parent.is_some_and(|holder| self.is_mirrored(holder)) {
+            x = -x;
+        }
+        Ok(to_millimetre([x, y, z]))
+    }
+
+    fn is_mirrored(&self, part: usize) -> bool {
+        let mirrored = &self.made.made_of.mirrored;
+        mirrored.get(part).copied().unwrap_or_default()
+    }
+
+    /// Says that a piece is in the model of another one.
+    fn is_inside(&self, piece: &str, around: usize) -> String {
+        let sources = &self.made.made_of.sources;
+        let source = self.source_of(around).and_then(|rank| sources.get(rank));
+        let holder = self.model().part_path(around);
+        let name = |path: &Path| relative(self.script.folder(), path);
+        let script = self.script_name();
+        match source {
+            Some(Source {
+                file: Some(file), ..
+            }) => Fixed::InFile(&name(file)).said(piece),
+            Some(Source {
+                line: None, script, ..
+            }) => Fixed::InScript(&name(script)).said(piece),
+            _ => {
+                let (holder, script) = (last(&holder), &*script);
+                Fixed::Stays { holder, script }.said(piece)
+            }
+        }
+    }
+
+    /// What the text says of a piece.
+    fn says(&self, key: &str) -> Option<&Does> {
+        let mut pieces = self.pieces.iter();
+        pieces.find(|it| it.key == key).map(|it| &it.does)
+    }
+
+    /// Where the script puts a piece. None for one that a hand put down.
+    fn given_to(&self, key: &str) -> Result<Option<[f64; 3]>, Failure> {
+        match self.says(key) {
+            Some(Does::Adds(_)) => Ok(None),
+            _ => self.given(key).map(Some),
+        }
+    }
+
+    /// Where a piece is now. One that was taken away is where the script puts it.
+    fn now(&self, key: &str, given: Option<[f64; 3]>) -> Result<[f64; 3], Failure> {
+        // One more piece may wait for what holds it.
+        let now = self.put(key).and_then(|it| it.at).or(given);
+        now.ok_or_else(|| self.not_there(key))
+    }
+
+    /// What is asked of a piece that is there, or that was.
+    fn piece(&self, key: &str, options: &Options) -> Result<Planned, Failure> {
+        let says = self.says(key);
+        let is_added = matches!(says, Some(Does::Adds(_)));
+        let put = self.put(key);
+        let planned = |name, gesture, words, at, given| Planned {
+            gesture: Some(gesture),
+            name,
+            key: key.to_owned(),
+            words,
+            at,
+            turn: 0.0,
+            given,
+            beside: Beside::default(),
+        };
+        if options.as_script {
+            if is_added {
+                let what = format!(
+                    "{} is no piece of {}, a hand put it down: --away takes it away",
+                    last(key),
+                    self.script_name()
+                );
+                return Err(self.refused(what));
+            }
+            // One that waits in the text for its piece is taken out as well.
+            let given = match (says, put) {
+                (Some(_), put) => put.and_then(|it| it.given),
+                (None, _) => Some(self.given(key)?),
+            };
+            let words = format!("is where {} puts it", self.script_name());
+            return Ok(planned("as_script", Gesture::Leaves, words, given, given));
+        }
+        if options.away {
+            let words = "taken away".to_owned();
+            return Ok(match is_added {
+                true => planned("taken_away", Gesture::Leaves, words, None, None),
+                false => {
+                    let given = Some(self.given(key)?);
+                    planned("taken_away", Gesture::TakesAway, words, None, given)
+                }
+            });
+        }
+
+        let given = self.given_to(key)?;
+        let now = self.now(key, given)?;
+        let by = |by: [f64; 3]| [now[0] + by[0], now[1] + by[1], now[2] + by[2]];
+        let at = options.at.or(options.by.map(by)).map(to_millimetre);
+        let turn = options.turn.map(to_tenth);
+        let mut words = Vec::new();
+        if put.is_some_and(|it| it.at.is_none()) {
+            words.push("is there again".to_owned());
+        }
+        if let Some(at) = at {
+            let far = at.iter().zip(now).map(|(at, now)| (at - now).powi(2));
+            let far = (far.sum::<f64>().sqrt() * 1e3).round();
+            words.push(format!("moved {} mm", plain(far)));
+        }
+        if let Some(turn) = turn {
+            words.push(format!("turned {} degrees", plain(turn)));
+        }
+        let gesture = Gesture::Moves {
+            at,
+            turn,
+            was: at.and(given).map(to_millimetre),
+        };
+        let before = put.map_or(0.0, |it| it.turn);
+        Ok(Planned {
+            turn: turn.unwrap_or(before),
+            ..planned("moved", gesture, words.join(", "), at.or(Some(now)), given)
+        })
+    }
+
+    /// The same, with what stands on the piece: it goes with one that is moved, and is said of one that is
+    /// taken away.
+    fn with_its_load(&self, planned: Planned, options: &Options) -> Planned {
+        if options.alone || options.as_script {
+            return planned;
+        }
+        let trees = Trees::new(Arc::new(self.model().clone()));
+        let placer = self.placer();
+        // The model has these places on already.
+        let pieces = &*self.made.stands.pieces;
+        let load = trees.worlds(&Puts::default()).and_then(|worlds| {
+            let said = (pieces, &worlds);
+            Load::new(&trees, &placer, said, planned.key.as_str())
+        });
+        // One that was taken away is not in the model: nothing stands on it.
+        let Some(load) = load else {
+            return planned;
+        };
+        let is_load_unknown = load.is_cut();
+        if options.away {
+            let beside = Beside {
+                over_nothing: load.keys().map(str::to_owned).collect(),
+                is_load_unknown,
+                ..Beside::default()
+            };
+            return Planned { beside, ..planned };
+        }
+        // To the last bit where it was, when it only turns.
+        let at = match planned.gesture {
+            Some(Gesture::Moves { at: Some(at), .. }) => Some(at),
+            _ => placer.at(&planned.key, pieces).map(|(_, at)| at),
+        };
+        let follow = at.map(|at| load.follow(at, planned.turn));
+        let also = follow.into_iter().flatten().filter_map(|(key, gesture)| {
+            // Nothing else follows.
+            let Gesture::Moves { at, turn, was } = gesture else {
+                return None;
+            };
+            let mut words = format!("goes with it, to {}", said(at?));
+            if let Some(turn) = turn {
+                words.push_str(&format!(", turned {} degrees", plain(turn)));
+            }
+            let before = self.put(&key).map_or(0.0, |it| it.turn);
+            Some(Planned {
+                gesture: Some(gesture),
+                name: planned.name,
+                key,
+                words,
+                at,
+                turn: turn.unwrap_or(before),
+                given: was,
+                beside: Beside::default(),
+            })
+        });
+        let beside = Beside {
+            also: also.collect(),
+            is_load_unknown,
+            ..Beside::default()
+        };
+        Planned { beside, ..planned }
+    }
+
+    /// A piece that is only said to be right where it is: it stays.
+    fn meant_only(&self, key: &str) -> Result<Planned, Failure> {
+        let given = self.given_to(key)?;
+        let now = self.now(key, given)?;
+        Ok(Planned {
+            gesture: None,
+            name: "meant",
+            key: key.to_owned(),
+            words: String::new(),
+            at: Some(now),
+            turn: self.put(key).map_or(0.0, |it| it.turn),
+            given,
+            beside: Beside::default(),
+        })
+    }
+
+    /// The words of `meant` that the piece is not known to meet, as some of what moves was not looked at. One
+    /// that it does not meet is refused, with what it meets. It is looked for where it is once `now` is made.
+    fn met(
+        &self,
+        script: &Script,
+        now: &Made,
+        key: &str,
+        meant: &[String],
+    ) -> Result<Vec<String>, Failure> {
+        if meant.is_empty() {
+            return Ok(Vec::new());
+        }
+        let name = last(key);
+        if !now.placed.iter().any(|it| it.key == key && it.at.is_some()) {
+            let what = format!("{name} is taken away: it meets nothing. Nothing is written");
+            return Err(self.refused(what));
+        }
+        let met = tries::met_by(script, now, key, tries::LONGEST)?;
+        let unknown = meant.iter().filter(|it| !met.words.contains(it));
+        let unknown: Vec<String> = unknown.cloned().collect();
+        if !met.is_whole || unknown.is_empty() {
+            return Ok(unknown);
+        }
+        let first = &unknown[0];
+        let not = match first.as_str() {
+            AIR => format!("{name} touches something"),
+            word => format!("{name} neither goes through nor is in the way of {word:?}"),
+        };
+        let words = met.words.iter().map(|it| format!("{it:?}"));
+        let words = match words.collect::<Vec<_>>().join(" or ") {
+            none if none.is_empty() => "nothing".to_owned(),
+            words => words,
+        };
+        let what = format!("{not}: --meant takes {words} for it. Nothing is written");
+        Err(self.refused(what))
+    }
+
+    /// As many more of a piece, each farther than the one before.
+    fn repeated(&self, key: &str, count: usize, way: [f64; 3]) -> Result<Planned, Failure> {
+        let given = self.given_to(key)?;
+        let now = self.now(key, given)?;
+        let placer = self.placer();
+        let assembly = repeating::Assembly {
+            model: self.model(),
+            made_of: &self.made.made_of,
+            placer: &placer,
+            text: self.text(),
+            from: self.asked_from(),
+        };
+        let more = repeating::repeated(&assembly, key, count, way);
+        let more = more.map_err(|what| self.refused(what))?;
+        let also = more.into_iter().filter_map(|(key, gesture)| {
+            // Nothing else repeats one.
+            let Gesture::Adds { at, turn, .. } = gesture else {
+                return None;
+            };
+            Some(Planned {
+                gesture: Some(gesture),
+                name: "put_down",
+                key,
+                words: format!("put down at {}", said(at)),
+                at: Some(at),
+                turn: turn.unwrap_or_default(),
+                given: None,
+                beside: Beside::default(),
+            })
+        });
+        Ok(Planned {
+            gesture: None,
+            name: "repeated",
+            key: key.to_owned(),
+            words: match count {
+                1 => "repeated once".to_owned(),
+                _ => format!("repeated {count} times"),
+            },
+            at: Some(now),
+            turn: self.put(key).map_or(0.0, |it| it.turn),
+            given,
+            beside: Beside {
+                also: also.collect(),
+                ..Beside::default()
+            },
+        })
+    }
+
+    /// One more piece, of a model of the project.
+    fn one_more(&self, model: &Path, options: &Options) -> Result<Planned, Failure> {
+        let folder = self.script.folder();
+        let real = folder.locate(model).map_err(|error| match error {
+            FolderError::Outside => {
+                let root = folder.root().display();
+                Failure::usage_of(
+                    model,
+                    format!("it is not in the project of the script, {root}"),
+                )
+            }
+            error => Failure::unreadable(model, error.to_string()),
+        })?;
+        let making = Making::default();
+        let asked = Asked {
+            model,
+            folder: Some(folder.root()),
+            making: &making,
+            variant: None,
+            trial: false,
+        };
+        let new = asked.open(&Limits::default())?;
+        if let Some(what) = holds_itself(folder, (&real, &new.used), self.script.path()) {
+            return Err(self.refused(what));
+        }
+
+        let turn = options.turn.map(to_tenth);
+        let (holder, at) = match (&options.on, options.at) {
+            (Some(on), _) => {
+                let bounds = around_pivot(&new.reading.model, turn.unwrap_or_default());
+                self.on(on, bounds)?
+            }
+            (None, at) => (0, at.unwrap_or_default()),
+        };
+        let at = to_millimetre(at);
+        let text = self.text();
+        // One that was taken away is in the text, and so is one that waits.
+        let is_taken = |key: &str| self.model().part_at(key).is_some() || text.contains(last(key));
+        let holder = self.model().part_path(holder);
+        let key = free_key(&holder, &real, is_taken);
+        let key = key.ok_or_else(|| self.refused("no name is free for one more piece"))?;
+        let on = options.on.iter().map(|on| format!(", on {on}"));
+        let words = format!("put down at {}{}", said(at), on.collect::<String>());
+        Ok(Planned {
+            gesture: Some(Gesture::Adds {
+                model: from_folder(self.asked_from(), &real),
+                at,
+                turn,
+                settings: Choices::default(),
+                variant: None,
+            }),
+            name: "put_down",
+            key,
+            words,
+            at: Some(at),
+            turn: turn.unwrap_or_default(),
+            given: None,
+            beside: Beside::default(),
+        })
+    }
+
+    /// Where a model with these bounds around its pivot goes to lie on a piece, over its middle, and the
+    /// part that holds it there.
+    fn on(&self, key: &str, bounds: Option<Bounds>) -> Result<(usize, [f64; 3]), Failure> {
+        let part = self.part(key)?;
+        let model = self.model();
+        // A model that is placed holds nothing else: the new piece is beside it.
+        let beside = self.piece_around(part).unwrap_or(part);
+        let holder = model.parts[beside].parent.unwrap_or(beside);
+        let mut to_holder = model.parts[holder].world.inverse();
+        if self.is_mirrored(holder) {
+            to_holder = Mat4::from_scale(Vec3::new(-1.0, 1.0, 1.0)) * to_holder;
+        }
+        // Each part comes after the one that holds it.
+        let mut is_in = vec![false; model.parts.len()];
+        for (at, it) in model.parts.iter().enumerate() {
+            is_in[at] = at == part || it.parent.is_some_and(|holder| is_in[holder]);
+        }
+        let under = bounds_of(model, to_holder, |at| is_in[at]);
+        let place = under.and_then(|under| {
+            let middle = (under.min + under.max) / 2.0;
+            let from = middle.with_y(under.max.y + 1.0);
+            let top = top_under(model, to_holder, |at| is_in[at], from)?;
+            Some(middle.with_y(top))
+        });
+        let place = place.ok_or_else(|| {
+            let what = format!(
+                "nothing of {} looks up under its middle: give --at",
+                last(key)
+            );
+            self.refused(what)
+        })?;
+        let foot = bounds.map_or(Vec3::ZERO, |it| ((it.min + it.max) / 2.0).with_y(it.min.y));
+        Ok((holder, (place - foot).as_dvec3().to_array()))
+    }
+
+    /// The line that the script needs to ask for its places, and its whole text with it. None when it does
+    /// already, or when there is nothing to ask for.
+    fn line(&self, planned: &Planned) -> Result<Option<(String, Change)>, Failure> {
+        if self.is_asked || planned.gesture == Some(Gesture::Leaves) {
+            return Ok(None);
+        }
+        self.asking().map(Some)
+    }
+
+    /// That line, and the text of the script once it has it.
+    fn asking(&self) -> Result<(String, Change), Failure> {
+        // Its own name, and not that of what a link leads to.
+        let own = own_path(self.script);
+        let name = own.file_name().unwrap_or_default().to_string_lossy();
+        let places = format!("./{name}");
+        let line = format!("placed = {places:?}");
+        let (given, path) = (self.script.given(), self.script.path());
+        let text = text_of(self.script.folder(), path, given, scripts::MOST_BYTES)?;
+        let text = text.unwrap_or_default();
+        let after = asking(&typed::shown(&text), &places).ok_or_else(|| {
+            // One that is there is kept as it is.
+            let text = match self.text {
+                Some(_) => String::new(),
+                None => format!(", and `version = 1` in {name} beside it"),
+            };
+            let what = format!(
+                "it is not sure where to ask for its places: write {line} in its ka.model{text}, then \
+                 ask again. Nothing is written"
+            );
+            Failure::of_kind(Code::ModelErrors, "not_asked", Some(given), what)
+        })?;
+        let change = Change {
+            path: path.to_owned(),
+            after: typed::written(&text, &after),
+            before: Some(text),
+        };
+        Ok((line, change))
+    }
+
+    /// What is to be written: the text of the places, and that of the script when it needs a line.
+    fn changes(&self, after: &str, line: Option<&(String, Change)>) -> Vec<Change> {
+        let places = Change {
+            path: self.path.clone(),
+            before: self.text.clone(),
+            after: after.to_owned(),
+        };
+        // The text first: no script asks for one that is not there yet.
+        let line = line.map(|(_, change)| change.clone());
+        [places].into_iter().chain(line).collect()
+    }
+
+    /// The model with these changes, which are not on the disk yet, once its pieces are as they were asked.
+    /// The script is the one that made it.
+    fn checked(&self, planned: &Planned, changes: &[Change]) -> Result<(Made, Script), Failure> {
+        let not_placed = |what: String| {
+            let what = format!("{what}. Nothing is written");
+            let name = self.name();
+            Failure::of_kind(Code::ModelErrors, "not_placed", Some(&name), what)
+        };
+        let texts = changes.iter();
+        let texts = texts.map(|it| (it.path.clone(), Arc::<str>::from(it.after.as_str())));
+        let script = self.script.with(texts.collect::<Typed>());
+        let now = script.run(&kassets_script::Asked::default());
+        let (now, _) = now.map_err(|error| {
+            let error = script.failure(error).into_error();
+            let what = format!("{}: {}", error.place(), error.message());
+            not_placed(format!("with it the script does not run: {what}"))
+        })?;
+        let mut all = planned.all();
+        let Some(wrong) = all.find(|it| !it.is_in(&now)) else {
+            return Ok((now, script));
+        };
+        let is_new = |what: &str| {
+            let mut before = self.made.reading.findings.iter();
+            !before.any(|it| it.what == what)
+        };
+        let mut findings = now.reading.findings.iter();
+        let why = findings.find(|it| it.kind == FindingKind::NotPlaced && is_new(&it.what));
+        let why = why.map(|it| it.what.clone());
+        Err(not_placed(why.unwrap_or_else(|| {
+            let key = &wrong.key;
+            format!("{key} is not where it was asked once the script has run")
+        })))
+    }
+
+    fn write(&self, changes: &[Change]) -> Result<(), Failure> {
+        save(changes).map_err(|stopped| {
+            let name = |path: &Path| match path == self.path {
+                true => self.name(),
+                false => self.script.given().to_owned(),
+            };
+            let why = stopped.said(|path| name(path).to_string_lossy().into_owned());
+            let file = name(&stopped.path);
+            Failure::of_kind(Code::Unreadable, "unwritable", Some(&file), why)
+        })
+    }
+}
+
+/// Where the text of a script that asks for none goes: beside it, under its name.
+fn own_path(script: &Script) -> PathBuf {
+    script.path().with_extension(&by_hand::ENDING[1..])
+}
+
+/// The real path of that text, whether it is there or not.
+fn own_text(script: &Script) -> Result<PathBuf, Failure> {
+    let own = own_path(script);
+    let why = match script.folder().locate(&own) {
+        Ok(real) => return Ok(real),
+        Err(FolderError::NotFound) if !own.is_symlink() => return Ok(own),
+        Err(FolderError::NotFound) => "it is a link to a file that is not there".to_owned(),
+        Err(error) => error.to_string(),
+    };
+    let name = own.file_name().unwrap_or_default();
+    Err(Failure::unreadable(
+        &script.given().with_file_name(name),
+        why,
+    ))
+}
+
+impl Planned {
+    /// Itself, then the others that the same gesture places.
+    fn all(&self) -> impl Iterator<Item = &Self> {
+        iter::once(self).chain(&self.beside.also)
+    }
+
+    /// Whether a model has its piece as it was asked.
+    fn is_in(&self, made: &Made) -> bool {
+        let put = made.placed.iter().find(|it| it.key == self.key);
+        let is_at = |at: Option<[f64; 3]>, turn: Option<f64>| {
+            put.is_some_and(|it| {
+                let is_there = it
+                    .at
+                    .is_some_and(|now| at.is_none_or(|at| is_near(now, at)));
+                is_there && turn.is_none_or(|turn| (it.turn - turn).abs() < SAME)
+            })
+        };
+        let Some(gesture) = &self.gesture else {
+            return true;
+        };
+        match gesture {
+            Gesture::Leaves => put.is_none(),
+            Gesture::Means(word) => put.is_some_and(|it| it.meant.contains(word)),
+            Gesture::TakesBack(word) => put.is_none_or(|it| !it.meant.contains(word)),
+            Gesture::TakesAway => put.is_some_and(|it| it.at.is_none()),
+            Gesture::Moves { at, turn, .. } => is_at(*at, *turn),
+            Gesture::Adds {
+                model, at, turn, ..
+            } => {
+                let is_it = put.is_some_and(|it| it.model.as_ref() == Some(model));
+                is_it && is_at(Some(*at), *turn)
+            }
+        }
+    }
+}
+
+/// The box of what a model shows, around the pivot that places it, once it is turned.
+fn around_pivot(model: &Model, degrees: f64) -> Option<Bounds> {
+    let mut roots = model.parts.iter().filter(|it| it.parent.is_none());
+    // A file of several is placed by a part that holds them, whose pivot is the origin of the file.
+    let pivot = match (roots.next(), roots.next()) {
+        (Some(root), None) => root.pivot(),
+        _ => Vec3::ZERO,
+    };
+    let turn = Mat4::from_rotation_y(degrees.to_radians() as f32);
+    bounds_of(model, turn * Mat4::from_translation(-pivot), |_| true)
+}
+
+/// The box of what some parts show, brought to another space.
+fn bounds_of(model: &Model, to: Mat4, is_in: impl Fn(usize) -> bool) -> Option<Bounds> {
+    let mut all: Option<Bounds> = None;
+    for (at, part) in model.parts.iter().enumerate() {
+        let Some(mesh) = part.mesh.filter(|_| is_in(at)) else {
+            continue;
+        };
+        let to = to * part.world;
+        for point in model.meshes[mesh]
+            .surfaces
+            .iter()
+            .flat_map(|it| &it.positions)
+        {
+            let point = to.transform_point3(*point);
+            let one = Bounds {
+                min: point,
+                max: point,
+            };
+            all = Some(all.map_or(one, |all| all.and(one)));
+        }
+    }
+    all
+}
+
+/// How high the first thing is that a line meets as it falls from a point.
+fn top_under(model: &Model, to: Mat4, is_in: impl Fn(usize) -> bool, from: Vec3) -> Option<f32> {
+    let parts = model.parts.iter().enumerate();
+    let parts = parts.filter(|(at, _)| is_in(*at));
+    let shapes = parts.filter_map(|(_, part)| {
+        let mesh = &model.meshes[part.mesh?];
+        Some(Shape::new(&mesh.surfaces, to * part.world))
+    });
+    let shapes: Vec<Shape> = shapes.collect();
+    let falls = |from: Vec3| {
+        let hits = shapes.iter().filter_map(|it| it.hit(from, Vec3::NEG_Y));
+        hits.map(|spot| spot.point.y).reduce(f32::max)
+    };
+    let both = [from, from + Vec3::new(ASIDE, 0.0, 0.0)];
+    both.into_iter().filter_map(falls).reduce(f32::max)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn how_many_more_is_a_whole_number_from_1() {
+        assert_eq!(how_many("12"), Ok(12));
+        for wrong in ["", "0", "-1", "1.5", "two"] {
+            assert!(how_many(wrong).is_err(), "{wrong}");
+        }
+    }
+
+    #[test]
+    fn a_load_that_is_not_known_is_said_of_a_piece_taken_away_too() {
+        let said = [true, false].map(load_unknown);
+        assert!(said[0].ends_with("stood on it, and may now hang over nothing"));
+        assert!(said[1].ends_with("stands on it: nothing else is moved"));
+    }
+
+    #[test]
+    fn a_place_is_three_numbers() {
+        assert_eq!(place("-1.9,0, 1.2"), Ok([-1.9, 0.0, 1.2]));
+        for wrong in ["", "1", "1,2", "1,2,3,4", "1,a,3", "1,inf,3", "1;2;3"] {
+            assert!(place(wrong).is_err(), "{wrong}");
+        }
+    }
+}

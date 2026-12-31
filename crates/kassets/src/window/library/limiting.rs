@@ -61,6 +61,8 @@ struct Known {
     facts: Arc<Facts>,
     measures: Arc<Measures>,
     weight: usize,
+    /// It was read again since, and that is not judged yet.
+    is_of_before: bool,
 }
 
 /// About how many bytes they take. The names may be long.
@@ -100,6 +102,13 @@ impl Limiting {
         let known = self.models.iter_mut();
         let known = known.rev().find(|it| Arc::ptr_eq(&it.facts, &facts));
         known.map(|known| known.measures = measures).is_some()
+    }
+
+    /// What was read of a model is not judged yet.
+    fn outdate(&mut self, path: &Path) {
+        if let Some(known) = self.models.iter_mut().find(|it| it.path == path) {
+            known.is_of_before = true;
+        }
     }
 
     fn keep(&mut self, known: Known) {
@@ -308,16 +317,17 @@ impl Library {
     /// A model was read.
     pub(super) fn knows_model(&mut self, path: &Path, name: SharedString, loaded: &Loaded) {
         self.scaling.knows(path, loaded);
-        // What a hand moved is kept once it is judged.
-        if loaded.judging.is_some() {
-            return;
-        }
+        // It is kept once it is judged.
+        let Some((facts, measures)) = loaded.judged() else {
+            return self.limiting.outdate(path);
+        };
         self.limiting.keep(Known {
             path: path.to_owned(),
             name,
-            weight: weight(&loaded.facts),
-            facts: loaded.facts.clone(),
-            measures: loaded.measures.clone(),
+            weight: weight(&facts),
+            facts,
+            measures,
+            is_of_before: false,
         });
     }
 
@@ -354,6 +364,7 @@ impl Library {
                     weight: weight(&facts),
                     facts,
                     measures,
+                    is_of_before: false,
                 });
             }
         }
@@ -369,7 +380,13 @@ impl Library {
                 .view
                 .update(cx, |view, cx| view.would_go_over(None, cx));
         };
+        let wanted = self.wanted().map(|row| row.place.path.as_path());
         let known = self.limiting.models.iter().filter_map(|known| {
+            // The one that is looked at is judged in a moment: its count stays until then. Another one was
+            // left before it was.
+            if known.is_of_before && wanted != Some(&*known.path) {
+                return None;
+            }
             let row = self.rows.find(&known.path)?;
             let category = self.key_of(&known.path);
             let is_there = !row.is_lost && !row.is_export;
@@ -547,6 +564,7 @@ mod tests {
             facts: Arc::default(),
             measures: Arc::default(),
             weight,
+            is_of_before: false,
         }
     }
 

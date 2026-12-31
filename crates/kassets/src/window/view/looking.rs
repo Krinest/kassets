@@ -184,7 +184,7 @@ impl ModelView {
             _ => false,
         };
         if is_menu && self.panel.is_moved_in(window) {
-            let at = self.parts.rows().iter().position(|part| *part == on);
+            let at = self.parts.rows().on;
             if let Some(at) = at {
                 let under = self.panel.under(at);
                 self.open_part_menu(on, under, window, cx);

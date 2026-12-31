@@ -385,6 +385,23 @@ pub fn name_of(text: &str) -> Option<String> {
     is_name.then_some(name)
 }
 
+/// Those that are meant, `of` giving the file of each, without `.toml`, and its name. What ends with
+/// `.toml` and is a file is that one; otherwise a name and a file both count.
+pub fn matching<'a, T>(all: &'a [T], given: &str, of: fn(&T) -> (&str, &str)) -> Vec<&'a T> {
+    if let Some(stem) = given.strip_suffix(".toml") {
+        let found: Vec<&T> = all.iter().filter(|it| of(it).0 == stem).collect();
+        if !found.is_empty() {
+            return found;
+        }
+    }
+    let kept = name_of(given);
+    let is_it = |it: &&T| {
+        let (file, name) = of(it);
+        file == given || kept.as_deref() == Some(name)
+    };
+    all.iter().filter(is_it).collect()
+}
+
 /// A name without what the eye does not tell apart: its case and its accents.
 pub fn folded(name: &str) -> String {
     let letters = name.nfd().filter(|letter| !is_combining_mark(*letter));
@@ -404,7 +421,7 @@ pub(crate) fn slug(name: &str, by_default: &str) -> String {
 }
 
 /// Four characters at random. The standard library draws the keys of its tables from the system.
-fn drawn() -> String {
+pub(crate) fn drawn() -> String {
     let mut number = RandomState::new().hash_one(DRAWN);
     let count = DRAWN.len() as u64;
     let draw = |_| {

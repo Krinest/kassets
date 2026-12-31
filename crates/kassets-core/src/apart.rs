@@ -28,6 +28,8 @@
 use std::collections::{HashMap, HashSet};
 use std::iter;
 use std::mem;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use glam::{DVec3, Vec3};
 
@@ -469,31 +471,35 @@ pub(crate) fn measure(model: &Model, facts: &Facts) -> Apart {
     }
 }
 
-/// The looks between two times that somebody is asked whether the work goes on.
-const ASKED_EVERY: usize = 4096;
-
 /// The work is over: the model is not looked at.
 #[derive(Debug)]
 pub struct Cut;
 
 /// The looks that were taken, and how many may be: a count, the same on any machine.
 pub struct Work {
-    looks: usize,
-    end: usize,
-    /// Asked now and then: the work is over once it says no.
+    pub(crate) looks: usize,
+    pub(crate) end: usize,
+    /// It is over too once this says no. None when nobody stops it.
+    pub(crate) wanted: Option<Arc<AtomicBool>>,
+    /// Asked in the same way, of somebody who has no flag to give.
     go_on: Option<Box<dyn Fn() -> bool>>,
 }
+
+/// How many looks go by before it is asked again whether the work is wanted.
+const ASKED: usize = 1024;
 
 impl Work {
     /// For what has so many triangles.
     pub(crate) fn over(triangles: usize) -> Self {
-        Self::of_most(LOOKS + LOOKS_BY_TRIANGLE * triangles)
+        Self::of(LOOKS + LOOKS_BY_TRIANGLE * triangles)
     }
 
-    pub(crate) fn of_most(end: usize) -> Self {
+    /// Of so many looks at most.
+    pub(crate) fn of(end: usize) -> Self {
         Self {
             looks: 0,
             end,
+            wanted: None,
             go_on: None,
         }
     }
@@ -506,16 +512,14 @@ impl Work {
         }
     }
 
-    /// For what is looked at whatever it takes.
+    /// For what is looked at whatever it takes, or was bounded already.
     pub(crate) fn endless() -> Self {
-        Self::of_most(usize::MAX)
+        Self::of(usize::MAX)
     }
 
     pub(crate) fn look(&mut self) -> Result<(), Cut> {
         self.looks += 1;
-        let is_asked = self.looks.is_multiple_of(ASKED_EVERY);
-        let is_left = is_asked && self.go_on.as_ref().is_some_and(|go_on| !go_on());
-        if self.looks > self.end || is_left {
+        if self.is_over() || (self.looks.is_multiple_of(ASKED) && !self.is_wanted()) {
             return Err(Cut);
         }
         Ok(())
@@ -534,17 +538,23 @@ impl Work {
     /// Takes so many at once: those of what was looked at already.
     pub(crate) fn take(&mut self, looks: usize) -> Result<(), Cut> {
         self.looks += looks;
-        if self.looks > self.end {
+        if self.is_over() {
             return Err(Cut);
         }
         Ok(())
+    }
+
+    pub(crate) fn is_wanted(&self) -> bool {
+        let wanted = self.wanted.as_ref();
+        wanted.is_none_or(|wanted| wanted.load(Ordering::Relaxed))
+            && self.go_on.as_ref().is_none_or(|go_on| go_on())
     }
 }
 
 /// A box around some faces, or some pieces, in a tree.
 pub(crate) struct Node {
-    min: Vec3,
-    max: Vec3,
+    pub min: Vec3,
+    pub max: Vec3,
     /// Where they are in the order.
     pub items: [u32; 2],
     /// The two boxes inside, unless it is one of the last.
@@ -552,11 +562,11 @@ pub(crate) struct Node {
 }
 
 impl Node {
-    pub(crate) fn bounds(&self) -> [Vec3; 2] {
+    pub fn bounds(&self) -> [Vec3; 2] {
         [self.min, self.max]
     }
 
-    fn size(&self) -> f32 {
+    pub fn size(&self) -> f32 {
         (self.max - self.min).length_squared()
     }
 }
@@ -601,7 +611,7 @@ pub(crate) fn build(
 }
 
 /// How far two boxes are from each other: nothing when they meet.
-fn gap(one: [Vec3; 2], other: [Vec3; 2]) -> f64 {
+pub(crate) fn gap(one: [Vec3; 2], other: [Vec3; 2]) -> f64 {
     let low = one[0].as_dvec3().max(other[0].as_dvec3());
     let high = one[1].as_dvec3().min(other[1].as_dvec3());
     (low - high).max(DVec3::ZERO).length()
@@ -787,14 +797,15 @@ impl Space<'_> {
         while let Some(node) = next.pop() {
             work.look()?;
             let node = &self.nodes[node as usize];
-            if !meets(node.bounds(), from, along) {
+            if meets(node.bounds(), from, along).is_none() {
                 continue;
             }
             match node.inside {
                 Some(inside) => next.extend(inside),
                 None => {
                     let faces = self.faces_of(node).iter();
-                    let through = faces.filter(|&&face| crosses(self.triangle(face), from, along));
+                    let through =
+                        faces.filter(|&&face| crosses(self.triangle(face).corners, from, along));
                     count += through.count();
                 }
             }
@@ -942,21 +953,21 @@ impl Space<'_> {
 
 /// How far two triangles are: the nearest place is on a side of one of them, which may go through the
 /// other.
-fn between(one: &Triangle, other: &Triangle) -> f64 {
+pub(crate) fn between(one: &Triangle, other: &Triangle) -> f64 {
     let sides = (0..3).map(|side| other.to_segment(one.side(side)));
     let other_sides = (0..3).map(|side| one.to_segment(other.side(side)));
     sides.chain(other_sides).fold(f64::INFINITY, f64::min)
 }
 
-/// Whether a ray goes through a box.
-pub(crate) fn meets([min, max]: [Vec3; 2], from: DVec3, along: DVec3) -> bool {
+/// How far along a ray it enters a box. None when it does not go through it.
+pub(crate) fn meets([min, max]: [Vec3; 2], from: DVec3, along: DVec3) -> Option<f64> {
     let (min, max) = (min.as_dvec3(), max.as_dvec3());
     let (mut enters, mut leaves) = (0.0_f64, f64::INFINITY);
     for axis in 0..3 {
         let (low, high, at, way) = (min[axis], max[axis], from[axis], along[axis]);
         if way == 0.0 {
             if at < low || at > high {
-                return false;
+                return None;
             }
             continue;
         }
@@ -964,12 +975,11 @@ pub(crate) fn meets([min, max]: [Vec3; 2], from: DVec3, along: DVec3) -> bool {
         enters = enters.max(one.min(other));
         leaves = leaves.min(one.max(other));
     }
-    enters <= leaves
+    (enters <= leaves).then_some(enters)
 }
 
 /// Whether a ray goes through a triangle, past its start.
-pub(crate) fn crosses(triangle: Triangle, from: DVec3, along: DVec3) -> bool {
-    let [a, b, c] = triangle.corners;
+pub(crate) fn crosses([a, b, c]: [DVec3; 3], from: DVec3, along: DVec3) -> bool {
     let (one, two) = (b - a, c - a);
     let across = along.cross(two);
     let turn = one.dot(across);

@@ -1,12 +1,13 @@
 #![no_main]
-//! Reads the bytes as the text of some changes, then as a look that is pasted, and writes them again.
+//! Reads the bytes as the text of some changes, then as that of a trial and as a look that is pasted, and
+//! writes them again. Then as the places that a hand gave to the pieces of a model, which are only read.
 
 use std::path::Path;
 use std::sync::LazyLock;
 
-use kassets_core::Folder;
-use kassets_core::changes::text::{TextError, read, write};
+use kassets_core::changes::text::{Read, TextError, read, read_trial, write};
 use kassets_core::looks::KeptLooks;
+use kassets_core::{Folder, by_hand};
 
 static LOOKS: LazyLock<KeptLooks> =
     LazyLock::new(|| KeptLooks::of(&Folder::open(Path::new(".")).unwrap()).unwrap());
@@ -16,6 +17,12 @@ libfuzzer_sys::fuzz_target!(|bytes: &[u8]| {
         return;
     };
     look(text);
+    changes(text, read);
+    changes(text, read_trial);
+    placed(text);
+});
+
+fn changes(text: &str, read: fn(&str) -> Result<Read, TextError>) {
     let first = match read(text) {
         Ok(read) => read,
         Err(error) => return assert!(!error.to_string().is_empty()),
@@ -32,7 +39,23 @@ libfuzzer_sys::fuzz_target!(|bytes: &[u8]| {
     assert_eq!(second.changes, first.changes, "{written}");
     let again = write(&second.changes, &second.unknown).unwrap();
     assert_eq!(again, written);
-});
+}
+
+fn placed(text: &str) {
+    let read = match by_hand::read(text) {
+        Ok(read) => read,
+        Err(error) => return assert!(!error.is_empty()),
+    };
+    let most = text.lines().count().max(1);
+    assert!(read.wrong.len() <= by_hand::MOST_SAID);
+    for wrong in &read.wrong {
+        assert!((1..=most).contains(&wrong.line), "{wrong:?}");
+        assert!(!wrong.what.contains(char::is_control), "{wrong:?}");
+    }
+    for piece in &read.pieces {
+        assert!((1..=most).contains(&piece.line), "{piece:?}");
+    }
+}
 
 fn look(text: &str) {
     let start = "# A look, copied by Kassets\nfolder = \"/a\"\n";

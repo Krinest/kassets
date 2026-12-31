@@ -20,7 +20,6 @@ use gpui_kit::{
     ParentElement, Role, SharedString, StatefulInteractiveElement, Styled, Subscription,
     TestSupportExt, Window, actions, div, px,
 };
-use kassets_core::FindingKind;
 use kassets_core::model::Bounds;
 use kassets_core::scripts::is_script;
 use kassets_core::sizes::{self, factor_of_side, in_metres, makes_sense};
@@ -731,16 +730,13 @@ impl ModelView {
 
     /// The longest side of the model that is shown, when no model is so large or so small.
     fn strange_size(&self) -> Option<String> {
-        use FindingKind::{TooBig, TooSmall};
         let shown = self.shown.as_ref()?;
-        let mut findings = shown.facts.findings.iter();
-        let is_strange = findings.any(|finding| matches!(finding.kind, TooSmall | TooBig));
+        let size = shown.facts.size_m?;
         // Another size is tried, or is being written.
         let is_other = self.scaling.is_open || self.pose.factor != Some(shown.factor());
-        if !is_strange || is_other || is_script(Path::new(&*shown.file)) {
+        if !size.is_strange() || is_other || is_script(Path::new(&*shown.file)) {
             return None;
         }
-        let size = shown.facts.size_m?;
         let sides = [size.width, size.depth, size.height];
         let longest = sides.iter().position(|side| *side == size.longest())?;
         let read = match sides[longest] < 1e-3 {

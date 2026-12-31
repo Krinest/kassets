@@ -15,6 +15,8 @@
 # Or writes again the files of joined/build, a street that places the yard of made, and in it what is held through two
 # occurrences, on a part that has a size, and on the second of two of one name; the others are those of made/build:
 #   KA=<kassets> make.sh joined
+# Or makes again the two pictures of the yard of made/project, whose outlines Unity is compared with:
+#   KA=<kassets> make.sh outline
 set -euo pipefail
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 ka=$(realpath "${KA:?the kassets to use}")
@@ -33,6 +35,19 @@ whole() { # <where the build goes> <project>, then what is put over it
 }
 if [ "${1:-}" = made ]; then
   whole "$here/made/build" "$here/made/project"
+  exit
+fi
+if [ "${1:-}" = outline ]; then
+  cp -r "$here/made/project/." "$tmp/project/"
+  # By the processor: the .json says what drew, and not the card of whoever makes it.
+  picture() { # <name> <view>
+    (cd "$tmp/project" && "$ka" render yard.kasset --view "$2" --output "$1.png" --size 640x480 --background transparent --light inside --driver software --json > "$tmp/$1.json")
+    cp "$tmp/$1.json" "$tmp/project/$1.png" "$here/outline/"
+  }
+  mkdir -p "$here/outline"
+  picture yard three-quarters
+  # The crate is in front of the floor in the first one, which is the same without it. Here it is against the sky.
+  picture yard_front front
   exit
 fi
 if [ "${1:-}" = broken ]; then

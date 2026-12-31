@@ -14,6 +14,7 @@ use kassets_core::made_of::{MadeOf, ValueFrom};
 use kassets_core::report::{ScriptLine, Side};
 use kassets_core::solids::Detail;
 use kassets_core::trust::Runnable;
+use kassets_core::typed::Typed;
 use kassets_core::{Folder, Reading};
 use kassets_render::Scripts;
 use kassets_script::{
@@ -25,6 +26,12 @@ use serde_json::Value;
 
 use crate::inspect::open;
 use crate::output::{Code, Failure, shown};
+
+/// The words of Luau that name nothing. `continue`, `type` and `export` may.
+pub const RESERVED: [&str; 21] = [
+    "and", "break", "do", "else", "elseif", "end", "false", "for", "function", "if", "in", "local",
+    "nil", "not", "or", "repeat", "return", "then", "true", "until", "while",
+];
 
 /// How many words of a choice the text says.
 const MOST_WORDS: usize = 8;
@@ -82,6 +89,26 @@ impl Script {
             alone: stop,
             ..self
         }
+    }
+
+    /// The same, run alone with texts that stand for those of the disk.
+    pub fn with(&self, typed: Typed) -> Self {
+        Self::of(self.runnable.clone().with(typed), &self.given)
+    }
+
+    /// Another script of its project, that takes the same turns, hears the same stop and reads the same texts.
+    pub fn another(&self, runnable: Runnable, given: &Path) -> Self {
+        let runnable = runnable.with(self.runnable.typed().clone());
+        Self {
+            beside: self.beside.clone(),
+            alone: self.alone.clone(),
+            ..Self::of(runnable, given)
+        }
+    }
+
+    /// Counts what another one used as used by this one.
+    pub fn also_used(&self, other: &Self) {
+        self.used.borrow_mut().also(&other.used.borrow());
     }
 
     /// Whether it is not to run any more.
@@ -203,7 +230,7 @@ impl Script {
             ScriptErrorKind::Stopped | ScriptErrorKind::NotRun => (Code::ModelErrors, "not_run"),
         };
         let file = self.named_from_here(&error.file);
-        Failure::of_kind(code, kind, Some(&file), error.what).on_line(error.line)
+        Failure::of_kind(code, kind, Some(&file), error.sentence()).on_line(error.line)
     }
 
     /// A script of the project, given by its real path or by the one from the root, as it is found

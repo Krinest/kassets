@@ -1,8 +1,10 @@
 //! What a picture of the model is made from, away from the window, and the gestures that end wherever the
 //! pointer is.
 
+use std::collections::BTreeMap;
+
 use gpui_kit::{DispatchPhase, Entity, MouseButton, MouseUpEvent, SharedString, Window};
-use kassets_core::changes::{Changes, Choices};
+use kassets_core::changes::{Changes, Choices, PieceTried};
 
 use super::ModelView;
 use crate::window::card::Ready;
@@ -21,6 +23,9 @@ pub struct Seen {
     pub ready: Ready,
     /// What its script was run with.
     choices: Choices,
+    placed: BTreeMap<String, PieceTried>,
+    /// It was made with the places that a hand gave as they are now.
+    is_as_placed: bool,
     /// The zones it has.
     zones: Wanted,
 }
@@ -29,7 +34,10 @@ impl Seen {
     /// Whether it only has to be dressed to be seen with these changes.
     pub fn is_for(&self, changes: &Changes) -> bool {
         let zones = Wanted::of(Some(changes));
-        self.choices == *changes.choices() && (zones.is_empty() || zones == self.zones)
+        self.is_as_placed
+            && self.choices == *changes.choices()
+            && self.placed == *changes.placed()
+            && (zones.is_empty() || zones == self.zones)
     }
 }
 
@@ -45,6 +53,8 @@ impl ModelView {
             seen: shown.map(|shown| Seen {
                 ready: shown.ready.clone(),
                 choices: shown.settings.with.kept.clone(),
+                placed: shown.settings.with.placed.clone(),
+                is_as_placed: self.is_made_as_placed(),
                 zones: shown.wanted(),
             }),
         })
