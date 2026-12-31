@@ -120,6 +120,30 @@ fn a_file_that_a_script_reads_makes_it_again() {
 }
 
 #[test]
+fn the_file_of_a_variant_makes_it_again() {
+    let (project, folder) = project();
+    let red = |tint: &str| {
+        format!(
+            "version = 1\nname = \"Red\"\nmodel = \"kiosk.kasset\"\nengine = \"always\"\n\n\
+             [[change]]\non = \"model\"\ntint = \"{tint}\"\n"
+        )
+    };
+    let variants = project.path().join("kassets/variants");
+    fs::create_dir_all(&variants).unwrap();
+    fs::write(variants.join("red.toml"), red("#aa3322")).unwrap();
+    settled();
+    let memory = Mutex::new(Memory::default());
+    let before = kept(&folder, &memory).build.files;
+    assert_eq!(ran(&memory), 2, "the yard, and the kiosk in red");
+    fs::write(variants.join("red.toml"), red("#cc3322")).unwrap();
+    settled();
+    let after = kept(&folder, &memory).build.files;
+    assert_eq!(ran(&memory), 1, "the yard is kept");
+    assert!(after != before);
+    assert!(after == from_nothing(&folder).build.files);
+}
+
+#[test]
 fn a_plan_that_is_stopped_keeps_nothing() {
     let (_project, folder) = project();
     let memory = Mutex::new(Memory::default());
