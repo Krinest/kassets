@@ -45,7 +45,7 @@ pub use over::Ring;
 use over::{Grip, Told};
 pub use said::FindMoves;
 use said::Met;
-pub(super) use said::{by_key, is_another};
+pub(super) use said::by_key;
 pub use swept::Sweep;
 
 /// A text, and the pieces that it says.

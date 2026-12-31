@@ -1508,7 +1508,7 @@ What does not move says why, where the hand is:
 
 Once the hand lets go, the window says [what `ka validate` would](assemblies.md#what-a-piece-put-by-hand-meets), in the same
 words: that a piece goes through another one, touches nothing, is in the way of a door, or is too far from [what holds
-it](fixings.md#how-far-a-part-may-be). **Nothing is refused**: the piece
+it](fixings.md#how-far-a-part-may-be), and that one that was taken away has left a fixing without a part. **Nothing is refused**: the piece
 stays where it was put.
 
 | | Mouse | Keys |
@@ -1518,7 +1518,7 @@ stays where it was put.
 | It is right, and is not said again | `It is right so`, or `crate_4 is right so` when several pieces are chosen | Tab to it, Enter |
 
 - **One line over the picture, the worst first**: what goes through, what is in the way, what touches nothing, what
-  its fixing does not hold any more, then what could not be looked at. When something is said of the pieces that are chosen, the line is about the worst of theirs,
+  its fixing does not hold any more, what a piece that was taken away was held to, then what could not be looked at. When something is said of the pieces that are chosen, the line is about the worst of theirs,
   whatever the others have. `2 more to know.` says that there are others.
 - **Of several that are chosen, those that hang over nothing are counted**: `2 of the 4 that are chosen hang over nothing.`
   `It is right so` is for the one piece that the line names.

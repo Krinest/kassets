@@ -166,7 +166,7 @@ struct Report {
     /// What `meant` had that is no path, as it was written: it is taken out.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     not_paths: Vec<String>,
-    /// The fixings of what moves that held, and are now too far from a part.
+    /// The fixings that held, and are now too far from a part that moved, or have lost the one that was taken away.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     undone: Vec<Undone>,
     /// Why some of the fixings of what moves were not looked at: nobody knows then whether they are undone.
@@ -1254,10 +1254,11 @@ impl<'a> Assembly<'a> {
         Err(self.refused(what))
     }
 
-    /// The fixings of the pieces that the gesture moves, which held before it and are too far from a part `now`, and why
-    /// some of them were not looked at.
+    /// The fixings that the gesture undoes, which held before it: those of the pieces that it moves, too far from a part
+    /// `now`, and those that it takes a part from. Then why some of them were not looked at.
     fn undone(&self, planned: &Planned, now: &Made) -> (Vec<Undone>, Vec<String>) {
-        let moved = planned.all().filter(|it| it.at.is_some());
+        // One that is only meant, or repeated, stays where it is.
+        let moved = planned.all().filter(|it| it.gesture.is_some());
         let moved: Vec<&str> = moved.map(|it| it.key.as_str()).collect();
         // As `ka validate` goes by it, which says when it is not understood.
         let modules = project::modules(self.script.folder());
@@ -1265,9 +1266,9 @@ impl<'a> Assembly<'a> {
         let was = (self.model(), &self.made.made_of);
         let now = (&now.reading.model, &now.made_of);
         let found = fixings::undone(was, now, &moved, is_on).into_iter();
-        let (far, not_read): (Vec<Finding>, Vec<Finding>) =
-            found.partition(|finding| finding.kind == FindingKind::HoldsNothing);
-        let undone = far.into_iter().map(|finding| Undone {
+        let (not_read, undone): (Vec<Finding>, Vec<Finding>) =
+            found.partition(|finding| finding.kind == FindingKind::NotRead);
+        let undone = undone.into_iter().map(|finding| Undone {
             fixing: finding.object.unwrap_or_default(),
             what: finding.what,
         });

@@ -30,7 +30,7 @@ use kassets_core::solids::grouped;
 use kassets_render::{Loaded, PieceKey, Prepared, Told};
 
 use super::breaking::{Drawing, says, to_write, wrong};
-use super::by_hand::{by_key, is_another};
+use super::by_hand::by_key;
 use super::rope::{Tied, tied};
 use super::sections::{Drawn, Section};
 use super::{Model, ModelView, moment};
@@ -97,12 +97,23 @@ type Carried = (u32, Arc<Drawing>);
 #[derive(Default)]
 struct OfHand {
     found: Option<FoundOfHand>,
-    /// The reading and the pieces that the next one was made for.
-    of: Option<(u64, Arc<[Piece]>)>,
+    followed: Option<Followed>,
     /// What is still true of it, by the path of each point.
     said: HashMap<String, Becomes>,
     /// How many times that was another one.
     heard: usize,
+    /// How many times the fixings were gone through for it.
+    #[cfg(test)]
+    times: usize,
+}
+
+/// What it is still true with.
+struct Followed {
+    /// The number of the reading, and its pieces.
+    read: u64,
+    pieces: Arc<[Piece]>,
+    /// The keys of those that are others than when it was found.
+    others: HashSet<String>,
 }
 
 /// What was found once the hand let go.
@@ -177,6 +188,13 @@ pub struct Fixings {
     /// As long as a test holds the other end, nothing is found.
     #[cfg(test)]
     gate: Option<async_channel::Receiver<()>>,
+}
+
+impl OfHand {
+    /// Whether a fixing has no line any more, by the path of its point: the next run gives none.
+    fn is_gone(&self, path: &str) -> bool {
+        self.said.get(path) == Some(&Becomes::Gone)
+    }
 }
 
 impl Wanted {
@@ -270,7 +288,7 @@ impl Fixings {
         (read, pieces): (u64, Arc<[Piece]>),
         fixings: HashMap<usize, OncePut>,
     ) {
-        self.of_hand.of = None;
+        self.of_hand.followed = None;
         self.of_hand.found = Some(FoundOfHand {
             read,
             pieces,
@@ -385,9 +403,9 @@ impl ModelView {
             let ends = fixing.ends.all();
             part.is_none_or(|part| fixing.point == part || ends.iter().any(|end| end.part == part))
         });
-        let of_hand = &self.fixings.of_hand.said;
-        let is_gone = |at: usize| of_hand.get(path_of(read, at)) == Some(&Becomes::Gone);
-        let rows = own.map(|(at, _)| at).filter(|at| !is_gone(*at));
+        let of_hand = &self.fixings.of_hand;
+        let rows = own.map(|(at, _)| at);
+        let rows = rows.filter(|at| !of_hand.is_gone(path_of(read, *at)));
         let mut rows: Vec<usize> = rows.collect();
         let state = |at: usize| self.state_of(path_of(read, at), of.are_broken);
         let is_said = |at: usize| state(at).1.is_some();
@@ -437,7 +455,8 @@ impl ModelView {
     }
 
     /// Before each image: what is still true, with these pieces, of what a hand made of the fixings. Once the script ran
-    /// again, that stays as long as nothing newer is known of them, if it is looked for.
+    /// again, that stays as long as nothing newer is known of them, if it is looked for. A drag gives other pieces at each
+    /// move, of which the same ones go: the fixings are gone through for the first alone.
     pub(super) fn follow_hand(&mut self, pieces: Option<Arc<[Piece]>>) {
         let Some(shown) = &self.shown else { return };
         let (model, id, Some(read)) = (shown.id(), shown.read_id(), &shown.read) else {
@@ -450,15 +469,37 @@ impl ModelView {
         let found = of_hand.found.as_ref().filter(|found| found.read == id);
         let said = match found.zip(pieces) {
             Some((found, pieces)) => {
-                let of = of_hand.of.as_ref();
-                if of.is_some_and(|(of, known)| *of == id && Arc::ptr_eq(known, &pieces)) {
+                let followed = of_hand.followed.as_mut().filter(|it| it.read == id);
+                if let Some(followed) = &followed
+                    && Arc::ptr_eq(&followed.pieces, &pieces)
+                {
                     return;
                 }
-                let said = still_so(read, found, &pieces);
-                of_hand.of = Some((id, pieces));
+                let others = others(&found.pieces, &pieces);
+                if let Some(followed) = followed
+                    && followed.others.len() == others.len()
+                    && others.iter().all(|key| followed.others.contains(*key))
+                {
+                    followed.pieces = pieces.clone();
+                    return;
+                }
+                let said = still_so(read, found, &others);
+                let others = others.into_iter().map(str::to_owned).collect();
+                #[cfg(test)]
+                {
+                    of_hand.times += 1;
+                }
+                of_hand.followed = Some(Followed {
+                    read: id,
+                    pieces,
+                    others,
+                });
                 said
             }
-            None if is_known => HashMap::new(),
+            None if is_known => {
+                of_hand.followed = None;
+                HashMap::new()
+            }
             None => return,
         };
         if of_hand.said != said {
@@ -783,9 +824,14 @@ impl ModelView {
     /// What a point of the model holds, by its place among the fixings, when that is listed.
     pub(super) fn fixing_marked(&self, point: usize) -> Option<usize> {
         let shown = self.shown.as_ref()?;
-        let all = &shown.read.as_ref()?.script.made_of.fixings;
+        let read = shown.read.as_ref()?;
+        let all = &read.script.made_of.fixings;
         // They are in the order of their points.
         let at = all.binary_search_by_key(&point, |it| it.point).ok()?;
+        // It is asked of each point at each image: the rows are not gone through for it.
+        if self.fixings.of_hand.is_gone(path_of(read, at)) {
+            return None;
+        }
         let (of, _) = self.fixings.listed.as_ref()?;
         let ends = all[at].ends.all();
         let is_listed = of.part.is_none_or(|part| {
@@ -961,6 +1007,12 @@ impl ModelView {
         (parts, carriers.map_or(0, |(_, carriers, _)| carriers.len()))
     }
 
+    /// How many times the fixings were gone through to know what is still true of what a hand made of them.
+    #[cfg(test)]
+    pub fn times_followed(&self) -> usize {
+        self.fixings.of_hand.times
+    }
+
     /// Whether something was looked for of the fixings.
     #[cfg(test)]
     pub fn has_sought_fixings(&self) -> bool {
@@ -1007,18 +1059,42 @@ fn path_of(read: &Loaded, at: usize) -> &str {
     &read.facts.parts[point].path
 }
 
-/// What is still true with these pieces of what was found with others: nothing of a fixing whose point, or a part of
-/// it, a hand changed since.
-fn still_so(read: &Loaded, found: &FoundOfHand, pieces: &[Piece]) -> HashMap<String, Becomes> {
+/// The keys of the pieces that are others in `now` than they were `then`, or that are in one of the two alone. What is
+/// dragged keeps its place in the list, or comes at its end: no map is made then.
+fn others<'a>(then: &'a [Piece], now: &'a [Piece]) -> HashSet<&'a str> {
+    let both = || then.iter().zip(now);
+    if both().all(|(one, other)| one.key == other.key) {
+        let moved = both().filter(|(one, other)| one.does != other.does);
+        let moved = moved.map(|(one, _)| one);
+        let count = then.len().min(now.len());
+        let alone = then[count..].iter().chain(&now[count..]);
+        return moved.chain(alone).map(|it| &*it.key).collect();
+    }
+    let (then, now) = (by_key(then), by_key(now));
+    let is_another =
+        |key: &&str| then.get(*key).map(|it| &it.does) != now.get(*key).map(|it| &it.does);
+    let keys = then.keys().chain(now.keys()).copied();
+    keys.filter(is_another).collect()
+}
+
+/// What is still true, once these pieces are others, of what was found: nothing of a fixing whose point, or a part of it,
+/// is one of them, or in one.
+fn still_so(
+    read: &Loaded,
+    found: &FoundOfHand,
+    others: &HashSet<&str>,
+) -> HashMap<String, Becomes> {
     let all = &read.script.made_of.fixings;
-    let (then, now) = (by_key(&found.pieces), by_key(pieces));
     let path = |part: usize| read.facts.parts[part].path.as_str();
+    let is_another = |part: usize| {
+        let mut holders = iter::successors(Some(path(part)), |path| Some(path.rsplit_once('/')?.0));
+        holders.any(|key| others.contains(key))
+    };
     let still = found.fixings.iter().filter_map(|(point, once_put)| {
         // They are in the order of their points.
         let at = all.binary_search_by_key(point, |it| it.point).ok()?;
         let ends = all[at].ends.all().iter().map(|end| end.part);
-        let mut parts = ends.chain([*point]);
-        if parts.any(|part| is_another(path(part), &then, &now)) {
+        if ends.chain([*point]).any(is_another) {
             return None;
         }
         let becomes = match once_put {

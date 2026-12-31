@@ -322,6 +322,11 @@ impl Ends {
         }
     }
 
+    /// Whether a hand took a part of it away.
+    pub(crate) fn is_undone(&self) -> bool {
+        matches!(self, Self::Undone { .. })
+    }
+
     /// With each part as `now` says it. None when one is not there.
     fn moved(&self, now: impl Fn(usize) -> Option<usize>) -> Option<Self> {
         self.put(|end| {

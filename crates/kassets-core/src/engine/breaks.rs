@@ -139,13 +139,18 @@ pub fn in_several(broken: &BrokenPart) -> Option<String> {
 
 /// How far the parts that are too much together went: `done` of `all` were broken before the one that is refused.
 pub fn too_much(done: usize, all: usize) -> String {
-    let Budget { triangles, bytes } = Budget::default();
+    let Budget {
+        triangles,
+        bytes,
+        looks,
+    } = Budget::default();
     format!(
-        "{} of its {} parts fit in the {} triangles and the {} GiB of memory that they may take together",
+        "{} of its {} parts fit in the {} triangles, the {} GiB of memory and the {} looks at pieces that touch that they may take together",
         grouped(done as u64),
         grouped(all as u64),
         grouped(triangles),
-        bytes >> 30
+        bytes >> 30,
+        grouped(looks)
     )
 }
 
@@ -214,6 +219,7 @@ impl Together {
             budget: Budget {
                 triangles: before.left.triangles - self.left.triangles,
                 bytes: before.left.bytes - self.left.bytes,
+                looks: before.left.looks - self.left.looks,
             },
             is_heavy: self.heavy > before.heavy,
         }
@@ -224,14 +230,19 @@ impl Together {
     pub fn again(&mut self, taken: &Taken) -> bool {
         let triangles = self.left.triangles.checked_sub(taken.budget.triangles);
         let bytes = self.left.bytes.checked_sub(taken.budget.bytes);
+        let looks = self.left.looks.checked_sub(taken.budget.looks);
         let heavy = self.heavy + u32::from(taken.is_heavy);
-        let (Some(triangles), Some(bytes)) = (triangles, bytes) else {
+        let (Some(triangles), Some(bytes), Some(looks)) = (triangles, bytes, looks) else {
             return false;
         };
         if heavy > Self::MOST_HEAVY {
             return false;
         }
-        self.left = Budget { triangles, bytes };
+        self.left = Budget {
+            triangles,
+            bytes,
+            looks,
+        };
         self.heavy = heavy;
         true
     }
@@ -558,6 +569,8 @@ impl<'a> Mirrors<'a> {
 mod tests {
     use glam::Mat4;
 
+    use std::time::Instant;
+
     use super::*;
     use crate::matters::Painted;
     use crate::model::Part;
@@ -595,6 +608,7 @@ mod tests {
         Budget {
             triangles: (whole.triangles - left.triangles) * count,
             bytes: (whole.bytes - left.bytes) * count,
+            ..whole
         }
     }
 
@@ -717,6 +731,34 @@ mod tests {
             };
             assert!(why.what.starts_with(says), "{}", why.what);
         }
+    }
+
+    /// Each two of them would be clipped by each other: two million pairs, some minutes.
+    #[test]
+    fn shapes_at_one_place_are_refused_in_time() {
+        let line = [[0.1, 0.0, 0.0], [0.1, 1.0, 0.0]];
+        let rod = turned(&line, Some(70.0), Detail::Light, &mut Budget::default()).unwrap();
+        let one = broken_into(rod.clone(), Pieces::from(5.0));
+        let heap = Break {
+            breakable: Arc::new(Breakable {
+                shapes: vec![one.breakable.shapes[0].clone(); 2_000],
+                inside: None,
+            }),
+            shapes: vec![rod; 2_000],
+            ..one
+        };
+        let start = Instant::now();
+        // Without a count of what it takes, it is stopped here.
+        let go_on = || start.elapsed().as_secs() < 90;
+        let mut together = Together::default();
+        let Err(Unbroken::Alone(why)) = together.pieces(&heap, &go_on) else {
+            panic!("it is refused, and by no clock");
+        };
+        let wanted = "it takes too long to part its 2,000 pieces from each other, as too many of them are at one place: ";
+        assert!(why.over_budget && why.what.starts_with(wanted), "{why}");
+        // The others are broken all the same, as if it had not been there.
+        assert!(together.pieces(&cube(0.5), &|| true).is_ok());
+        assert_eq!(together.heavy, 1);
     }
 
     #[test]

@@ -952,9 +952,10 @@ moves once, and a part of one that is named goes with it.
   to be met is written all the same, and it is said. A piece of the script that has no table gets one that moves nothing,
   `turn = 0`, beside its `meant`. From then on `ka validate` judges that piece, also once the word is taken back:
   `--as-script` takes its table away. What `meant` had that is no path is taken out of it, and is said.
-- **A [fixing](fixings.md) of what moves that held, and is now too far from a part, is said**, in the words of `ka validate`,
-  and nothing is refused: `the fixing "strap" is 1 m from the part "crate_7": 0.01 m at most`. It goes by the module, as
-  there: without `destruction`, only what holds a rope is said. When they [take too long to look
+- **A [fixing](fixings.md) that held, and that the gesture undoes, is said**, in the words of `ka validate`, and nothing is
+  refused. What moves is now too far: `the fixing "strap" is 1 m from the part "crate_7": 0.01 m at most`. With `--away`, it
+  has lost a part: `the fixing "strap" is left out: a hand took "crate_7" away`. An anchor whose part went holds nothing
+  any more, and is not said. It goes by the module, as there: without `destruction`, only what holds a rope is said. When they [take too long to look
   at](hostile-files.md#what-bounds-a-reading), that is said in their place: nobody knows then what is undone.
 - The model is run with its settings as written. A piece that only another setting brings cannot be moved from here.
 
@@ -1853,7 +1854,7 @@ After `give`, `variant` and `file` are not there, and these are:
 | `is_load_unknown` | `true` when there was too much to look at to know what stands on the piece: nothing went with it, and with `--away` nothing is named. Not there otherwise |
 | `meant` | What it is right that the piece meets then, as its table says it. `[]` when it says nothing |
 | `not_known` | The paths of `--meant` that are written though the piece is not known to meet them: some of what moves was not looked at. Not there otherwise |
-| `undone` | The fixings of what moves that held, and are now too far from a part: `fixing`, the path of the point, and `what`, the sentence. Not there when there is none |
+| `undone` | The fixings that held, and are now too far from a part that moved, or have lost the one that was taken away: `fixing`, the path of the point, and `what`, the sentence. Not there when there is none |
 | `fixings_not_read` | The sentences that say that fixings of what moves were not looked at, as that takes too long: they may be undone. Not there otherwise |
 | `not_paths` | With `--meant`, what `meant` had that is no path, as it was written, and that is taken out. Not there otherwise |
 

@@ -312,6 +312,7 @@ impl InPieces {
         let mut budget = Budget {
             triangles: MOST,
             bytes: u64::MAX,
+            ..Budget::default()
         };
         let mut joined = Vec::new();
         let pieces = self.broken.pieces.iter().zip(colours(&self.broken));
