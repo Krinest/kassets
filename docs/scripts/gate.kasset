@@ -1,0 +1,27 @@
+--!strict
+-- A gate: a door that hangs from a post by a point of each, wherever the post stands.
+
+local steel = ka.material("steel", { tint = "#8d9096", roughness = 0.35, metallic = 1 })
+local oak = ka.material("oak", { tint = "#b98f5d", roughness = 0.6 })
+
+return ka.model({
+	version = 1,
+
+	settings = {
+		ka.angle("open", 0, { min = 0, max = 90, note = "How far the door is open" }),
+	},
+
+	motions = { ka.motion("open", "open", 0, 90, { seconds = 2 }) },
+
+	make = function(s)
+		local post = ka.part("post", {
+			ka.box(0.1, 2, 0.1, { round = 0.004 }):move(0, 1, 0):paint(steel),
+			ka.point("hinge"):move(0.06, 0, 0),
+		}):move(-0.5, 0, 0)
+		local door = ka.part("door", {
+			ka.box(0.8, 1.9, 0.04, { round = 0.004 }):move(0.4, 1, 0):paint(oak),
+			ka.point("hinge"),
+		})
+		return ka.part("gate", { post, door:onto("hinge", post:point("hinge"), { turn = -s.open }) })
+	end,
+})

@@ -297,7 +297,7 @@ two. What is done is done in the order it is written.
 | `:lay({ at, turn })`, on a shape | The same shape, with the pattern of its material [starting](#where-the-pattern-starts) at a point, and turned |
 | `:named(name, { label, id })`, on a part | The same under another name, for a copy. [`label`](assemblies.md#the-label) is a text to read beside it, and [`id`](assemblies.md#the-identity) the name it had |
 | `:point(path)`, on a part | [The point](#a-piece-on-a-point) of that name that the part holds, where the part is as it is placed |
-| `:onto(name, point, { facing })`, on a part | The same, placed so that its own point of that name is on the other. `facing = true` turns it by half a circle, for two faces that look at each other |
+| `:onto(name, point, { facing, turn })`, on a part | The same, placed so that its own point of that name is on the other. `facing = true` turns it by half a circle, for two faces that look at each other, and `turn` by as many degrees, [as a hinge](#a-hinge) |
 | `:xyz()`, on a point | Its place, `{ x, y, z }`, to count with. Of another part, that of its pivot |
 
 - **The last number of a point is a radius**, in `turned` and in `swept`: `{ 0.049, 0.070, 0.004 }` is a
@@ -437,7 +437,8 @@ is never seen in a mirror, `:mirror` included. Round a shape, the pattern of its
 that it holds a whole number of times, by a half at most: no seam is seen there. Round a hole too, by itself. **When less than three
 quarters of a pattern go round**, as on a thin bar with a pattern of 1 m, the picture keeps its metres. It then
 has a seam, along the line where the shape starts. What goes round is the mean of the rings that are laid
-together: a cone is laid in one way from end to end.
+together: a cone is laid in one way from end to end. A box that is told [where the pattern
+starts](#where-the-pattern-starts) keeps its metres too.
 
 #### Where the pattern starts
 
@@ -450,21 +451,57 @@ local top = ka.box(s.width, 0.02, 0.40):lay({ at = { -s.width / 2, 0.01, 0.20 } 
 
 - **`at` is a point of the shape, where it is now. Each piece of the picture is moved whole, for a pattern to start at
   its place that is the nearest to that point**: at a corner, the faces that share it all start there, and what is so far
-  from it is the same of the pattern whatever the lengths are. A piece is what is laid together: what goes round, an
-  end, the face of a cut.
+  from it is the same of the pattern whatever the lengths are, that of the pattern too, which a variant may change. A
+  piece is what is laid together: what goes round, an end, the face of a cut.
+- **Out of the shape, a flat face goes on to `at`**: the pattern is where it would be if it had started there. On what goes
+  round, it is the face whose plane passes the nearest to `at`, and the others follow it. So [several
+  walls](#a-pattern-over-several-shapes) start at one point. Round a drum or a pipe, which has no flat face, the pattern
+  starts at the place that is the nearest to `at`.
 - **`turn` is in degrees, the other way to a clock as each face is seen from outside**, around where the pattern starts,
   or where the shape starts it without `at`. On a box, the pattern lies along X on the four faces that have X, and
   `turn = 90` makes the grain go across. A plank is best made along X, laid, then turned.
-- **Nothing is stretched, and no point is made**: it is the pattern that moves. A shape that never calls `:lay` is as
+- **No place is made**: it is the pattern that moves. A shape that never calls `:lay` is as
   before, to the byte. One of the two is needed; given both ways, in two calls, the last call is right and is not added
   to the first.
-- **Round a shape, the pattern still meets itself** wherever it starts, and once turned by 90, 180 or 270 degrees. With
-  any other `turn`, it has a seam along the line where the shape starts, which a box has on an edge.
+- **With `at`, what goes round and has a flat face keeps its metres**, and is not stretched: a box, a board, a bar with
+  flat sides. Its pattern does not meet itself: it has a seam along the line of the shape that is the farthest from
+  the start. On a box laid from a corner, it is the edge across.
+- **Round a drum, a pipe or a hole, the pattern still meets itself** wherever it starts, and once turned by 90, 180 or 270
+  degrees. With any other `turn`, it has a seam there too, or along the line where the shape starts without `at`.
+- A face is flat when its edges are sharp. When they are round, it is when it takes more than about a seventh of what is
+  laid together.
 - **What is done afterwards keeps it.** The pattern goes with a shape that is moved or turned; in a mirror, it leans as the
   shape does, and is not reversed. What is left of a cut keeps its pattern, and the face of the cut is laid by the same
   rule. `:warp`, which lays the picture again, lays it from where its function moves `at`: the function is asked for that
   point too.
 - A [sign](#a-sign) stays where it is: only the pattern under it moves.
+
+##### A pattern over several shapes
+
+For bricks to go on from one wall to the next, each wall starts at the same point, said where that wall is:
+
+```lua
+local brick = ka.material("brick", { texture = { color = "./brick.png" }, pattern = 0.4 })
+
+return ka.model({
+	version = 1,
+	make = function()
+		local walls, x = {}, 0
+		for i, long in { 1.0, 0.5, 1.0 } do
+			-- The start is the left end of the first, in front: `x` further to the left for this one.
+			local wall = ka.box(long, 0.8, 0.2):move(long / 2, 0.4, 0):lay({ at = { -x, 0, 0.1 } })
+			walls[i] = ka.part("w" .. i, { wall:paint(brick) }):move(x, 0, 0)
+			x += long
+		end
+		return ka.part("row", walls)
+	end,
+})
+```
+
+- **They go on in front and above, whatever their lengths are**: `at` is in the plane of these faces.
+- **Behind, they go on when each length is a whole number of half patterns**, as the pattern comes there round the end of
+  each wall. Of other lengths, the bricks break at each joint behind.
+- A wall that turns a corner is another row: it starts at the corner, which is then `at` for the walls on both sides.
 
 #### A cut
 
@@ -600,11 +637,16 @@ return ka.model({
   part it is a point of that part. It keeps the name, the label, the `id` and the `role` of the one it was read from.
 - `path` is the names from the part down to the point, as the script gave them: `"rack/tap/in"`. A name alone finds the
   point wherever it is under the part. When several have it, the one that the part holds itself is meant, or else it is
-  an error that says their paths. Two of one name in one part are `in` and `in#2`, as in any path.
+  an error that says their paths. Two of one name in one part are an error too, `the part "rail" has 2 points "end": only
+  their order tells them apart, give each a name of its own`: the first of them is not taken for the other. In what is
+  not yours to name, the second is `end#2`, as in any path.
 - **A point that is not there with these settings is an error** that says the nearest name:
   `the part "pipe" has no point "outt": "out"?`.
 - **`part:onto(name, point)`** gives the two points one place, one +Z and one +Y. Where the part was before does not
   matter. It stays the occurrence it was, with [its key](assemblies.md#the-key).
+- **`{ facing = true }` turns the part by half a circle around the +Y of the point it goes to**, for two faces that look
+  at each other, and **`{ turn = degrees }` by that many around the same +Y**, by the right hand, as `:turn("y", degrees)`
+  does. With both, it is turned by their sum.
 - **In a mirror, a point is where the mirror puts it**, with its +Z and its +Y mirrored. The third axis follows from
   these two, so nothing that is placed on a point is mirrored by it. A part that is mirrored, then placed with `:onto`,
   stays mirrored.
@@ -616,6 +658,48 @@ return ka.model({
 - A turn that is undone leaves nothing: a piece with no turn between it and the point is not turned at all.
 - Pieces are placed in the order of the script, once. Nothing holds them together afterwards, and nothing says whether
   they go together: that is a rule of the project.
+
+#### A hinge
+
+A door hangs from its post by a point of each, and `turn` opens it. [`gate.kasset`](scripts/gate.kasset), whole:
+
+```lua
+--!strict
+-- A gate: a door that hangs from a post by a point of each, wherever the post stands.
+
+local steel = ka.material("steel", { tint = "#8d9096", roughness = 0.35, metallic = 1 })
+local oak = ka.material("oak", { tint = "#b98f5d", roughness = 0.6 })
+
+return ka.model({
+	version = 1,
+
+	settings = {
+		ka.angle("open", 0, { min = 0, max = 90, note = "How far the door is open" }),
+	},
+
+	motions = { ka.motion("open", "open", 0, 90, { seconds = 2 }) },
+
+	make = function(s)
+		local post = ka.part("post", {
+			ka.box(0.1, 2, 0.1, { round = 0.004 }):move(0, 1, 0):paint(steel),
+			ka.point("hinge"):move(0.06, 0, 0),
+		}):move(-0.5, 0, 0)
+		local door = ka.part("door", {
+			ka.box(0.8, 1.9, 0.04, { round = 0.004 }):move(0.4, 1, 0):paint(oak),
+			ka.point("hinge"),
+		})
+		return ka.part("gate", { post, door:onto("hinge", post:point("hinge"), { turn = -s.open }) })
+	end,
+})
+```
+
+- **`:turn` on a point goes around the origin of the model**, as on all that is placed, and not around the point:
+  `post:point("hinge"):turn("y", -s.open)` carries the hinge around that origin, and the door with it, away from its
+  post. Write `{ turn = -s.open }` in `:onto`.
+- **A turn of the door before `:onto` does nothing**: `:onto` gives it that of the point.
+- `turn` goes around the +Y of the point. A hinge that lies along another way is a point whose +Y is along it: that of a
+  lid that opens upwards is `ka.point("hinge"):turn("z", 90)`, in the box and in the lid.
+- [The movement](movements.md) is declared as any other: only the door moves along it.
 
 ### A number of chance
 

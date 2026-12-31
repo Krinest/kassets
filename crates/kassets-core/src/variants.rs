@@ -99,6 +99,13 @@ impl Variant {
     pub fn path(&self) -> String {
         format!("{VARIANTS}/{}.toml", self.file)
     }
+
+    /// What its changes say that is not known, which changes nothing: a line of its file each, from 1, when
+    /// it has one, and a sentence.
+    pub fn not_known(&self) -> Vec<(Option<usize>, String)> {
+        let text = str::from_utf8(&self.bytes);
+        text.map(text::not_known).unwrap_or_default()
+    }
 }
 
 /// `Blue 2` for `Blue`, or the next number that is free, and so for `Blue 2`. `taken` are the names

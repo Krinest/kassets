@@ -79,7 +79,10 @@
       "volume": null,
       "volume_triangles": null,
       "volume_corners": null,
-      "box": null
+      "box": null,
+      "position": [0.0, 0.0, 0.0],
+      "rotation": [0.0, 0.0, 0.0, 1.0],
+      "scale": [1.0, 1.0, 1.0]
     },
     {
       "path": "chair/frame",
@@ -100,7 +103,10 @@
       "volume": null,
       "volume_triangles": null,
       "volume_corners": null,
-      "box": {"min": [-0.308572, 0.068, -0.320761], "max": [0.308572, 0.770846, 0.323219]}
+      "box": {"min": [-0.308572, 0.068, -0.320761], "max": [0.308572, 0.770846, 0.323219]},
+      "position": [0.0, 0.0, 0.0],
+      "rotation": [0.0, 0.0, 0.0, 1.0],
+      "scale": [1.0, 1.0, 1.0]
     },
     {
       "path": "chair/frame/armrest_left",
@@ -121,7 +127,10 @@
       "volume": null,
       "volume_triangles": null,
       "volume_corners": null,
-      "box": {"min": [-0.029045, -0.011409, -0.089972], "max": [0.241002, 0.282, 0.16597]}
+      "box": {"min": [-0.029045, -0.011409, -0.089972], "max": [0.241002, 0.282, 0.16597]},
+      "position": [0.1, 0.39, -0.01],
+      "rotation": [0.0, 0.0, 0.0, 1.0],
+      "scale": [1.0, 1.0, 1.0]
     },
     {
       "path": "chair/frame/armrest_right",
@@ -142,7 +151,10 @@
       "volume": null,
       "volume_triangles": null,
       "volume_corners": null,
-      "box": {"min": [-0.241002, -0.011409, -0.089972], "max": [0.029045, 0.282, 0.16597]}
+      "box": {"min": [-0.241002, -0.011409, -0.089972], "max": [0.029045, 0.282, 0.16597]},
+      "position": [-0.1, 0.39, -0.01],
+      "rotation": [0.0, 0.0, 0.0, 1.0],
+      "scale": [1.0, 1.0, 1.0]
     },
     {
       "path": "chair/frame/back",
@@ -162,7 +174,10 @@
       "volume": null,
       "volume_triangles": null,
       "volume_corners": null,
-      "box": {"min": [-0.228067, -0.266839, -0.071954], "max": [0.228038, 0.271467, 0.123942]}
+      "box": {"min": [-0.228067, -0.266839, -0.071954], "max": [0.228038, 0.271467, 0.123942]},
+      "position": [0.0, 0.785, -0.272],
+      "rotation": [0.0, 0.0, 0.0, 1.0],
+      "scale": [1.0, 1.0, 1.0]
     },
     {
       "path": "chair/frame/caster_1",
@@ -183,7 +198,10 @@
       "volume": null,
       "volume_triangles": null,
       "volume_corners": null,
-      "box": {"min": [-0.0235, -0.077773, -0.052222], "max": [0.0235, 0.006, 0.0125]}
+      "box": {"min": [-0.0235, -0.077773, -0.052222], "max": [0.0235, 0.006, 0.0125]},
+      "position": [0.0, 0.077, 0.305],
+      "rotation": [0.0, -0.510184, 0.0, 0.860066],
+      "scale": [1.0, 1.0, 1.0]
     },
     {
       "path": "chair/frame/caster_2",
@@ -204,7 +222,10 @@
       "volume": null,
       "volume_triangles": null,
       "volume_corners": null,
-      "box": {"min": [-0.0235, -0.077773, -0.052222], "max": [0.0235, 0.006, 0.0125]}
+      "box": {"min": [-0.0235, -0.077773, -0.052222], "max": [0.0235, 0.006, 0.0125]},
+      "position": [0.290072, 0.077, 0.09425],
+      "rotation": [0.0, 0.809277, 0.0, 0.587427],
+      "scale": [1.0, 1.0, 1.0]
     },
     {
       "path": "chair/frame/caster_3",
@@ -225,7 +246,10 @@
       "volume": null,
       "volume_triangles": null,
       "volume_corners": null,
-      "box": {"min": [-0.0235, -0.077773, -0.052222], "max": [0.0235, 0.006, 0.0125]}
+      "box": {"min": [-0.0235, -0.077773, -0.052222], "max": [0.0235, 0.006, 0.0125]},
+      "position": [0.179274, 0.077, -0.24675],
+      "rotation": [0.0, 0.120942, 0.0, 0.99266],
+      "scale": [1.0, 1.0, 1.0]
     },
     {
       "path": "chair/frame/caster_4",
@@ -246,7 +270,10 @@
       "volume": null,
       "volume_triangles": null,
       "volume_corners": null,
-      "box": {"min": [-0.0235, -0.077773, -0.052222], "max": [0.0235, 0.006, 0.0125]}
+      "box": {"min": [-0.0235, -0.077773, -0.052222], "max": [0.0235, 0.006, 0.0125]},
+      "position": [-0.179274, 0.077, -0.24675],
+      "rotation": [0.0, -0.973948, 0.0, 0.226771],
+      "scale": [1.0, 1.0, 1.0]
     },
     {
       "path": "chair/frame/caster_5",
@@ -267,7 +294,10 @@
       "volume": null,
       "volume_triangles": null,
       "volume_corners": null,
-      "box": {"min": [-0.0235, -0.077773, -0.052222], "max": [0.0235, 0.006, 0.0125]}
+      "box": {"min": [-0.0235, -0.077773, -0.052222], "max": [0.0235, 0.006, 0.0125]},
+      "position": [-0.290072, 0.077, 0.09425],
+      "rotation": [0.0, 0.665285, 0.0, 0.746589],
+      "scale": [1.0, 1.0, 1.0]
     },
     {
       "path": "chair/frame/gas_lift",
@@ -287,7 +317,10 @@
       "volume": null,
       "volume_triangles": null,
       "volume_corners": null,
-      "box": {"min": [-0.0285, 0.0, -0.0285], "max": [0.0285, 0.292, 0.0285]}
+      "box": {"min": [-0.0285, 0.0, -0.0285], "max": [0.0285, 0.292, 0.0285]},
+      "position": [0.0, 0.06, 0.0],
+      "rotation": [0.0, 0.0, 0.0, 1.0],
+      "scale": [1.0, 1.0, 1.0]
     },
     {
       "path": "chair/frame/seat",
@@ -307,7 +340,10 @@
       "volume": null,
       "volume_triangles": null,
       "volume_corners": null,
-      "box": {"min": [-0.256765, -0.042357, -0.242586], "max": [0.256709, 0.065492, 0.242587]}
+      "box": {"min": [-0.256765, -0.042357, -0.242586], "max": [0.256709, 0.065492, 0.242587]},
+      "position": [0.0, 0.418, 0.0],
+      "rotation": [0.0, 0.0, 0.0, 1.0],
+      "scale": [1.0, 1.0, 1.0]
     }
   ],
   "sources": null,

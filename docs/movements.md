@@ -149,6 +149,10 @@ part and what mends it.
 `motion_refused`. One that is long for the pivot of a part is the same warning, and one that moves no part is another,
 `moves_nothing`, in the words of [the export](#the-clips-of-an-export), which writes no clip for it.
 
+In a project that [asks for a build for an engine](engine.md#what-an-engine-gets), both say with a warning,
+`motion_left_out`, that a movement moves something in a model that is placed: the build leaves that out. A piece that is
+moved whole, as a door on its hinge, is moved by what places it, and stays.
+
 [`ka render`](cli.md#a-moment-of-a-movement) draws a moment: `ka render door.kasset --motion open --at 0.7`, in seconds
 from its start. The model is put at the places that are noted, by `Noted::at`, and drawn as one at rest is, with the
 same light: the picture is that of the script run at that value, within what the noting allows. A name that the script

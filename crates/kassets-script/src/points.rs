@@ -47,13 +47,15 @@ pub fn find<'a>(part: &'a Part, written: &str, bench: &Bench) -> Result<(&'a Par
     let all = all.map(Vec::as_slice).unwrap_or_default();
     // A path that is whole is right, whoever else has its name: else, the one the part holds itself
     // could not be asked for.
-    let found = match (points.at(written), all) {
-        (Some(at), _) | (None, &[at]) => &points.under[at],
+    let at = match (points.at(written), all) {
+        (Some(at), _) | (None, &[at]) => at,
         (None, []) => return Err(points.unknown(part, written)),
         (None, all) => return Err(points.several(part, written, all)),
     };
+    let found = &points.under[at];
     let point = found.point.as_ref();
     let point = point.ok_or_else(|| points.unknown(part, written))?;
+    points.is_alone(part, written, (at, point))?;
     Ok((point, found.place.inside(&part.place)))
 }
 
@@ -123,6 +125,30 @@ impl Points {
             at = Some(*self.steps.get(&(at, step))?);
         }
         at.filter(|&at| self.under[at].point.is_some())
+    }
+
+    /// Refuses the first of two points that one part holds under one name: whoever writes that name may mean
+    /// the other. One that is asked for by its rank is meant.
+    fn is_alone(
+        &self,
+        part: &Part,
+        written: &str,
+        (at, point): (usize, &Part),
+    ) -> Result<(), Said> {
+        let Under { holder, step, .. } = &self.under[at];
+        let first = key(&point.name, 1);
+        let second: Rc<str> = key(&point.name, 2).into();
+        let second = self.steps.get(&(*holder, second));
+        let is_twice = second.is_some_and(|&second| self.under[second].point.is_some());
+        if **step != *first || !is_twice {
+            return Ok(());
+        }
+        let all = self.named.get(&**step).into_iter().flatten();
+        let count = all.filter(|&&it| self.under[it].holder == *holder).count();
+        let (name, written) = (quoted(&part.name), quoted(written));
+        Err(Said::failed(format!(
+            "the part {name} has {count} points {written}: only their order tells them apart, give each a name of its own"
+        )))
     }
 
     fn path_of(&self, at: usize) -> String {
