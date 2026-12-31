@@ -259,7 +259,7 @@ namespace Kassets.Tests
 
             var e = Assert.Throws<Build.Error>(() => Export.Run(folders));
 
-            Assert.That(e.Message, Does.StartWith("the check stops it, for this reason:\n- "), "it ends the sentence of the Console");
+            Assert.That(e.Message, Does.StartWith("the check stops it, for these 2 reasons:\n- "), "it ends the sentence of the Console");
             Assert.That(e.Message, Does.Contain(Base("lamp")).And.Contain("parts/lamp").And.Contain("Git"));
             Assert.That(Directory.GetFiles(Root, "*", SearchOption.AllDirectories), Is.EquivalentTo(files.Keys));
             foreach (var pair in files) Assert.That(Bytes(pair.Key), Is.EqualTo(pair.Value), "nothing is written: " + pair.Key);
