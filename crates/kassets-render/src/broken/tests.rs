@@ -856,7 +856,7 @@ fn of_glass(solid: &Solid, size: f64) -> Arc<InPieces> {
     Arc::new(InPieces {
         broken: Arc::new(broken(solid, size, 1)),
         inside: INSIDE,
-        faces: [(0, GLASS), (INSIDE, AMBER)].map(faces).to_vec(),
+        faces: vec![[(0, GLASS), (INSIDE, AMBER)].map(faces).to_vec()],
         is_inside_said: true,
     })
 }
@@ -874,14 +874,15 @@ fn as_parts(
     for (given, world) in broken {
         let pieces = given.broken.pieces.iter().zip(colours(&given.broken));
         for (piece, hue) in pieces {
-            let surfaces = piece.shape.surfaces(|_| None, &mut Budget::default());
-            let surfaces = surfaces
-                .unwrap()
-                .into_iter()
-                .map(|(mark, surface)| Surface {
-                    material: Some(worn(mark, hue)),
-                    ..surface
-                });
+            let bits = piece.bits.iter();
+            let surfaces = bits.flat_map(|bit| {
+                let surfaces = bit.shape.surfaces(|_| None, &mut Budget::default());
+                surfaces.unwrap()
+            });
+            let surfaces = surfaces.map(|(mark, surface)| Surface {
+                material: Some(worn(mark, hue)),
+                ..surface
+            });
             let middle = world.transform_point3(middle(piece));
             let place = Mat4::from_translation((middle - foot) * apart) * *world;
             parts.push((surfaces.collect(), place));
