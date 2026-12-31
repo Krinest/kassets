@@ -437,7 +437,8 @@ is never seen in a mirror, `:mirror` included. Round a shape, the pattern of its
 that it holds a whole number of times, by a half at most: no seam is seen there. Round a hole too, by itself. **When less than three
 quarters of a pattern go round**, as on a thin bar with a pattern of 1 m, the picture keeps its metres. It then
 has a seam, along the line where the shape starts. What goes round is the mean of the rings that are laid
-together: a cone is laid in one way from end to end.
+together: a cone is laid in one way from end to end. A box that is told [where the pattern
+starts](#where-the-pattern-starts) keeps its metres too.
 
 #### Where the pattern starts
 
@@ -450,21 +451,57 @@ local top = ka.box(s.width, 0.02, 0.40):lay({ at = { -s.width / 2, 0.01, 0.20 } 
 
 - **`at` is a point of the shape, where it is now. Each piece of the picture is moved whole, for a pattern to start at
   its place that is the nearest to that point**: at a corner, the faces that share it all start there, and what is so far
-  from it is the same of the pattern whatever the lengths are. A piece is what is laid together: what goes round, an
-  end, the face of a cut.
+  from it is the same of the pattern whatever the lengths are, that of the pattern too, which a variant may change. A
+  piece is what is laid together: what goes round, an end, the face of a cut.
+- **Out of the shape, a flat face goes on to `at`**: the pattern is where it would be if it had started there. On what goes
+  round, it is the face whose plane passes the nearest to `at`, and the others follow it. So [several
+  walls](#a-pattern-over-several-shapes) start at one point. Round a drum or a pipe, which has no flat face, the pattern
+  starts at the place that is the nearest to `at`.
 - **`turn` is in degrees, the other way to a clock as each face is seen from outside**, around where the pattern starts,
   or where the shape starts it without `at`. On a box, the pattern lies along X on the four faces that have X, and
   `turn = 90` makes the grain go across. A plank is best made along X, laid, then turned.
-- **Nothing is stretched, and no point is made**: it is the pattern that moves. A shape that never calls `:lay` is as
+- **No place is made**: it is the pattern that moves. A shape that never calls `:lay` is as
   before, to the byte. One of the two is needed; given both ways, in two calls, the last call is right and is not added
   to the first.
-- **Round a shape, the pattern still meets itself** wherever it starts, and once turned by 90, 180 or 270 degrees. With
-  any other `turn`, it has a seam along the line where the shape starts, which a box has on an edge.
+- **With `at`, what goes round and has a flat face keeps its metres**, and is not stretched: a box, a board, a bar with
+  flat sides. Its pattern does not meet itself: it has a seam along the line of the shape that is the farthest from
+  the start. On a box laid from a corner, it is the edge across.
+- **Round a drum, a pipe or a hole, the pattern still meets itself** wherever it starts, and once turned by 90, 180 or 270
+  degrees. With any other `turn`, it has a seam there too, or along the line where the shape starts without `at`.
+- A face is flat when its edges are sharp. When they are round, it is when it takes more than about a seventh of what is
+  laid together.
 - **What is done afterwards keeps it.** The pattern goes with a shape that is moved or turned; in a mirror, it leans as the
   shape does, and is not reversed. What is left of a cut keeps its pattern, and the face of the cut is laid by the same
   rule. `:warp`, which lays the picture again, lays it from where its function moves `at`: the function is asked for that
   point too.
 - A [sign](#a-sign) stays where it is: only the pattern under it moves.
+
+##### A pattern over several shapes
+
+For bricks to go on from one wall to the next, each wall starts at the same point, said where that wall is:
+
+```lua
+local brick = ka.material("brick", { texture = { color = "./brick.png" }, pattern = 0.4 })
+
+return ka.model({
+	version = 1,
+	make = function()
+		local walls, x = {}, 0
+		for i, long in { 1.0, 0.5, 1.0 } do
+			-- The start is the left end of the first, in front: `x` further to the left for this one.
+			local wall = ka.box(long, 0.8, 0.2):move(long / 2, 0.4, 0):lay({ at = { -x, 0, 0.1 } })
+			walls[i] = ka.part("w" .. i, { wall:paint(brick) }):move(x, 0, 0)
+			x += long
+		end
+		return ka.part("row", walls)
+	end,
+})
+```
+
+- **They go on in front and above, whatever their lengths are**: `at` is in the plane of these faces.
+- **Behind, they go on when each length is a whole number of half patterns**, as the pattern comes there round the end of
+  each wall. Of other lengths, the bricks break at each joint behind.
+- A wall that turns a corner is another row: it starts at the corner, which is then `at` for the walls on both sides.
 
 #### A cut
 

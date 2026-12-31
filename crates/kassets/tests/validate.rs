@@ -434,6 +434,64 @@ fn validate_says_the_parts_a_variant_lost() {
 }
 
 #[test]
+fn a_pattern_without_a_texture_is_said() {
+    let script = "return ka.model({ version = 1, make = function()
+	return ka.part('thing', { ka.box(1, 0.4, 0.7) })
+end })
+";
+    let folder = folder(&[("crate.gltf", right()), ("crate.kasset", script.to_owned())]);
+    let root = fs::canonicalize(folder.path()).unwrap();
+    let kept = root.join("kassets/variants/large.toml");
+    fs::create_dir_all(kept.parent().unwrap()).unwrap();
+    let texture = "texture = { color = \"brick.png\" }";
+    let of_model = "[[change]]\non = \"model\"\npattern = 0.8\n";
+    let of_object = "[[change]]\non = { object = \"thing\" }\n";
+    for model in ["crate.gltf", "crate.kasset"] {
+        let keep = |changes: &str| {
+            let head = format!("version = 1\nname = \"Large\"\nmodel = \"{model}\"\n\n");
+            fs::write(&kept, head + changes).unwrap();
+        };
+        let findings = || {
+            let output = run(&root, &["validate", model, "--json"]);
+            assert_eq!(output.status.code(), Some(0), "{}", text(&output.stderr));
+            document(&output)["models"][0]["findings"].clone()
+        };
+        let listed = || document(&run(&root, &["inspect", model, "--json"]))["variants"][0].clone();
+
+        keep(of_model);
+        let found = findings();
+        assert_eq!(found.as_array().unwrap().len(), 1, "{found:#}");
+        assert_eq!(found[0]["kind"], "pattern_alone");
+        assert_eq!(found[0]["place"], "the model");
+        let message = found[0]["message"].as_str().unwrap();
+        assert!(message.contains("in the variant `Large`"), "{message}");
+        assert!(message.contains("write the texture beside it"), "{message}");
+        let there = json!([{"object": null, "material": null}]);
+        assert_eq!(listed()["patterns_alone"], there);
+        let shown = text(&run(&root, &["inspect", model]).stdout);
+        assert!(
+            shown.contains("1 change; 1 pattern that changes nothing"),
+            "{shown}"
+        );
+        assert!(
+            shown.contains("    the model: `pattern` changes nothing"),
+            "{shown}"
+        );
+
+        // Its texture is that of the place, or of another one that is worn there. As opened asks for nothing.
+        for changes in [
+            format!("{of_model}{texture}\n"),
+            format!("{of_model}\n{of_object}{texture}\n"),
+            format!("{of_object}pattern = \"as opened\"\n"),
+        ] {
+            keep(&changes);
+            assert_eq!(findings(), json!([]), "{changes}");
+            assert_eq!(listed()["patterns_alone"], json!([]), "{changes}");
+        }
+    }
+}
+
+#[test]
 fn a_variant_that_is_not_understood_is_said_once() {
     let folder = folder(&[("a.gltf", right()), ("b.gltf", right())]);
     let root = fs::canonicalize(folder.path()).unwrap();

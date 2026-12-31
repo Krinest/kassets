@@ -109,6 +109,8 @@ pub struct Entry {
     pub changes: usize,
     /// The parts it says and that the model does not have.
     pub lost: Vec<Gone>,
+    /// The places it gives a pattern and where no texture of a change is worn: nothing changes there.
+    pub patterns_alone: Vec<Part>,
     pub has_trial: bool,
 }
 
@@ -176,11 +178,7 @@ impl Part {
 /// that are `known` to come back with other settings are not gone. `places` are those of the model, whose
 /// zones are looked for when it does not have them yet.
 pub fn gone(model: &Model, places: &Places, known: &Known, changes: &Changes) -> Vec<Gone> {
-    let (zoned, _) = zones::on(model, changes);
-    let with_zones = match &zoned {
-        Cow::Borrowed(_) => None,
-        Cow::Owned(zoned) => Some(Places::of(zoned)),
-    };
+    let with_zones = with_zones(model, changes);
     let places = with_zones.as_ref().unwrap_or(places);
     let gone = |lost: Lost| Gone {
         part: Part::from(&lost.part),
@@ -189,6 +187,31 @@ pub fn gone(model: &Model, places: &Places, known: &Known, changes: &Changes) ->
     let lost = lost_but(places, known, &[changes]);
     lost.into_iter().map(gone).collect()
 }
+
+/// The places of a model with the zones of some changes. None when they have none.
+fn with_zones(model: &Model, changes: &Changes) -> Option<Places> {
+    match zones::on(model, changes).0 {
+        Cow::Borrowed(_) => None,
+        Cow::Owned(zoned) => Some(Places::of(&zoned)),
+    }
+}
+
+/// The places that some changes give a pattern, and where no texture of a change is worn. `places` are those
+/// of the model, as for [`gone`].
+pub fn patterns_alone(model: &Model, places: &Places, changes: &Changes) -> Vec<Part> {
+    // Most say none: their zones are not looked for again.
+    if changes.iter().all(|(_, said)| said.pattern.is_none()) {
+        return Vec::new();
+    }
+    let with_zones = with_zones(model, changes);
+    let places = with_zones.as_ref().unwrap_or(places);
+    let alone = places.patterns_alone(changes);
+    alone.iter().map(Part::from).collect()
+}
+
+/// What is said of a place that has a pattern and no texture of a change, with what to write.
+pub const PATTERN_ALONE: &str = "`pattern` changes nothing without a `texture` of a change: write the \
+    texture beside it, as `texture = { color = \"wood.png\" }`, or change the pattern in the model";
 
 /// What was not found of a zone, in words.
 pub fn unfound(unfound: &Unfound) -> String {
@@ -252,6 +275,7 @@ pub fn of_model(
             settings: changes.choices().len(),
             changes: said.len(),
             lost: gone(model, places, &known(changes), changes),
+            patterns_alone: patterns_alone(model, places, changes),
             name: variant.name,
             has_trial,
         });
@@ -564,6 +588,11 @@ pub fn lines(variants: &[Entry]) -> Vec<Vec<String>> {
             0 => {}
             1 => has.push("1 part gone".to_owned()),
             count => has.push(format!("{count} parts gone")),
+        }
+        match variant.patterns_alone.len() {
+            0 => {}
+            1 => has.push("1 pattern that changes nothing".to_owned()),
+            count => has.push(format!("{count} patterns that change nothing")),
         }
         if variant.has_trial {
             has.push("a trial".to_owned());

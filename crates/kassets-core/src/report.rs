@@ -166,6 +166,8 @@ pub enum FindingKind {
     NothingShown,
     /// What is kept of the model is for a part it does not have.
     PartGone,
+    /// A variant says how long a pattern is where no texture of a change is worn: nothing changes.
+    PatternAlone,
     /// Parts that a script gives one name in one place.
     SameName,
     /// A variant says something of the settings that the script does not take as it is.
@@ -216,6 +218,7 @@ impl FindingKind {
             | Self::AnimationOnly
             | Self::NothingShown
             | Self::PartGone
+            | Self::PatternAlone
             | Self::SameName
             | Self::SettingUnmet
             | Self::NotTried
@@ -257,6 +260,7 @@ impl FindingKind {
             | Self::NotLeftOut
             | Self::AnimationOnly
             | Self::NothingShown
+            | Self::PatternAlone
             | Self::SettingUnmet
             | Self::NotTried
             | Self::SideNotSure
