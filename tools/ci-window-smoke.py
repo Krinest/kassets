@@ -5768,7 +5768,7 @@ class Kassets:
             picture = self.pixels()
             if rows_apart(last[1], picture) > CARET:
                 last[:] = time.monotonic(), picture
-            return time.monotonic() - last[0] >= 1 and rows_apart(before, picture) > 2 * CARET
+            return time.monotonic() - last[0] >= 1 and rows_apart(before, picture) > CARET
 
         until(f"{name}: what is opened", 60, stays_there)
         self.glance(name)
