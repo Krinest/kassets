@@ -29,6 +29,8 @@ const TEXTS: &str = "texts";
 
 const VERSION_KEY: &str = "version";
 const VERSION: i64 = 1;
+/// Of places given by hand: a Kassets that knows none of them would set the file aside as a damaged one.
+const VERSION_BY_HAND: i64 = 2;
 /// The real path of the script.
 const SCRIPT: &str = "script";
 /// The model it was typed beside.
@@ -201,7 +203,11 @@ impl Unsaved {
         }
         let utf8 = |path: &Path| path.to_str().map(on_one_line).ok_or(NotKept::NotUtf8);
         let mut document = DocumentMut::new();
-        document[VERSION_KEY] = value(VERSION);
+        let version = match is_by_hand(&text.script) {
+            true => VERSION_BY_HAND,
+            false => VERSION,
+        };
+        document[VERSION_KEY] = value(version);
         document[SCRIPT] = value(utf8(&text.script)?);
         document[MODEL] = value(utf8(&text.model)?);
         document[BASE] = value(on_one_line(&text.base));
@@ -304,8 +310,11 @@ fn parse(bytes: &[u8]) -> Result<Text, Refusal> {
         Refused::NotRead(why) => Refusal::Left(why.into()),
         _ => damaged(&refused.to_string()),
     })?;
+    let script = document.get(SCRIPT).and_then(Item::as_str);
+    let is_places = script.is_some_and(|script| is_by_hand(Path::new(script)));
     match document.get(VERSION_KEY).and_then(Item::as_integer) {
         Some(VERSION) => {}
+        Some(VERSION_BY_HAND) if is_places => {}
         Some(version) if version > VERSION => return Err(Refusal::Later(version)),
         _ => return Err(damaged("it does not say its version")),
     }

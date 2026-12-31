@@ -144,6 +144,7 @@ How the models of a folder get a picture each: see [`thumbnails.md`](thumbnails.
 |---|---|
 | Categories, sizes that are corrected, limits, materials left out of the checks, how textures look from close, modules | In the project: [`kassets.toml`](kassets-toml.md) |
 | Variants, and the textures from elsewhere they wear | In the project, a file or a folder for each: [`kassets/variants/`, `kassets/textures/`](variants.md) |
+| The places given by hand to the pieces of an assembly | In the project, beside its script: [`yard.placed.toml`](assemblies.md#places-given-by-hand) |
 | Scripts, and what they export | In the project, where one puts them. A file for each export says [what it was made from](scripts.md#an-export-and-what-it-was-made-from): `kassets/exports/` |
 | [What an engine reads](engine.md) of a project | In the project, `kassets/build/` or where `kassets.toml` says: it is made again, and Git keeps nothing of it |
 | Views | In the project, a file for each: [`kassets/views/`](views.md) |
@@ -176,8 +177,9 @@ Nothing is ever made in the place of a project that is away.
 and the state of a user for each version that was published and counts, made by `tools/old-project.sh <version>`.
 The tests read them all.
 
-A variant, a look, a view, a reference, the record of an export, a trial, a text that is not saved and the list
-of the trusted projects have a `version`, all of them `1` until now.
+A variant, a look, a view, a reference, the record of an export, a trial, the places given by hand, a text that
+is not saved and the list of the trusted projects have a `version`: `1` until now, but for [the text of places that are not
+saved](scripts.md#a-text-that-is-not-saved).
 
 - **It is raised when something known changes its meaning, and only then.** What is added has a name of its own: a
   Kassets that does not know it keeps it, so that going back a version loses nothing.
@@ -243,7 +245,7 @@ hollows, computed once for a model, and two formulas. See [`masks.md`](masks.md)
 
 ## Not now
 
-Scenes: nothing is prepared for them in the code. The first engine adapter, for Unity, is a trial:
+Scenes on a plan: the pieces of an assembly are placed by hand, and there is no plan of a level. The first engine adapter, for Unity, is a trial:
 [`unity.md`](unity.md). What is decided for the engine adapters:
 
 - **They are optional, and apart.** An adapter reads the files that Kassets exports, and holds no code of the crates.
