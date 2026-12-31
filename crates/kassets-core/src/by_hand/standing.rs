@@ -11,6 +11,7 @@ use std::sync::Arc;
 
 use glam::{DMat3, DVec3, Mat4};
 
+use super::writing::{Gesture, to_millimetre};
 use super::{Added, Does, Piece};
 use crate::Model;
 use crate::changes::PieceTried;
@@ -246,6 +247,32 @@ impl Placer {
             Some(Does::TakesAway) | None => None,
         };
         Some((part, at.unwrap_or(given.before.place.at())))
+    }
+
+    /// What the text has to say of a piece for it to stay where it is seen, once what is tried on it is kept: a
+    /// trial comes after the hand, and what is kept before it. `pieces` are those of the text without it. None
+    /// when the piece stays there by itself.
+    pub fn stays(&self, key: &str, pieces: &[Piece]) -> Option<Gesture> {
+        let (_, _, given) = self.piece(key)?;
+        let Before { place, is_added } = given.before;
+        let [from, by] = given.remade.as_ref().filter(|[from, by]| from != by)?;
+        let (at, turn, was) = match &pieces.iter().find(|it| it.key == key)?.does {
+            Does::Moves(moved) => (moved.at, moved.turn, moved.was),
+            Does::Adds(added) => (added.at, added.turn, None),
+            Does::TakesAway => return None,
+        };
+        let seen = put_by_hand(&place, at, turn).ok()?.instead(from, by)?;
+        let given = place.instead(from, by)?;
+        let kept = put_by_hand(&given, at, turn).ok()?;
+        let [before, seen, given, kept] =
+            [place, seen, given, kept].map(|it| to_millimetre(it.at()));
+        // One that the script moved since is still said to be.
+        let is_followed = at.is_none() || was.map(to_millimetre) == Some(before);
+        (seen != kept).then(|| Gesture::Moves {
+            at: Some(seen),
+            turn: None,
+            was: (is_followed && !is_added).then_some(given),
+        })
     }
 
     /// From a way in the model to the same one in `at` of a piece. None in a holder that is flat.

@@ -931,6 +931,48 @@ end })
     assert_eq!(each(&workshop.index()["outputs"], "id"), ["door", "yard"]);
 }
 
+#[test]
+fn two_pieces_with_the_same_settings_kept_are_one_output() {
+    // Its handle is on one side: its mirror is another one.
+    let door = "\
+return ka.model({
+	version = 1,
+	settings = { ka.length('wide', 1, { min = 0.5, max = 2 }) },
+	make = function(s)
+		return ka.part('door', { ka.box(s.wide, 2, 0.05), ka.box(0.1, 0.1, 0.1):move(0.3, 0, 0.2) })
+	end,
+})
+";
+    let yard = "\
+local door = require('./door.kasset')
+return ka.model({ version = 1, placed = './yard.placed.toml', make = function()
+	return ka.part('yard', {
+		door:make():named('a'),
+		door:make():move(3, 0, 0):named('b'),
+		door:make():move(6, 0, 0):named('c'),
+		door:make():mirror('x'):move(9, 0, 0):named('d'),
+	})
+end })
+";
+    let kept = ["b", "c", "d"]
+        .map(|name| format!("\n[[placed]]\nkey = \"yard/{name}\"\nsettings = {{ wide = 1.5 }}\n"));
+    let places = format!("version = 1\n{}", kept.concat());
+    let workshop = Workshop::with(&[
+        ("door.kasset", door),
+        ("yard.kasset", yard),
+        ("yard.placed.toml", &places),
+    ]);
+    workshop.builds(&["yard.kasset"]);
+    let (wide, mirrored) = ("door#wide=1.5", "door#wide=1.5~mirrored");
+    let index = workshop.index();
+    let found: BTreeSet<&str> = each(&index["outputs"], "id").into_iter().collect();
+    assert_eq!(found, BTreeSet::from(["door", wide, mirrored, "yard"]));
+    let output = workshop.output("yard");
+    for (name, id) in [("a", "door"), ("b", wide), ("c", wide), ("d", mirrored)] {
+        assert_eq!(node(&output, name)["output"], id, "{name}");
+    }
+}
+
 /// The file of a box whose material `wood` is of this colour, or wears this picture.
 fn bench(look: &str, pictures: &[(&str, &[u8])]) -> Vec<u8> {
     let script = format!(

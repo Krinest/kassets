@@ -39,7 +39,8 @@ pub const MOST_SAID: usize = 100;
 /// word then says both.
 pub const AIR: &str = "air";
 
-/// It is raised when what is known here changes its meaning, and only then.
+/// It is raised when an older Kassets would take a text for something else without a word. A table that it leaves
+/// out, or a part of one, and says so, does not raise it.
 const VERSION: i64 = 1;
 
 /// The letters of a key, of a path and of a name of variant, those of a name and those of a label: the
@@ -274,11 +275,19 @@ fn piece<'a>(table: &'a Table, left: &mut Vec<String>) -> Result<(&'a str, Does)
         Some(None) => return Err("`gone` is not true".to_owned()),
     };
     if is_gone {
-        let other = [MODEL, AT, TURN, SETTINGS, VARIANT].into_iter();
-        if let Some(other) = other.into_iter().find(|it| table.contains_key(it)) {
+        let mut other = [MODEL, AT, TURN].into_iter();
+        if let Some(other) = other.find(|it| table.contains_key(it)) {
             return Err(format!(
                 "it is `gone` and has `{other}`: it says one of them"
             ));
+        }
+        // Kassets itself left them beside `gone` once: the piece is not to come back for it.
+        for name in [SETTINGS, VARIANT] {
+            if table.contains_key(name) {
+                left.push(format!(
+                    "`{name}` is for a piece that is there: with `gone`, it changes nothing"
+                ));
+            }
         }
     }
     if let Some(model) = word(table, MODEL)? {
@@ -558,14 +567,6 @@ label = \"By the door\"
                 "key = 'yard/a'\ngone = true\nat = [0, 0, 0]",
                 "it is `gone` and has `at`",
             ),
-            (
-                "key = 'yard/a'\ngone = true\nsettings = { high = 4 }",
-                "it is `gone` and has `settings`",
-            ),
-            (
-                "key = 'yard/a'\ngone = true\nvariant = false",
-                "it is `gone` and has `variant`",
-            ),
             ("key = 'yard/a'\nsettings = 4", "`settings` is not a table"),
             ("key = 'yard/a'\ngone = 'yes'", "`gone` is not true"),
             (
@@ -655,6 +656,18 @@ turn = 6
         assert_eq!((moved.turn, wrong), (5.0, 2));
         assert_eq!(moved.with.variant, TriedVariant::AsPlaced);
         assert_eq!(moved.with.settings.len(), 1);
+    }
+
+    #[test]
+    fn a_piece_that_is_gone_stays_away_whatever_it_was_made_with() {
+        for (name, value) in [("settings", "{ high = 4 }"), ("variant", "'worn-2k4p'")] {
+            let table = format!("key = 'yard/a'\n{name} = {value}\ngone = true");
+            let what =
+                format!("`{name}` is for a piece that is there: with `gone`, it changes nothing");
+            assert_eq!(wrong(&table), [(3, false, what)]);
+            let read = read(&format!("[[placed]]\n{table}\n")).unwrap();
+            assert_eq!(read.pieces[0].does, Does::TakesAway);
+        }
     }
 
     #[test]

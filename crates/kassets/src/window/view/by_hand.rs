@@ -291,6 +291,16 @@ fn made_with(does: Option<&Does>) -> Option<&PieceTried> {
     }
 }
 
+/// Whether a piece is made with the same settings and the same variant by two texts.
+fn is_made_alike(one: Option<&Does>, other: Option<&Does>) -> bool {
+    match (one, other) {
+        (Some(Does::Adds(one)), Some(Does::Adds(other))) => {
+            one.settings == other.settings && one.variant == other.variant
+        }
+        _ => made_with(one) == made_with(other),
+    }
+}
+
 /// The same pieces, but for this one, which is there.
 fn with_piece(mut pieces: Vec<Piece>, key: &str, stood: Stood) -> Vec<Piece> {
     let rank = pieces.iter().position(|it| it.key == key);
@@ -739,7 +749,11 @@ impl ModelView {
         };
         let keys = from.iter().chain(to.iter()).map(|piece| &*piece.key);
         let keys: BTreeSet<&str> = keys.collect();
-        let legs = keys.into_iter().filter_map(|key| {
+        // One that is made otherwise is seen where it goes already: its place is only said in another way.
+        let keys = keys
+            .into_iter()
+            .filter(|key| is_made_alike(does(&from, key), does(&to, key)));
+        let legs = keys.filter_map(|key| {
             let from = stood(&placer, &from, key)?;
             let to = stood(&placer, &to, key)?;
             (from != to).then(|| (key.to_owned(), from, to))

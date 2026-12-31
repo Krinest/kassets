@@ -1016,8 +1016,11 @@ impl ModelView {
         if tried.is_empty() {
             return;
         }
-        let gesture = (key.to_owned(), Gesture::Keeps(tried));
-        let Some((was, text)) = self.text_once_done(&[gesture], None, cx) else {
+        let there = self.by_hand.there.clone();
+        let stays = there.and_then(|there| self.placer()?.stays(key, &there));
+        let gestures = [Some(Gesture::Keeps(tried)), stays].into_iter().flatten();
+        let gestures: Vec<_> = gestures.map(|it| (key.to_owned(), it)).collect();
+        let Some((was, text)) = self.text_once_done(&gestures, None, cx) else {
             return;
         };
         self.trials.keep_placed(key, &was, &text);
@@ -1040,11 +1043,15 @@ impl ModelView {
         is_piece && self.can_place()
     }
 
-    /// What the text of the places gave to a piece of the script in the model that is shown, and the name of
-    /// that text. None when all is as the script says.
+    /// What a piece of the script is made with, in the model that is shown, that the text of the places says, and
+    /// the name of that text: what its model takes of it. None when all is as the script says.
     pub(in crate::window::view) fn kept_on(&self, key: &str) -> Option<(PieceTried, String)> {
         let script = &self.shown.as_ref()?.read.as_ref()?.script;
-        let with = made_with(does(&script.stands.pieces, key))?;
+        let mut placed = script.placed.iter().filter(|it| it.model.is_none());
+        let with = &placed.find(|it| it.key == key)?.with;
+        if with.is_empty() {
+            return None;
+        }
         Some((with.clone(), name_of(&self.places_file()?)))
     }
 

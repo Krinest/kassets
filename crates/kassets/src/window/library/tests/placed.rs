@@ -8,7 +8,7 @@ use kassets_core::variants::{Variant, Variants};
 use kassets_core::watch;
 
 use super::again::saved;
-use super::by_hand::{enters, unsaved};
+use super::by_hand::{enters, pivot, unsaved};
 use super::keeping::{path_of, the_only, variants};
 use super::scripts::{scripts, trusted};
 use super::*;
@@ -517,12 +517,74 @@ fn what_is_tried_on_a_piece_is_kept_without_the_script(cx: &mut TestAppContext) 
     assert!(script.contains("lamp:make({ high = s.high })"), "{script}");
 }
 
-#[gpui_kit::test]
-fn a_piece_that_goes_home_is_still_made_with_what_was_kept(cx: &mut TestAppContext) {
-    let text = YARD.replace(
+/// The yard, that asks for its places.
+fn yard_with_places() -> String {
+    YARD.replace(
         "version = 1,",
         "version = 1, placed = './yard.placed.toml',",
-    );
+    )
+}
+
+#[gpui_kit::test]
+fn a_piece_stays_where_it_is_seen_once_it_is_kept(cx: &mut TestAppContext) {
+    let text = yard_with_places();
+    // Its root is at half its height, and its foot on the ground.
+    let lamp = LAMP
+        .replace("s.high, 0.2):move(0, s.high / 2, 0)", "s.high, 0.2)")
+        .replace(
+            "return ka.part('lamp', things)",
+            "return ka.part('lamp', things):move(0, s.high / 2, 0)",
+        );
+    let places = "version = 1\n\n[[placed]]\nkey = \"yard/lamp_2\"\nat = [1, 1.5, 0]\n\
+                  was = [0, 1.5, 0]\n";
+    let files = [
+        ("yard.kasset", &*text),
+        ("lamp.kasset", &*lamp),
+        ("yard.placed.toml", places),
+    ];
+    let (mut bench, folder) = yard_of(&files, cx);
+    bench.drags_the_piece(&[0.5]);
+    let high = high_of(&bench.on_lamp());
+    let seen = pivot(&bench, "lamp_2");
+    assert!((f64::from(seen.y) - high / 2.0).abs() < 1e-3, "{seen}");
+    let is_there = |bench: &Bench| pivot(bench, "lamp_2").distance(seen) < 1e-3;
+
+    bench.click("placed-keep");
+    bench.rests();
+    assert!(bench.tried().is_empty());
+    assert_eq!(bench.highs(), [3.0, high, 3.0]);
+    assert!(is_there(&bench), "{}", pivot(&bench, "lamp_2"));
+    // One step, for its place too.
+    bench.press("ctrl-z");
+    bench.rests();
+    assert_eq!(unsaved(&bench, &folder), None);
+    assert_eq!(high_of(&bench.on_lamp()), high);
+    assert!(is_there(&bench), "{}", pivot(&bench, "lamp_2"));
+}
+
+#[gpui_kit::test]
+fn the_panel_says_what_a_piece_is_made_with(cx: &mut TestAppContext) {
+    let text = yard_with_places();
+    let places = "version = 1\n\n[[placed]]\nkey = \"yard/lamp_2\"\nvariant = \"gone-1a2b\"\n\
+                  settings = { high = 4, wide = 2 }\n";
+    let files = [
+        ("yard.kasset", &*text),
+        ("lamp.kasset", LAMP),
+        (WORN_FILE, WORN),
+        ("yard.placed.toml", places),
+    ];
+    let (mut bench, _) = yard_of(&files, cx);
+    // Neither what the lamp does not have, nor a variant that is not there.
+    let note = "1 kept in yard.placed.toml, over what yard.kasset gives.";
+    assert_eq!(bench.label("placed-note"), note);
+    let high = "High, 4.00 m, kept in yard.placed.toml";
+    assert_eq!(bench.label("placed-high"), high);
+    assert_eq!(bench.label("placed-piece-variant"), "Variant, As placed");
+}
+
+#[gpui_kit::test]
+fn a_piece_that_goes_home_is_still_made_with_what_was_kept(cx: &mut TestAppContext) {
+    let text = yard_with_places();
     let places = "version = 1\n\n[[placed]]\nkey = \"yard/lamp_2\"\nat = [1, 0, 0]\n\
                   was = [0, 0, 0]\nsettings = { high = 4 }\n";
     let files = [
@@ -538,6 +600,7 @@ fn a_piece_that_goes_home_is_still_made_with_what_was_kept(cx: &mut TestAppConte
         view.update(cx, |view, cx| view.steps_x(KEY, 0.0, cx));
     });
     bench.rests();
+    // It is as today: the text says its place still, and it does not follow a script that moves it.
     let home = places.replace("at = [1, 0, 0]", "at = [0, 0, 0]");
     assert_eq!(unsaved(&bench, &folder), Some(home));
     assert_eq!(bench.highs(), [3.0, 4.0, 3.0]);
@@ -688,8 +751,8 @@ fn closing_a_tab_with_a_piece_that_is_tried_gives_its_line(cx: &mut TestAppConte
     assert_eq!(bench.label("leave-action"), "Leave it");
     assert!(!bench.sees("leave-field"));
     assert_eq!(bench.label("leave-write-0"), line);
-    let asked = "Not kept: 1 setting of lamp_2. Only yard.kasset or its places can keep lamp_2. Left as it is, it \
-                 is there the next time.";
+    let asked = "Not kept: 1 setting of lamp_2. No variant keeps lamp_2: use \"Keep beside its place\", or write \
+                 its line in yard.kasset. Left as it is, it is there the next time.";
     assert_eq!(bench.asks_of_the_tab(), asked);
     bench.click("leave-copy-0");
     assert_eq!(bench.line_copied(), Some(line));
@@ -1173,8 +1236,8 @@ fn a_variant_of_a_piece_goes_out_as_its_settings_do(cx: &mut TestAppContext) {
     let line = bench.label("placed-write");
     bench.press("ctrl-w");
     assert_eq!(bench.label("leave-write-0"), line);
-    let asked = "Not kept: the variant of lamp_2. Only yard.kasset or its places can keep lamp_2. Left as it is, \
-                 it is there the next time.";
+    let asked = "Not kept: the variant of lamp_2. No variant keeps lamp_2: use \"Keep beside its place\", or \
+                 write its line in yard.kasset. Left as it is, it is there the next time.";
     assert_eq!(bench.asks_of_the_tab(), asked);
     bench.click("leave-action");
     assert_eq!(bench.variant_on_lamp(), worn());

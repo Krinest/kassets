@@ -480,6 +480,19 @@ settings = { wide = 2, high = 9 }
 }
 
 #[test]
+fn a_model_that_fails_with_what_is_kept_names_the_text() {
+    let project = project("[[placed]]\nkey = \"yard/crate_3\"\nsettings = { high = 2 }\n");
+    let fails = "make = function(s)\n\t\tif s.high > 1.5 then error('too high to stand') end\n";
+    let fails = CRATE.replace("make = function(s)\n", fails);
+    project.write("crate.kasset", fails.as_bytes());
+    let error = project.model("yard.kasset").unwrap_err();
+    assert_eq!(
+        error.to_string(),
+        "crate.kasset:6: too high to stand (with the settings of yard.placed.toml:3)"
+    );
+}
+
+#[test]
 fn a_setting_that_raises_a_piece_is_no_move_of_its_script() {
     let raised = CRATE.replace("\t\t})\n\tend", "\t\t}):move(0, s.high / 2, 0)\n\tend");
     // Moved before it was made higher, then after.

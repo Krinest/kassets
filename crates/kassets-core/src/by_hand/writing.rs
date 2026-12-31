@@ -241,21 +241,23 @@ fn keeps(table: &mut Table, with: &PieceTried) {
         // On the line of its name: a piece has few of them.
         table.insert(SETTINGS, Item::Value(InlineTable::new().into()));
     }
-    let new = |old: &InlineTable, name: &str| !old.contains_key(name);
-    if let Some(Value::InlineTable(old)) = table.get(SETTINGS).and_then(Item::as_value)
-        && with.settings.iter().any(|(name, _)| new(old, name))
-    {
-        // What parts the last one from the end of the line is not to stay between two of them.
-        let mut all = InlineTable::new();
-        for (name, value) in old.iter() {
-            let mut value = value.clone();
-            value.decor_mut().clear();
-            all.insert(name, value);
+    if let Some(old) = table.get_mut(SETTINGS).and_then(Item::as_inline_table_mut) {
+        let new = with.settings.iter();
+        let new: Vec<_> = new.filter(|(name, _)| !old.contains_key(name)).collect();
+        if !new.is_empty()
+            && let Some((_, last)) = old.iter_mut().last()
+            && said(last.decor().suffix()).trim().is_empty()
+        {
+            // What parts the last one from the end of the line is not to stay between two of them.
+            last.decor_mut().set_suffix("");
         }
-        for (name, value) in with.settings.iter().filter(|(name, _)| new(old, name)) {
-            all.insert(name, given(value));
+        for (name, value) in new {
+            let mut value = given(value);
+            if old.trailing_comma() {
+                value.decor_mut().set_suffix("");
+            }
+            old.insert(name, value);
         }
-        put(table, SETTINGS, Some(all.into()));
     }
     if let Some(there) = table.get(SETTINGS).and_then(Item::as_table_like) {
         let mut settings = choices(there, &mut Vec::new());
@@ -728,6 +730,35 @@ turn = 1.50e1
         // A piece that is only kept as it is made is said to meet something without a turn.
         let air = done(&first, "yard/lamp_2", &Gesture::Means("air".to_owned()));
         assert_eq!(air, format!("{first}meant = [\"air\"]\n"));
+    }
+
+    #[test]
+    fn what_is_kept_leaves_the_comments_and_the_lines_of_the_others() {
+        let mut with = PieceTried::default();
+        with.settings.put("high", Some(Given::Number(5.0)), &[]);
+        with.settings.put("lit", Some(Given::Switch(false)), &[]);
+        let keeps = Gesture::Keeps(with);
+        let start = "version = 1\n\n[[placed]]\nkey = 'yard/lamp_2'\n";
+        for (before, after) in [
+            (
+                "settings = {\n  \"high\" = 4, # as the neighbour's\n  wide = 2.50,\n}\n",
+                "settings = {\n  \"high\" = 5, # as the neighbour's\n  wide = 2.50, lit = false,\n}\n",
+            ),
+            (
+                "settings = { high = 4, wide = 2.50 } # mine\n",
+                "settings = { high = 5, wide = 2.50, lit = false } # mine\n",
+            ),
+            // What is not understood stays too.
+            (
+                "\n[placed.settings]\n# As the neighbour's.\nhigh = 4 # for now\nodd = [1]\n",
+                "\n[placed.settings]\n# As the neighbour's.\nhigh = 5 # for now\nlit = false\nodd = [1]\n",
+            ),
+        ] {
+            let both = [before, after].map(|it| format!("{start}{it}"));
+            assert_eq!(done(&both[0], "yard/lamp_2", &keeps), both[1]);
+            let both = both.map(|it| it.replace('\n', "\r\n"));
+            assert_eq!(done(&both[0], "yard/lamp_2", &keeps), both[1]);
+        }
     }
 
     #[test]

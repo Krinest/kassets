@@ -1380,8 +1380,8 @@ place](assemblies.md#other-settings-tried-on-one), under the hand, and all the r
   The arrow at the end of a line, or Delete, gives one value back, `As placed` in the menu of the title all those of the
   piece. The mark of a slider is at the value that it gives back.
 - **`Keep beside its place` writes it in [the text of the places](assemblies.md#its-settings-and-its-variant)**, for a piece
-  that a hand can move: what is tried goes over what was kept there, one setting at a time, and is not tried any more. It is
-  one step of the history, for both. As a move, it is not on the disk before `Save`, and the script is not touched, but for
+  that a hand can move: what is tried goes over what was kept there, one setting at a time, and is not tried any more. The
+  piece stays where it is seen. It is one step of the history, for both. As a move, it is not on the disk before `Save`, and the script is not touched, but for
   the line that asks for that text, the first time. A value that is kept says `kept in yard.placed.toml` in the place of the
   script that gave it, and `As the script says`, beside `Place`, takes the whole table back.
 - **The line for the script is under it**, for who wants it there,

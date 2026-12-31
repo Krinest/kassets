@@ -512,7 +512,17 @@ impl ByHand {
         };
         let instead = Instead::from(with);
         let remade = made_again(part, (was, &instead), &self.shelf, bench);
-        let (remade, left) = remade.map_err(|said| self.about(piece.line, said))?;
+        let (remade, left) = remade.map_err(|said| match said.kind {
+            // Its model says one of its own lines, and is right for the others: the value is of the text.
+            ScriptErrorKind::Failed if said.at.is_some() => Said {
+                what: format!(
+                    "{} (with the settings of {}:{})",
+                    said.what, self.file, piece.line
+                ),
+                ..said
+            },
+            _ => self.about(piece.line, said),
+        })?;
         let name = last(&piece.key);
         let mut with = with.clone();
         for unmet in left.unmet {

@@ -37,7 +37,7 @@ ka references add <model> <picture> [--name <name>] [--view <name> | --camera <j
 ka references rename <name or file> <new name>
 ka references delete <name or file>
 ka place <script> <piece>… [--at <x,y,z> | --by <x,y,z>] [--turn <degrees>] [--alone] [--try] [--folder <path>] [--json]
-ka place <script> <piece> [--at <x,y,z> | --by <x,y,z>] [--turn <degrees>] [--alone] [--setting <name>=<value>]… [--variant <file or none>] [--meant <path>]… [--not-meant <path>]… [--try] [--folder <path>] [--json]
+ka place <script> <piece> [--at <x,y,z> | --by <x,y,z>] [--turn <degrees>] [--alone] [--setting <name>=<value>]… [--variant <name, file or none>] [--meant <path>]… [--not-meant <path>]… [--try] [--folder <path>] [--json]
 ka place <script> <piece> --by <x,y,z> --repeat <how many> [--try] [--folder <path>] [--json]
 ka place <script> <piece>… --away | --as-script [--try] [--folder <path>] [--json]
 ka place <script> --model <model> --at <x,y,z> | --on <piece> [--turn <degrees>] [--try] [--folder <path>] [--json]
@@ -904,12 +904,12 @@ yard.placed.toml: yard/lamp_2 made with high = 4, variant worn-2k4p
 | `--turn <degrees>` | Around the vertical, over the turn that the script gives it, and not over the last one: the same command twice changes nothing. Written to a tenth |
 | `--alone` | With `--at`, `--by` or `--turn`: what stands on it stays where it is |
 | `--repeat <how many>` | With `--by`: the piece stays, and as many more are put down, each farther than the one before by that way. Each has the model, the settings, the variant and the turn of the piece, to a tenth of a degree, and [a key that nothing had](assemblies.md#places-given-by-hand), which is said. It has neither its label nor its identity. Nothing ties them afterwards. What stands on the piece is not repeated |
-| `--away` | It is not there any more, alone: what stood on it stays, over nothing, and is named. One that a hand put down leaves the text |
-| `--as-script` | Its table leaves the text, and it is where the script puts it, with the settings and the variant of the script, alone. Once no piece is left, the text and the line of the script stay, and it is said |
+| `--away` | It is not there any more, alone: what stood on it stays, over nothing, and is named. What was kept of its settings goes, and it is said. One that a hand put down leaves the text |
+| `--as-script` | Its table leaves the text, and it is where the script puts it, with the settings and the variant of the script, alone: `made as the script says` when some were kept. Once no piece is left, the text and the line of the script stay, and it is said |
 | `--model <model>` | One more piece: a script or a file of the project, from the current folder. It gets [a key that nothing had](assemblies.md#places-given-by-hand), which is said |
 | `--on <piece>` | With `--model`: it lies on that piece, the middle of one over the middle of the other. What is first under a line that falls there holds it up: a lid, or the seat of a chair. It may be a part that the script draws. What lies there already is not looked at |
-| `--setting <name>=<value>` | A setting of its model, [kept beside its place](assemblies.md#its-settings-and-its-variant), over what the script gives it. The value is read as `--set` reads it. Again for more: those that were kept stay. Alone, it is no move: the piece stays where it is, and so does what stands on it. Neither with `--away`, `--as-script`, `--model` nor `--repeat` |
-| `--variant <file or none>` | The variant of its model, by its file, with or without `.toml`, in place of the one that the script gives it. `none` is without any. The same way |
+| `--setting <name>=<value>` | A setting of its model, [kept beside its place](assemblies.md#its-settings-and-its-variant), over what the script gives it. The value is read as `--set` reads it. Again for more: those that were kept stay. Alone, it is no move: the piece stays where it is, its `at` written again when the setting moves its root, and so does what stands on it. Neither with `--away`, `--as-script`, `--model` nor `--repeat` |
+| `--variant <name, file or none>` | The variant of its model, by its name or by its file, as `--set-variant` finds it, in place of the one that the script gives it. `none` is without any. The same way |
 | `--meant <path>` | It is right that the piece meets this, and `ka validate` does not say it again: [what a piece meets](assemblies.md#what-a-piece-put-by-hand-meets), by the path that the warning says, `yard/shed`, or `air` for one that touches nothing. Again for more. With `--at`, `--by` or `--turn` too, where it goes. Neither with `--away`, `--as-script`, `--model` nor `--repeat` |
 | `--not-meant <path>` | Takes it back: it is warned again. A path that is not there is said, and nothing is taken back. Alone, it never writes in the script. The same way |
 | `--try` | Writes nothing, and says what would be done, or why it would be refused: the assembly is run in the same way |

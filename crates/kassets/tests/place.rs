@@ -1142,13 +1142,93 @@ fn the_script_gives_its_settings_back() {
 
     // The script has them all back.
     let said = done(&project, &["yard/crate_3", "--as-script"]);
+    let words = "yard/crate_3 is where yard.kasset puts it, made as the script says\n";
     assert!(
-        said.starts_with("yard.placed.toml: yard/crate_3 is where yard.kasset puts it\n"),
+        said.starts_with(&format!("yard.placed.toml: {words}")),
         "{said}"
     );
     assert_eq!(placed(&project).as_deref(), Some("version = 1\n"));
     assert_eq!(height(&project, "yard/crate_3"), 0.7);
     assert_pivots(&project, &[("yard/crate_3", Some([6.0, 0.0, 0.0]))]);
+}
+
+#[test]
+fn a_piece_stays_where_it_is_as_its_settings_are_kept() {
+    let project = project();
+    with_heights(&project);
+    // Its root is at half its height, and its foot on the ground.
+    let half = read(&project, "crate.kasset").unwrap();
+    let half = half
+        .replace(
+            "ka.box(1, s.high, 1):move(0, s.high / 2, 0)",
+            "ka.box(1, s.high, 1)",
+        )
+        .replace("\t\t})\n\tend", "\t\t}):move(0, s.high / 2, 0)\n\tend");
+    write(&project, "crate.kasset", &half);
+    let foot = |key: &str| box_of(&made(&project, "yard.kasset").model, key)[0].y;
+    let is_on_the_ground = |key: &str| foot(key).abs() < 1e-4;
+    done(&project, &["yard/crate_3", "--at", "6,0.35,1"]);
+    assert!(is_on_the_ground("yard/crate_3"));
+
+    let said = done(&project, &["yard/crate_3", "--setting", "high=2"]);
+    assert_eq!(said, "yard.placed.toml: yard/crate_3 made with high = 2\n");
+    assert_eq!(height(&project, "yard/crate_3"), 2.0);
+    assert!(is_on_the_ground("yard/crate_3"));
+    let text = placed(&project).unwrap();
+    assert!(
+        text.contains("at = [6, 1, 1]\n") && text.contains("was = [6, 1, 0]\n"),
+        "{text}"
+    );
+    // So it does with a way that it goes, and not with a place that is asked.
+    let more = ["yard/crate_3", "--by", "0,0,1", "--setting", "high=1.5"];
+    let said = done(&project, &more);
+    assert!(
+        said.contains("moved 1000 mm, made with high = 1.5"),
+        "{said}"
+    );
+    assert_pivots(&project, &[("yard/crate_3", Some([6.0, 0.75, 2.0]))]);
+    let more = ["yard/crate_3", "--at", "6,1,2", "--setting", "high=1"];
+    done(&project, &more);
+    assert_pivots(&project, &[("yard/crate_3", Some([6.0, 1.0, 2.0]))]);
+
+    // One that nobody moved goes with its script, and has no place to say.
+    done(&project, &["yard/crate_2", "--setting", "high=2"]);
+    assert!(is_on_the_ground("yard/crate_2"));
+    let text = placed(&project).unwrap();
+    assert!(
+        text.contains("key = \"yard/crate_2\"\nsettings = { high = 2 }\n\n"),
+        "{text}"
+    );
+}
+
+#[test]
+fn a_variant_is_kept_by_its_name_too() {
+    let project = project();
+    with_heights(&project);
+    let said = done(&project, &["yard/crate_3", "--variant", "Tall"]);
+    assert!(said.contains("made with variant tall-2k4p\n"), "{said}");
+    let text = placed(&project).unwrap();
+    assert!(text.contains("variant = \"tall-2k4p\"\n"), "{text}");
+    assert_eq!(height(&project, "yard/crate_3"), 2.0);
+}
+
+#[test]
+fn what_was_kept_of_a_piece_is_said_as_it_goes_away() {
+    let project = project();
+    with_heights(&project);
+    done(&project, &["yard/crate_3", "--setting", "high=2"]);
+    let said = done(&project, &["yard/crate_3", "--away"]);
+    let words = "yard/crate_3 taken away, with what was kept of its settings\n";
+    assert!(
+        said.starts_with(&format!("yard.placed.toml: {words}")),
+        "{said}"
+    );
+    // Nothing was kept of this one.
+    let said = done(&project, &["yard/crate_2", "--away"]);
+    assert!(
+        said.starts_with("yard.placed.toml: yard/crate_2 taken away\n"),
+        "{said}"
+    );
 }
 
 #[test]
@@ -1170,7 +1250,7 @@ fn a_setting_that_the_piece_does_not_take_is_not_written() {
         ),
         (
             ["--variant", "gone-1a2b"],
-            "crate_3: it has no variant, as in the assembly: ",
+            "yard/crate_3: crate.kasset has no variant \"gone-1a2b\"",
         ),
     ] {
         let said = refused(&project, 2, &[&["yard/crate_3"][..], &more].concat());

@@ -3,7 +3,7 @@
 //! know its pieces, then with the new texts in memory, to know that they are right: only then are they
 //! written.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::iter;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -32,12 +32,11 @@ use kassets_core::solids::grouped;
 use kassets_core::typed::{self, Typed};
 use kassets_core::zones::Shape;
 use kassets_core::{Finding, FindingKind, Folder, Limits, Model};
-use kassets_script::{Fixed, Made, PutByHand, or_which, plain};
+use kassets_script::{Fixed, Instead, Made, PutByHand, ScriptErrorKind, or_which, plain};
 use serde::Serialize;
 
 use crate::asked::{Asked, Making, setting};
 use crate::inspect::not_misnamed;
-use crate::named;
 use crate::output::{self, Code, Failure, shown};
 use crate::script::Script;
 use crate::tried::{KeptFacts, kept_in_words};
@@ -98,9 +97,9 @@ pub struct Options {
     #[arg(long = "setting", value_name = "NAME=VALUE", value_parser = setting)]
     #[arg(conflicts_with_all = ["away", "as_script", "model", "repeat"])]
     settings: Vec<(String, String)>,
-    /// The variant of its model, by its file, in place of the one that the script gives it: worn-2k4p, or
-    /// none
-    #[arg(long, value_name = "FILE OR NONE")]
+    /// The variant of its model, by its name or by its file, in place of the one that the script gives it:
+    /// worn-2k4p, or none
+    #[arg(long, value_name = "NAME, FILE OR NONE")]
     #[arg(conflicts_with_all = ["away", "as_script", "model", "repeat"])]
     variant: Option<String>,
     /// It is right that it meets this, as `ka validate` says it: yard/slab, or air for one that touches
@@ -277,6 +276,8 @@ struct Beside {
 /// An assembly, as its script makes it, and the text of its places.
 struct Assembly<'a> {
     script: &'a Script,
+    /// The same with the line that asks for the text, when it does not have it yet and runs with it.
+    with_line: Option<Script>,
     /// With the places of the text, even when the script does not ask for them yet.
     made: Made,
     /// Whether the script asks for the text already.
@@ -341,7 +342,14 @@ pub fn run(options: &Options, json: bool) -> Result<Code, Failure> {
         (None, keys) => assembly.several(keys, options)?,
     };
     let kept = match keeps {
-        true => Some(assembly.kept(&planned.key, options)?),
+        true => {
+            let (kept, tried) = assembly.kept(&planned.key, options)?;
+            // What is said of its place is where it goes.
+            if options.at.is_none() {
+                assembly.hold(&mut planned, &tried)?;
+            }
+            Some(kept)
+        }
         false => None,
     };
     let before = assembly.text();
@@ -709,6 +717,7 @@ impl<'a> Assembly<'a> {
         };
         let mut assembly = Self {
             script,
+            with_line: None,
             is_asked: made.by_hand.is_some(),
             made,
             path,
@@ -731,6 +740,7 @@ impl<'a> Assembly<'a> {
             let script = script.with([asks].into_iter().collect::<Typed>());
             if let Ok((made, _)) = script.run(&kassets_script::Asked::default()) {
                 assembly.made = made;
+                assembly.with_line = Some(script);
             }
         }
         Ok(assembly)
@@ -906,6 +916,7 @@ impl<'a> Assembly<'a> {
     fn piece(&self, key: &str, options: &Options) -> Result<Planned, Failure> {
         let says = self.says(key);
         let is_added = matches!(says, Some(Does::Adds(_)));
+        let has_kept = matches!(says, Some(Does::Moves(moved)) if !moved.with.is_empty());
         let put = self.put(key);
         let planned = |name, gesture, words, at, given| Planned {
             gesture: Some(gesture),
@@ -931,11 +942,18 @@ impl<'a> Assembly<'a> {
                 (Some(_), put) => put.and_then(|it| it.given),
                 (None, _) => Some(self.given(key)?),
             };
-            let words = format!("is where {} puts it", self.script_name());
+            let mut words = format!("is where {} puts it", self.script_name());
+            if has_kept {
+                words.push_str(", made as the script says");
+            }
             return Ok(planned("as_script", Gesture::Leaves, words, given, given));
         }
         if options.away {
-            let words = "taken away".to_owned();
+            let words = match has_kept {
+                true => "taken away, with what was kept of its settings",
+                false => "taken away",
+            };
+            let words = words.to_owned();
             return Ok(match is_added {
                 true => planned("taken_away", Gesture::Leaves, words, None, None),
                 false => {
@@ -1249,8 +1267,9 @@ impl<'a> Assembly<'a> {
         })
     }
 
-    /// The settings and the variant that are to be kept of a piece: each value is read as `--set` reads it.
-    fn kept(&self, key: &str, options: &Options) -> Result<PieceTried, Failure> {
+    /// The settings and the variant that are to be kept of a piece, and the model with them tried on it: each
+    /// value is read as `--set` reads it, and the variant is found as `--set-variant` finds it.
+    fn kept(&self, key: &str, options: &Options) -> Result<(PieceTried, Made), Failure> {
         let name = last(key);
         if self.put(key).is_some_and(|it| it.at.is_none()) {
             let what =
@@ -1277,12 +1296,47 @@ impl<'a> Assembly<'a> {
         kept.variant = match options.variant.as_deref() {
             None => TriedVariant::AsPlaced,
             Some("none") => TriedVariant::Without,
-            Some(file) => {
-                let file = file.strip_suffix(named::ENDING).unwrap_or(file);
-                TriedVariant::Named(file.to_owned())
-            }
+            Some(given) => TriedVariant::Named(given.to_owned()),
         };
-        Ok(kept)
+        let instead = Instead {
+            kept: kept.settings.clone(),
+            typed_variant: kept.variant.clone(),
+            ..Instead::default()
+        };
+        let asked = kassets_script::Asked {
+            placed: BTreeMap::from([(key.to_owned(), instead)]),
+            ..kassets_script::Asked::default()
+        };
+        let tried = self.ran(self.with_line.as_ref().unwrap_or(self.script), &asked)?;
+        if let TriedVariant::Named(file) = &mut kept.variant
+            && let Some(Ok(again)) = tried.tried.get(key)
+            && let Some(worn) = &again.variant
+        {
+            file.clone_from(worn);
+        }
+        Ok((kept, tried))
+    }
+
+    /// Has the gesture say where its piece is seen with what is `tried` on it: it does not move as that is kept.
+    fn hold(&self, planned: &mut Planned, tried: &Made) -> Result<(), Failure> {
+        let own = planned.gesture.clone();
+        let own = own.map(|gesture| (planned.key.clone(), gesture));
+        let text = written_all(self.text(), own.as_slice());
+        let read = text.and_then(|text| by_hand::read(&text));
+        let read = read.map_err(|why| not_understood(&self.name(), why))?;
+        let placer = Placer::new(&tried.reading.model, Arc::clone(&tried.stands));
+        let stays = placer.stays(&planned.key, &read.pieces);
+        let Some(Gesture::Moves { at, was, .. }) = stays else {
+            return Ok(());
+        };
+        let (turn, own) = match planned.gesture {
+            Some(Gesture::Moves { turn, was, .. }) => (turn, was),
+            _ => (None, None),
+        };
+        let was = was.or(own);
+        planned.gesture = Some(Gesture::Moves { at, turn, was });
+        planned.at = at;
+        Ok(())
     }
 
     /// Refuses what the model of the piece does not take once the script has run: the settings were judged as
@@ -1578,20 +1632,10 @@ impl<'a> Assembly<'a> {
     /// The model with these changes, which are not on the disk yet, once its pieces are as they were asked.
     /// The script is the one that made it.
     fn checked(&self, planned: &Planned, changes: &[Change]) -> Result<(Made, Script), Failure> {
-        let not_placed = |what: String| {
-            let what = format!("{what}. Nothing is written");
-            let name = self.name();
-            Failure::of_kind(Code::ModelErrors, "not_placed", Some(&name), what)
-        };
         let texts = changes.iter();
         let texts = texts.map(|it| (it.path.clone(), Arc::<str>::from(it.after.as_str())));
         let script = self.script.with(texts.collect::<Typed>());
-        let now = script.run(&kassets_script::Asked::default());
-        let (now, _) = now.map_err(|error| {
-            let error = script.failure(error).into_error();
-            let what = format!("{}: {}", error.place(), error.message());
-            not_placed(format!("with it the script does not run: {what}"))
-        })?;
+        let now = self.ran(&script, &kassets_script::Asked::default())?;
         let mut all = planned.all();
         let Some(wrong) = all.find(|it| !it.is_in(&now)) else {
             return Ok((now, script));
@@ -1603,10 +1647,30 @@ impl<'a> Assembly<'a> {
         let mut findings = now.reading.findings.iter();
         let why = findings.find(|it| it.kind == FindingKind::NotPlaced && is_new(&it.what));
         let why = why.map(|it| it.what.clone());
-        Err(not_placed(why.unwrap_or_else(|| {
+        Err(self.not_placed(why.unwrap_or_else(|| {
             let key = &wrong.key;
             format!("{key} is not where it was asked once the script has run")
         })))
+    }
+
+    /// The model that a script makes with what is asked of a piece, or why nothing is written.
+    fn ran(&self, script: &Script, asked: &kassets_script::Asked) -> Result<Made, Failure> {
+        let made = script.run(asked).map(|(made, _)| made);
+        made.map_err(|error| {
+            let is_refused = error.kind == ScriptErrorKind::Refused;
+            let failure = script.failure(error);
+            if is_refused {
+                return failure;
+            }
+            let error = failure.into_error();
+            let what = format!("{}: {}", error.place(), error.message());
+            self.not_placed(format!("with it the script does not run: {what}"))
+        })
+    }
+
+    fn not_placed(&self, what: String) -> Failure {
+        let what = format!("{what}. Nothing is written");
+        Failure::of_kind(Code::ModelErrors, "not_placed", Some(&self.name()), what)
     }
 
     fn write(&self, changes: &[Change]) -> Result<(), Failure> {
