@@ -628,6 +628,36 @@ They are drawn in place of the model: with its cracks, then away from each other
   them. With `false`, there is nothing at all.
 - [`ka render --broken`](cli.md#a-model-in-its-pieces) makes the same picture, and `ka inspect --pieces` counts the same.
 
+### What holds two parts together
+
+**[What the points of a script hold together](fixings.md) is under `Fixings`**, in the panel: a line for each, with its
+name, its `role` and its two ends, `outside` for that of an anchor. For the whole model they are all there; for a part,
+those that it is in, and for a point its own.
+
+| | Mouse | Keys |
+|---|---|---|
+| See what it holds | Point at its line | |
+| Choose it, and go near it | Click on its line | Tab, then Enter |
+| Choose it in the picture | Click on its mark | |
+| Go to its line in the script | `<>`, at the end of its line | Tab, then Enter |
+| Let go of it | Choose something else | Escape |
+
+- **One that holds nothing comes first, with why**, in the words of [`ka validate`](fixings.md#what-is-checked): it is too
+  far from a part. So does one that is left out as a variant, or a trial, hides its part.
+- **The line under the pointer lights both its parts**, with the outline of what is pointed at. The one that is chosen
+  stays lit, and no part is chosen by it.
+- **As long as the section is open, each of them has a mark at its point**: a square frame, with its name. It needs no
+  [`Points`](#points-and-pivots); with them, the dot of the point is in its frame. That of the line that is lit is
+  filled. With more than 12, only the name of the one under the pointer and of the one that is lit are read. A mark
+  goes as that of a point does: with a part that is hidden, and while the pieces are apart.
+- **Once [the parts are broken](#what-a-model-breaks-into), the piece that carries each end is lit** in the place of its
+  part, and the line has its number, as `ka inspect --pieces` says it. Until the pieces are made, it has the parts alone.
+- **With `destruction = false`, they are listed all the same**, and one line says that a build leaves them out. Where
+  `kassets.toml` says nothing of it, the lines to write are there, as for the pieces.
+- **With more than 12, the section comes folded.** How far each is from its parts is measured away from the window, and
+  only while the section is open, once a hand rests. A model without any has no section.
+- It is looked at: nothing here writes. The script says what holds.
+
 ### The script beside its model
 
 [The panel](#the-panel) has two sides: `Parts | Script`. Only a model that comes from a script has the switch.
@@ -986,7 +1016,8 @@ and past a million triangles of shapes in one model, a shape has the box around 
 the window slow.
 
 They are seen through the model. A click on a mark, or on its name, chooses the point, as its row in the panel does;
-with Ctrl it is one more. A part that is hidden takes its points with it.
+with Ctrl it is one more. A part that is hidden takes its points with it. One that [holds two
+parts](#what-holds-two-parts-together) has its line chosen in place of its row, while that is listed.
 
 **Up to 12 points in the model, all have their names.** With more, the names would hide it: only the one under the
 pointer and the one that is chosen are read.
@@ -1030,7 +1061,7 @@ model that is shown, from a file or from a script, in the library and in a tab.
   a window of 1100 px. The button opens it all the same.
 - **What is chosen is in sections, one under the other**: for the whole model `Settings`,
   [`Animations`](#the-movements) when its script declares movements, [`Pieces`](#what-a-model-breaks-into) when it
-  breaks, `Look`, `Numbers` and `Made of`, the look folded at first; for a part, its `Look`, after its `Pieces` and the [`Settings`](#the-occurrences-of-an-assembly) it was made with
+  breaks, [`Fixings`](#what-holds-two-parts-together) when it says some, `Look`, `Numbers` and `Made of`, the look folded at first; for a part, its `Look`, after its `Pieces`, its `Fixings` and the [`Settings`](#the-occurrences-of-an-assembly) it was made with
   when it is an occurrence. They scroll together under the name of what is
   chosen. The title of each stays in sight: at the foot of the panel while what it holds is further down, at
   its top while that is scrolled through. A click on a title goes there, or folds it once it is there. Each

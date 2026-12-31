@@ -223,7 +223,7 @@ struct OnePiece {
 
 /// The lines of a piece, in the space of its part. They are still seen while they go away, when nothing is
 /// held of the model in its pieces.
-struct Drawing {
+pub(super) struct Drawing {
     lines: Vec<[Vec3; 2]>,
     /// From that space to where the piece is in the model.
     rest: Mat4,
@@ -245,19 +245,39 @@ struct Laying {
 /// See [`PieceLines`].
 type Laid = [Vec<[Vec2; 2]>; 3];
 
+impl Drawing {
+    /// `inside` is the mark of the faces inside of the pieces of this part.
+    pub(super) fn of(prepared: &Prepared, part: usize, piece: &solids::Piece, inside: u32) -> Self {
+        let [rest, far] = [0.0, 1.0].map(|apart| prepared.piece_apart(part, piece.centre, apart));
+        Self {
+            lines: piece.outline(inside),
+            rest,
+            way: (far.w_axis - rest.w_axis).truncate(),
+        }
+    }
+
+    /// Some lines of its space in the picture, when the pieces are so far from each other.
+    fn laid(
+        &self,
+        lines: &[[Vec3; 2]],
+        (apart, growth): (f32, Growth),
+        seen: &Seen,
+    ) -> Vec<[Vec2; 2]> {
+        let place = |end: Vec3| {
+            let end = self.rest.transform_point3(end) + self.way * apart;
+            growth.to + (end - growth.from) * growth.by
+        };
+        let lines = lines.iter();
+        let lines = lines.filter_map(|[from, to]| seen.line(place(*from), place(*to)));
+        lines.collect()
+    }
+}
+
 impl OnePiece {
     fn new(prepared: &Prepared, part: usize, number: u32, made: &InPieces) -> Option<Self> {
         let pieces = &made.broken.pieces;
         let own = pieces.get(number as usize)?;
-        let drawing = |piece: &solids::Piece| {
-            let [rest, far] =
-                [0.0, 1.0].map(|apart| prepared.piece_apart(part, piece.centre, apart));
-            Drawing {
-                lines: piece.outline(made.inside),
-                rest,
-                way: (far.w_axis - rest.w_axis).truncate(),
-            }
-        };
+        let drawing = |piece: &solids::Piece| Drawing::of(prepared, part, piece, made.inside);
         // Two that meet in several places have a contact for each.
         let contacts = made.broken.contacts.iter();
         let others = contacts.filter_map(|contact| match contact.pieces {
@@ -286,13 +306,7 @@ impl OnePiece {
     /// Its lines in the picture.
     fn laid(&self, at: &Laying) -> Laid {
         let lines_of = |piece: &Drawing, lines: &[[Vec3; 2]]| {
-            let place = |end: Vec3| {
-                let end = piece.rest.transform_point3(end) + piece.way * at.apart;
-                at.growth.to + (end - at.growth.from) * at.growth.by
-            };
-            let lines = lines.iter();
-            let lines = lines.filter_map(|[from, to]| at.seen.line(place(*from), place(*to)));
-            lines.collect::<Vec<_>>()
+            piece.laid(lines, (at.apart, at.growth), &at.seen)
         };
         let mut touching = Vec::new();
         for other in &self.touching {
@@ -477,7 +491,7 @@ fn in_words(why: NotBroken) -> SharedString {
 
 impl ModelView {
     /// The part that is chosen alone. None for a zone.
-    fn part_chosen(&self) -> Option<usize> {
+    pub(super) fn part_chosen(&self) -> Option<usize> {
         let [row] = self.parts.chosen() else {
             return None;
         };
@@ -612,6 +626,28 @@ impl ModelView {
         Some(PieceLines {
             lines,
             shown: [shown, shown, envelope],
+            mask,
+        })
+    }
+
+    /// The same for the pieces that carry the fixing that is lit.
+    pub(super) fn lay_carriers(
+        &self,
+        bounds: Bounds<Pixels>,
+        window: &Window,
+    ) -> Option<PieceLines> {
+        let (of, carriers, shown) = self.fixings.carriers()?;
+        let shown = shown * self.breaking.look.value(self.now);
+        if shown <= 0.0 || self.scene_drawn() != Some(of) {
+            return None;
+        }
+        let (seen, mask) = self.seen_over(bounds, window);
+        let at = (self.breaking.asked(self.now).apart, self.growth(self.now));
+        let lines = carriers.iter();
+        let lines = lines.flat_map(|piece| piece.laid(&piece.lines, at, &seen));
+        Some(PieceLines {
+            lines: Rc::new([lines.collect(), Vec::new(), Vec::new()]),
+            shown: [shown, 0.0, 0.0],
             mask,
         })
     }
@@ -1605,7 +1641,7 @@ fn cubic(volume: f64) -> String {
 }
 
 /// A sentence of the section.
-fn says(id: &'static str, what: &str, cx: &mut Context<ModelView>) -> Div {
+pub(super) fn says(id: &'static str, what: &str, cx: &mut Context<ModelView>) -> Div {
     let said = SharedString::from(sentence(what));
     let said = div()
         .id(id)
@@ -1622,7 +1658,7 @@ fn says(id: &'static str, what: &str, cx: &mut Context<ModelView>) -> Div {
 }
 
 /// The same, for what is wrong.
-fn wrong(id: &'static str, what: &str, cx: &mut Context<ModelView>) -> Div {
+pub(super) fn wrong(id: &'static str, what: &str, cx: &mut Context<ModelView>) -> Div {
     let said = SharedString::from(sentence(what));
     let said = div()
         .id(id)
@@ -1669,7 +1705,7 @@ fn pair(id: &'static str, name: &'static str, said: String, cx: &mut Context<Mod
 }
 
 /// For a project that does not say whether its models break: the lines that turn it on.
-fn to_write(cx: &mut Context<ModelView>) -> Div {
+pub(super) fn to_write(cx: &mut Context<ModelView>) -> Div {
     let colors = palette(cx);
     let copy = Button::icon("pieces-copy", Icon::Lucide("clipboard"), "Copy the lines").on_click(
         cx.listener(|_, _, _, cx| {

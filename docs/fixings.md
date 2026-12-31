@@ -326,3 +326,4 @@ An end on a part that [cannot be broken](pieces.md#what-is-not-broken) has its p
 - `ka inspect` has a table when there is a fixing: its path, its `role`, and its parts, each with how far it is.
   `--pieces` adds the pieces. In `--json` it is [`fixings`](cli.md#inspect-1).
 - `ka export --engine`, and its plan, say each one that is left out.
+- The window [lists them](window.md#what-holds-two-parts-together), marks them on the picture, and lights what they hold.

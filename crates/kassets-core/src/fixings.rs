@@ -17,6 +17,7 @@ use crate::changes::{Changes, Looks, Piece, Places};
 use crate::engine::breaks::is_gone;
 use crate::made_of::{End, Fixing, MadeOf};
 use crate::masks::space::{Triangle, to_segment};
+use crate::project;
 use crate::report::{Finding, FindingKind, quoted};
 use crate::shape::Groups;
 use crate::solids::{Broken, Budget, Refusal};
@@ -494,6 +495,17 @@ pub(crate) fn between(who: &str, part: &str, carrier: &Carrier) -> Option<String
     Some(format!(
         "{who} is between the pieces {piece} and {beside} of the part {part}, and goes with {piece}: move the point, or give the matter another seed"
     ))
+}
+
+/// What is said of so many fixings, the first of them with this identity, in a project that turns `destruction` off.
+pub fn turned_off(first: &Fixing, id: &str, count: usize) -> String {
+    let id = quoted(id);
+    let who = match count {
+        1 => format!("the {} {id} is", first.what()),
+        many => format!("{many} fixings, {id} first, are"),
+    };
+    let file = project::FILE;
+    format!("{who} left out, as {file} says destruction = false")
 }
 
 /// What a fixing and the part of one of its ends are called, for [`between`].

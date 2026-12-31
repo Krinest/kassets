@@ -6,9 +6,8 @@ use std::collections::hash_map::Entry;
 use super::cut::Cut;
 use super::text::{EndLine, Field, FixingLine, NotHeldLine, line, numbers};
 use super::{Building, Cutting, EngineError, one_way, pieces};
-use crate::fixings::{Judge, LeftOut, Near, between, names, path_to};
+use crate::fixings::{Judge, LeftOut, Near, between, names, path_to, turned_off};
 use crate::made_of::{End, Ends, Fixing};
-use crate::project;
 use crate::report::quoted;
 
 /// The fixings of an output, before its parts are broken.
@@ -41,15 +40,8 @@ fn of_output<'c>(cutting: &Cutting<'c>, cut: &Cut, at: usize) -> impl Iterator<I
 pub(super) fn left_out(cutting: &Cutting, cut: &Cut, at: usize) -> Option<String> {
     let mut all = of_output(cutting, cut, at);
     let first = all.next()?;
-    let name = quoted(&cutting.identities[first.point]);
-    let who = match all.count() {
-        0 => format!("the {} {name} is", first.what()),
-        more => format!("{} fixings, {name} first, are", more + 1),
-    };
-    let file = project::FILE;
-    Some(format!(
-        "{who} left out, as {file} says destruction = false"
-    ))
+    let name = &cutting.identities[first.point];
+    Some(turned_off(first, name, 1 + all.count()))
 }
 
 impl<'a> Held<'a> {

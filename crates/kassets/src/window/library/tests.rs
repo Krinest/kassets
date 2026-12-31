@@ -16,6 +16,7 @@ mod favourites;
 mod filed;
 mod files;
 mod findings;
+mod fixings;
 mod folder;
 mod following;
 mod giving;
