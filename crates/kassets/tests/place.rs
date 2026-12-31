@@ -896,3 +896,195 @@ yard.placed.toml: 2 other places were in it already, and are put on too
     assert_eq!(more["at"], json!([7.0, 0.0, 2.0]));
     assert_eq!(more["turn"], json!(30.0));
 }
+
+/// What `ka validate` says that the pieces put by hand meet.
+#[track_caller]
+fn warned(project: &TempDir) -> Vec<String> {
+    let output = run(project.path(), &["validate", "yard.kasset", "--json"]);
+    assert_eq!(output.status.code(), Some(0), "{}", text(&output.stderr));
+    let found = document(&output);
+    let findings = found["models"][0]["findings"].as_array().unwrap().iter();
+    let kinds = ["goes_through", "touches_nothing", "in_the_way"];
+    let met = findings.filter(|it| kinds.contains(&it["kind"].as_str().unwrap_or_default()));
+    met.map(|it| it["message"].as_str().unwrap().to_owned())
+        .collect()
+}
+
+const NONE: [&str; 0] = [];
+
+#[test]
+fn a_warning_about_a_placed_piece_says_the_command_that_accepts_it() {
+    let project = project();
+    done(&project, &["yard/crate_3", "--at", "6,0.3,0"]);
+    done(&project, &["yard/crate_4", "--by", "0,-0.2,0"]);
+    let warned = warned(&project);
+    let expected = [
+        (
+            "crate_3 touches nothing: 300 mm over \"yard/slab\"",
+            ". If it is right so: ka place yard.kasset yard/crate_3 --meant air",
+        ),
+        (
+            "crate_4 goes through \"yard/slab\" by ",
+            ". If it is right so: ka place yard.kasset yard/crate_4 --meant yard/slab",
+        ),
+    ];
+    assert_eq!(warned.len(), expected.len(), "{warned:?}");
+    for (said, (start, end)) in warned.iter().zip(expected) {
+        assert!(said.starts_with(start) && said.ends_with(end), "{said}");
+    }
+    // What it says is enough.
+    for said in &warned {
+        let (_, command) = said.split_once("If it is right so: ka ").unwrap();
+        let args: Vec<&str> = command.split(' ').collect();
+        let output = run(project.path(), &args);
+        assert_eq!(output.status.code(), Some(0), "{}", text(&output.stderr));
+    }
+    assert_eq!(self::warned(&project), NONE);
+}
+
+#[test]
+fn what_is_meant_is_written_for_that_path_alone() {
+    let project = project();
+    // Sunk in the slab, and half in the crate beside it.
+    let gesture = ["yard/crate_3", "--at", "7.5,-0.2,0", "--meant", "yard/slab"];
+    let said = done(&project, &gesture);
+    let expected = "\
+yard.placed.toml: yard/crate_3 moved 1513 mm, may meet \"yard/slab\"
+yard.kasset: placed = \"./yard.placed.toml\" is added to its ka.model
+";
+    assert_eq!(said, expected);
+    let table = "version = 1\n\n[[placed]]\nkey = \"yard/crate_3\"\nat = [7.5, -0.2, 0]\n\
+                 was = [6, 0, 0]\nmeant = [\"yard/slab\"]\n";
+    assert_eq!(placed(&project).as_deref(), Some(table));
+    let warned = warned(&project);
+    assert_eq!(warned.len(), 1, "{warned:?}");
+    assert!(
+        warned[0].starts_with("crate_3 goes through \"yard/crate_4\" by "),
+        "{warned:?}"
+    );
+
+    // One more, beside the other.
+    let said = done(&project, &["yard/crate_3", "--meant", "yard/crate_4"]);
+    let expected = "yard.placed.toml: yard/crate_3 may meet \"yard/crate_4\"\n";
+    assert_eq!(said, expected);
+    let both = table.replace("[\"yard/slab\"]", "[\"yard/slab\", \"yard/crate_4\"]");
+    assert_eq!(placed(&project), Some(both.clone()));
+    assert_eq!(self::warned(&project), NONE);
+    // Twice is once.
+    let said = done(&project, &["yard/crate_3", "--meant", "yard/slab"]);
+    let expected = "yard.placed.toml: yard/crate_3 is so already, nothing to change\n";
+    assert_eq!(said, expected);
+    assert_eq!(placed(&project), Some(both));
+}
+
+#[test]
+fn what_is_not_meant_any_more_is_warned_again() {
+    let project = project();
+    done(
+        &project,
+        &["yard/crate_3", "--at", "6,-0.2,0", "--meant", "yard/slab"],
+    );
+    assert_eq!(warned(&project), NONE);
+    let said = done(&project, &["yard/crate_3", "--not-meant", "yard/slab"]);
+    let expected = "yard.placed.toml: yard/crate_3 is warned again when it meets \"yard/slab\"\n";
+    assert_eq!(said, expected);
+    let table = "version = 1\n\n[[placed]]\nkey = \"yard/crate_3\"\nat = [6, -0.2, 0]\n\
+                 was = [6, 0, 0]\n";
+    assert_eq!(placed(&project).as_deref(), Some(table));
+    let warned = warned(&project);
+    assert_eq!(warned.len(), 1, "{warned:?}");
+    assert!(
+        warned[0].starts_with("crate_3 goes through \"yard/slab\" by "),
+        "{warned:?}"
+    );
+    // What is not there is not taken back.
+    let said = done(&project, &["yard/crate_3", "--not-meant", "yard/slab"]);
+    let expected = "yard.placed.toml: yard/crate_3 is so already, nothing to change\n";
+    assert_eq!(said, expected);
+    // Nor is what is given to both.
+    let both = [
+        "yard/crate_3",
+        "--meant",
+        "yard/slab",
+        "--not-meant",
+        "yard/slab",
+    ];
+    let said = refused(&project, 2, &both);
+    assert!(
+        said.contains("is given to both --meant and --not-meant"),
+        "{said}"
+    );
+}
+
+#[test]
+fn a_path_that_the_piece_does_not_meet_is_refused() {
+    let project = project();
+    done(&project, &["yard/crate_3", "--at", "6,-0.2,0"]);
+    let said = refused(&project, 2, &["yard/crate_3", "--meant", "yard/crate_4"]);
+    let what = "crate_3 neither goes through nor is in the way of \"yard/crate_4\": --meant takes \
+                \"yard/slab\" for it. Nothing is written";
+    assert!(said.contains(what), "{said}");
+    let said = refused(&project, 2, &["yard/crate_3", "--meant", "air"]);
+    let what = "crate_3 touches something: --meant takes \"yard/slab\" for it";
+    assert!(said.contains(what), "{said}");
+    // What holds what is met is not it.
+    let said = refused(&project, 2, &["yard/crate_3", "--meant", "yard"]);
+    assert!(
+        said.contains("in the way of \"yard\": --meant takes \"yard/slab\""),
+        "{said}"
+    );
+    // It is looked for where the piece goes, and nothing is written of the move either.
+    let gesture = ["yard/crate_3", "--at", "6,0,0", "--meant", "yard/slab"];
+    let said = refused(&project, 2, &gesture);
+    let what = "crate_3 neither goes through nor is in the way of \"yard/slab\": --meant takes nothing \
+                for it";
+    assert!(said.contains(what), "{said}");
+    // All of them, or none.
+    let gesture = [
+        "yard/crate_3",
+        "--meant",
+        "yard/slab",
+        "--meant",
+        "yard/crate_4",
+    ];
+    refused(&project, 2, &gesture);
+}
+
+#[test]
+fn a_piece_without_a_table_gets_one_that_moves_nothing() {
+    let project = project();
+    let sunk = YARD.replace(":move(2 * i, 0, 0)", ":move(2 * i, -0.2, 0)");
+    assert_ne!(sunk, YARD);
+    write(&project, "yard.kasset", &sunk);
+    let said = done(&project, &["yard/crate_2", "--meant", "yard/slab"]);
+    let expected = "\
+yard.placed.toml: yard/crate_2 may meet \"yard/slab\"
+yard.kasset: placed = \"./yard.placed.toml\" is added to its ka.model
+";
+    assert_eq!(said, expected);
+    let table =
+        "version = 1\n\n[[placed]]\nkey = \"yard/crate_2\"\nturn = 0\nmeant = [\"yard/slab\"]\n";
+    assert_eq!(placed(&project).as_deref(), Some(table));
+    assert_pivots(&project, &[("yard/crate_2", Some([4.0, -0.2, 0.0]))]);
+    assert_eq!(warned(&project), NONE);
+}
+
+#[test]
+fn a_try_writes_nothing() {
+    let project = project();
+    done(&project, &["yard/crate_3", "--at", "6,-0.2,0"]);
+    let before = placed(&project);
+    let gesture = ["yard/crate_3", "--meant", "yard/slab", "--try"];
+    let said = done(&project, &gesture);
+    let expected = "yard.placed.toml: yard/crate_3 may meet \"yard/slab\"\nnothing is written\n";
+    assert_eq!(said, expected);
+    assert_eq!(placed(&project), before);
+    let said = done(&project, &[&gesture[..], &["--json"][..]].concat());
+    let said: Value = serde_json::from_str(&said).unwrap();
+    assert_eq!(said["action"], json!("tried"));
+    assert_eq!(said["gesture"], json!("meant"));
+    assert_eq!(said["part"], json!("yard/crate_3"));
+    assert_eq!(said["at"], json!([6.0, -0.2, 0.0]));
+    assert_eq!(said["meant"], json!(["yard/slab"]));
+    assert_eq!(placed(&project), before);
+}

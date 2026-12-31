@@ -20,6 +20,7 @@ use kassets_render::memory;
 use serde::Serialize;
 
 use crate::inspect::{counted, open, triangles};
+use crate::named::typed;
 use crate::output::{self, Code, Failure, shown};
 use crate::script::Script;
 use crate::tries::{self, Broken, Tried};
@@ -158,6 +159,21 @@ impl From<Tried> for Found {
             facts: tried.facts,
         }
     }
+}
+
+/// What a piece put by hand meets ends with the command that says it is right so. The window has a button
+/// for it instead.
+fn with_commands(mut found: Found, given: &Path) -> Found {
+    let script = typed(&given.to_string_lossy());
+    for finding in &mut found.findings {
+        let (Some(key), Some(meeting)) = (&finding.object, &finding.meeting) else {
+            continue;
+        };
+        let (key, word) = (typed(key), typed(&meeting.word));
+        let command = format!(". If it is right so: ka place {script} {key} --meant {word}");
+        finding.what.push_str(&command);
+    }
+    found
 }
 
 /// Each model counts once, under the worst it has.
@@ -539,6 +555,7 @@ impl Report {
 
     /// `given` names the model in the messages.
     fn add(&mut self, model: String, given: &Path, checked: Result<Found, Failure>) {
+        let checked = checked.map(|found| with_commands(found, given));
         let (checked, _) = Checked::of(model, checked);
         self.counts.add(&checked);
         let has_errors = checked.has_errors();

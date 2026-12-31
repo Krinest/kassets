@@ -146,7 +146,38 @@ fn said_of(yard: &str, gate: &str, tables: &str) -> Vec<[String; 3]> {
     let word = |finding: &Value, name: &str| finding[name].as_str().unwrap_or_default().to_owned();
     findings
         .map(|it| ["kind", "place", "message"].map(|name| word(it, name)))
+        .zip(found["models"][0]["findings"].as_array().unwrap())
+        .map(|([kind, place, message], it)| [kind, place, without_command(&message, it)])
         .collect()
+}
+
+/// What is met ends with the command that says it is right so, of the piece that meets it: it is left out.
+#[track_caller]
+fn without_command(message: &str, finding: &Value) -> String {
+    let is_met =
+        ["goes_through", "touches_nothing", "in_the_way"].contains(&&*word_of(finding, "kind"));
+    let Some((what, command)) = message.split_once(". If it is right so: ") else {
+        assert!(!is_met, "{message}");
+        return message.to_owned();
+    };
+    assert!(is_met, "{message}");
+    let piece = word_of(finding, "object");
+    let start = format!("ka place yard.kasset {piece} --meant ");
+    assert!(command.starts_with(&start), "{message}");
+    let word = &command[start.len()..];
+    // As a shell takes it.
+    let word = word.strip_prefix('\'').and_then(|it| it.strip_suffix('\''));
+    let word = word.unwrap_or(&command[start.len()..]);
+    let expected = match word {
+        "air" => what.contains(" touches nothing: "),
+        word => what.contains(&format!(" {word:?}")),
+    };
+    assert!(expected, "{message}");
+    what.to_owned()
+}
+
+fn word_of(finding: &Value, name: &str) -> String {
+    finding[name].as_str().unwrap_or_default().to_owned()
 }
 
 #[track_caller]

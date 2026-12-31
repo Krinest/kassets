@@ -236,6 +236,82 @@ fn of_hand(
     found
 }
 
+/// What a piece that a hand put meets, by the words that `meant` takes: the paths of what it goes through
+/// or is in the way of, and [`AIR`](kassets_core::by_hand::AIR) when it touches nothing. It is looked for
+/// as `ka validate` does.
+pub struct Meets {
+    pub words: Vec<String>,
+    /// Whether all that moves was looked at: when it was not, the piece may meet more.
+    pub is_whole: bool,
+}
+
+/// The looks of one piece at most: each one that finds what it meets frees what comes after it on the way.
+const MOST_LOOKS: usize = 20;
+
+/// What the piece of this key meets in a model that a script made. One that is not there meets nothing.
+pub fn met_by(
+    script: &Script,
+    made: &Made,
+    key: &str,
+    longest: Duration,
+) -> Result<Meets, Failure> {
+    let Some(put) = made
+        .placed
+        .iter()
+        .find(|it| it.key == key && it.at.is_some())
+    else {
+        return Ok(Meets {
+            words: Vec::new(),
+            is_whole: true,
+        });
+    };
+    let facts = script.facts(made)?;
+    let (_, movements) = of_motions(script, made);
+    let (model, made_of) = (&made.reading.model, &made.made_of);
+    let has_unknown = movements.len() < made.motions.len();
+    let own = (!movements.is_empty()).then(|| Moves {
+        rest: model.parts.clone(),
+        movements,
+    });
+    let placed = OfPlacedModels::of(script, (model, made_of), longest);
+    let moved = placed.moved(own.as_ref(), has_unknown, &[]);
+    let mut is_whole = moved.iter().all(|it| it.moves.is_some());
+    let place = format!("{}:{}", put.file, put.line);
+    // Alone among the pieces: what another one means of it does not hide it, nor is a pair said of the other.
+    let mut words: Vec<String> = Vec::new();
+    for _ in 0..MOST_LOOKS {
+        let one = Put {
+            key,
+            place: place.clone(),
+            meant: &words,
+        };
+        let found = meets::of(model, &facts, &[one], &moved);
+        let is_cut = |it: &Finding| match it.kind {
+            FindingKind::NotTried => true,
+            // What is meant and changes nothing is about the piece.
+            FindingKind::NotRead => it.object.is_none(),
+            _ => false,
+        };
+        is_whole &= !found.iter().any(is_cut);
+        let before = words.len();
+        for word in found
+            .into_iter()
+            .filter_map(|it| it.meeting.map(|meeting| meeting.word))
+        {
+            if !words.contains(&word) {
+                words.push(word);
+            }
+        }
+        if words.len() == before {
+            return Ok(Meets { words, is_whole });
+        }
+    }
+    Ok(Meets {
+        words,
+        is_whole: false,
+    })
+}
+
 /// The movements of the models that a script places, each noted from its script alone.
 #[derive(Default)]
 pub struct OfPlacedModels {
