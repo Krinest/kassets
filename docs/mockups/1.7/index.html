@@ -1,0 +1,573 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Kassets mockup: what a model breaks into</title>
+<style>
+*{box-sizing:border-box;margin:0}
+html,body{height:100%}
+body{display:flex;flex-direction:column;background:#3b3f46;color:#f2f3f5;font:13px/1.5 Geist,system-ui,sans-serif;font-feature-settings:"tnum";overflow:hidden}
+button,input{font:inherit;color:inherit}
+/* ---- outside of the window: the switch of the mockup, and what is decided */
+.mock{flex:none;display:flex;flex-wrap:wrap;gap:4px 18px;align-items:center;padding:8px 14px;background:#2c2f35;font-size:12px}
+.mock div{display:flex;flex-wrap:wrap;gap:2px;align-items:center}.mock em{font-style:normal;color:#a9aeb7;padding:0 4px}
+.mock button{border:0;background:none;padding:3px 8px;border-radius:5px;cursor:pointer;color:#d3d6db}
+.mock button:hover{background:#41454d}.mock button[aria-pressed=true]{background:#f2f3f5;color:#17181a}
+.mock button:focus-visible,.said summary:focus-visible{outline:2px solid #fff;outline-offset:1px}
+.said{flex:none;background:#2c2f35;border-top:1px solid #41454d;padding:6px 18px 8px;font-size:12px;color:#d3d6db}
+.said summary{cursor:pointer}.said ol{padding:4px 0 0 20px}.said code{font:11.5px "Geist Mono",ui-monospace,monospace;color:#fff}
+.stage{flex:1;min-height:0;overflow:auto;display:grid;place-items:center;padding:14px}
+/* ---- the window: every colour is a token of the kit */
+.win{--body:#0b0b0b;--bg:#141414;--rail:#101010;--side:#121212;--card:#1b1b1b;--card2:#222;--line:#262626;--line2:#303030;--hover:#212121;--sel:#262626;--text:#ececec;--mute:#a3a3a3;--faint:#8a8a8a;--acc:#ececec;--on-acc:#111;--field:#121212;--field-line:#2a2a2a;--focus-line:#3a3a3a;--wait:#f5a524;--fail:#f87171;--fail-bg:#362222;--shadow:#000;
+--ease:cubic-bezier(.215,.61,.355,1);--enter:240ms;--panel:280ms;--hov:140ms;
+position:relative;width:1280px;height:800px;display:flex;flex-direction:column;overflow:hidden;background:var(--bg);color:var(--text);font-size:13.5px;box-shadow:0 12px 40px #0005;user-select:none}
+.win.small{width:1100px;height:700px}
+.win[data-theme=light]{--body:#ebebea;--bg:#fbfbfa;--rail:#f2f2f1;--side:#f5f5f4;--card:#f4f4f3;--card2:#ebebea;--line:#e2e2e0;--line2:#d4d4d2;--hover:#ededec;--sel:#e5e5e3;--text:#171717;--mute:#4f4f4e;--faint:#636362;--acc:#1c1c1c;--on-acc:#fafafa;--field:#fdfdfd;--field-line:#dadad8;--focus-line:#b8b8b6;--wait:#8f5200;--fail:#b3261e;--fail-bg:#fbe7e5;--shadow:#0000004d}
+.win :focus{outline:none}.win :focus-visible{outline:2px solid var(--text);outline-offset:1px}
+svg.i{width:15px;height:15px;flex:none;fill:none;stroke:currentColor;stroke-width:1.75;stroke-linecap:round;stroke-linejoin:round}
+.mono{font-family:"Geist Mono",ui-monospace,monospace;font-size:11.5px}
+.cut{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.dot{flex:none;width:6px;height:6px;border-radius:50%;background:var(--text);opacity:0;transform:scale(.4);transition:opacity var(--hov),transform var(--hov) var(--ease)}.dot.on{opacity:1;transform:none}
+/* tabs, and the line over the picture */
+.tabs{flex:none;display:flex;height:40px;padding:0 8px;background:var(--rail);border-bottom:1px solid var(--line)}
+.tabs button{display:flex;align-items:center;gap:8px;padding:0 12px;border:0;border-bottom:2px solid transparent;background:none;color:var(--faint);font-size:12.5px;cursor:pointer}
+.shut{position:relative;display:grid;place-items:center;width:16px;height:16px}.shut>*{position:absolute;transition:opacity var(--hov)}.shut svg.i{width:12px;height:12px}.shut .dot.on+svg.i,.shut:hover .dot.on{opacity:0}.shut:hover .dot.on+svg.i{opacity:1}
+.tabs [aria-selected=true]{color:var(--text);border-color:var(--acc)}
+.who{flex:none;display:flex;align-items:center;gap:8px;height:46px;padding:0 10px 0 16px;border-bottom:1px solid var(--line)}
+.who>div{flex:1;min-width:0;line-height:17px}.who b{font-weight:600}.who .mono{display:block;color:var(--faint);font-size:11px}
+.pill{display:flex;align-items:center;gap:7px;height:28px;padding:0 10px;border:1px solid var(--field-line);border-radius:7px;background:var(--field);font-size:12.5px}
+.btn{height:28px;padding:0 11px;border-radius:7px;border:1px solid var(--line2);background:transparent;font-size:12.5px;font-weight:500;cursor:pointer;white-space:nowrap;transition:background var(--hov)}
+.btn:hover{background:var(--hover)}.btn.primary{background:var(--acc);border-color:var(--acc);color:var(--on-acc)}.btn.danger{color:var(--fail);border-color:var(--fail)}.btn.danger:hover{background:var(--fail-bg)}
+.quiet{height:24px;padding:0 7px;border:0;border-radius:6px;background:none;color:var(--mute);font-size:12px;cursor:pointer;white-space:nowrap;transition:background var(--hov),color var(--hov)}.quiet:hover{background:var(--hover);color:var(--text)}
+.icon{flex:none;width:26px;height:26px;display:grid;place-items:center;border:0;border-radius:7px;background:none;color:var(--mute);cursor:pointer;transition:background var(--hov),color var(--hov),opacity var(--hov)}
+.icon:hover,.icon[aria-expanded=true]{background:var(--hover);color:var(--text)}.icon:disabled{opacity:.35;cursor:default;background:none;color:var(--mute)}
+.two{flex:1;min-height:0;display:flex}
+/* the picture: its colours never change with the theme */
+.pic{position:relative;flex:1;min-width:0;overflow:hidden;background:#b0b2b5}
+.over-pic{position:absolute;left:50%;display:flex;align-items:center;gap:10px;padding:8px 10px 8px 13px;background:var(--card);border:1px solid var(--line2);border-radius:10px;box-shadow:0 8px 24px #0004;font-size:13px;opacity:0;visibility:hidden;transform:translate(-50%,6px);transition:opacity var(--panel) var(--ease),transform var(--panel) var(--ease),visibility 0s var(--panel)}
+.over-pic.on{opacity:1;visibility:visible;transform:translate(-50%,0);transition-delay:0s}
+.ring{width:14px;height:14px;border:2px solid var(--line2);border-top-color:var(--text);border-radius:50%;animation:turn 900ms linear infinite}@keyframes turn{to{transform:rotate(1turn)}}
+/* the panel */
+.panel{flex:none;width:300px;display:flex;flex-direction:column;min-height:0;background:var(--side);border-left:1px solid var(--line);transition:width var(--panel) var(--ease)}
+.panel.script{width:42%}
+.sides{flex:none;display:flex;gap:2px;height:38px;padding:5px 10px;border-bottom:1px solid var(--line)}
+.sides button{height:26px;padding:0 10px;border:0;border-radius:6px;background:none;color:var(--mute);font-size:12.5px;cursor:pointer}.sides [aria-selected=true]{background:var(--sel);color:var(--text)}
+.list{flex:none;height:36%;overflow:auto;padding:5px 6px;border-bottom:1px solid var(--line)}
+.row{display:flex;align-items:center;gap:6px;width:100%;height:28px;padding:0 8px;border:0;border-radius:6px;background:none;text-align:left;font-size:12.5px;cursor:pointer;overflow:hidden;opacity:1;transition:height var(--panel) var(--ease),opacity var(--hov),background var(--hov)}
+.row.off{height:0;opacity:0;pointer-events:none;visibility:hidden;transition:height var(--panel) var(--ease),opacity var(--hov),visibility 0s var(--panel)}
+.row:hover{background:var(--hover)}.row[aria-selected=true]{background:var(--sel)}
+.row svg.i{width:13px;height:13px;color:var(--faint)}.row .src{color:var(--faint);font-size:11.5px;margin-left:auto}
+.what{flex:none;padding:9px 14px 7px;border-bottom:1px solid var(--line)}
+.what h2{font-size:13.5px;font-weight:600;line-height:20px}.what .in{color:var(--faint);font-size:12px;line-height:17px}
+.what .line{display:flex;align-items:center;height:26px;color:var(--mute);font-size:12px}.what .line .cut{flex:1}.what .line .quiet:first-child{margin-left:-7px}
+.rest{flex:1;min-height:0;overflow:auto}
+.sec h3{position:sticky;top:0;z-index:2;display:flex;align-items:center;gap:8px;height:36px;padding:0 8px 0 14px;background:var(--side);font-size:12.5px;font-weight:600}
+.sec h3 .n{flex:1;font-weight:400;color:var(--faint);font-size:11.5px;opacity:0;transition:opacity var(--hov)}.sec h3 .n.on{opacity:1}
+.sec h3 .icon{opacity:0;visibility:hidden}.sec h3 .icon.on{opacity:1;visibility:visible}
+.sec+.sec{border-top:1px solid var(--line)}
+.ctl{display:flex;align-items:center;gap:8px;height:32px;padding:0 8px 0 14px;border-radius:0;transition:opacity var(--hov)}
+.ctl .nm{flex:none;width:76px;display:flex;align-items:center;gap:5px;font-size:12px;color:var(--faint);transition:color var(--hov)}.ctl.given .nm,.ctl.diff .nm{color:var(--text)}
+.ctl .c{flex:1;min-width:0;display:flex;align-items:center;gap:8px}
+.ctl .val{width:54px;height:24px;border:1px solid transparent;border-radius:6px;background:none;text-align:right;padding:0 5px;color:var(--faint);user-select:text}.ctl.given .val,.ctl.diff .val{color:var(--text)}.ctl .val:hover,.ctl .val:focus{border-color:var(--field-line);background:var(--field);color:var(--text)}
+.ctl .slot{position:relative;flex:none;width:24px;height:24px}.ctl .slot .icon{position:absolute;inset:0;width:24px;height:24px;opacity:0;visibility:hidden;transform:scale(.7);transition:opacity var(--hov),transform var(--hov) var(--ease),background var(--hov)}.ctl .slot .icon.on{opacity:1;visibility:visible;transform:none}.ctl .slot svg.i{width:13px;height:13px}
+.slider{position:relative;flex:1;min-width:0;height:24px;cursor:pointer;touch-action:none;border-radius:6px}
+.slider::before{content:"";position:absolute;left:0;right:0;top:10px;height:4px;border-radius:2px;background:var(--line2)}
+.slider i{position:absolute;left:0;top:10px;width:100%;height:4px;border-radius:2px;background:var(--mute);transform-origin:0 0;transform:scaleX(var(--v));transition:transform var(--panel) var(--ease)}
+.slider u{position:absolute;top:6px;width:2px;height:12px;margin-left:-1px;border-radius:1px;background:var(--faint);left:calc(6px + var(--o)*(100% - 12px));opacity:0;transition:opacity var(--panel)}.ctl.diff .slider u{opacity:1}
+.slider b{position:absolute;left:0;right:12px;top:6px;height:12px;transform:translateX(calc(var(--v)*100%));transition:transform var(--panel) var(--ease);pointer-events:none}.slider b::after{content:"";position:absolute;left:0;width:12px;height:12px;border-radius:50%;background:var(--text);box-shadow:0 0 0 2px var(--side)}
+.held .slider i,.held .slider b{transition:none}
+.seg{display:flex;padding:2px;height:26px;border:1px solid var(--field-line);border-radius:7px;background:var(--field)}.seg button{height:20px;padding:0 10px;border:0;border-radius:5px;background:none;color:var(--mute);font-size:12px;line-height:20px;cursor:pointer;transition:background var(--hov),color var(--hov)}.seg [aria-checked=true]{background:var(--acc);color:var(--on-acc)}
+/* the line to write: there with the trial, gone with it */
+.towrite{display:grid;grid-template-rows:0fr;opacity:0;visibility:hidden;transition:grid-template-rows var(--panel) var(--ease),opacity var(--panel),visibility 0s var(--panel)}.towrite.on{grid-template-rows:1fr;opacity:1;visibility:visible;transition-delay:0s}
+.towrite>div{overflow:hidden}.towrite .box{display:flex;align-items:center;gap:4px;margin:8px 14px 0;padding:3px 3px 3px 9px;border:1px solid var(--field-line);border-radius:8px;background:var(--field)}
+.towrite code{flex:1;font:11.5px/20px "Geist Mono",ui-monospace,monospace;user-select:text;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.foot{position:relative;flex:none;display:flex;align-items:center;gap:2px;height:46px;padding:0 9px;background:var(--rail);border-top:1px solid var(--line)}
+.unkept{flex:1;min-width:0;margin-left:4px;font-size:12px;line-height:14px;opacity:0;transition:opacity var(--hov)}.unkept.on{opacity:1}.unkept small{display:block;font-size:11px;color:var(--mute)}
+#keep{opacity:0;visibility:hidden;transition:opacity var(--hov),background var(--hov)}#keep.on{opacity:1;visibility:visible}
+.text{flex:1;min-height:0;overflow:auto;padding:8px 0;background:var(--field);font:12px/19px "Geist Mono",ui-monospace,monospace;tab-size:3;user-select:text}
+.text div{display:flex;white-space:pre;padding-right:12px}.text div::before{content:attr(data-n);flex:none;width:40px;padding-right:12px;text-align:right;color:var(--faint);user-select:none}
+.text .lit{background:var(--sel);animation:lit 1.2s var(--ease)}@keyframes lit{from{background:var(--focus-line)}}
+/* a message, the question, the export */
+.toast{position:absolute;right:316px;bottom:16px;z-index:11;width:340px;display:flex;align-items:center;gap:10px;padding:10px 8px 10px 13px;background:var(--card);border:1px solid var(--line2);border-radius:10px;box-shadow:0 8px 24px color-mix(in srgb,var(--shadow) 40%,transparent);opacity:0;visibility:hidden;transform:translateY(8px);transition:opacity var(--panel) var(--ease),transform var(--panel) var(--ease),visibility 0s var(--panel)}
+.toast.on{opacity:1;visibility:visible;transform:none;transition-delay:0s}.toast div{flex:1}.toast b{display:block;font-weight:500;font-size:13px}.toast span{display:block;color:var(--mute);font-size:12px;line-height:17px}
+@media (prefers-reduced-motion:reduce){.win *,.win *::before,.win *::after{transition:none!important;animation:none!important}}
+/* ---- what this mockup adds */
+[hidden]{display:none!important}
+.pic canvas{position:absolute;inset:0;width:100%;height:100%;cursor:default;touch-action:none}
+.pic canvas:focus-visible{outline-offset:-2px}
+.bar{position:absolute;left:50%;bottom:14px;transform:translateX(-50%);display:flex;gap:2px;padding:4px;background:var(--card);border:1px solid var(--line2);border-radius:10px;box-shadow:0 8px 24px #0004}
+.bar .icon[aria-pressed=true]{background:var(--acc);color:var(--on-acc)}
+#lonely{top:12px;padding:4px 5px 4px 13px;font-size:12.5px}
+.row .n{margin-left:auto;color:var(--faint);font-size:11.5px}
+.kv{display:flex;align-items:center;gap:8px;min-height:28px;padding:0 8px 0 14px;font-size:12px}.kv .k{flex:none;width:76px;color:var(--faint)}.kv .cut{flex:1}.kv .sw2{flex:none;width:14px;height:14px;border-radius:4px;box-shadow:inset 0 0 0 1px #8886}
+.pcs{padding:4px 6px 6px}.pcs .row{gap:8px}.pcs .row .cut{flex:1}.pcs .num{flex:none;width:48px;text-align:right;transition:opacity var(--hov)}.pcs .num.size{color:var(--mute)}.pcs .many{flex:none;color:var(--faint);font-size:11.5px}
+.pcs .why{flex:none;color:var(--wait);font-size:11.5px}.pcs .name-only{flex:none;color:var(--faint);font-size:11.5px}.is-made .num{opacity:.35}
+.fold svg.i{transition:transform var(--hov) var(--ease)}.fold[aria-expanded=true] svg.i{transform:rotate(90deg)}
+.grow{display:grid;grid-template-rows:0fr;opacity:0;visibility:hidden;transition:grid-template-rows var(--panel) var(--ease),opacity var(--panel),visibility 0s var(--panel)}.grow.on{grid-template-rows:1fr;opacity:1;visibility:visible;transition-delay:0s}.grow>div{overflow:hidden}
+.sec h3 .ring{opacity:0;transition:opacity var(--hov)}.sec h3 .ring.on{opacity:1}
+.says{padding:0 14px 10px;color:var(--mute);font-size:12px;line-height:17px;user-select:text}
+.of{margin:4px 14px 8px;padding:6px 4px 8px 10px;border:1px solid var(--field-line);border-radius:8px;background:var(--field)}.of .kv{padding:0;min-height:22px}.of .top{display:flex;align-items:center}.of .top b{flex:1;font-weight:500;font-size:12.5px}.of .icon{width:24px;height:24px}
+</style>
+</head>
+<body>
+<div class="mock"><div id="states"></div><div id="themes"></div><div id="sizes"></div></div>
+<details class="said" open><summary>What is decided</summary>
+<ol>
+<li>One section, <code>Pieces</code>, for a script that asks for some in a project with <code>destruction</code> on. Without that line: one sentence, and the line to write. With <code>false</code>: nothing.</li>
+<li><code>Pieces</code> in the bar, or <code>B</code>, draws the cracks on the whole model. <code>Apart</code> then draws all of it away from the foot of the model, what is not broken too: nothing goes through anything. No play, no dot, nothing kept.</li>
+<li>Two modes. <code>Materials</code> shows the faces inside. <code>Colours</code> tells neighbours apart, and leaves grey what is not broken.</li>
+<li>A click chooses the part with the piece under the pointer, and its neighbours have a thin outline. Escape lets go of the piece, then of the part. A part of a large assembly is seen with <code>Alone</code>, as today.</li>
+<li>A part is counted once, however many times it is placed: <code>×10</code>. The mean size is the side of a cube of the mean volume. What cannot be broken says why in the list, amber as in the things to know.</li>
+<li>The size is changed in the script: its line is one click away. When a setting gives it, that slider is where it always is, and the pieces come once the hand rests.</li>
+<li>The envelope has no control: <code>Points</code>, which shows the volumes, shows the one of the chosen piece. Two thousand of them would hide the wall.</li>
+<li><code>ka render yard.kasset --broken 0.3</code>, with <code>--piece-colours</code> for the colours. <code>ka inspect --pieces</code> counts them for each part, as <code>--motions</code> notes: only when it is asked.</li>
+</ol></details>
+<div class="stage"><div class="win" id="win" data-theme="dark"></div></div>
+<script>
+const I={
+ sign:'<path d="m5.500 8.500 3.500 3.500-3.500 3.500L2 12zM12 2l3.500 3.500L12 9 8.500 5.500zM18.500 8.500 22 12l-3.500 3.500L15 12zM12 15l3.500 3.500L12 22l-3.500-3.500z"/>',
+ back:'<path d="M9 14 4 9l5-5"/><path d="M4 9h10.500a5.500 5.500 0 0 1 0 11H11"/>',
+ all:'<path d="M3 12a9 9 0 1 0 9-9 9.750 9.750 0 0 0-6.740 2.740L3 8"/><path d="M3 3v5h5"/>',
+ code:'<path d="m16 18 6-6-6-6M8 6l-6 6 6 6"/>',
+ copy:'<rect width="13" height="13" x="9" y="9" rx="2"/><path d="M5 15a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2"/>',
+ ok:'<path d="M20 6 9 17l-5-5"/>',x:'<path d="M18 6 6 18M6 6l12 12"/>',right:'<path d="m9 6 6 6-6 6"/>',
+ pieces:'<path d="M4 4h16v16H4z"/><path d="m9 4 2 6-7 3M11 10l9 1M11 10l1 6-3 4M12 16l8 1"/>',
+ point:'<circle cx="12" cy="12" r="3"/><path d="M12 2v7M12 15v7M2 12h7M15 12h7"/>',
+ centre:'<path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/><circle cx="12" cy="12" r="2"/>'};
+const icon=n=>`<svg class="i" viewBox="0 0 24 24" aria-hidden="true">${I[n]}</svg>`;
+const esc=t=>String(t).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'})[c]);
+const $=q=>document.querySelector(q),$$=q=>[...document.querySelectorAll(q)];
+const isCalm=matchMedia('(prefers-reduced-motion:reduce)').matches;
+const metres=v=>v.toFixed(2)+' m',whole=n=>n.toLocaleString('en-US');
+
+/* ---- the invented scripts */
+const YARD=`--!strict
+local paint = ka.material("paint", { tint = "#c2b8a6" })
+local raw = ka.material("raw", { tint = "#7a6250", roughness = 1 })
+local slate = ka.material("slate", { tint = "#5b6168" })
+local iron = ka.material("iron", { tint = "#3b4046", metallic = 1 })
+local stone = ka.matter("stone", { pieces = 0.4 })
+local steel = ka.matter("steel")
+local crate = ka.file("./crate.glb")
+local gutter = require("./gutter.luau")
+
+return ka.model({
+	version = 1,
+	settings = {
+		ka.length("piece", 0.25, { min = 0.05, max = 0.6 }),
+	},
+	make = function(s)
+		local concrete = ka.matter("concrete", { pieces = s.piece, inside = raw })
+		local ring = { { -2, 0 }, { 2, 0 }, { 2, 1.2 }, { -2, 1.2 } }
+		local hole = { { 0.2, 0.4 }, { 1, 0.4 }, { 1, 0.9 }, { 0.2, 0.9 } }
+		local body = ka.extruded(ring, 0.2, { holes = { hole } }):turn("x", -90):move(0, 0, 0.1)
+		local corner = ka.part("corner", {
+			ka.part("wall", { body:paint(paint) }),
+			ka.part("coping", { ka.box(4.16, 0.1, 0.3):move(0, 1.25, 0):paint(slate) }, { matter = stone }),
+			ka.part("steps", {
+				ka.box(0.8, 0.25, 0.7):move(1.5, 0.125, 0.55):paint(paint),
+				ka.box(0.8, 0.25, 0.35):move(1.5, 0.375, 0.375):paint(paint),
+			}),
+			ka.part("gutter", { gutter(1.4):move(-0.3, 0, 0.35):paint(slate) }),
+			crate:make():move(-1.3, 0, 1):named("crate"),
+		}, { matter = concrete })
+		return ka.part("yard", {
+			ka.part("ground", { ka.box(7, 0.08, 4):move(0, -0.04, 0.3):paint(slate) }),
+			ka.part("lamp", { ka.box(0.08, 2.4, 0.08):move(2.6, 1.2, -0.5):paint(iron) }, { matter = steel }),
+			corner,
+		})
+	end,
+})`.split('\n');
+const WALL=`--!strict
+local paint = ka.material("paint", { tint = "#c2b8a6" })
+local raw = ka.material("raw", { tint = "#7a6250", roughness = 1 })
+local slate = ka.material("slate", { tint = "#5b6168" })
+local concrete = ka.matter("concrete", { pieces = 0.25, inside = raw })
+local stone = ka.matter("stone", { pieces = 0.4 })
+
+return ka.model({
+	version = 1,
+	make = function()
+		local ring = { { -2, 0 }, { 2, 0 }, { 2, 1.2 }, { -2, 1.2 } }
+		local hole = { { 0.2, 0.4 }, { 1, 0.4 }, { 1, 0.9 }, { 0.2, 0.9 } }
+		local body = ka.extruded(ring, 0.2, { holes = { hole } }):turn("x", -90):move(0, 0, 0.1)
+		return ka.part("low_wall", {
+			ka.part("wall", { body:paint(paint) }),
+			ka.part("coping", { ka.box(4.16, 0.1, 0.3):move(0, 1.25, 0):paint(slate) }, { matter = stone }),
+		}, { matter = concrete })
+	end,
+})`.split('\n');
+const lineOf=(text,words)=>text.findIndex(l=>l.includes(words))+1;
+
+/* ---- the models. A slab is broken in the page; the rest is boxes: [x, y, z, width, height, depth, colour] */
+const PAINT=[194,184,166],RAW=[122,98,80],SLATE=[104,112,120],IRON=[66,72,79],WOOD=[176,136,90],GROUND=[143,139,132];
+const SIDE=0.2,HOLE=[2.2,.4,3,.9];
+const WHY={
+ shapes:['2 shapes','It holds 2 shapes, and one is broken at a time. Give each its own part.'],
+ open:['open','Its shape is open, and has no inside. Close it, as ka.skin does without "open".'],
+ file:['a file','A file gives it, and has no matter. Make its shape in a script, which says its own.']};
+const slab=(id,key,at,size,hole,out,inside,matter,line,src,seed)=>({id,key,at,slab:{size,hole},out,inside,matter,line,src,seed,foot:at});
+function wallAt(path,x,z,src,text){return [
+ slab(path+'wall','wall',[x-2,0,z],[4,1.2,SIDE],HOLE,PAINT,RAW,'concrete',lineOf(text,'ka.matter("concrete"'),src,7),
+ slab(path+'coping','coping',[x-2.08,1.2,z],[4.16,.1,.3],null,SLATE,null,'stone',lineOf(text,'ka.matter("stone"'),src,3)]}
+const bare=(id,boxes,more)=>{const x=boxes.map(b=>[b[0]-b[3]/2,b[0]+b[3]/2]).flat(),z=boxes.map(b=>[b[2]-b[5]/2,b[2]+b[5]/2]).flat(),mid=a=>(Math.min(...a)+Math.max(...a))/2;
+ return {id,key:id,boxes,foot:[mid(x),Math.min(...boxes.map(b=>b[1])),mid(z)],...more}};
+const lampAt=(id,x,z)=>bare(id,[[x,0,z,.08,2.4,.08,IRON],[x-.18,2.36,z,.44,.05,.06,IRON],[x-.34,2.24,z,.22,.12,.18,[235,214,160]]],{matter:'steel',only:'steel, a name'});
+const MODELS={
+ yard:{name:'yard',file:'scenes/yard.kasset',text:YARD,script:'yard.kasset',fit:1,all:[
+  bare('ground',[[0,-.08,.3,7,.08,4,GROUND]],{only:'no matter',isGround:true}),
+  lampAt('lamp',2.6,-.5),...wallAt('corner/',0,0,'yard.kasset',YARD),
+  bare('corner/steps',[[1.5,0,.55,.8,.25,.7,PAINT],[1.5,.25,.375,.8,.25,.35,PAINT]],{matter:'concrete',why:'shapes',src:'yard.kasset',line:lineOf(YARD,'ka.part("steps"')}),
+  bare('corner/gutter',[[-.3,0,.26,1.4,.1,.02,SLATE],[-.3,0,.35,1.4,.02,.18,SLATE],[-.3,0,.44,1.4,.1,.02,SLATE]],{matter:'concrete',why:'open',src:'yard.kasset',line:lineOf(YARD,'ka.part("gutter"')}),
+  bare('corner/crate',[[-1.3,0,1,.5,.44,.5,WOOD],[-1.3,.44,1,.54,.05,.54,[196,156,106]]],{why:'file',src:'yard.kasset',line:lineOf(YARD,'crate:make()'),isFile:true})]},
+ street:{name:'street',file:'scenes/street.kasset',text:WALL,script:'wall.kasset',fit:1,all:[
+  bare('ground',[[0,-.08,0,25,.08,11,GROUND]],{only:'no matter',isGround:true}),
+  ...Array.from({length:10},(_,i)=>wallAt(`wall_${i+1}/`,(i%5-2)*4.8,i<5?-3:2.4,'wall.kasset',WALL)).flat(),
+  lampAt('lamp_1',-7.2,-.4),lampAt('lamp_2',0,-.4),lampAt('lamp_3',7.2,-.4)]}};
+const model=()=>MODELS[s.model];
+const of=id=>model().all.find(o=>o.id===id);
+const nameOf=id=>id.split('/').pop();
+const same=o=>model().all.filter(p=>p.key===o.key).length;
+/* what is broken, each once */
+const toBreak=()=>{const met=new Map();for(const o of model().all)if(o.slab&&!met.has(o.key))met.set(o.key,o);return [...met.values()]};
+const sizeOf=o=>o.key==='coping'?.4:s.model==='yard'?s.size:.25;
+
+/* ---- the pieces: a point at random in each cell of a grid, what is nearest to it, less the opening.
+   The same size and seed give the same pieces */
+function chance(seed){let a=seed>>>0;return()=>{a=a+0x6D2B79F5|0;let t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296}}
+/* keeps where a*x + b*y <= c. `l` is what the side from a corner to the next one is */
+function clip(poly,a,b,c,l){const out=[];
+ for(let k=0;k<poly.length;k++){const p=poly[k],q=poly[(k+1)%poly.length],dp=a*p.x+b*p.y-c,dq=a*q.x+b*q.y-c;
+  if(dp<=0)out.push(p);
+  if((dp<=0)!==(dq<=0)){const t=dp/(dp-dq);out.push({x:p.x+(q.x-p.x)*t,y:p.y+(q.y-p.y)*t,l:dp<=0?l:p.l})}}
+ return out}
+const areaOf=p=>{let a=0;for(let k=0;k<p.length;k++){const q=p[(k+1)%p.length];a+=p[k].x*q.y-q.x*p[k].y}return a/2};
+function middle(p,area){let x=0,y=0;for(let k=0;k<p.length;k++){const q=p[(k+1)%p.length],w=p[k].x*q.y-q.x*p[k].y;x+=(p[k].x+q.x)*w;y+=(p[k].y+q.y)*w}return [x/6/area,y/6/area]}
+const OUT=-1,SEAM=-2;
+function broken([W,H,T],hole,size,seed){
+ const nx=Math.max(1,Math.round(W/size)),ny=Math.max(1,Math.round(H/size)),w=W/nx,h=H/ny,next=chance(seed),sites=[];
+ for(let j=0;j<ny;j++)for(let i=0;i<nx;i++)sites.push([(i+.12+.76*next())*w,(j+.12+.76*next())*h]);
+ /* the slab in regions around the opening: a side between two of them is no side of a piece */
+ const xs=hole?[0,hole[0],hole[2],W]:[0,W],ys=hole?[0,hole[1],hole[3],H]:[0,H],cols=xs.length-1,rows=ys.length-1;
+ const isIn=(c,r)=>c>=0&&r>=0&&c<cols&&r<rows&&!(hole&&c===1&&r===1),side=(c,r)=>isIn(c,r)?SEAM-(r*cols+c):OUT;
+ const bits=new Map(),reach=2.5*Math.max(w,h);
+ for(let j=0;j<ny;j++)for(let i=0;i<nx;i++){const at=j*nx+i,[sx,sy]=sites[at];
+  for(let r=0;r<rows;r++)for(let c=0;c<cols;c++){
+   if(!isIn(c,r)||sx<xs[c]-reach||sx>xs[c+1]+reach||sy<ys[r]-reach||sy>ys[r+1]+reach)continue;
+   let p=[{x:xs[c],y:ys[r],l:side(c,r-1)},{x:xs[c+1],y:ys[r],l:side(c+1,r)},{x:xs[c+1],y:ys[r+1],l:side(c,r+1)},{x:xs[c],y:ys[r+1],l:side(c-1,r)}];
+   for(let b=Math.max(0,j-3);b<=Math.min(ny-1,j+3)&&p.length;b++)for(let a=Math.max(0,i-3);a<=Math.min(nx-1,i+3)&&p.length;a++){const o=b*nx+a;if(o===at)continue;
+    const [ox,oy]=sites[o],dx=ox-sx,dy=oy-sy;p=clip(p,dx,dy,(ox*ox+oy*oy-sx*sx-sy*sy)/2,o)}
+   p=p.filter((v,k)=>{const q=p[(k+1)%p.length];return Math.hypot(v.x-q.x,v.y-q.y)>1e-7});
+   if(p.length>2&&areaOf(p)>1e-8)bits.set(at+':'+(r*cols+c),{at,region:r*cols+c,p})}}
+ /* the bits of a cell that touch are one piece; those that the opening parts are two */
+ const pieces=[];
+ for(const bit of bits.values()){if(bit.piece!==undefined)continue;
+  const piece={n:pieces.length,site:sites[bit.at],bits:[],near:new Set()},left=[bit];bit.piece=piece.n;
+  while(left.length){const b=left.pop();piece.bits.push(b.p);
+   for(const v of b.p)if(v.l<=SEAM){const o=bits.get(b.at+':'+(SEAM-v.l));if(o&&o.piece===undefined){o.piece=piece.n;left.push(o)}}}
+  pieces.push(piece)}
+ for(const b of bits.values())for(const v of b.p)if(v.l>=0){const o=bits.get(v.l+':'+b.region);if(o)pieces[b.piece].near.add(o.piece)}
+ let volume=0;
+ for(const piece of pieces){let area=0,x=0,y=0;const all=piece.bits.flat();
+  for(const p of piece.bits){const a=areaOf(p),[mx,my]=middle(p,a);area+=a;x+=mx*a;y+=my*a}
+  piece.mid=[x/area,y/area];volume+=area*T;
+  const span=k=>Math.max(...all.map(v=>v[k]))-Math.min(...all.map(v=>v[k]));piece.size=[span('x'),span('y'),T];
+  const used=new Set([...piece.near].map(n=>pieces[n].colour));let c=piece.n*3%HUES.length;for(let k=0;k<HUES.length&&used.has(c);k++)c=(c+1)%HUES.length;piece.colour=c}
+ return {pieces,mean:Math.cbrt(volume/pieces.length)}}
+/* they differ in lightness too, for who does not see all the hues */
+const HUES=[[122,162,204],[226,178,104],[116,176,142],[206,122,112],[176,152,206],[222,214,150],[92,122,150],[158,112,92]];
+const known=new Map();
+function piecesOf(o,size){const k=[o.key,size.toFixed(3)].join();if(!known.has(k))known.set(k,broken(o.slab.size,o.slab.hole,size,o.seed));return known.get(k)}
+
+/* ---- the state, and what moves by itself */
+let s,theme='dark',size='wide',state='rest',timers=[],frame=0;
+const WRITTEN=.25;
+const goes={};
+const ease=t=>1-Math.pow(1-t,3);
+const now=()=>performance.now();
+function value(n){const g=goes[n],t=g.ms?Math.min(1,(now()-g.since)/g.ms):1;return g.from+(g.to-g.from)*ease(t)}
+function go(n,to,ms=280){if(goes[n]&&goes[n].to===to&&ms)return;goes[n]={from:goes[n]?value(n):to,to,since:now(),ms:isCalm?0:ms};if(!goes[n].ms)goes[n].from=to;paintSoon()}
+const isMoving=()=>Object.values(goes).some(g=>g.ms&&now()-g.since<g.ms);
+function paintSoon(){if(!frame)frame=requestAnimationFrame(()=>{frame=0;paint();if(isMoving())paintSoon()})}
+
+/* ---- the picture: seen from far, with a light that stays */
+const LIGHT=[.33,.79,.52];
+const dot=(a,b)=>a[0]*b[0]+a[1]*b[1]+a[2]*b[2];
+function eye(){const y=value('yaw'),p=value('pitch');return {right:[Math.cos(y),0,-Math.sin(y)],up:[-Math.sin(y)*Math.sin(p),Math.cos(p),-Math.cos(y)*Math.sin(p)],to:[Math.sin(y)*Math.cos(p),Math.sin(p),Math.cos(y)*Math.cos(p)]}}
+const lit=(c,n)=>{const f=.64+.4*dot(n,LIGHT);return `rgb(${c.map(v=>Math.min(255,v*f)|0).join()})`};
+const mix=(a,b,t)=>a.map((v,k)=>v+(b[k]-v)*t);
+const GREY=[158,160,163];
+const isSeen=o=>!s.alone||o.id===s.alone;
+/* the point that everything goes away from: the foot of the model, or of what is alone */
+function foot(){const o=s.alone&&of(s.alone);if(!o)return [0,0,0];const[a,b]=boxOf(o);return [(a[0]+b[0])/2,a[1],(a[2]+b[2])/2]}
+function boxOf(o){if(o.slab){const[w,h,t]=o.slab.size,[x,y,z]=o.at;return [[x,y,z-t/2],[x+w,y+h,z+t/2]]}
+ const low=[0,1,2].map(k=>Math.min(...o.boxes.map(b=>k===1?b[1]:b[k]-b[3+k]/2))),high=[0,1,2].map(k=>Math.max(...o.boxes.map(b=>k===1?b[1]+b[4]:b[k]+b[3+k]/2)));return [low,high]}
+/* how large and where the model is in the picture: it steps back once what is apart would leave it */
+function framed(apart){
+ const c=$('#pic canvas');if(!c)return;const w=c.clientWidth,h=c.clientHeight,{right,up}=eye(),o=foot();
+ const fit=by=>{let l=1e9,r=-1e9,b=1e9,t=-1e9;
+  for(const it of model().all){if(!isSeen(it)||it.isGround)continue;const box=boxOf(it);
+   for(let k=0;k<8;k++){const p=[0,1,2].map(a=>{const v=box[k>>a&1][a];return it.slab?v+(v-o[a])*by:v+(it.foot[a]-o[a])*by}),x=dot(p,right),y=dot(p,up);l=Math.min(l,x);r=Math.max(r,x);b=Math.min(b,y);t=Math.max(t,y)}}
+  return {scale:Math.min((w-90)/(r-l),(h-150)/(t-b)),x:(l+r)/2,y:(b+t)/2}};
+ const near=fit(0),far=fit(apart),isCut=far.scale<near.scale;
+ go('scale',isCut?far.scale:near.scale,420);go('x',isCut?far.x:near.x,420);go('y',isCut?far.y:near.y,420)}
+/* what is behind first: of two boxes, a plane between them says which */
+function inOrder(left,to){
+ const isBehind=(a,b)=>{if(a.isGround||b.isGround)return !!a.isGround;const[p,q]=boxOf(a),[u,v]=boxOf(b);
+  for(const k of[2,0,1]){if(q[k]<=u[k]+1e-6)return to[k]>0;if(v[k]<=p[k]+1e-6)return to[k]<0}return false};
+ const all=[];left=[...left];
+ while(left.length){const at=Math.max(0,left.findIndex(a=>!left.some(b=>b!==a&&isBehind(b,a))));all.push(...left.splice(at,1))}
+ return all}
+let drawn=[];
+function paint(){
+ const c=$('#pic canvas');if(!c||!s)return;const dpr=devicePixelRatio||1,w=c.clientWidth,h=c.clientHeight;
+ if(c.width!==Math.round(w*dpr)||c.height!==Math.round(h*dpr)){c.width=Math.round(w*dpr);c.height=Math.round(h*dpr)}
+ const g=c.getContext('2d');g.setTransform(dpr,0,0,dpr,0,0);g.clearRect(0,0,w,h);g.lineJoin='round';g.lineCap='round';
+ const cam=eye(),apart=value('apart'),look=value('look'),tint=value('tint')*look,k=value('scale'),mx=value('x'),my=value('y'),from=foot();
+ const spread=apart*look,cracks=look*Math.max(0,1-spread/.05);
+ const put=(x,y,z)=>[w/2+(x*cam.right[0]+z*cam.right[2]-mx)*k,h/2-22-(x*cam.up[0]+y*cam.up[1]+z*cam.up[2]-my)*k];
+ const face=(pts,fill,line)=>{g.beginPath();pts.forEach((p,i)=>i?g.lineTo(p[0],p[1]):g.moveTo(p[0],p[1]));g.closePath();if(fill){g.fillStyle=fill;g.fill()}if(line){g.strokeStyle=line;g.stroke()}};
+ drawn=[];
+ const all=inOrder(model().all.filter(isSeen),cam.to);
+ for(const o of all){if(o.isGround)continue;const[a,b]=boxOf(o);if(a[1]>.2)continue;/* what it hides of the light of the ground */
+  const by=o.slab?spread:0,sh=o.slab?[0,0]:[(o.foot[0]-from[0])*spread,(o.foot[2]-from[2])*spread],e=(v,f)=>v+(v-f)*by;
+  const x0=e(a[0],from[0])+sh[0]-.04,x1=e(b[0],from[0])+sh[0]+.1,z0=e(a[2],from[2])+sh[1]-.16,z1=e(b[2],from[2])+sh[1]+.04;
+  o.shade=()=>face([put(x0,0,z0),put(x1,0,z0),put(x1,0,z1),put(x0,0,z1)],`rgba(40,38,36,${.26/(1+spread*1.6)})`)}
+ const ring=s.sel&&s.piece===null&&s.sel!=='whole'?s.sel:null;
+ let isShaded=false;const shadeAll=()=>{if(!isShaded){isShaded=true;all.forEach(o=>o.shade&&o.shade())}};
+ if(!all.some(o=>o.isGround))shadeAll();
+ for(const o of all){
+  if(o.slab)slabOf(o);else boxesOf(o);
+  if(o.isGround)shadeAll()}
+ function boxesOf(o){const by=o.foot.map((v,a)=>o.isGround?0:(v-from[a])*spread),faces=[];
+  for(const[x,y,z,a,b,d,colour]of o.boxes){const c=mix(colour,o.isGround?colour:GREY,tint),x0=x-a/2+by[0],x1=x+a/2+by[0],y0=y+by[1],y1=y0+b,z0=z-d/2+by[2],z1=z+d/2+by[2],sx=cam.to[0]>0?1:-1,xs=sx>0?x1:x0;
+   faces.push([[put(xs,y0,z0),put(xs,y0,z1),put(xs,y1,z1),put(xs,y1,z0)],lit(c,[sx,0,0])],[[put(x0,y0,z1),put(x1,y0,z1),put(x1,y1,z1),put(x0,y1,z1)],lit(c,[0,0,1])],[[put(x0,y1,z1),put(x1,y1,z1),put(x1,y1,z0),put(x0,y1,z0)],lit(c,[0,1,0])])}
+  if(ring===o.id){g.lineWidth=4;faces.forEach(f=>face(f[0],null,'#fff'))}
+  g.lineWidth=.6;faces.forEach(([pts,fill])=>{face(pts,fill,fill);drawn.push({o,pts,piece:null})})}
+ function slabOf(o){
+  const made=s.made.get(o.key)||piecesOf(o,Math.max(.4,sizeOf(o))),T=o.slab.size[2]/2,[ax,ay,az]=o.at;
+  const sides=[],fronts=[],lines=[],way=[cam.to[0],cam.to[1]];
+  const order=[...made.pieces].sort((a,b)=>a.site[0]*way[0]+a.site[1]*way[1]-b.site[0]*way[0]-b.site[1]*way[1]);
+  const dz=(az-from[2])*spread,z0=az-T+dz,z1=az+T+dz;
+  for(const piece of order){
+   const dx=ax+(ax+piece.mid[0]-from[0])*spread,dy=ay+(ay+piece.mid[1]-from[1])*spread,hue=HUES[piece.colour];
+   const out=mix(o.out,hue,tint),inside=mix(o.inside||o.out,mix(hue,[255,255,255],.3),tint);
+   for(const p of piece.bits){const n=p.length;
+    for(let e=0;e<n;e++){const a=p[e],b=p[(e+1)%n];if(a.l<=SEAM||a.l>=0&&spread<.001)continue;
+     const long=Math.hypot(b.x-a.x,b.y-a.y),nx=(b.y-a.y)/long,ny=(a.x-b.x)/long;if(nx*cam.to[0]+ny*cam.to[1]<=0)continue;
+     const pts=[put(a.x+dx,a.y+dy,z1),put(b.x+dx,b.y+dy,z1),put(b.x+dx,b.y+dy,z0),put(a.x+dx,a.y+dy,z0)];
+     sides.push([pts,lit(a.l>=0?inside:out,[nx,ny,0]),piece.n]);
+     if(cracks>0&&a.l===OUT){if(p[(e+n-1)%n].l>=0)lines.push([pts[0],pts[3]]);if(b.l>=0)lines.push([pts[1],pts[2]])}}
+    const pts=p.map(v=>put(v.x+dx,v.y+dy,z1));fronts.push([pts,lit(out,[0,0,1]),piece.n]);
+    if(cracks>0)p.forEach((v,e)=>{if(v.l>=0)lines.push([pts[e],pts[(e+1)%n]])})}}
+  if(ring===o.id){g.lineWidth=4;sides.concat(fronts).forEach(f=>face(f[0],null,'#fff'))}
+  g.lineWidth=.6;
+  for(const f of sides.concat(fronts)){face(f[0],f[1],f[1]);drawn.push({o,pts:f[0],piece:f[2]})}
+  if(cracks>0){g.lineWidth=1;g.strokeStyle=`rgba(28,24,20,${.62*cracks})`;g.beginPath();for(const[a,b]of lines){g.moveTo(a[0],a[1]);g.lineTo(b[0],b[1])}g.stroke()}
+  if(o.id===s.sel&&s.piece!==null&&made.pieces[s.piece]&&look>.02){
+   const edge=(n,wide,colour)=>{const piece=made.pieces[n],dx=ax+(ax+piece.mid[0]-from[0])*spread,dy=ay+(ay+piece.mid[1]-from[1])*spread;g.lineWidth=wide;g.strokeStyle=colour;g.beginPath();
+    for(const p of piece.bits)p.forEach((v,e)=>{if(v.l<=SEAM)return;const q=p[(e+1)%p.length],a=put(v.x+dx,v.y+dy,z1),b=put(q.x+dx,q.y+dy,z1);g.moveTo(a[0],a[1]);g.lineTo(b[0],b[1])});g.stroke();return [piece,dx,dy]};
+   for(const n of made.pieces[s.piece].near)edge(n,1.2,`rgba(255,255,255,${.75*look})`);
+   const[piece,dx,dy]=edge(s.piece,3,`rgba(255,255,255,${look})`),wire=value('points')*look;
+   if(wire>0){const hull=around(piece.bits.flat()),grow=.006;g.lineWidth=1.2;g.strokeStyle=`rgba(38,92,150,${wire})`;g.beginPath();
+    const at=(v,z)=>put(v.x+(v.x-piece.mid[0])*grow*8+dx,v.y+(v.y-piece.mid[1])*grow*8+dy,z);
+    hull.forEach((v,e)=>{const q=hull[(e+1)%hull.length];for(const z of[z0-grow,z1+grow]){const a=at(v,z),b=at(q,z);g.moveTo(a[0],a[1]);g.lineTo(b[0],b[1])}const a=at(v,z0-grow),b=at(v,z1+grow);g.moveTo(a[0],a[1]);g.lineTo(b[0],b[1])});g.stroke()}}}}
+/* the convex form around the corners of a piece */
+function around(all){const p=[...all].sort((a,b)=>a.x-b.x||a.y-b.y),half=q=>{const h=[];for(const v of q){while(h.length>1){const a=h[h.length-2],b=h[h.length-1];if((b.x-a.x)*(v.y-a.y)-(b.y-a.y)*(v.x-a.x)>1e-9)break;h.pop()}h.push(v)}h.pop();return h};return [...half(p),...half(p.reverse())]}
+function under(x,y){for(let i=drawn.length-1;i>=0;i--){const p=drawn[i].pts;let isIn=false;
+  for(let a=0,b=p.length-1;a<p.length;b=a++)if((p[a][1]>y)!==(p[b][1]>y)&&x<(p[b][0]-p[a][0])*(y-p[a][1])/(p[b][1]-p[a][1])+p[a][0])isIn=!isIn;
+  if(isIn)return drawn[i]}return null}
+
+/* ---- the pieces are made away from the window, once for each shape */
+const isOn=()=>s.module==='on';
+const later=(f,ms)=>{timers.push(setTimeout(f,ms))};
+function make(ms=350){
+ clearTimeout(s.maker);if(!isOn())return;s.count=0;s.isMaking=true;s.piece=null;go('look',0,140);const left=toBreak(),fresh=new Map();
+ const one=()=>{const o=left.shift();fresh.set(o.key,piecesOf(o,sizeOf(o)));s.count++;
+  if(left.length){sync();s.maker=setTimeout(one,s.slow?1600:60);timers.push(s.maker);return}
+  s.made=fresh;s.isMaking=false;go('look',s.on?1:0);sync()};
+ s.maker=setTimeout(one,s.slow?2600:ms);timers.push(s.maker);sync()}
+function turnOn(is){if(!isOn())return;s.on=is;if(!is)s.piece=null;if(!s.isMaking)go('look',is?1:0);framed(is?goes.apart.to:0);sync()}
+function pull(to,isHeld){if(to>0&&!s.on)turnOn(true);go('apart',to,isHeld?0:280);if(!isHeld)framed(to);sync()}
+function shade(mode){s.mode=mode;go('tint',mode==='colours'?1:0);if(!s.on)turnOn(true);sync()}
+function resize(to){s.size=to}
+
+/* ---- the window, once for a state */
+function draw(){
+ const w=$('#win'),m=model();w.dataset.theme=theme;w.className='win'+(size==='small'?' small':'');
+ w.innerHTML=`<div class="tabs" role="tablist"><button role="tab" aria-selected="false">Library</button><button role="tab" aria-selected="true" id="tab">${m.name} <span class="shut"><span class="dot"></span>${icon('x')}</span></button></div>
+<div class="who"><div><b>${m.name}</b><span class="mono">${m.file}</span></div><span class="pill"><span class="dot"></span><span id="wears"></span></span><button class="btn">Export</button></div>
+<div class="two"><div class="pic" id="pic"><canvas tabindex="0" role="img" aria-label="${m.name}, and the pieces it breaks into"></canvas>
+<div class="over-pic" id="lonely" role="status"><span id="who"></span><button class="btn" id="together">Whole model</button></div>
+<div class="bar" role="toolbar" aria-label="Picture"><button class="icon" id="centre" title="Centre (0)" aria-label="Centre">${icon('centre')}</button><button class="icon" id="points" title="Points (Shift P)" aria-label="Points">${icon('point')}</button><button class="icon" id="cracks" title="Pieces (B)" aria-label="Pieces">${icon('pieces')}</button></div></div>
+<div class="panel" id="panel"><div class="sides" role="tablist"><button role="tab" id="parts">Parts</button><button role="tab" id="script">Script</button></div><div id="side" style="display:contents"></div></div></div>
+<div class="toast" id="toast" role="status"></div>`;
+ $('#parts').onclick=()=>turn('parts');$('#script').onclick=()=>turn('script');
+ $('#cracks').onclick=()=>turnOn(!s.on);$('#points').onclick=points;$('#together').onclick=()=>alone(null);$('#centre').onclick=centre;
+ const c=$('#pic canvas');
+ c.onpointerdown=e=>{c.setPointerCapture(e.pointerId);const x=e.clientX,y=e.clientY,yaw=value('yaw'),pitch=value('pitch');let isTurned=false;
+  c.onpointermove=m=>{const dx=m.clientX-x,dy=m.clientY-y;if(!isTurned&&Math.hypot(dx,dy)<4)return;isTurned=true;
+   go('yaw',Math.max(-1.05,Math.min(1.05,yaw-dx*.006)),0);go('pitch',Math.max(.06,Math.min(1.1,pitch+dy*.006)),0)};
+  c.onpointerup=c.onpointercancel=u=>{c.onpointermove=c.onpointerup=c.onpointercancel=null;if(isTurned||u.type!=='pointerup')return;
+   const r=c.getBoundingClientRect(),hit=under(u.clientX-r.left,u.clientY-r.top);click(hit)}};
+ side();sync()}
+/* what is under the pointer, with its piece; again at the same place, the whole model */
+function click(hit){
+ if(!hit||hit.o.isGround&&s.sel!=='whole')return choose('whole');
+ const piece=s.on&&!s.isMaking&&hit.piece!==null?hit.piece:null;
+ if(hit.o.id===s.sel&&piece===s.piece)return choose('whole');
+ choose(hit.o.id,piece)}
+function choose(id,piece=null){s.sel=id;s.piece=piece;side();sync()}
+function points(){s.points=!s.points;go('points',s.points?1:0);sync()}
+function alone(id){s.alone=id;framed(s.on?goes.apart.to:0);sync()}
+function centre(){go('yaw',-.42);go('pitch',.3);framedAt(-.42,.3)}
+function framedAt(yaw,pitch){/* where it goes, and not where it is on its way */
+ const kept=[goes.yaw,goes.pitch];goes.yaw={from:yaw,to:yaw,since:0,ms:0};goes.pitch={from:pitch,to:pitch,since:0,ms:0};framed(s.on?goes.apart.to:0);[goes.yaw,goes.pitch]=kept}
+function turn(to,at){s.side=to;s.lit=at||0;side();sync();if(s.on)later(()=>framed(goes.apart.to),isCalm?0:300)}
+
+/* ---- the panel, once for what is chosen */
+function side(){
+ const p=$('#panel'),m=model();p.classList.toggle('script',s.side==='script');$('#parts').setAttribute('aria-selected',s.side==='parts');$('#script').setAttribute('aria-selected',s.side==='script');
+ if(s.side==='script'){
+  $('#side').innerHTML=`<div class="what"><h2>${m.script}</h2></div><div class="text" tabindex="0">${m.text.map((l,i)=>`<div data-n="${i+1}"${i+1===s.lit?' class="lit"':''}>${esc(l)||' '}</div>`).join('')}</div>`;
+  const l=$('.lit');if(l)l.scrollIntoView({block:'center'});return}
+ const groups=[...new Set(m.all.filter(o=>o.id.includes('/')).map(o=>o.id.split('/')[0]))];
+ const row=(id,level,isPlaced,src)=>`<button class="row" role="treeitem" data-row="${id}" style="padding-left:${8+level*14}px">${isPlaced?icon('sign'):''}<span class="cut">${esc(nameOf(id))}</span>${src?`<span class="src cut">${src}</span>`:''}</button>`;
+ const lines=m.all.filter(o=>!o.id.includes('/')).map(o=>row(o.id,0)).concat(groups.map(g=>row(g,0,s.model==='street',s.model==='street'?'wall.kasset':'')+m.all.filter(o=>o.id.startsWith(g+'/')).map(o=>row(o.id,1,o.isFile,o.isFile?'crate.glb':'')).join('')));
+ $('#side').innerHTML=`<div class="list" role="tree" aria-label="Parts"><button class="row" role="treeitem" data-row="whole"><span class="cut">Whole model</span><span class="src">${m.name}</span></button>${lines.join('')}</div>
+<div class="what" id="what"></div><div class="rest" id="rest"></div>
+<div class="foot"><button class="icon" id="undo" title="Undo (Ctrl Z)" aria-label="Undo">${icon('back')}</button><button class="icon" id="all" title="All as written" aria-label="All as written">${icon('all')}</button><div class="unkept" id="unkept" role="status">Not kept<small class="cut">1 setting</small></div><button class="btn primary" id="keep">Keep</button></div>`;
+ $$('[data-row]').forEach(r=>r.onclick=()=>choose(r.dataset.row));
+ $('#undo').onclick=()=>{if(s.done.length)tried(s.done.pop())};
+ $('#all').onclick=()=>{s.done.push(s.size);tried(WRITTEN)};
+ $('#keep').onclick=()=>toast('Kept as a variant','It holds the setting, and no piece.');
+ const o=of(s.sel);
+ if(s.sel==='whole'||!o)wholeSide();else partSide(o);
+ $$('[data-line]').forEach(b=>b.onclick=()=>turn('script',+b.dataset.line));
+ const r=$(`[data-row="${s.sel}"]`);if(r)r.scrollIntoView({block:'nearest'})}
+/* the slider of what is apart, and the two modes: the same for the whole model and for a part */
+const apartLines=()=>`<div class="ctl given"><span class="nm">Apart</span><div class="c"><div class="slider" id="apart" role="slider" tabindex="0" aria-label="Apart" aria-valuemin="0" aria-valuemax="100"><i></i><b></b></div><input class="val mono" id="apartval" aria-label="Apart, typed"></div></div>
+<div class="ctl given"><span class="nm">Show</span><div class="c"><div class="seg" role="radiogroup" aria-label="Show"><button role="radio" data-mode="materials">Materials</button><button role="radio" data-mode="colours">Colours</button></div></div></div>`;
+function wholeSide(){
+ const m=model(),isYard=s.model==='yard',asks=m.all.filter(o=>o.why),names=m.all.filter(o=>o.only);
+ $('#what').innerHTML=`<h2>Whole model</h2><div class="in">${m.name}</div>`;
+ const setting=isYard?`<section class="sec"><h3>Settings<span class="dot" id="secdot"></span></h3><div class="ctl" id="setting"><span class="nm">Piece<span class="dot"></span></span><div class="c"><div class="slider" id="piece" role="slider" tabindex="0" aria-label="Piece" aria-valuemin="0.05" aria-valuemax="0.6"><i></i><u></u><b></b></div><input class="val mono" id="pieceval" aria-label="Piece, typed"></div><span class="slot"><button class="icon" id="given" title="As written (Delete)" aria-label="Piece as written">${icon('back')}</button></span></div><div style="height:8px"></div></section>`:'';
+ const list=`<div class="pcs" id="pcs">${toBreak().map(o=>`<button class="row" data-part="${o.id}"><span class="cut">${nameOf(o.id)}</span>${same(o)>1?`<span class="many">×${same(o)}</span>`:''}<span class="num mono" data-count="${o.key}"></span><span class="num size mono" data-size="${o.key}"></span></button>`).join('')}
+${asks.map(o=>`<button class="row" data-part="${o.id}" title="${esc(WHY[o.why][1])}"><span class="cut">${nameOf(o.id)}</span><span class="why">${WHY[o.why][0]}</span></button>`).join('')}
+<button class="row fold" id="fold" aria-expanded="false">${icon('right')}<span class="cut">Not to be broken</span><span class="name-only">${names.length}</span></button><div class="grow" id="names"><div>${names.map(o=>`<button class="row" data-part="${o.id}" style="padding-left:29px"><span class="cut">${nameOf(o.id)}</span><span class="name-only">${o.only}</span></button>`).join('')}</div></div></div>`;
+ const pieces={on:`<section class="sec" id="sec"><h3>Pieces<span class="n on mono" id="total"></span><span class="ring" id="making" role="status" aria-label="The pieces are being made"></span></h3>${apartLines()}${list}</section>`,
+  none:`<section class="sec"><h3>Pieces</h3><p class="says">This project does not say whether its models break.</p><div class="towrite on"><div><div class="box" style="margin-top:0"><code>[modules]<br>destruction = true</code><button class="icon" id="copy" title="Copy the lines" aria-label="Copy the lines">${icon('copy')}</button></div></div></div><p class="says" style="padding-top:6px">In <span class="mono">kassets.toml</span></p></section>`,off:''}[s.module];
+ $('#rest').innerHTML=`${setting}${pieces}<section class="sec"><h3>Look</h3></section><section class="sec"><h3>Numbers</h3></section>`;
+ if($('#copy'))$('#copy').onclick=()=>{if(navigator.clipboard)navigator.clipboard.writeText('[modules]\ndestruction = true\n').catch(()=>{});$('#copy').innerHTML=icon('ok');later(()=>{const c=$('#copy');if(c)c.innerHTML=icon('copy')},1400)};
+ $$('[data-part]').forEach(b=>b.onclick=()=>choose(b.dataset.part));
+ if($('#fold'))$('#fold').onclick=()=>{const is=$('#fold').getAttribute('aria-expanded')!=='true';$('#fold').setAttribute('aria-expanded',is);$('#names').classList.toggle('on',is)};
+ if(isYard){
+  slide($('#piece'),v=>resize(Math.round((.05+v*.55)*100)/100),()=>(s.size-.05)/.55,.01/.55,is=>{if(is){s.done.push(s.size);if(isOn())go('look',0,140)}else{if(s.done[s.done.length-1]===s.size){s.done.pop();if(isOn()&&!s.isMaking)go('look',s.on?1:0)}else make()}});
+  $('#pieceval').onchange=e=>{const v=parseFloat(e.target.value);if(Number.isNaN(v))return sync();s.done.push(s.size);tried(Math.min(.6,Math.max(.05,Math.round(v*100)/100)))};
+  $('#given').onclick=()=>{s.done.push(s.size);tried(WRITTEN)};
+  $('#setting').onkeydown=e=>{if(e.key==='Delete'&&e.target.tagName!=='INPUT'){s.done.push(s.size);tried(WRITTEN)}}}
+ hands()}
+function partSide(o){
+ const n=same(o),up=o.id.split('/').slice(0,-1);
+ $('#what').innerHTML=`<h2>${esc(nameOf(o.id))}</h2><div class="in">${esc([model().name,...up].join(' / '))}</div><div class="line"><span class="cut">${n>1?`×${n}`:''}</span><button class="quiet" id="alone">Alone</button></div>`;
+ $('#alone').onclick=()=>alone(s.alone===o.id?null:o.id);
+ const line=o.line?`<button class="icon" data-line="${o.line}" title="${o.src}:${o.line}" aria-label="Its line in ${o.src}">${icon('code')}</button>`:'';
+ let pieces='';
+ if(isOn()&&o.slab)pieces=`<section class="sec" id="sec"><h3>Pieces<span class="n on mono" id="total"></span><span class="ring" id="making" role="status" aria-label="The pieces are being made"></span></h3>${apartLines()}
+<div class="grow" id="one"><div><div class="of"><div class="top"><b id="which"></b><button class="icon" id="drop" title="Let go of it (Escape)" aria-label="Let go of the piece">${icon('x')}</button></div><div class="kv"><span class="k">Size</span><span class="cut mono" id="long"></span></div><div class="kv"><span class="k">Neighbours</span><span class="cut mono" id="near"></span></div></div></div></div>
+<div class="kv"><span class="k">Matter</span><span class="cut">${o.matter}, <span class="mono" id="asked"></span></span>${line}</div><div class="kv"><span class="k">Inside</span><i class="sw2" style="background:rgb(${o.inside||o.out})"></i><span class="cut">${o.inside?'raw':'as outside'}</span></div><div style="height:8px"></div></section>`;
+ else if(isOn()&&o.why)pieces=`<section class="sec"><h3>Pieces<span class="n on" style="color:var(--wait)">Cannot be broken</span>${line}</h3><p class="says">${esc(WHY[o.why][1])}</p></section>`;
+ else if(isOn())pieces=`<section class="sec"><h3>Pieces<span class="n on">${o.matter?'Not to be broken':'No matter'}</span></h3>${o.matter?`<div class="kv"><span class="k">Matter</span><span class="cut">${o.matter}</span></div>`:''}</section>`;
+ $('#rest').innerHTML=`${pieces}<section class="sec"><h3>Look</h3></section>`;
+ $$('.sec h3 [data-line]').forEach(b=>b.classList.add('on'));
+ if($('#drop'))$('#drop').onclick=()=>{s.piece=null;sync()};
+ hands()}
+function hands(){
+ if(!$('#apart'))return;
+ slide($('#apart'),v=>pull(Math.round(v*100)/100,true),()=>goes.apart.to,.01,is=>{if(!is)framed(goes.apart.to)});
+ $('#apartval').onchange=e=>{const v=parseFloat(e.target.value);if(Number.isNaN(v))return sync();pull(Math.min(1,Math.max(0,Math.round(v)/100)))};
+ $$('[data-mode]').forEach(b=>b.onclick=()=>shade(b.dataset.mode))}
+function tried(to){if(to===s.size)return sync();resize(to);make()}
+/* `hold` is told when a hand comes and when it rests */
+function slide(b,put,get,step,hold){
+ const to=e=>{const r=b.getBoundingClientRect();put(Math.min(1,Math.max(0,(e.clientX-r.left-6)/(r.width-12))));sync()};
+ b.onpointerdown=e=>{b.setPointerCapture(e.pointerId);hold(true);$('#win').classList.add('held');b.onpointermove=to;to(e)};
+ b.onpointerup=b.onpointercancel=()=>{if(!b.onpointermove)return;b.onpointermove=null;$('#win').classList.remove('held');hold(false);sync()};
+ b.onkeydown=e=>{const by={ArrowLeft:-1,ArrowDown:-1,ArrowRight:1,ArrowUp:1}[e.key];if(!by)return;e.preventDefault();e.stopPropagation();hold(true);put(Math.min(1,Math.max(0,get()+by*step*(e.shiftKey?10:1))));hold(false);sync()}}
+
+/* ---- all that follows */
+function sync(){
+ const isTried=s.model==='yard'&&s.size!==WRITTEN;
+ $('#tab .dot').classList.toggle('on',isTried);$('.pill .dot').classList.toggle('on',isTried);$('#wears').textContent=isTried?'Not kept':'As written';
+ $('#cracks').hidden=!isOn();$('#cracks').setAttribute('aria-pressed',s.on);$('#points').setAttribute('aria-pressed',s.points);
+ $('#lonely').classList.toggle('on',!!s.alone);if(s.alone)$('#who').textContent=`${s.alone.replace('/',' / ')} alone`;
+ paintSoon();
+ if(s.side==='script')return;
+ $$('[data-row]').forEach(r=>{const id=r.dataset.row,up=id.split('/')[0],isDeep=id.includes('/')&&s.model==='street';r.setAttribute('aria-selected',id===s.sel);
+  const isOff=isDeep&&s.sel.split('/')[0]!==up;r.classList.toggle('off',isOff);r.tabIndex=isOff?-1:0});
+ $('#undo').disabled=!s.done.length;$('#all').disabled=!isTried;$('#unkept').classList.toggle('on',isTried);$('#keep').classList.toggle('on',isTried);
+ if($('#piece')){const at=v=>(v-.05)/.55,b=$('#piece');b.style.setProperty('--v',at(s.size));b.style.setProperty('--o',at(WRITTEN));b.setAttribute('aria-valuenow',s.size);b.setAttribute('aria-valuetext',metres(s.size));$('#pieceval').value=metres(s.size);
+  $('#setting').classList.toggle('diff',isTried);$('#setting .nm .dot').classList.toggle('on',isTried);$('#secdot').classList.toggle('on',isTried);$('#given').classList.toggle('on',isTried);$('#given').tabIndex=isTried?0:-1}
+ if(!$('#apart'))return;
+ const v=goes.apart.to,b=$('#apart');b.style.setProperty('--v',v);b.setAttribute('aria-valuenow',Math.round(v*100));$('#apartval').value=`${Math.round(v*100)} %`;
+ $$('[data-mode]').forEach(e=>e.setAttribute('aria-checked',e.dataset.mode===s.mode));
+ const all=toBreak(),is=s.isMaking;$('#making').classList.toggle('on',is);
+ const o=of(s.sel),made=o&&o.slab?s.made.get(o.key):null;
+ if(made){$('#total').textContent=is?'':`${whole(made.pieces.length)}, ${metres(made.mean)} on average`;$('#asked').textContent=`pieces = ${sizeOf(o)}`}
+ else if(o&&o.slab){$('#total').textContent='';$('#asked').textContent=`pieces = ${sizeOf(o)}`}
+ else $('#total').textContent=is?s.slow?`${s.count} of ${all.length} parts`:'':whole(all.reduce((n,o)=>n+(s.made.get(o.key)||{pieces:[]}).pieces.length,0))+' in all';
+ if($('#pcs')){$('#pcs').classList.toggle('is-made',is);for(const o of all){const m=s.made.get(o.key);$(`[data-count="${o.key}"]`).textContent=m?whole(m.pieces.length):'';$(`[data-size="${o.key}"]`).textContent=m?metres(m.mean):''}}
+ if($('#one')){const piece=made&&s.piece!==null?made.pieces[s.piece]:null;$('#one').classList.toggle('on',!!piece);
+  if(piece){$('#which').textContent=`Piece ${piece.n+1}`;$('#long').textContent=piece.size.map(v=>v.toFixed(2)).join(' × ')+' m';$('#near').textContent=piece.near.size}}}
+function toast(title,detail){const t=$('#toast');t.innerHTML=`<div><b>${esc(title)}</b><span>${esc(detail)}</span></div><button class="icon" id="shuts" aria-label="Dismiss">${icon('x')}</button>`;$('#shuts').onclick=()=>t.classList.remove('on');requestAnimationFrame(()=>t.classList.add('on'))}
+
+/* ---- the states */
+/* a piece in the middle of the wall, whatever its number is */
+const amid=(x,y)=>{const all=s.made.get('wall').pieces,far=p=>Math.hypot(p.mid[0]-x,p.mid[1]-y);return all.reduce((a,b)=>far(b)<far(a)?b:a).n};
+const STATES={
+ rest:['At rest',{}],
+ cracks:['The cracks',{then:[[500,()=>turnOn(true)]]}],
+ apart:['Apart',{on:true,then:[[600,()=>pull(.3)]]}],
+ back:['Back together',{on:true,apart:.5,then:[[800,()=>pull(0)]]}],
+ colours:['In colours',{on:true,apart:.12,then:[[600,()=>shade('colours')]]}],
+ piece:['A piece chosen',{on:true,apart:.2,then:[[600,()=>choose('corner/wall',amid(1.4,.6))]]}],
+ envelope:['Its envelope',{on:true,apart:.2,then:[[300,()=>choose('corner/wall',amid(3,.4))],[900,points]]}],
+ street:['One of ten walls',{model:'street',on:true,sel:'wall_3/wall',apart:.15}],
+ alone:['Seen alone',{model:'street',on:true,sel:'wall_3/wall',then:[[600,()=>alone('wall_3/wall')],[1200,()=>pull(.3)]]}],
+ cannot:['Cannot be broken',{on:true,sel:'corner/steps',apart:.2}],
+ name:['Only a name',{on:true,sel:'lamp',apart:.2}],
+ setting:['A setting gives the size',{on:true,apart:.1,then:[[900,()=>{s.done.push(s.size);tried(.4)}]]}],
+ line:['Its line in the script',{on:true,sel:'corner/coping',then:[[300,()=>turn('script',of('corner/coping').line)]]}],
+ long:['It takes long',{on:true,slow:true,size:.05,isMade:false,then:[[5200,()=>pull(.25)]]}],
+ none:['No line in the project',{module:'none'}],
+ off:['Turned off',{module:'off'}]};
+const GROUPS=[['The model',['rest','cracks','apart','back','colours']],['One of it',['piece','envelope','street','alone','cannot','name']],['The size',['setting','line','long']],['The project',['none','off']]];
+function show(k){
+ timers.forEach(clearTimeout);timers=[];state=k;const d=STATES[k][1];
+ s={model:d.model||'yard',on:!!d.on,sel:d.sel||'whole',piece:null,alone:null,points:false,mode:'materials',side:'parts',lit:0,size:d.size||WRITTEN,module:d.module||'on',slow:!!d.slow,made:new Map(),isMaking:false,count:0,done:[]};
+ const set=(n,v)=>{goes[n]={from:v,to:v,since:0,ms:0}};
+ set('yaw',-.42);set('pitch',.3);set('apart',d.apart||0);set('look',0);set('tint',0);set('points',0);set('scale',1);set('x',0);set('y',0);
+ if(isOn()&&d.isMade!==false){for(const o of toBreak())s.made.set(o.key,piecesOf(o,sizeOf(o)));set('look',s.on?1:0)}
+ draw();framed(s.on?goes.apart.to:0);for(const n of['scale','x','y'])set(n,goes[n].to);
+ if(d.isMade===false)make();
+ (d.then||[]).forEach(([ms,f])=>later(f,ms));strip();paintSoon()}
+function strip(){
+ const button=(name,isOn,set)=>{const b=document.createElement('button');b.textContent=name;b.setAttribute('aria-pressed',isOn);b.onclick=set;return b};
+ $('#states').innerHTML='';for(const[g,all]of GROUPS){const e=document.createElement('em');e.textContent=g;$('#states').append(e,...all.map(k=>button(STATES[k][0],k===state,()=>show(k))))}
+ $('#themes').replaceChildren(...[['dark','Dark'],['light','Light']].map(([k,n])=>button(n,k===theme,()=>{theme=k;show(state)})));
+ $('#sizes').replaceChildren(...[['wide','1280 x 800'],['small','1100 x 700']].map(([k,n])=>button(n,k===size,()=>{size=k;show(state)})))}
+addEventListener('keydown',e=>{
+ if(e.target.tagName==='INPUT')return;
+ if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='z'){e.preventDefault();if(s.done.length)tried(s.done.pop());return}
+ if(e.ctrlKey||e.metaKey||e.altKey)return;
+ const key=e.key.toLowerCase();
+ if(key==='escape'){if(s.alone)alone(null);else if(s.piece!==null){s.piece=null;sync()}else if(s.sel!=='whole')choose('whole')}
+ if(key==='b')turnOn(!s.on);if(key==='p'&&e.shiftKey)points();if(key==='0')centre();
+ if(key==='o'){if(s.alone)alone(null);else if(of(s.sel))alone(s.sel)}});
+addEventListener('resize',paintSoon);
+const asked=new URLSearchParams(location.hash.slice(1));theme=asked.get('theme')||theme;size=asked.get('size')||size;
+show(STATES[asked.get('state')]?asked.get('state'):'rest');
+</script>
+</body>
+</html>
