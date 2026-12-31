@@ -518,8 +518,7 @@ impl<'a> Split<'a> {
                 points.push(self.number(last.name, last.place));
             }
             let [a, b, c] = line.cells;
-            for part in points.chunks_exact(2) {
-                let (from, to) = (part[0], part[1]);
+            for &[from, to] in points.as_chunks::<2>().0 {
                 // Around the line, each of the three planes is met from the cell before it.
                 for (both, side) in [
                     ((a, b), (from, to)),
