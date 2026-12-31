@@ -19,7 +19,8 @@
 //! inside the other there. It has an end of its own: past it, no length is said.
 //!
 //! What a script does already is not said of the hand: what a piece meets is looked at a second time with
-//! every piece where the script puts it, and only what is deeper or higher now is said.
+//! every piece where the script puts it, and only what is deeper or higher now is said. Of a piece whose depth
+//! would take too long, the hulls of its skins stand for it.
 //!
 //! A window looks again after each gesture. It keeps the [trees](Looked) of what did not move, and asks all
 //! the rest again: with the trees, that is quick. A tree that is kept counts for as many looks as when it
@@ -470,18 +471,9 @@ fn said(
         findings.push(Finding::new(FindingKind::NotTried, "", what));
     }
     if on_the_way.len() < put.len() {
-        let at_rest = grouped(judged.len() as u64);
-        let looked_at = match moved.iter().any(|it| it.moves.is_some()) {
-            true => format!(
-                "the first {at_rest} were looked at where they are, and the first {} on the way of what moves",
-                grouped(on_the_way.len() as u64)
-            ),
-            false => format!("the first {at_rest} were looked at for what they meet"),
-        };
-        let what = format!(
-            "of the {} pieces put by hand, {looked_at}: the model takes too long",
-            grouped(put.len() as u64)
-        );
+        let is_moving = moved.iter().any(|it| it.moves.is_some());
+        let ways = is_moving.then_some(on_the_way.len());
+        let what = too_long(put.len(), judged.len(), ways);
         findings.push(Finding::new(FindingKind::NotRead, "", what));
     }
     let is_whole = space.work.is_wanted();
@@ -493,6 +485,32 @@ fn said(
         }
     }
     findings
+}
+
+/// What is said when the model takes too long: of `count` pieces put by hand, the first `at_rest` were looked at
+/// where they are, and the first `on_the_way` on the way of what moves, when something does.
+fn too_long(count: usize, at_rest: usize, on_the_way: Option<usize>) -> String {
+    let first = |looked: usize| match looked {
+        0 => "none".to_owned(),
+        looked => format!("the first {}", grouped(looked as u64)),
+    };
+    let of = format!("of the {} pieces put by hand", grouped(count as u64));
+    let looked_at = match (count, at_rest, on_the_way) {
+        (1, 0, _) => "the piece put by hand was not looked at".to_owned(),
+        (1, _, Some(_)) => {
+            "the piece put by hand was looked at where it is, and not on the way of what moves"
+                .to_owned()
+        }
+        (1, _, None) => "the piece put by hand was looked at for what it meets".to_owned(),
+        (_, 0, _) => format!("{of}, none were looked at"),
+        (_, _, Some(ways)) => format!(
+            "{of}, {} were looked at where they are, and {} on the way of what moves",
+            first(at_rest),
+            first(ways)
+        ),
+        (_, _, None) => format!("{of}, {} were looked at for what they meet", first(at_rest)),
+    };
+    format!("{looked_at}: the model takes too long")
 }
 
 /// What is said of a piece, by its name, that a movement of its script does not move any more.
@@ -825,12 +843,9 @@ impl<'a> Space<'a> {
         Ok(self.through(piece, other, When::ByScript)?.is_some())
     }
 
-    /// Whether the script has a piece as deep in a body. Of one more piece, whether it has so another one of
-    /// the same model.
+    /// Whether the script has a piece as deep in a body, by their hulls when a depth is not known. Of one more
+    /// piece, whether it has so another one of the same model.
     fn is_by_script(&mut self, [piece, other]: [usize; 2], deep: Option<f64>) -> Result<bool, Cut> {
-        let Some(deep) = deep else {
-            return Ok(false);
-        };
         let pairs = match [piece, other].map(|it| self.bodies[it].is_added) {
             [false, false] => vec![[piece, other]],
             [true, false] => self.twins(piece, other),
@@ -838,12 +853,52 @@ impl<'a> Space<'a> {
             [true, true] => Vec::new(),
         };
         for pair in pairs {
-            let before = self.deep(pair, When::ByScript)?;
-            if before.is_some_and(|before| deep <= before + LET) {
+            // The depth of a piece of many triangles may be given up: the hulls stand for it.
+            let is_as_deep = match deep {
+                Some(deep) => match self.deep(pair, When::ByScript)? {
+                    Some(before) => deep <= before + LET,
+                    None => self.is_as_deep_by_hull([piece, other], pair)?,
+                },
+                None => self.is_as_deep_by_hull([piece, other], pair)?,
+            };
+            if is_as_deep {
                 return Ok(true);
             }
         }
         Ok(false)
+    }
+
+    /// Whether the script has the hulls of a pair as deep, skin by skin, as those of two now: of a heavy piece,
+    /// whose depth is not known. Only when the script has that pair go through each other: what a hand put in
+    /// a hollow fills its hull already.
+    fn is_as_deep_by_hull(
+        &mut self,
+        [piece, other]: [usize; 2],
+        home: [usize; 2],
+    ) -> Result<bool, Cut> {
+        if self.through(home[0], home[1], When::ByScript)?.is_none() {
+            return Ok(false);
+        }
+        // Those of one more piece and of a twin are in the same order.
+        let now = match home[1] == piece {
+            true => [other, piece],
+            false => [piece, other],
+        };
+        let mut depths = Vec::with_capacity(2);
+        for (pair, when) in [(now, When::Now), (home, When::ByScript)] {
+            let shapes = pair.map(|at| self.bodies[at].shape(when).cloned());
+            let [Some(one), Some(two)] = shapes else {
+                return Ok(false);
+            };
+            let deep = one.hull_depths(&two, &mut self.work)?;
+            // What is apart is no deeper than what is against.
+            depths.push(deep.into_iter().map(|it| it.max(0.0)).collect::<Vec<f64>>());
+        }
+        let [now, before] = &depths[..] else {
+            return Ok(false);
+        };
+        let mut both = now.iter().zip(before);
+        Ok(now.len() == before.len() && both.all(|(now, before)| *now <= before + LET))
     }
 
     /// How far one of the two goes to come out of the other, in metres. None when it is not in it, and when
@@ -1165,6 +1220,8 @@ struct Shape {
     closed: Vec<bool>,
     /// A point of each skin, whatever it is.
     skins: Vec<u32>,
+    /// The skin of each face, among those.
+    skin_of: Vec<u32>,
     order: Vec<u32>,
     /// The first one is around all.
     nodes: Vec<Node>,
@@ -1209,7 +1266,11 @@ impl Shape {
         let points = points.map(|point| by.transform_point3(point.as_dvec3()).as_vec3());
         let [x, y, _] = self.frame.axes;
         let axes = [x, y].map(|axis| by.transform_vector3(axis));
-        let skins = (self.closed.clone(), self.skins.clone());
+        let skins = (
+            self.closed.clone(),
+            self.skins.clone(),
+            self.skin_of.clone(),
+        );
         Self::around(points.collect(), self.faces.clone(), skins, axes, work)
     }
 
@@ -1217,7 +1278,7 @@ impl Shape {
     fn around(
         points: Vec<Vec3>,
         faces: Vec<[u32; 3]>,
-        (closed, skins): (Vec<bool>, Vec<u32>),
+        (closed, skins, skin_of): Skins,
         axes: [DVec3; 2],
         work: &mut Work,
     ) -> Result<Self, Cut> {
@@ -1234,6 +1295,7 @@ impl Shape {
             faces,
             closed,
             skins,
+            skin_of,
             order,
             nodes,
             frame,
@@ -1275,6 +1337,77 @@ impl Shape {
             }
         }
         Ok(Some(deep))
+    }
+
+    /// How deep the hull of each skin of this piece is in that of another body, then that of this piece in the
+    /// hull of each skin of the other, along the axes of both boxes: less than nothing when they are apart. It
+    /// is quick whatever the triangles, and stands for the depth of what has too many: a skin around a hollow
+    /// fills it, but a hollow between skins stays one.
+    fn hull_depths(&self, other: &Self, work: &mut Work) -> Result<Vec<f64>, Cut> {
+        let axes = other.frame.axes.into_iter().chain(self.frame.axes);
+        let axes: Vec<DVec3> = axes.collect();
+        let (own, others) = (self.reaches(&axes, work)?, other.reaches(&axes, work)?);
+        let deep = |one: &Vec<[f64; 2]>, two: &Vec<[f64; 2]>| {
+            let each = one.iter().zip(two);
+            let each = each.map(|([low, high], [other_low, other_high])| {
+                (high - other_low).min(other_high - low)
+            });
+            each.fold(f64::INFINITY, f64::min)
+        };
+        let (Some((own_whole, own_skins)), Some((other_whole, other_skins))) =
+            (own.split_last(), others.split_last())
+        else {
+            return Ok(Vec::new());
+        };
+        let one = own_skins.iter().map(|skin| deep(skin, other_whole));
+        let two = other_skins.iter().map(|skin| deep(own_whole, skin));
+        Ok(one.chain(two).collect())
+    }
+
+    /// From where to where each skin goes along each axis, then all of them.
+    fn reaches(&self, axes: &[DVec3], work: &mut Work) -> Result<Vec<Vec<[f64; 2]>>, Cut> {
+        let none = vec![[f64::INFINITY, f64::NEG_INFINITY]; axes.len()];
+        let whole = self.skins.len();
+        let mut reaches = vec![none; whole + 1];
+        for (face, &skin) in self.faces.iter().zip(&self.skin_of) {
+            work.look()?;
+            for &point in face {
+                let point = self.point(point);
+                for skin in [skin as usize, whole] {
+                    for (reach, axis) in reaches[skin].iter_mut().zip(axes) {
+                        let along = point.dot(*axis);
+                        *reach = [reach[0].min(along), reach[1].max(along)];
+                    }
+                }
+            }
+        }
+        Ok(reaches)
+    }
+
+    /// Whether some triangles of another body, once it is put so, may be near enough some of these to go
+    /// through them: their boxes are. It copies nothing.
+    fn is_near(&self, other: &Self, by: &DMat4, work: &mut Work) -> Result<bool, Cut> {
+        let put = |node: &Node| {
+            let corners = corners_of(node.bounds().map(|corner| corner.as_dvec3()));
+            let (mut low, mut high) = (DVec3::INFINITY, DVec3::NEG_INFINITY);
+            for corner in corners.map(|corner| by.transform_point3(corner)) {
+                (low, high) = (low.min(corner), high.max(corner));
+            }
+            [low.as_vec3(), high.as_vec3()]
+        };
+        let mut next = vec![[0_u32, 0]];
+        while let Some([one, two]) = next.pop() {
+            work.look()?;
+            let (a, b) = (&self.nodes[one as usize], &other.nodes[two as usize]);
+            if gap(a.bounds(), put(b)) > FARTHEST_MOVE {
+                continue;
+            }
+            match opened([one, two], [a, b]) {
+                Some(pairs) => next.extend(pairs),
+                None => return Ok(true),
+            }
+        }
+        Ok(false)
     }
 
     /// How exact the places of the two are.
@@ -1670,9 +1803,11 @@ fn shift_of(mesh: &Mesh, [from, to]: [&Mat4; 2]) -> f64 {
     far.fold(0.0, f64::max)
 }
 
-/// Whether the skin of each face is closed, and a point of each skin. It is when each of its edges is
-/// gone along as many times each way.
-fn skins(points: usize, faces: &[[u32; 3]]) -> (Vec<bool>, Vec<u32>) {
+/// Whether the skin of each face is closed, a point of each skin, and the skin of each face among them.
+type Skins = (Vec<bool>, Vec<u32>, Vec<u32>);
+
+/// The [`Skins`] of these faces. A skin is closed when each of its edges is gone along as many times each way.
+fn skins(points: usize, faces: &[[u32; 3]]) -> Skins {
     let mut groups = Groups::new(points);
     for face in faces {
         groups.join(face[0], face[1], false);
@@ -1690,11 +1825,14 @@ fn skins(points: usize, faces: &[[u32; 3]]) -> (Vec<bool>, Vec<u32>) {
         }
     }
     let of_face = faces.iter().map(|face| groups.root(face[0]).0);
-    let mut skins: Vec<u32> = of_face.collect();
-    let closed = skins.iter().map(|&skin| !is_open[skin as usize]).collect();
+    let of_face: Vec<u32> = of_face.collect();
+    let closed = of_face.iter().map(|&it| !is_open[it as usize]).collect();
+    let mut skins = of_face.clone();
     skins.sort_unstable();
     skins.dedup();
-    (closed, skins)
+    let rank = |root: &u32| skins.partition_point(|it| it < root) as u32;
+    let skin_of = of_face.iter().map(rank).collect();
+    (closed, skins, skin_of)
 }
 
 /// The two pairs of boxes in place of one: the larger box is opened, or the only one that can be. None
@@ -1831,8 +1969,7 @@ mod tests {
             panic!("{findings:?}");
         };
         assert_eq!(finding.kind, FindingKind::NotRead);
-        let what = "of the 2 pieces put by hand, the first 0 were looked at for what they meet: \
-                    the model takes too long";
+        let what = "of the 2 pieces put by hand, none were looked at: the model takes too long";
         assert_eq!(finding.what, what);
 
         // The two are looked at where they are, and the moments of what moves are more than what is left.
@@ -1864,9 +2001,26 @@ mod tests {
         let [finding] = &findings[..] else {
             panic!("{findings:?}");
         };
-        let what = "of the 2 pieces put by hand, the first 2 were looked at where they are, and the \
-                    first 0 on the way of what moves: the model takes too long";
+        let what = "of the 2 pieces put by hand, the first 2 were looked at where they are, and none \
+                    on the way of what moves: the model takes too long";
         assert_eq!(finding.what, what);
+        // Of one alone.
+        let moved = Moved {
+            part: 0,
+            is_mirrored: false,
+            moves: Some(&moves),
+        };
+        let findings = said_within(1, &reading.model, &facts, &put[..1], &[moved]);
+        let [finding] = &findings[..] else {
+            panic!("{findings:?}");
+        };
+        let what = "the piece put by hand was looked at where it is, and not on the way of what moves: \
+                    the model takes too long";
+        assert_eq!(finding.what, what);
+        assert_eq!(
+            too_long(1, 0, None),
+            "the piece put by hand was not looked at: the model takes too long"
+        );
     }
     #[test]
     fn a_depth_that_is_too_long_to_look_at_is_not_said() {
@@ -1934,5 +2088,261 @@ mod tests {
             goes_through("lamp", "yard/slab", None),
             "lamp goes through \"yard/slab\""
         );
+    }
+    /// A box between two corners, its eight corners shared by its twelve triangles.
+    fn block(min: [f32; 3], max: [f32; 3]) -> Surface {
+        let corner = |at: usize| {
+            let side = |axis: usize| [min, max][(at >> axis) & 1][axis];
+            Vec3::new(side(0), side(1), side(2))
+        };
+        let positions: Vec<Vec3> = (0..8).map(corner).collect();
+        Surface {
+            normals: vec![Vec3::Y; 8],
+            positions,
+            triangles: vec![
+                [0, 4, 6],
+                [0, 6, 2],
+                [1, 3, 7],
+                [1, 7, 5],
+                [0, 1, 5],
+                [0, 5, 4],
+                [2, 6, 7],
+                [2, 7, 3],
+                [0, 2, 3],
+                [0, 3, 1],
+                [4, 5, 7],
+                [4, 7, 6],
+            ],
+            ..Surface::default()
+        }
+    }
+
+    /// A drum of 300 mm around its vertical axis and of 1 m from its foot, closed.
+    fn drum() -> Surface {
+        let sides = 64;
+        let ring = |high: f32| {
+            (0..sides).map(move |side| {
+                let round = std::f32::consts::TAU * side as f32 / sides as f32;
+                Vec3::new(0.3 * round.cos(), high, 0.3 * round.sin())
+            })
+        };
+        let mut positions: Vec<Vec3> = ring(0.0).chain(ring(1.0)).collect();
+        positions.extend([Vec3::ZERO, Vec3::Y]);
+        let (foot, top) = (2 * sides, 2 * sides + 1);
+        let triangles = (0..sides).flat_map(|side| {
+            let next = (side + 1) % sides;
+            let [low, high] = [[side, next], [side + sides, next + sides]];
+            [
+                [low[0], high[0], low[1]],
+                [low[1], high[0], high[1]],
+                [foot, low[0], low[1]],
+                [top, high[1], high[0]],
+            ]
+        });
+        Surface {
+            normals: vec![Vec3::Y; positions.len()],
+            positions,
+            triangles: triangles.collect(),
+            ..Surface::default()
+        }
+    }
+
+    /// Whether what a heavy piece goes through is said, once a hand put it there from where its script does:
+    /// its depth is given up, as that of a piece of very many triangles.
+    fn is_heavy_said(other: Surface, piece: Surface, [home, now]: [Mat4; 2]) -> bool {
+        let part = |name: &str, mesh: usize, world: Mat4| Part {
+            name: name.to_owned(),
+            rank: 1,
+            parent: None,
+            local: world,
+            world,
+            mesh: Some(mesh),
+            volume: None,
+        };
+        let mesh = |surface: Surface| Mesh {
+            name: String::new(),
+            surfaces: vec![surface],
+        };
+        let model = Model {
+            parts: vec![part("wall", 0, Mat4::IDENTITY), part("piece", 1, now)],
+            meshes: vec![mesh(other), mesh(piece)],
+            ..Model::default()
+        };
+        let reading = Reading {
+            model,
+            findings: Vec::new(),
+        };
+        let folder = tempfile::tempdir().unwrap();
+        let folder = Folder::open(folder.path()).unwrap();
+        let facts = Facts::of(Path::new("yard.glb"), &reading, &folder).unwrap();
+        let from = (Some(Homes::from([(1, home)])), Ground::default());
+        let kept = (Work::of(LOOKS), Trees::new());
+        let mut space = Space::of(&reading.model, &facts, &[], from, kept);
+        space.measuring = LOOKS_TO_MEASURE;
+        let met = space.judge_by_hand(1).ok().expect("little to look at");
+        assert_eq!(met.through.len(), 1);
+        assert_eq!(met.through[0].deep, None);
+        met.through[0].is_new
+    }
+
+    /// Its front at 4.9 m along -Z, 200 mm thick.
+    fn long_wall() -> Surface {
+        block([-5.0, 0.0, -5.1], [5.0, 2.0, -4.9])
+    }
+
+    /// Where the script puts the drum: 10 mm in the wall.
+    fn drum_home() -> Mat4 {
+        Mat4::from_translation(Vec3::new(0.0, 0.0, -4.9 + 0.3 - 0.01))
+    }
+
+    #[test]
+    fn a_heavy_drum_pushed_along_the_wall_is_told_of_nothing() {
+        let now = Mat4::from_translation(Vec3::X * 0.2) * drum_home();
+        assert!(!is_heavy_said(long_wall(), drum(), [drum_home(), now]));
+    }
+
+    #[test]
+    fn a_heavy_drum_pushed_deeper_in_the_wall_is_said() {
+        let now = Mat4::from_translation(Vec3::Z * -0.05) * drum_home();
+        assert!(is_heavy_said(long_wall(), drum(), [drum_home(), now]));
+        // Less than what is let through is not.
+        let now = Mat4::from_translation(Vec3::Z * -0.003) * drum_home();
+        assert!(!is_heavy_said(long_wall(), drum(), [drum_home(), now]));
+    }
+
+    #[test]
+    fn a_heavy_drum_turned_in_its_place_is_told_of_nothing() {
+        // Its box goes 120 mm deeper, its sides do not.
+        let now = drum_home() * Mat4::from_rotation_y(0.7);
+        assert!(!is_heavy_said(long_wall(), drum(), [drum_home(), now]));
+    }
+
+    #[test]
+    fn a_heavy_shelf_pushed_onto_its_wall_is_said() {
+        // A board on each side of a wall and one over it, apart: the front one is 10 mm in the wall.
+        let wall = block([-5.0, 0.0, -0.1], [5.0, 2.0, 0.1]);
+        let boards = [
+            block([-0.5, 1.0, 0.09], [0.5, 1.8, 0.15]),
+            block([-0.5, 1.0, -0.3], [0.5, 1.8, -0.2]),
+            block([-0.5, 2.05, -0.3], [0.5, 2.1, 0.15]),
+        ];
+        let mut shelf = Surface::default();
+        for board in boards {
+            let first = shelf.positions.len() as u32;
+            let triangles = board.triangles.iter().map(|it| it.map(|at| at + first));
+            shelf.triangles.extend(triangles);
+            shelf.positions.extend(board.positions);
+            shelf.normals.extend(board.normals);
+        }
+        let home = Mat4::IDENTITY;
+        let along = Mat4::from_translation(Vec3::X * 0.2);
+        assert!(!is_heavy_said(wall.clone(), shelf.clone(), [home, along]));
+        // The back board is 50 mm in the wall, and the hull of the shelf is not deeper.
+        let onto = Mat4::from_translation(Vec3::Z * 0.15);
+        assert!(is_heavy_said(wall, shelf, [home, onto]));
+    }
+    #[test]
+    fn four_quays_of_two_gates_make_one_shape_of_a_leaf() {
+        // Eight gates, the same model at eight places, of a leaf of 2 m that opens towards +Z, and a bench in
+        // front of all of them.
+        let mesh = |surface: Surface| Mesh {
+            name: String::new(),
+            surfaces: vec![surface],
+        };
+        let mut model = Model {
+            meshes: vec![
+                mesh(block([0.0, 0.0, -0.05], [2.0, 1.0, 0.05])),
+                mesh(block([-1.0, 0.0, 1.0], [25.0, 0.5, 1.2])),
+            ],
+            ..Model::default()
+        };
+        let gate = |world: Mat4| Part {
+            name: "gate".to_owned(),
+            rank: 1,
+            parent: None,
+            local: world,
+            world,
+            mesh: None,
+            volume: None,
+        };
+        let leaf = |parent: usize, world: Mat4| Part {
+            name: "leaf".to_owned(),
+            parent: Some(parent),
+            local: Mat4::IDENTITY,
+            mesh: Some(0),
+            ..gate(world)
+        };
+        for at in 0..8 {
+            let world = Mat4::from_translation(Vec3::X * 3.0 * at as f32);
+            let holder = model.parts.len();
+            model.parts.push(Part {
+                name: format!("gate_{at}"),
+                ..gate(world)
+            });
+            model.parts.push(leaf(holder, world));
+        }
+        model.parts.push(Part {
+            name: "bench".to_owned(),
+            mesh: Some(1),
+            ..gate(Mat4::IDENTITY)
+        });
+        let shares = [0.0_f32, 0.25, 0.5, 0.75, 1.0];
+        let turned =
+            shares.map(|share| Quat::from_rotation_y(-share * std::f32::consts::FRAC_PI_2));
+        let moves = Moves {
+            rest: vec![gate(Mat4::IDENTITY), leaf(0, Mat4::IDENTITY)],
+            movements: vec![Moving {
+                name: "open".to_owned(),
+                seconds: 1.0,
+                noted: Noted {
+                    times: shares.to_vec(),
+                    values: shares.map(|share| f64::from(share) * 90.0).to_vec(),
+                    tracks: vec![Track {
+                        part: 1,
+                        translations: vec![Vec3::ZERO; 5],
+                        rotations: turned.to_vec(),
+                        scales: vec![Vec3::ONE],
+                    }],
+                    stays: Vec::new(),
+                },
+            }],
+        };
+        let moved = (0..8).map(|at| Moved {
+            part: 2 * at,
+            is_mirrored: false,
+            moves: Some(&moves),
+        });
+        let moved: Vec<Moved<'_>> = moved.collect();
+        let reading = Reading {
+            model,
+            findings: Vec::new(),
+        };
+        let folder = tempfile::tempdir().unwrap();
+        let folder = Folder::open(folder.path()).unwrap();
+        let facts = Facts::of(Path::new("yard.glb"), &reading, &folder).unwrap();
+        let put = [Put {
+            key: "bench",
+            place: "yard.placed.toml:3".to_owned(),
+            meant: &[],
+            is_added: false,
+        }];
+        let from = (None, Ground::default());
+        let kept = (Work::of(LOOKS), Trees::new());
+        let mut space = Space::of(&reading.model, &facts, &put, from, kept);
+        let bench = space.bodies.iter().position(|it| it.rank == Some(0));
+        let bench = bench.expect("the bench is a body");
+        let ways = Ways::of(&mut space, &moved).ok().expect("little to follow");
+        let found = ways.judge(&mut space, bench, &|_, _| false);
+        let found = found.ok().expect("little to follow");
+        // Each leaf comes to the bench at once: 30 degrees of 90.
+        let froms: Vec<f64> = found.first.iter().map(|hit| hit.from).collect();
+        assert_eq!(froms.len(), 8);
+        assert!(
+            froms.iter().all(|from| (from - froms[0]).abs() < 0.02),
+            "{froms:?}"
+        );
+        assert!((0.3..0.4).contains(&froms[0]), "{froms:?}");
+        // The trees of the bench and of one leaf.
+        assert_eq!(space.triangles, 24);
     }
 }

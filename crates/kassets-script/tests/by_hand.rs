@@ -748,6 +748,39 @@ fn a_text_is_read_as_far_as_a_script_reads() {
     assert_eq!(files.placed.len(), 1);
 }
 
+#[test]
+fn a_text_of_places_of_another_script_is_never_proposed() {
+    let asking = |name: &str| {
+        format!(
+            "return ka.model({{ version = 1, placed = './{name}.placed.toml', make = function()
+	return ka.part('{name}', {{ ka.box(1, 1, 1) }})
+end }})"
+        )
+    };
+    let project = Project::new(&[
+        ("walls.kasset", &asking("walls")),
+        ("drums.kasset", &asking("drums")),
+        ("drums.placed.toml", "version = 1\n"),
+        ("gate.kasset", &asking("wall")),
+        ("wall.placed.toml", "version = 1\n"),
+    ]);
+    let error = || {
+        let (made, _) = project.model_with("walls.kasset", &Asked::default());
+        made.unwrap_err()
+    };
+    let what = "\"./walls.placed.toml\": the file is not found. Take the line placed out of the script when \
+                no piece is placed any more, or bring the file back";
+    let found = error();
+    assert_eq!(
+        (found.kind, &*found.what),
+        (ScriptErrorKind::Unreadable, what)
+    );
+    // One that no script has.
+    project.write("wals.placed.toml", b"version = 1\n");
+    let what = "\"./walls.placed.toml\": the file is not found: \"wals.placed.toml\"?";
+    assert_eq!(error().what, what);
+}
+
 /// A yard that puts down another one, and so on, as many times as that. The last one has no places.
 fn chain(count: usize) -> Project {
     let project = Project::new(&[]);

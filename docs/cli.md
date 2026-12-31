@@ -1921,7 +1921,7 @@ After `give`, `variant` and `file` are not there, and these are:
 | `over_nothing` | With `--away`, `--as-script` and `--alone`, the `path` of each piece that stood on it and that nothing holds up any more. Not there when there is none |
 | `is_load_unknown` | `true` when there was too much to look at to know what stands on the piece: nothing went with it, and with `--away`, `--as-script` or `--alone` nothing is named. Not there otherwise |
 | `settings`, `variant` | What the text makes the piece with then, as `placed[]` of [`inspect`](#inspect-1) says it. Not there otherwise |
-| `may_leave_a_motion` | `true` when the script has movements and the gesture gives a place to a piece that had none in the text: `ka validate` says whether the piece still follows them, which takes a run at each moment. Not there otherwise |
+| `may_leave_a_motion` | `true` when the script has movements and the gesture gives a place to a piece that had none in the text: `ka validate` says whether the piece still follows them, which takes a run at each moment. So it is for `--repeat`: the copies follow none of them, and whether the piece does takes a run too. Not there otherwise |
 | `meant` | What it is right that the piece meets then, as its table says it. `[]` when it says nothing |
 | `not_known` | The paths of `--meant` that are written though the piece is not known to meet them: some of what moves was not looked at. Not there otherwise |
 | `undone` | The fixings that held, and are now too far from a part that moved, or have lost the one that was taken away: `fixing`, the path of the point, and `what`, the sentence. Not there when there is none |

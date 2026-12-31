@@ -450,7 +450,9 @@ script of before that line. It is looked for beside the script, under its name, 
 project writes a path that leads to it.
 
 **It is an error**, as with `require`, when the file is not there or is not TOML (Git may have it; without the line `placed`,
-each piece is where the script puts it), when a model or a variant that it puts
+each piece is where the script puts it: `"./yard.placed.toml": the file is not found. Take the line placed out of the script
+when no piece is placed any more, or bring the file back`. The text of another model, that another script asks for or that
+has its name, is never proposed in its place), when a model or a variant that it puts
 down is not there, when a model fails with the settings that are kept, which are named after what it says,
 `too high to stand (with the settings of yard.placed.toml:3)`, when a model would hold itself, when two parts would have one [identity](#the-identity), and when one more
 piece has the key of a part of the script, with every setting as it writes it:
@@ -505,8 +507,11 @@ go. These are warnings, never errors: the piece stays where it was put.
   each other are how most models are made.
 - **A piece is only told of what its new place adds**: what its script has it go through as deep, leaves as high over
   nothing, or puts in the way of a movement is not said. So a crate that its script sinks in the floor by 10 mm is turned, or
-  pushed along a wall, without a word, and is said once it is more than 5 mm deeper. A piece of so many triangles that
-  its depth would take too long is said without its depth, once a point of it went farther than 5 mm. Both of the two that meet are compared
+  pushed along a wall, without a word, and is said once it is more than 5 mm deeper. Of a piece of so many triangles that
+  its depth would take too long, the hulls of the two are compared instead, along the axes of each and skin by skin: it is
+  said without its depth once one is more than 5 mm deeper. A hollow in one skin is full there, as under a tent of one
+  piece of cloth, so what a hand pushes into it may not be said; a hollow between skins, as between the boards of a
+  shelf, is not. Both of the two that meet are compared
   where the script puts them: a crate that stays while the table under it goes is said to hang. A piece whose settings
   or variant are kept is compared with itself as it is made now, where the script puts it: what a setting alone adds,
   as a leaf that it lifts into a wall, is not said, as the model without it would take another run. Of one more piece, what
@@ -550,8 +555,10 @@ go. These are warnings, never errors: the piece stays where it was put.
 - **Left out**: two movements at once, which have no common clock; what a movement does to the pieces that it moves itself, or
   that are in what it moves; and what it does to what the script places.
 - A model that takes too long to look at has a warning, `not_read`, that says how many of the pieces were looked at where they
-  are, and how many on the way of what moves. The lighter of the two shapes is copied at each moment that is looked at: a
-  piece and a part that moves that are both of many thousands of triangles, near each other for long, may take all the time.
+  are, and how many on the way of what moves. The shape of a part that moves is made once for all the places of its model, and
+  what is far from the triangles of a piece costs nearly nothing. Where some of them are near, the lighter of the two shapes
+  is copied at each moment that is looked at: a piece and a part that moves that are both of many thousands of triangles,
+  near each other for long, may take all the time.
 
 `meant` in the table of a piece says that it is right so, and it is not said again. `It is right so`, in the window, writes it,
 and so does [`ka place --meant`](cli.md#place), whose command ends each of these warnings of `ka validate`:
