@@ -1,0 +1,413 @@
+//! On lavapipe: a yard with two walls and a lamp, whole and in its pieces. What the card moves is held
+//! against a model whose parts are the pieces themselves, each put where it has to go.
+
+use std::io::{self, Write};
+
+use kassets_core::glam::{Mat4, Vec3};
+use kassets_core::model::{Material, Mesh, Part};
+use kassets_core::solids::{Detail, Solid, cuboid};
+use kassets_core::{Folder, Limits, Model};
+
+use super::*;
+use crate::renderer::view_projection;
+use crate::{
+    Background, COLOR_FORMAT, Camera, Driver, FIELD_OF_VIEW, Gpu, Picture, Prepared, Renderer,
+    Request, View,
+};
+
+const PAINT: usize = 0;
+const CONCRETE: usize = 1;
+const IRON: usize = 2;
+
+const INSIDE: u32 = 1;
+const LAMP: Vec3 = Vec3::new(1.5, 0.3, 0.3);
+
+fn block(size: [f64; 3]) -> Solid {
+    cuboid(size, 0.0, Detail::Fine, &mut Budget::default()).unwrap()
+}
+
+/// 2 m wide, 1.5 m high and 0.2 m thick, around its middle.
+fn wall() -> Solid {
+    block([2.0, 1.5, 0.2])
+}
+
+fn broken(solid: &Solid, size: f64, seed: u64) -> solids::Broken {
+    let broken = solid.broken(size, seed, INSIDE, &mut Budget::default());
+    broken.unwrap_or_else(|refusal| panic!("{refusal}"))
+}
+
+/// The pieces of the wall, concrete inside.
+fn pieces() -> InPieces {
+    let faces = |(mark, material)| Faces {
+        mark,
+        material: Some(material),
+        pattern: None,
+    };
+    InPieces {
+        broken: broken(&wall(), 0.5, 1),
+        inside: INSIDE,
+        faces: [(0, PAINT), (INSIDE, CONCRETE)].map(faces).to_vec(),
+    }
+}
+
+/// The same without their cracks.
+fn without_cracks() -> InPieces {
+    let mut pieces = pieces();
+    for contact in &mut pieces.broken.contacts {
+        contact.cracks.clear();
+    }
+    pieces
+}
+
+/// The paint is grey, the concrete red and the iron green: each is told by its colour.
+fn materials() -> Vec<Material> {
+    let colours = [[0.5, 0.5, 0.5], [0.7, 0.02, 0.02], [0.02, 0.5, 0.02]];
+    let material = |colour: [f32; 3]| Material {
+        base_color: Vec3::from(colour),
+        ..Material::default()
+    };
+    colours.map(material).to_vec()
+}
+
+fn surface(solid: &Solid, material: usize) -> Surface {
+    Surface {
+        material: Some(material),
+        ..solid.surface(None, &mut Budget::default()).unwrap()
+    }
+}
+
+fn model(parts: impl IntoIterator<Item = (Vec<Surface>, Mat4)>) -> Model {
+    let mut model = Model {
+        materials: materials(),
+        ..Model::default()
+    };
+    for (index, (surfaces, world)) in parts.into_iter().enumerate() {
+        model.meshes.push(Mesh {
+            name: String::new(),
+            surfaces,
+        });
+        model.parts.push(Part {
+            name: "thing".to_owned(),
+            rank: index + 1,
+            parent: None,
+            local: world,
+            world,
+            mesh: Some(index),
+            volume: None,
+        });
+    }
+    model
+}
+
+fn lamp() -> (Vec<Surface>, Mat4) {
+    let lamp = surface(&block([0.2, 0.6, 0.2]), IRON);
+    (vec![lamp], Mat4::from_translation(LAMP))
+}
+
+/// A wall that stands on the ground, and a lamp on its right.
+fn yard() -> Model {
+    let world = Mat4::from_translation(Vec3::Y * 0.75);
+    model([(vec![surface(&wall(), PAINT)], world), lamp()])
+}
+
+fn prepare(model: &Model) -> Prepared {
+    let home = tempfile::tempdir().unwrap();
+    let folder = Folder::open(home.path()).unwrap();
+    Prepared::new(&folder, model, &Limits::default())
+}
+
+fn renderer() -> Renderer {
+    let gpu = Gpu::open(Driver::Software).expect("the tests need lavapipe");
+    Renderer::new(&gpu.device, &gpu.queue, COLOR_FORMAT).unwrap()
+}
+
+/// From the front, with nothing behind the model.
+fn in_front() -> Request {
+    let camera = Camera {
+        target: Vec3::new(0.3, 0.75, 0.0),
+        yaw: 0.0,
+        pitch: 0.0,
+        distance: 7.0,
+        field_of_view: FIELD_OF_VIEW,
+    };
+    let mut request = Request::new(camera, 320, 240);
+    request.background = Background::Transparent;
+    request.shadow = false;
+    request
+}
+
+fn at(request: &Request, apart: f32, colours: f32) -> Request {
+    Request {
+        breaking: Breaking { apart, colours },
+        ..*request
+    }
+}
+
+/// The pixel where a point of the model is seen.
+fn pixel(picture: &Picture, scene: &Scene, request: &Request, point: Vec3) -> [u8; 4] {
+    let seen = view_projection(request, scene, None).project_point3(point);
+    let x = (seen.x + 1.0) / 2.0 * picture.width as f32;
+    let y = (1.0 - seen.y) / 2.0 * picture.height as f32;
+    picture.rgba.as_chunks::<4>().0[(y as u32 * picture.width + x as u32) as usize]
+}
+
+fn is_green([r, g, _, a]: [u8; 4]) -> bool {
+    a == 255 && g > r.saturating_add(30)
+}
+
+fn count(picture: &Picture, is_one: impl Fn([u8; 4]) -> bool) -> usize {
+    let pixels = picture.rgba.as_chunks::<4>().0;
+    pixels.iter().filter(|pixel| is_one(**pixel)).count()
+}
+
+/// The mean of the differences of the channels, and the share of the pixels that are seen to differ.
+fn difference(what: &str, one: &Picture, other: &Picture) -> (f64, f64) {
+    let moved = |(a, b): (&u8, &u8)| f64::from(a.abs_diff(*b));
+    let sum: f64 = one.rgba.iter().zip(&other.rgba).map(moved).sum();
+    let mean = sum / one.rgba.len() as f64;
+    let pixels = one.rgba.as_chunks::<4>().0;
+    let pairs = pixels.iter().zip(other.rgba.as_chunks::<4>().0);
+    let seen = pairs.filter(|(a, b)| a.iter().zip(*b).any(|(a, b)| a.abs_diff(*b) > 24));
+    let seen = seen.count() as f64 / pixels.len() as f64;
+    let _ = writeln!(
+        io::stderr(),
+        "{what}: {mean:.3} on the average, {:.2} % of the pixels seen apart",
+        seen * 100.0
+    );
+    (mean, seen)
+}
+
+/// Lights a model from where another one is, so that only its places tell them apart.
+fn light_as(scene: &mut Scene, other: &Scene) {
+    (scene.center, scene.radius, scene.ground) = (other.center, other.radius, other.ground);
+}
+
+fn is_same((mean, seen): (f64, f64)) -> bool {
+    mean < 0.3 && seen < 0.005
+}
+
+#[test]
+fn the_pieces_side_by_side_are_the_model_but_for_the_edges() {
+    let mut renderer = renderer();
+    let model = yard();
+    let whole = prepare(&model);
+    let upload = |given: InPieces| {
+        let broken = whole.with_pieces(&model, &[(0, Arc::new(given))]);
+        renderer.upload(&broken.unwrap()).unwrap()
+    };
+    let plain = upload(without_cracks());
+    let cracked = upload(pieces());
+    let mut truth = renderer.upload(&whole).unwrap();
+    light_as(&mut truth, &plain);
+
+    let camera = Camera::named(View::ThreeQuarters, &whole.bounds.unwrap(), 1.25);
+    let request = Request::new(camera, 320, 256);
+    let truth = renderer.picture(&truth, &request).unwrap();
+    let together = renderer.picture(&plain, &request).unwrap();
+    assert!(is_same(difference("side by side", &truth, &together)));
+
+    // The cracks are what tells them, and they are gone once the pieces are away from each other.
+    let seen = renderer.picture(&cracked, &request).unwrap();
+    assert!(difference("with the cracks", &together, &seen).1 > 0.002);
+    let [plain_apart, cracked_apart] = [&plain, &cracked].map(|scene| {
+        let request = at(&request, 0.3, 0.0);
+        renderer.picture(scene, &request).unwrap()
+    });
+    assert_eq!(plain_apart, cracked_apart);
+    assert!(difference("apart", &together, &plain_apart).1 > 0.02);
+
+    // And back.
+    assert_eq!(renderer.picture(&plain, &request).unwrap(), together);
+}
+
+#[test]
+fn the_pieces_go_from_each_other_and_show_what_is_inside() {
+    let mut renderer = renderer();
+    let model = yard();
+    let whole = prepare(&model);
+    let given = Arc::new(without_cracks());
+    let prepared = whole.with_pieces(&model, &[(0, given.clone())]).unwrap();
+    let scene = renderer.upload(&prepared).unwrap();
+    let request = in_front();
+    let foot = foot(&whole.bounds.unwrap());
+    let together = renderer.picture(&scene, &request).unwrap();
+    let apart = renderer.picture(&scene, &at(&request, 0.3, 0.0)).unwrap();
+
+    // Between two pieces that touched, nothing is left.
+    let wide = given.broken.contacts.iter().filter(|it| it.area > 0.04);
+    let middle_of = |piece: u32| middle(&given.broken.pieces[piece as usize]);
+    let (mut touch, mut open, mut all) = (0, 0, 0);
+    for contact in wide {
+        let point = Vec3::from(contact.centre.map(|it| it as f32)) + Vec3::Y * 0.75;
+        let between = contact.pieces.map(middle_of);
+        let between = (between[0] + between[1]) / 2.0 + Vec3::Y * 0.75;
+        let gone = point + (between - foot) * 0.3;
+        all += 1;
+        touch += usize::from(pixel(&together, &scene, &request, point)[3] == 255);
+        open += usize::from(pixel(&apart, &scene, &request, gone)[3] < 255);
+    }
+    // Some of them lean, and hide what is behind them.
+    assert!(all >= 8 && touch == all && open * 2 > all, "{open} {all}");
+
+    // The faces between them have their own material, and are not there before.
+    let is_red = |[r, g, _, a]: [u8; 4]| a == 255 && r > g.saturating_add(60);
+    let mut beside = request;
+    beside.camera = Camera::named(View::ThreeQuarters, &whole.bounds.unwrap(), 4.0 / 3.0);
+    let [none, red] = [0.0, 0.3].map(|apart| {
+        let picture = renderer.picture(&scene, &at(&beside, apart, 0.0));
+        count(&picture.unwrap(), is_red)
+    });
+    assert!(none == 0 && red > 500, "{none} {red}");
+
+    // The lamp stays whole, on the ground, and goes as far as the middle of its foot does.
+    let low = LAMP.with_y(0.05);
+    let way = (LAMP.with_y(0.0) - foot) * 0.3;
+    assert_eq!(way.y, 0.0);
+    assert!(way.x > 0.25);
+    assert!(is_green(pixel(&together, &scene, &request, low)));
+    assert!(is_green(pixel(&apart, &scene, &request, low + way)));
+    assert_eq!(pixel(&apart, &scene, &request, low)[3], 0);
+    let bounds = prepared.bounds_apart(0.3).unwrap();
+    assert!(bounds.max.x >= LAMP.x + 0.1 + way.x - 1e-4);
+    assert_eq!(prepared.bounds_apart(0.0), whole.bounds);
+}
+
+#[test]
+fn two_pieces_that_touch_never_have_the_same_colour() {
+    for (solid, size) in [(wall(), 0.5), (wall(), 0.25), (block([3.0, 2.0, 0.1]), 0.3)] {
+        for seed in 0..6 {
+            let pieces = broken(&solid, size, seed);
+            let own = colours(&pieces);
+            for contact in &pieces.contacts {
+                let [one, other] = contact.pieces.map(|piece| own[piece as usize]);
+                assert_ne!(one, other, "{size} {seed}");
+            }
+            assert_eq!(own, colours(&broken(&solid, size, seed)));
+        }
+    }
+
+    let mut renderer = renderer();
+    let model = yard();
+    let given = Arc::new(without_cracks());
+    let prepared = prepare(&model).with_pieces(&model, &[(0, given.clone())]);
+    let scene = renderer.upload(&prepared.unwrap()).unwrap();
+    let request = in_front();
+    let plain = renderer.picture(&scene, &request).unwrap();
+    let coloured = renderer.picture(&scene, &at(&request, 0.0, 1.0)).unwrap();
+    let seen = |picture: &Picture, piece: u32| {
+        let middle = middle(&given.broken.pieces[piece as usize]);
+        pixel(picture, &scene, &request, middle + Vec3::Y * 0.75)
+    };
+    let apart = |picture: &Picture, pieces: [u32; 2]| {
+        let [one, other] = pieces.map(|piece| seen(picture, piece));
+        let channels = one.iter().zip(&other);
+        channels.map(|(a, b)| a.abs_diff(*b)).max().unwrap()
+    };
+    for contact in &given.broken.contacts {
+        assert!(apart(&plain, contact.pieces) < 20);
+        assert!(apart(&coloured, contact.pieces) > 20);
+    }
+    // What is not broken is grey.
+    assert!(is_green(pixel(&plain, &scene, &request, LAMP)));
+    let [r, g, b, _] = pixel(&coloured, &scene, &request, LAMP);
+    assert!(r.abs_diff(g).max(g.abs_diff(b)) < 6, "{r} {g} {b}");
+}
+
+/// Both share their mesh.
+#[test]
+fn a_wall_in_a_mirror_and_a_turned_one_go_apart_the_right_way() {
+    let mirrored = Mat4::from_translation(Vec3::new(-1.2, 0.75, -0.6))
+        * Mat4::from_rotation_y(0.3)
+        * Mat4::from_scale(Vec3::new(-1.0, 1.0, 1.0));
+    let turned = Mat4::from_translation(Vec3::new(1.0, 0.9, -1.2))
+        * Mat4::from_rotation_y(-0.7)
+        * Mat4::from_scale(Vec3::splat(1.2));
+    let walls = [mirrored, turned];
+    let parts = walls.map(|world| (vec![surface(&wall(), PAINT)], world));
+    let model = model(parts.into_iter().chain([lamp()]));
+    let whole = prepare(&model);
+    let given = Arc::new(without_cracks());
+    let parts = [(0, given.clone()), (1, given.clone())];
+    let prepared = whole.with_pieces(&model, &parts).unwrap();
+    let shapes = |part: usize| -> Vec<usize> {
+        let own = prepared.pieces.iter().filter(|it| it.key.part == part);
+        own.map(|piece| piece.shape).collect()
+    };
+    assert_eq!(shapes(0), shapes(1));
+    assert_eq!(shapes(0).len(), 2);
+
+    let mut renderer = renderer();
+    let scene = renderer.upload(&prepared).unwrap();
+    let bounds = prepared.bounds_apart(0.3).unwrap();
+    let camera = Camera::named(View::ThreeQuarters, &bounds, 1.25);
+    let request = Request::new(camera, 320, 256);
+    let together = renderer.picture(&scene, &request).unwrap();
+    let apart = renderer.picture(&scene, &at(&request, 0.3, 0.0)).unwrap();
+
+    let foot = foot(&whole.bounds.unwrap());
+    let moved = |middle: Vec3, world: Mat4| Mat4::from_translation((middle - foot) * 0.3) * world;
+    let mut truth = Vec::new();
+    for world in walls {
+        for piece in &given.broken.pieces {
+            let surfaces = piece.shape.surfaces(|_| None, &mut Budget::default());
+            let surfaces = surfaces
+                .unwrap()
+                .into_iter()
+                .map(|(mark, surface)| Surface {
+                    material: Some(if mark == INSIDE { CONCRETE } else { PAINT }),
+                    ..surface
+                });
+            let middle = world.transform_point3(middle(piece));
+            truth.push((surfaces.collect(), moved(middle, world)));
+        }
+    }
+    let (surfaces, world) = lamp();
+    truth.push((surfaces, moved(LAMP.with_y(0.0), world)));
+    let mut truth = renderer.upload(&prepare(&self::model(truth))).unwrap();
+    light_as(&mut truth, &scene);
+    let truth = renderer.picture(&truth, &request).unwrap();
+    assert!(difference("together", &truth, &together).1 > 0.02);
+    assert!(is_same(difference("apart", &truth, &apart)));
+}
+
+#[test]
+fn a_model_without_pieces_is_drawn_as_before() {
+    let mut renderer = renderer();
+    let model = yard();
+    let whole = prepare(&model);
+    let scene = renderer.upload(&whole).unwrap();
+    let request = in_front();
+    let plain = renderer.picture(&scene, &request).unwrap();
+    // What asks for pieces asks nothing of it.
+    let asked = at(&request, 0.5, 1.0);
+    assert_eq!(renderer.picture(&scene, &asked).unwrap(), plain);
+    assert!(scene.apart.is_none());
+    assert!(renderer.common.broken.get().is_none());
+
+    let broken = whole.with_pieces(&model, &[(0, Arc::new(pieces()))]);
+    let broken = renderer.upload(&broken.unwrap()).unwrap();
+    assert!(renderer.common.broken.get().is_some());
+    renderer.picture(&broken, &asked).unwrap();
+    assert_eq!(renderer.picture(&scene, &asked).unwrap(), plain);
+    // It has the same bytes on the card as ever.
+    let again = renderer.upload(&prepare(&model)).unwrap();
+    assert_eq!(again.memory, scene.memory);
+}
+
+#[test]
+fn too_many_pieces_for_the_card_are_refused_in_a_sentence() {
+    let given = Arc::new(pieces());
+    let triangles = given.broken.pieces.iter();
+    let triangles = triangles
+        .map(|piece| piece.shape.triangle_count())
+        .sum::<usize>();
+    let enough = MOST as usize / triangles;
+    let parts = vec![(0, given); enough + 1];
+    assert!(check(&parts[..enough]).is_ok());
+    let model = yard();
+    let refused = prepare(&model).with_pieces(&model, &parts);
+    let refusal = refused.err().expect("it is too much");
+    assert!(refusal.over_budget);
+    let said = "and 10,000,000 are shown at most: a larger size makes fewer pieces";
+    assert!(refusal.what.ends_with(said), "{refusal}");
+}
