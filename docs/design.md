@@ -55,9 +55,12 @@ The light of a model is found there too, a few directions at a time: its first p
 than the next ones. Each direction draws the pieces of one mesh together, in one draw. While the
 light of a very large model moves, an image asks the card for 8 million triangles and 8,000 draws at
 most to light it: the main light then has 8 to 16 directions instead of 64, and
-the exact ones are drawn over the images that follow the end of the move. Only the window does so.
-A model whose settings are under a hand is lit from one direction of four, the exact ones among them,
-until the hand rests. Its textures are those of the model before, on the card too, when their files
+the exact ones are drawn over the images that follow the end of the move. Such a model is also seen before
+its light is exact: it comes with one direction of four, 48 maps and not 192, and the others follow the same way.
+Only the window does so.
+A model whose settings are under a hand is lit from one direction of four, or of eight when it is very large,
+the exact ones among them, until the hand rests, and until the model of the last value is there. While the others are
+drawn, the picture is not: the light that is seen is the same until they are all there. Its textures are those of the model before, on the card too, when their files
 did not change.
 A picture draws the pieces of one mesh and one material together too, and leaves out those that the camera
 does not see: it asks no more of the card for what is beside it or behind it. A piece with a texture or

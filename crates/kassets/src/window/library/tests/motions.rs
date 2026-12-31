@@ -696,6 +696,46 @@ fn a_value_refused_at_the_release_shows_the_model_as_for_any_setting(cx: &mut Te
     assert_eq!(bench.number("open"), value);
 }
 
+impl Bench {
+    /// A hand takes the door to a value and lets go. As long as the model of that value is not given, the
+    /// one that is there does not ask its exact light.
+    fn waits_in_a_coarse_light(&mut self) {
+        let model = self.reading();
+        self.takes("open", 0.25);
+        self.moves("open", 0.5333);
+        self.settle();
+        assert!(!self.is_whole()[0], "the exact light under the hand");
+        self.lets_go("open", 0.5333);
+        for _ in 0..20 {
+            self.pass(16);
+            assert_eq!(self.reading(), model);
+            assert!(!self.is_whole()[0], "it is about to leave");
+        }
+    }
+}
+
+#[gpui_kit::test]
+fn a_model_that_is_about_to_leave_does_not_ask_its_exact_light(cx: &mut TestAppContext) {
+    let (mut bench, _) = door(cx);
+    let model = bench.reading();
+    bench.waits_in_a_coarse_light();
+    bench.rests();
+    assert_ne!(bench.reading(), model);
+    assert!(bench.is_whole()[0], "no exact light at rest");
+}
+
+#[gpui_kit::test]
+fn a_model_whose_next_value_is_refused_has_its_exact_light_after_all(cx: &mut TestAppContext) {
+    let (mut bench, _) = opened("door.kasset", &refusing_door(), cx);
+    bench.noted();
+    let model = bench.reading();
+    bench.waits_in_a_coarse_light();
+    bench.wait("the error", |bench| bench.wrong().is_some());
+    bench.settle();
+    assert_eq!(bench.reading(), model);
+    assert!(bench.is_whole()[0], "no exact light at rest");
+}
+
 #[gpui_kit::test]
 fn a_moved_part_is_chosen_and_framed_where_it_is_seen(cx: &mut TestAppContext) {
     let (mut bench, _) = door(cx);

@@ -53,8 +53,10 @@ pub struct Card {
     /// What could not be made beside a model: the model is shown without it.
     not_beside: Option<Beside>,
     texture: Option<((u32, u32), Box<dyn Shown>)>,
-    /// What was last drawn: the same is not drawn again. None while its light is not the exact one.
+    /// What was last drawn: the same is not drawn again. None when it is to be.
     drawn: Option<Drawn>,
+    /// Whether nothing is left to do for the light of what was last drawn.
+    is_lit: bool,
     /// The last changes that were put on a model, and on which one.
     worn: Option<(u64, Arc<Looks>)>,
     /// Some of their textures are still read, or some of their masks computed.
@@ -153,6 +155,7 @@ impl Card {
             not_beside: None,
             texture: None,
             drawn: None,
+            is_lit: true,
             worn: None,
             is_waiting: false,
             question: None,
@@ -257,7 +260,7 @@ impl Card {
                 false if sent_as == As::Held => {
                     uploader.upload_held((*ready).as_ref(), light, &still_wanted)
                 }
-                false => uploader.upload((*ready).as_ref(), light, &still_wanted),
+                false => uploader.upload_seen((*ready).as_ref(), light, &still_wanted),
             };
             let took = start.elapsed();
             let is_shown = is_there || matches!(scene, Some(Ok(_)));
@@ -432,7 +435,8 @@ impl Card {
         let scene = self.scenes.iter_mut().find(|(there, _)| *there == id);
         if scene.is_some_and(|(_, scene)| scene.hold(is_held)) {
             self.worn = None;
-            self.drawn = None;
+            // What it wears and its light say whether the picture changes.
+            self.is_lit = false;
         }
     }
 
@@ -590,6 +594,30 @@ impl Card {
         !self.drawn.as_ref().is_some_and(is_it)
     }
 
+    /// Whether the picture that is there waits for its light, or has to be drawn: the window comes back at
+    /// its next image.
+    pub fn is_unfinished(&self) -> bool {
+        self.drawn.is_none() || !self.is_lit
+    }
+
+    /// Finds more of the light of the picture that is there, which is not drawn again: it will be once
+    /// that light changes.
+    pub fn go_on(&mut self, id: u64, request: &Request, guest: Option<Part>) {
+        let scene = self.scenes.iter().find(|(there, _)| *there == id);
+        let (Some((_, scene)), Some(renderer)) = (scene, &self.renderer) else {
+            return;
+        };
+        if self.is_lit {
+            return;
+        }
+        let guest = seen_guest(self.guest.as_ref(), guest);
+        let progress = renderer.go_on(scene, request, guest.as_ref());
+        self.is_lit = progress.is_exact;
+        if progress.is_changed {
+            self.drawn = None;
+        }
+    }
+
     /// Draws a model that is there, and what a guest that is there has of the picture. The time the
     /// card was waited for, when it is measured.
     pub fn draw(
@@ -601,6 +629,7 @@ impl Card {
         window: &mut Window,
     ) -> Result<Duration, String> {
         self.drawn = Some((id, *request, outline.clone(), guest));
+        self.is_lit = true;
         let scene = self.scenes.iter().find(|(there, _)| *there == id);
         let (Some((_, scene)), Some(renderer)) = (scene, &mut self.renderer) else {
             return Ok(Duration::ZERO);
@@ -612,14 +641,7 @@ impl Card {
             self.texture = Some((size, self.shared.texture(size.0, size.1)?));
         }
         let (_, texture) = self.texture.as_ref().expect("it was just made");
-        let guest = guest.and_then(|part| {
-            let seated = self.guest.as_ref().filter(|guest| guest.id == part.id)?;
-            Some(Guest {
-                scene: &seated.scene,
-                from: part.from,
-                aside: part.aside,
-            })
-        });
+        let guest = seen_guest(self.guest.as_ref(), guest);
         let start = Instant::now();
         let mut is_exact = false;
         texture.draw(window, &mut |view| {
@@ -629,9 +651,7 @@ impl Card {
             };
             Ok(())
         })?;
-        if !is_exact {
-            self.drawn = None;
-        }
+        self.is_lit = is_exact;
         #[cfg(test)]
         {
             let posed = self.posed.as_ref().filter(|(on, ..)| *on == id);
@@ -706,6 +726,17 @@ impl Card {
             None => Ok(()),
         }
     }
+}
+
+/// The guest that is there, as a picture has it.
+fn seen_guest(seated: Option<&Seated>, part: Option<Part>) -> Option<Guest<'_>> {
+    let part = part?;
+    let seated = seated.filter(|guest| guest.id == part.id)?;
+    Some(Guest {
+        scene: &seated.scene,
+        from: part.from,
+        aside: part.aside,
+    })
 }
 
 /// Whether the times are written on the error output.

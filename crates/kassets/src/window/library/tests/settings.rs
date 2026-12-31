@@ -643,7 +643,7 @@ fn a_model_whose_trial_breaks_it_is_shown_as_written(cx: &mut TestAppContext) {
 
 impl Bench {
     /// Whether the model that is shown has its exact light, and whether its masks were looked for.
-    fn is_whole(&self) -> [bool; 2] {
+    pub(super) fn is_whole(&self) -> [bool; 2] {
         self.library.read_with(&self.cx, |library, cx| {
             let view = library.view.read(cx);
             let id = view.shown().expect("a model").id();
@@ -714,6 +714,28 @@ fn the_exact_light_comes_at_rest(cx: &mut TestAppContext) {
     let draws = bench.draws();
     bench.settle();
     assert_eq!(bench.draws(), draws);
+}
+
+#[gpui_kit::test]
+fn the_same_picture_is_not_drawn_again_while_the_light_comes(cx: &mut TestAppContext) {
+    let (mut bench, _) = stool(STOOL, cx);
+    bench.calm(true);
+    bench.stays(0.5);
+    let draws = bench.draws();
+    bench.lets_go("width", 0.5);
+    for _ in 0..2 {
+        bench.pass(16);
+        assert!(!bench.is_whole()[0], "it came at once");
+        assert_eq!(bench.draws(), draws, "the same picture");
+    }
+    // What changes meanwhile is drawn: here, the outline of what is chosen.
+    bench
+        .cx
+        .update(|window, cx| window.click(("part", 1_usize), cx));
+    bench.pass(16);
+    assert!(!bench.is_whole()[0] && bench.draws() > draws);
+    bench.settle();
+    assert!(bench.is_whole()[0], "no exact light at rest");
 }
 
 /// Of the chair of the project: a move, then the picture of its shape.

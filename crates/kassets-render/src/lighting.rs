@@ -44,9 +44,12 @@ const EXACT: Range<usize> = AROUND..RAYS;
 /// show as separate shadows.
 const FEWEST: usize = 8;
 const FEW: usize = 16;
-/// One direction of so many is enough while a hand changes the model. They are among the exact ones,
-/// whose maps are then drawn beside theirs.
+/// One direction of so many is enough while a hand changes the model, and for a large one to be seen.
+/// They are among the exact ones, whose maps are then drawn beside theirs.
 const COARSE: usize = 4;
+/// The same under a hand that changes a large model: its main light then has the [`FEWEST`] that it has
+/// when it moves.
+const COARSEST: usize = 8;
 /// Of two lights, one that is seen and one that is being drawn. The same as in `lights.wgsl`.
 const MOST_RAYS: usize = RAYS + 2 * FEW;
 /// How wide the steps between the directions are smoothed on the ground, in times half a map.
@@ -132,8 +135,9 @@ struct Main {
 
 #[derive(Default)]
 struct State {
-    /// What comes from around the model is known: it does not move with the main light.
-    has_around: bool,
+    /// One of how many of the maps of what comes from around are of the pieces as they are now: 0 for none
+    /// of them. They do not move with the main light.
+    known: usize,
     /// One of how many of the maps of what comes from around can be read, be they old.
     around: usize,
     /// The light the model is drawn with.
@@ -160,6 +164,21 @@ impl Making {
     fn is_drawn(&self) -> bool {
         self.map == self.maps.len()
     }
+
+    /// The end of those that were started.
+    fn started(&self) -> usize {
+        self.map + usize::from((self.caster, self.triangle) != (0, 0))
+    }
+}
+
+/// What became of the light of a model at an image: see [`Scene::follow`].
+pub(crate) struct Followed {
+    /// The one the model has now.
+    pub light: Light,
+    /// Nothing is left to do.
+    pub is_exact: bool,
+    /// The model is not lit as it was: a picture of before is another one.
+    pub is_changed: bool,
 }
 
 /// The same as `Ray` in `lights.wgsl`.
@@ -320,7 +339,7 @@ impl Lighting {
     /// there are stay in use.
     pub fn has_moved(&mut self) {
         let state = self.state.get_mut();
-        state.has_around = false;
+        state.known = 0;
         state.is_old = true;
         state.making = None;
     }
@@ -329,7 +348,7 @@ impl Lighting {
     /// that is half way is finished first, as under a hand.
     pub fn was_posed(&self) {
         let state = &mut *self.state.borrow_mut();
-        state.has_around = false;
+        state.known = 0;
         state.is_old = true;
         state.making.take_if(|making| making.main.maps == EXACT);
     }
@@ -344,7 +363,7 @@ impl Lighting {
         main: Main,
     ) -> &'a mut Making {
         let State {
-            has_around,
+            known,
             shown,
             is_old,
             making,
@@ -352,15 +371,15 @@ impl Lighting {
         } = state;
         if making.as_ref().is_none_or(|making| making.main != main) {
             // Some of its maps are there already when it was only a coarse one.
-            let is_begun = !*is_old
-                && (shown.as_ref())
-                    .is_some_and(|shown| shown.step > 1 && shown.light == main.light);
-            if !is_begun {
+            let begun = (shown.as_ref())
+                .filter(|shown| !*is_old && shown.step > 1 && shown.light == main.light)
+                .map(|shown| shown.step);
+            if begun.is_none() {
                 // Its maps are about to be another light.
                 shown.take_if(|shown| shown.maps == main.maps);
             }
             // A few directions are drawn without waiting for what comes from around the model.
-            let first = if *has_around || main.maps != EXACT {
+            let first = if *known == 1 || main.maps != EXACT {
                 main.maps.start
             } else {
                 0
@@ -379,8 +398,13 @@ impl Lighting {
             let place = (first * RAY_STRIDE) as u64;
             common.queue.write_buffer(&self.rays, place, &bytes);
             let is_wanted = |map: &usize| {
-                let is_there = is_begun && main.maps == EXACT && is_coarse(*map);
-                *map >= first && (main.step == 1 || is_coarse(*map)) && !is_there
+                let there = if *map < AROUND {
+                    (*known > 0).then_some(*known)
+                } else {
+                    begun.filter(|_| main.maps == EXACT)
+                };
+                let is_there = there.is_some_and(|step| is_among(*map, step));
+                *map >= first && is_among(*map, main.step) && !is_there
             };
             let maps = (0..AROUND).chain(main.maps.clone()).filter(is_wanted);
             *making = Some(Making {
@@ -395,9 +419,9 @@ impl Lighting {
     }
 }
 
-/// Whether a map is one of those that a coarse light has.
-fn is_coarse(map: usize) -> bool {
-    map % COARSE == COARSE / 2
+/// Whether a map is one of those of a light that has one direction of `step`.
+fn is_among(map: usize, step: usize) -> bool {
+    studio::nth(map / step, step) == map
 }
 
 impl Main {
@@ -409,10 +433,20 @@ impl Main {
         }
     }
 
-    fn coarse(light: Light) -> Self {
+    fn coarse(light: Light, step: usize) -> Self {
         Self {
-            step: COARSE,
+            step,
             ..Self::exact(light)
+        }
+    }
+
+    /// Whether a model with this light, and with one of `around` of the maps of what comes from around,
+    /// reads this map.
+    fn reads(&self, map: usize, around: usize) -> bool {
+        if map < AROUND {
+            is_among(map, around)
+        } else {
+            self.maps.contains(&map) && is_among(map, self.step)
         }
     }
 
@@ -464,15 +498,25 @@ impl Scene {
         self.light_with(common, Main::exact(light), go_on)
     }
 
-    /// The same from fewer directions, for a model that a hand is changing. [`Self::follow`] finds
-    /// the others once it is [let go](Self::hold).
+    /// The same from fewer directions, for a model that a hand is changing or that is large.
+    /// [`Self::follow`] finds the others, once it is [let go](Self::hold).
     pub(crate) fn light_coarsely(
         &self,
         common: &Common,
         light: Light,
         go_on: &mut dyn FnMut(Option<wgpu::SubmissionIndex>) -> bool,
     ) -> bool {
-        self.light_with(common, Main::coarse(light), go_on)
+        let step = if self.is_held && self.is_large() {
+            COARSEST
+        } else {
+            COARSE
+        };
+        self.light_with(common, Main::coarse(light, step), go_on)
+    }
+
+    /// Whether the exact light of the model is too much for an image.
+    pub(crate) fn is_large(&self) -> bool {
+        self.lighting.few > 0
     }
 
     /// Whether the model is drawn with all the directions of its light.
@@ -503,8 +547,7 @@ impl Scene {
         go_on(self.show_light(common, state))
     }
 
-    /// Goes towards this light by what an image may ask of the card. Gives the light the model has
-    /// now, and whether nothing is left to do.
+    /// Goes towards this light by what an image may ask of the card.
     ///
     /// A small model has it at once. A large one has it from a few directions while it moves, then
     /// from all of them, drawn over the next images and shown once they are all there: some of a
@@ -515,7 +558,7 @@ impl Scene {
     ///
     /// Under a hand that changes the model, the light it came with is enough. The directions that it
     /// lacks are drawn over the images that follow.
-    pub(crate) fn follow(&self, common: &Common, light: Light) -> (Light, bool) {
+    pub(crate) fn follow(&self, common: &Common, light: Light) -> Followed {
         let few = self.lighting.few;
         let (shown, is_old, around) = {
             let state = self.lighting.state.borrow();
@@ -523,22 +566,28 @@ impl Scene {
         };
         let exact = Main::exact(light);
         let is_there = !is_old && shown.as_ref().is_some_and(|shown| shown.light == light);
+        let has = |light, is_changed| Followed {
+            light,
+            is_exact: true,
+            is_changed,
+        };
         if self.is_held && is_there {
-            return (light, true);
+            return has(light, false);
         }
         let is_begun = is_there && shown.as_ref().is_some_and(|shown| shown.step > 1);
         let is_late = |shown: &Main| is_begun || few > 0 && (is_old || *shown != exact);
-        let Some(shown) = shown.filter(is_late) else {
+        let Some(shown) = shown.clone().filter(is_late) else {
             // A scene that moves along a movement under a hand came with its exact light, and so did
             // one whose pieces go away from each other.
             let is_coarse = self.is_held && (around > 1 || self.is_posed() || self.apart.is_some());
             let main = if is_coarse {
-                Main::coarse(light)
+                Main::coarse(light, COARSE)
             } else {
                 exact
             };
+            let is_changed = is_old || shown.as_ref() != Some(&main);
             self.light_with(common, main, &mut |_| true);
-            return (light, true);
+            return has(light, is_changed);
         };
         let state = &mut *self.lighting.state.borrow_mut();
         // A few that are half way are finished, even if the light has moved since: else the one of
@@ -559,6 +608,7 @@ impl Scene {
             }
         };
         let making = self.lighting.make(common, self.seen_by_maps(), state, next);
+        let first = making.map;
         let [mut left, mut draws] = [common.triangles_an_image, DRAWS_AN_IMAGE];
         while left > 0 && draws > 0 && !making.is_drawn() {
             let most = [left.min(TRIANGLES_AT_ONCE), draws];
@@ -571,11 +621,21 @@ impl Scene {
             }
         }
         if !making.is_drawn() {
-            return (shown.light, false);
+            // What comes from around is seen as it comes, when it was of other places.
+            let mut drawn = making.maps[first..making.started()].iter();
+            return Followed {
+                light: shown.light,
+                is_exact: false,
+                is_changed: drawn.any(|map| shown.reads(*map, around)),
+            };
         }
         let main = making.main.clone();
         self.show_light(common, state);
-        (main.light, main == exact)
+        Followed {
+            light: main.light,
+            is_exact: main == exact,
+            is_changed: true,
+        }
     }
 
     /// What each map is drawn with, besides its direction.
@@ -609,7 +669,7 @@ impl Scene {
         // The few directions of a light that moves are drawn alone.
         if main.maps == EXACT {
             state.around = main.step;
-            state.has_around = main.step == 1;
+            state.known = main.step;
         }
         let (first, end) = (main.maps.start as u32, main.maps.end as u32);
         lights.main_rays = [first, end, main.step as u32, state.around as u32];
@@ -634,8 +694,9 @@ impl Scene {
             return;
         }
         state.ground = ground;
-        // A light that has yet to be shown, or whose maps are being drawn, takes it when it is shown.
-        if state.shown.is_none() || state.making.is_some() {
+        // A light that has yet to be shown takes it when it is. The one that is seen does not wait for the
+        // maps that are being drawn: those of a large model take many images.
+        if state.shown.is_none() {
             return;
         }
         let height = ground.unwrap_or(self.ground);

@@ -32,8 +32,8 @@ fn hidden(in: Corner) -> @location(0) vec4<f32> {
     for (var index = 0u; index < count; index++) {
         // Those of the main light are not always next to the others.
         let ray = select(
-            lights.main_rays.x + every / 2u + (index - around) * every,
-            every_around / 2u + index * every_around,
+            lights.main_rays.x + nth(index - around, every),
+            nth(index, every_around),
             index < around,
         );
         let to_light = lights.rays[ray].to_light.xyz;

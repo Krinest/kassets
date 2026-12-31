@@ -544,7 +544,8 @@ fn studio_light(s: Surface) -> vec3<f32> {
     var seen = 0.0;
     var looked = 1e-4;
     let every_around = max(lights.main_rays.w, 1u);
-    for (var ray = every_around / 2u; ray < AROUND; ray += every_around) {
+    for (var index = 0u; index < AROUND / every_around; index++) {
+        let ray = nth(index, every_around);
         let to_light = lights.rays[ray].to_light.xyz;
         let facing = dot(s.normal, to_light);
         if facing <= 0.0 {
@@ -565,7 +566,9 @@ fn studio_light(s: Surface) -> vec3<f32> {
     var main = 0.0;
     var main_seen = 0.0;
     let every = max(lights.main_rays.z, 1u);
-    for (var ray = lights.main_rays.x + every / 2u; ray < lights.main_rays.y; ray += every) {
+    let steps = (lights.main_rays.y - lights.main_rays.x) / every;
+    for (var index = 0u; index < steps; index++) {
+        let ray = lights.main_rays.x + nth(index, every);
         let facing = dot(s.normal, lights.rays[ray].to_light.xyz);
         if facing <= 0.0 {
             continue;
@@ -574,7 +577,7 @@ fn studio_light(s: Surface) -> vec3<f32> {
         main += lights.rays[ray].right.w * facing * arrived;
         main_seen += arrived;
     }
-    main_seen /= f32((lights.main_rays.y - lights.main_rays.x) / every);
+    main_seen /= f32(steps);
 
     // The ground sends back less where it is in the shadow of the model.
     let height = max(s.position.y - lights.ground, 0.0);

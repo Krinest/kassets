@@ -119,6 +119,7 @@ pub struct Uploader(pub(crate) Arc<Common>);
 impl Uploader {
     /// Sends a model and lights it, in small steps: whoever draws with the same device never waits
     /// for more than one of them. It is given up, and gives nothing, once it is not wanted any more.
+    /// It is for a picture that is read: a window has [`Self::upload_seen`].
     ///
     /// The pixels of its textures are then only on the card: see [`Prepared`].
     pub fn upload(
@@ -127,7 +128,18 @@ impl Uploader {
         light: Light,
         still_wanted: &dyn Fn() -> bool,
     ) -> Option<Result<Scene, Error>> {
-        self.send(prepared, light, false, still_wanted)
+        self.send(prepared, light, Purpose::Read, still_wanted)
+    }
+
+    /// The same for a window, which sees a large model before its light is exact: [`Renderer::follow`]
+    /// and [`Renderer::go_on`] find the directions that it lacks. A small one has them all.
+    pub fn upload_seen(
+        &self,
+        prepared: &Prepared,
+        light: Light,
+        still_wanted: &dyn Fn() -> bool,
+    ) -> Option<Result<Scene, Error>> {
+        self.send(prepared, light, Purpose::Seen, still_wanted)
     }
 
     /// The same for a model that a hand is changing, which another one is about to follow: it is
@@ -138,14 +150,14 @@ impl Uploader {
         light: Light,
         still_wanted: &dyn Fn() -> bool,
     ) -> Option<Result<Scene, Error>> {
-        self.send(prepared, light, true, still_wanted)
+        self.send(prepared, light, Purpose::Held, still_wanted)
     }
 
     fn send(
         &self,
         prepared: &Prepared,
         light: Light,
-        is_held: bool,
+        purpose: Purpose,
         still_wanted: &dyn Fn() -> bool,
     ) -> Option<Result<Scene, Error>> {
         let common = &*self.0;
@@ -158,8 +170,13 @@ impl Uploader {
             wait(&common.device, step);
             still_wanted()
         };
-        scene.hold(is_held);
-        let is_lit = match is_held {
+        scene.hold(purpose == Purpose::Held);
+        let is_coarse = match purpose {
+            Purpose::Read => false,
+            Purpose::Seen => scene.is_large(),
+            Purpose::Held => true,
+        };
+        let is_lit = match is_coarse {
             true => scene.light_coarsely(common, light, &mut go_on),
             false => scene.light(common, light, &mut go_on),
         };
@@ -181,6 +198,23 @@ impl Uploader {
     }
 }
 
+/// What a model is lit for when it is sent.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Purpose {
+    Read,
+    Seen,
+    Held,
+}
+
+/// What became of the light of a picture that was drawn: see [`Renderer::go_on`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Progress {
+    /// Nothing is left to do.
+    pub is_exact: bool,
+    /// The picture is not the one that would be drawn now.
+    pub is_changed: bool,
+}
+
 /// Another model in the same picture: the same camera, the same light and one ground, on which both
 /// have their middle at the same place. Each has its side of a line, and nothing else tells them
 /// apart: neither is resized.
@@ -192,6 +226,13 @@ pub struct Guest<'a> {
     /// The same as [`Request::aside`], for the guest: with the one of the request, the line cuts one
     /// picture. With others, the two are beside each other.
     pub aside: f32,
+}
+
+impl Guest<'_> {
+    /// The first of its columns, in a picture of this width.
+    fn line(&self, width: u32) -> u32 {
+        (self.from.clamp(0.0, 1.0) * width as f32).round() as u32
+    }
 }
 
 /// Where the light of a picture is drawn, before it is a picture.
@@ -379,8 +420,8 @@ impl Renderer {
     /// The same for one image of a window, which must not wait for a very large model. While the
     /// light of such a model moves, it is approached, and may be a few images late. Whether the
     /// picture is the one of [`Renderer::draw`]: else the same request has to be drawn again, at
-    /// the next image, until it is. One that is [held](Scene::hold) is not the exact one, and has
-    /// nothing more to draw until it is let go.
+    /// the next image, until it is, or [gone on with](Self::go_on). One that is [held](Scene::hold) is
+    /// not the exact one, and has nothing more to draw until it is let go.
     ///
     /// Only this one has an outline. Without any, it asks nothing of the card.
     pub fn follow(
@@ -406,6 +447,26 @@ impl Renderer {
         self.draw_two(scene, request, outline, guest, picture, true)
     }
 
+    /// Finds more of the light of a picture that [`Self::follow`] or [`Self::follow_with`] drew before it
+    /// was exact, by what an image may ask, and draws nothing: as long as the light that is seen is the
+    /// same, so is the picture.
+    pub fn go_on(&self, scene: &Scene, request: &Request, guest: Option<&Guest>) -> Progress {
+        let width = request.width;
+        let line = guest.map_or(width, |guest| guest.line(width));
+        let own = (line > 0).then_some(scene);
+        let theirs = guest.filter(|_| line < width).map(|guest| guest.scene);
+        let mut progress = Progress {
+            is_exact: true,
+            is_changed: false,
+        };
+        for scene in own.into_iter().chain(theirs) {
+            let followed = scene.follow(&self.common, request.light);
+            progress.is_exact &= followed.is_exact;
+            progress.is_changed |= followed.is_changed;
+        }
+        progress
+    }
+
     fn draw_two(
         &mut self,
         scene: &Scene,
@@ -417,7 +478,7 @@ impl Renderer {
     ) -> Result<bool, Error> {
         check_size(&self.common.device, request.width, request.height)?;
         let width = request.width;
-        let line = (guest.from.clamp(0.0, 1.0) * width as f32).round() as u32;
+        let line = guest.line(width);
         let mut theirs = *request;
         theirs.beside = None;
         theirs.growth = Growth::default();
@@ -489,7 +550,8 @@ impl Renderer {
         scene.break_up(request.breaking);
         scene.stand_on(common, request.ground);
         let (light, is_exact) = if is_bounded {
-            scene.follow(common, request.light)
+            let followed = scene.follow(common, request.light);
+            (followed.light, followed.is_exact)
         } else {
             scene.light(common, request.light, &mut |_| true);
             (request.light, true)
