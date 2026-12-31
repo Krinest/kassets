@@ -20,6 +20,7 @@ use gpui_kit::{
     ParentElement, Role, SharedString, StatefulInteractiveElement, Styled, Task, TestSupportExt,
     Window, div, px,
 };
+use kassets_core::by_hand::ground::Ground;
 use kassets_core::by_hand::standing::{Placer, Puts};
 use kassets_core::by_hand::writing::Gesture;
 use kassets_core::by_hand::{Does, Piece};
@@ -351,7 +352,8 @@ fn judged(
     found.extend(left_out.map(|what| Finding::new(FindingKind::NotTried, "", what.as_str())));
     let (of_text, moves) = ((&*read.facts, &put[..]), moves.all(&puts.gone));
     let by_script = placer.by_script(pieces);
-    let puts = (puts, by_script.as_ref());
+    let ground = Ground::of(&read.model, placer, (pieces, puts));
+    let puts = (puts, by_script.as_ref(), ground);
     found.extend(looked.look(puts, of_text, &moves, wanted)?);
     Some(found)
 }

@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use clap::Args;
-use kassets_core::by_hand::carrying::{Load, Taken, around};
+use kassets_core::by_hand::carrying::{Load, Taken, around, over_nothing};
 use kassets_core::by_hand::repeating;
 use kassets_core::by_hand::sliding::Trees;
 use kassets_core::by_hand::standing::{Placer, Puts};
@@ -154,7 +154,7 @@ struct Report {
     carried: Vec<AlsoPlaced>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     repeated: Vec<AlsoPlaced>,
-    /// The paths of what stood on a piece that is taken away, or that goes back to its script.
+    /// The paths of what stood on a piece that went without it, and that nothing holds up any more.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     over_nothing: Vec<String>,
     /// Whether there was too much to look at to know what stands on the piece.
@@ -241,7 +241,9 @@ struct Planned {
 struct Beside {
     /// Those that it places too: what goes with the piece, or each one more.
     also: Vec<Planned>,
-    /// The paths of what stood on one that is taken away, or that goes back to its script.
+    /// The paths of what stood on one that goes without it.
+    stood: Vec<String>,
+    /// Those of them that hang then, once the script ran with the gesture.
     over_nothing: Vec<String>,
     /// Whether there was too much to look at to know what stands on it.
     is_load_unknown: bool,
@@ -372,6 +374,13 @@ pub fn run(options: &Options, json: bool) -> Result<Code, Failure> {
         let changes = assembly.changes(&after, line.as_ref());
         let (now, script) = assembly.checked(&planned, &changes)?;
         not_known = assembly.met(&script, &now, &planned.key, &options.meant)?;
+        let beside = &mut planned.beside;
+        if !beside.stood.is_empty() {
+            match hanging(&now, &beside.stood) {
+                Some(keys) => beside.over_nothing = keys,
+                None => beside.is_load_unknown = true,
+            }
+        }
         // To know it takes a run of the script at each moment.
         may_leave_a_motion = !now.motions.is_empty() && planned.all().any(|it| assembly.fixes(it));
         if line.is_some() {
@@ -508,7 +517,7 @@ pub fn run(options: &Options, json: bool) -> Result<Code, Failure> {
         ));
     }
     if planned.beside.is_load_unknown {
-        let what = load_unknown(options.away || options.as_script, is_many);
+        let what = load_unknown(leaves_its_load(options), is_many);
         said.push_str(&format!("{name}: {what}\n"));
     }
     if may_leave_a_motion {
@@ -603,9 +612,23 @@ fn moved_words(from: Option<[f64; 3]>, at: Option<[f64; 3]>, turn: Option<f64>) 
     words.join(", ")
 }
 
+/// Whether what stands on the pieces stays where it is.
+fn leaves_its_load(options: &Options) -> bool {
+    options.alone || options.away || options.as_script
+}
+
+/// Those of these pieces that hang in a model that its script made. None when there is too much to look at.
+fn hanging(made: &Made, keys: &[String]) -> Option<Vec<String>> {
+    let model = &made.reading.model;
+    let trees = Trees::new(Arc::new(model.clone()));
+    let placer = Placer::new(model, Arc::clone(&made.stands));
+    let worlds = trees.worlds(&Puts::default())?;
+    over_nothing(&trees, &placer, (&made.stands.pieces[..], &worlds), keys)
+}
+
 /// What is said when there was too much to look at to know what stands on a piece, or on several.
-fn load_unknown(is_away: bool, is_many: bool) -> &'static str {
-    match (is_away, is_many) {
+fn load_unknown(stays: bool, is_many: bool) -> &'static str {
+    match (stays, is_many) {
         (true, false) => {
             "there is too much to look at to know what stood on it, and may now hang over nothing"
         }
@@ -971,18 +994,9 @@ impl<'a> Assembly<'a> {
         })
     }
 
-    /// Whether a piece is elsewhere than where its script puts it, which it would leave to go back there.
-    fn would_leave(&self, key: &str) -> bool {
-        let both = self.put(key).and_then(|it| it.at.zip(it.given));
-        both.is_some_and(|(at, given)| to_millimetre(at) != to_millimetre(given))
-    }
-
-    /// The same, with what stands on the piece: it goes with one that is moved, and is said of one that is
-    /// taken away, or that goes back to its script.
+    /// The same, with what stands on the piece: it goes with one that is moved, and stays under `--alone`, or when
+    /// that one is taken away or goes back to its script.
     fn with_its_load(&self, planned: Planned, options: &Options) -> Planned {
-        if options.alone || (options.as_script && !self.would_leave(&planned.key)) {
-            return planned;
-        }
         let trees = Trees::new(Arc::new(self.model().clone()));
         let placer = self.placer();
         // The model has these places on already.
@@ -996,9 +1010,9 @@ impl<'a> Assembly<'a> {
             return planned;
         };
         let is_load_unknown = load.is_cut();
-        if options.away || options.as_script {
+        if leaves_its_load(options) {
             let beside = Beside {
-                over_nothing: load.keys().map(str::to_owned).collect(),
+                stood: load.keys().map(str::to_owned).collect(),
                 is_load_unknown,
                 ..Beside::default()
             };
@@ -1063,11 +1077,7 @@ impl<'a> Assembly<'a> {
         let mut beside = Beside::default();
         let riders = match options.away || options.as_script {
             true => {
-                let leave = keys
-                    .iter()
-                    .filter(|key| options.away || self.would_leave(key));
-                let leave: Vec<String> = leave.cloned().collect();
-                beside = self.left_over(&leave, &placer);
+                beside = self.left_over(keys, &placer);
                 Vec::new()
             }
             false => self.carried(&mut planned, options, &mut beside, &placer)?,
@@ -1141,7 +1151,9 @@ impl<'a> Assembly<'a> {
         };
         let load = trees.worlds(&Puts::default()).and_then(|worlds| {
             let load = Load::new(&trees, placer, (pieces, &worlds), taken)?;
+            beside.is_load_unknown = load.is_cut();
             if options.alone {
+                beside.stood = load.keys().map(str::to_owned).collect();
                 load.alone()
             } else {
                 Some(load)
@@ -1149,7 +1161,6 @@ impl<'a> Assembly<'a> {
         });
         let load = load
             .ok_or_else(|| self.refused("these pieces cannot go together: move each one alone"))?;
-        beside.is_load_unknown = load.is_cut();
 
         // Where each one is now, and how it is turned.
         let now = |key: &str| {
@@ -1244,7 +1255,7 @@ impl<'a> Assembly<'a> {
             return Beside::default();
         };
         Beside {
-            over_nothing: load.keys().map(str::to_owned).collect(),
+            stood: load.keys().map(str::to_owned).collect(),
             is_load_unknown: load.is_cut(),
             ..Beside::default()
         }

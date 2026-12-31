@@ -1344,7 +1344,8 @@ it. The script is not touched, but for the line that asks for that text, the fir
 | Turn the camera, move it | As always, beside the pieces | Shift and the arrows |
 
 - **What is dragged follows the pointer, and rests on what is under its middle and looks up**: the ground, a slab, the lid
-  of another crate. Nobody has to think of a height. Seen from under 10° over the ground, a piece moves across only.
+  of another crate. Nobody has to think of a height. [The ground](assemblies.md#what-a-piece-put-by-hand-meets) is as low as
+  the model, which no hand lowers. Seen from under 10° over the ground, a piece moves across only.
 - **A piece that is held stays under the pointer when the camera moves**: by the wheel, by a view, or as the panel comes or
   goes. One that follows the pointer without a button waits while a button moves the camera, and comes once it is
   released.
@@ -1423,7 +1424,7 @@ What does not move says why, where the hand is:
 | `slab is drawn by yard.kasset, not placed: its lines say where` | `ka.part` made it. The camera turns all the same. With several chosen, `2 others stay too` comes after |
 | `door is in shed.kasset: open it to move it there` | A part inside a piece, for a key. A drag on it takes the whole piece |
 | `yard.kasset does not run: its pieces can be moved once it does` | The last model is shown, over an error |
-| `middle and high stood on it, and now hang over nothing` | A piece is taken away, or given back to its script, under others |
+| `middle and high stood on it, and now hang over nothing` | A piece is taken away, given back to its script, or moved alone, and nothing holds up any more what stood on it |
 | `there is too much to look at to know what stands on it: nothing else is moved` | A model of very many triangles. Of several: `what stands on them: only what is chosen is moved` |
 | `crate_2 is not placed by yard.kasset any more: none of the 3 was moved` | The script ran while they were dragged, and the one that leads is gone. When it is another one, the rest moves |
 | `crate.kasset places nothing yet: what is put down makes it an assembly` | The first piece that is put down in it |

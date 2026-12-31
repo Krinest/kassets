@@ -37,7 +37,7 @@ const LEAST_SIZE: f64 = 0.1;
 
 /// Less than this, the cosine of its angle to the ground, a face is a side: it neither stands on
 /// anything nor holds anything.
-const SIDE: f64 = 0.01;
+pub(crate) const SIDE: f64 = 0.01;
 
 /// The boxes and the triangles that are looked at for one gesture, which waits for them.
 pub(super) const LOOKS: usize = 5_000_000;
@@ -408,6 +408,58 @@ impl Load {
     }
 }
 
+/// Those of the pieces of these keys that hang where `worlds` have all with `pieces`: nothing holds them up but each
+/// other, and none of them stands on the ground. None when the model takes too long.
+pub fn over_nothing(
+    trees: &Trees,
+    placer: &Placer,
+    (pieces, worlds): (&[Piece], &Worlds),
+    keys: &[String],
+) -> Option<Vec<String>> {
+    let (things, _) = things(trees, placer, worlds);
+    let ground = trees.ground(placer, pieces, worlds);
+    let of_part = keys.iter().filter_map(|key| {
+        let (part, _) = placer.at(key, &[])?;
+        Some((part, key))
+    });
+    let of_part: HashMap<usize, &String> = of_part.collect();
+    let foot = |thing: usize| things[thing].bounds[0].y;
+    let hangs = things.iter().enumerate();
+    let hangs = hangs.map(|(at, it)| of_part.contains_key(&it.part) && !ground.holds(foot(at)));
+    let mut hangs: Vec<bool> = hangs.collect();
+    let mut left: Vec<usize> = (0..things.len()).filter(|&it| hangs[it]).collect();
+    // The lowest first: what is held holds in its turn what stands on it.
+    left.sort_by(|&one, &other| foot(one).total_cmp(&foot(other)));
+    let mut contacts = Contacts {
+        trees,
+        things: &things,
+        known: HashMap::new(),
+        work: Work::of(LOOKS),
+    };
+    loop {
+        let before = left.len();
+        for &on in &left {
+            for under in 0..things.len() {
+                if !hangs[under] && contacts.stands(on, under).ok()? {
+                    hangs[on] = false;
+                    break;
+                }
+            }
+        }
+        left.retain(|&on| hangs[on]);
+        if left.len() == before {
+            break;
+        }
+    }
+    let left: HashSet<&String> = left.iter().map(|&it| of_part[&things[it].part]).collect();
+    Some(
+        keys.iter()
+            .filter(|key| left.contains(key))
+            .cloned()
+            .collect(),
+    )
+}
+
 /// A turn as it is written, to a tenth, the shorter way around: over -180 degrees, up to 180.
 pub fn around(degrees: f64) -> f64 {
     let degrees = to_tenth(degrees);
@@ -629,19 +681,24 @@ fn rests(one: [DVec3; 3], other: [DVec3; 3], (is_flat, least): ([bool; 2], f64))
     if looks[0].min(looks[1]) < SIDE || looks[0].max(looks[1]) < LOOKS_UP {
         return false;
     }
-    // What is over the other triangle.
-    let mut over = one.to_vec();
-    let [a, b, c] = other;
-    for (from, to) in [(a, b), (b, c), (c, a)] {
-        let inside = |point: DVec3| (to - from).cross(point - from).y * up.y.signum();
-        over = cut(&over, inside);
-    }
+    let over = upright(one, other, up);
+    let [a, ..] = other;
     // How high each corner of it is: what is between two of them is there too.
     let height = |point: &DVec3| (*point - a).dot(up) / up.y;
     let lowest = over.iter().map(height).fold(f64::INFINITY, f64::min);
     let highest = over.iter().map(height).fold(f64::NEG_INFINITY, f64::max);
     let top = over.iter().map(|it| it.y).fold(f64::NEG_INFINITY, f64::max);
     lowest <= LET && highest >= -LET && top >= least
+}
+
+/// What of a triangle is over another one, or under it. `up` is the normal of the other, which is no side.
+pub(crate) fn upright(one: [DVec3; 3], [a, b, c]: [DVec3; 3], up: DVec3) -> Vec<DVec3> {
+    let mut left = one.to_vec();
+    for (from, to) in [(a, b), (b, c), (c, a)] {
+        let inside = |point: DVec3| (to - from).cross(point - from).y * up.y.signum();
+        left = cut(&left, inside);
+    }
+    left
 }
 
 /// What of an outline is where `inside` is not negative.
