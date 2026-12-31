@@ -9,7 +9,9 @@ use kassets_core::distances;
 use kassets_core::facts::{Facts, Memory};
 use kassets_core::layout::Picture;
 use kassets_core::limits::ModelLimits;
+use kassets_core::matters;
 use kassets_core::motions::{Motion, Noted};
+use kassets_core::project::Modules;
 use kassets_core::{Finding, FindingKind, Limits, Model};
 use kassets_render::{memory, memory_in_picture};
 use kassets_script::motions::{self, Unnoted, note};
@@ -67,6 +69,7 @@ pub struct Tried {
 struct Tries<'a> {
     script: &'a Script,
     allowed: &'a ModelLimits,
+    modules: Option<Modules>,
     start: Instant,
     longest: Duration,
     tried: Tried,
@@ -76,9 +79,11 @@ struct Tries<'a> {
     shared: Option<Shared>,
 }
 
+/// `modules` are None when what the project says of them is not understood: it is said elsewhere, once.
 pub fn check(
     script: &Script,
     allowed: &ModelLimits,
+    modules: Option<Modules>,
     of_folder: &mut OfFolder,
     longest: Duration,
 ) -> Result<Tried, Failure> {
@@ -92,10 +97,12 @@ pub fn check(
     });
     let picture = shared.as_mut().and_then(|it| it.picture_of(&made.settings));
     let on_card = on_card(script, &made, picture);
-    let (found, facts) = findings(script, &made, allowed, shared.as_mut(), |_| on_card)?;
+    let judged = (allowed, modules);
+    let (found, facts) = findings(script, &made, judged, shared.as_mut(), |_| on_card)?;
     let mut tries = Tries {
         script,
         allowed,
+        modules,
         start: Instant::now(),
         longest,
         tried: Tried {
@@ -271,7 +278,8 @@ impl Tries<'_> {
         self.tried.count += 1;
         let on_card = |picture: Option<&Picture>| on_card(self.script, &made, picture);
         let shared = self.shared.as_mut();
-        let found = match findings(self.script, &made, self.allowed, shared, on_card) {
+        let judged = (self.allowed, self.modules);
+        let found = match findings(self.script, &made, judged, shared, on_card) {
             Ok((found, _)) => found,
             Err(failure) => return Some(Err(failure.into_error())),
         };
@@ -332,7 +340,7 @@ fn on_card(script: &Script, made: &Made, picture: Option<&Picture>) -> Memory {
 fn findings(
     script: &Script,
     made: &Made,
-    allowed: &ModelLimits,
+    (allowed, modules): (&ModelLimits, Option<Modules>),
     shared: Option<&mut Shared>,
     on_card: impl Fn(Option<&Picture>) -> Memory,
 ) -> Result<(Vec<Finding>, Facts), Failure> {
@@ -360,6 +368,9 @@ fn findings(
     let mut findings = mem::take(&mut facts.findings);
     findings.retain(|finding| !allowed.replaces(finding));
     findings.extend(over);
+    if let Some(modules) = modules {
+        findings.extend(matters::findings(&made.made_of, &facts.parts, &modules));
+    }
     Ok((findings, facts))
 }
 
@@ -426,7 +437,7 @@ mod tests {
         ];
         assert_eq!(all, wanted);
         let none = ModelLimits::default();
-        let tried = check(&script, &none, &mut OfFolder::default(), LONGEST).unwrap();
+        let tried = check(&script, &none, None, &mut OfFolder::default(), LONGEST).unwrap();
         assert_eq!((tried.count, tried.broken.len()), (6, 1));
         let message = tried.broken[0].message();
         assert!(message.starts_with("with width = 0.5: ") && message.contains("too narrow"));
@@ -473,7 +484,7 @@ mod tests {
     #[test]
     fn a_gap_of_one_setting_does_not_hide_that_of_another() {
         let (_folder, script, limits) = lamp();
-        let tried = check(&script, &limits, &mut OfFolder::default(), LONGEST).unwrap();
+        let tried = check(&script, &limits, None, &mut OfFolder::default(), LONGEST).unwrap();
         let wanted = [
             (
                 "lamp/shade",
@@ -494,7 +505,7 @@ mod tests {
         // The shade is 100 mm away with the most lift, and 400 mm when it is high: it is said once, by
         // the first.
         let (_folder, script, limits) = lamp();
-        let tried = check(&script, &limits, &mut OfFolder::default(), LONGEST).unwrap();
+        let tried = check(&script, &limits, None, &mut OfFolder::default(), LONGEST).unwrap();
         let shade = tried.findings.iter();
         let shade: Vec<_> = shade
             .filter(|it| it.object.as_deref() == Some("lamp/shade"))
@@ -513,7 +524,14 @@ mod tests {
     fn what_was_not_tried_in_time_is_said() {
         let (_folder, script) = script();
         let none = ModelLimits::default();
-        let tried = check(&script, &none, &mut OfFolder::default(), Duration::ZERO).unwrap();
+        let tried = check(
+            &script,
+            &none,
+            None,
+            &mut OfFolder::default(),
+            Duration::ZERO,
+        )
+        .unwrap();
         assert_eq!((tried.count, tried.broken.len()), (0, 0));
         let [finding] = tried.findings.as_slice() else {
             panic!("{:?}", tried.findings)

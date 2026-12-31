@@ -177,6 +177,11 @@ pub enum FindingKind {
     SideNotSure,
     /// A material is cut out by the alpha of a picture that has none: nothing is cut.
     CutsNothing,
+    /// A part is to be broken into pieces, and cannot be: it is open, a file, or more than one shape.
+    CannotBreak,
+    /// A script asks for a module, and the project does not say whether it is on, or what it says is not
+    /// understood.
+    ModuleNotSaid,
     /// The model goes over a limit of its project.
     OverLimit,
     /// A script says that its model is an asset, or an assembly, and it is not.
@@ -221,6 +226,8 @@ impl FindingKind {
             | Self::NotTried
             | Self::SideNotSure
             | Self::CutsNothing
+            | Self::CannotBreak
+            | Self::ModuleNotSaid
             | Self::MovesNothing
             | Self::FarPivot => false,
             Self::OverLimit | Self::WrongKind | Self::MotionRefused => true,
@@ -247,6 +254,9 @@ impl FindingKind {
             Self::NotFound => "textures are not found: put them back, or choose others",
             Self::Outside => "textures are out of the opened folder: open one that holds them all",
             Self::Ambiguous => "textures are left out: several files could be each of them",
+            Self::CannotBreak => {
+                "parts cannot be broken into pieces: each is to be one closed shape that a script makes"
+            }
             Self::NotRead
             | Self::Damaged
             | Self::NoNormals
@@ -261,6 +271,7 @@ impl FindingKind {
             | Self::NotTried
             | Self::SideNotSure
             | Self::CutsNothing
+            | Self::ModuleNotSaid
             | Self::OverLimit
             | Self::WrongKind
             | Self::MotionRefused

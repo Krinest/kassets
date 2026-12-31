@@ -9,6 +9,7 @@ use kassets_core::Model;
 use kassets_core::Role;
 use kassets_core::glam::{Affine2, Vec2, Vec3};
 use kassets_core::layout::{Signed, Signs};
+use kassets_core::matters::{Matter, NotBroken};
 use kassets_core::model::{
     BYTES_A_POINT, Channel, Dressed, Found, MOST_CORNERS, Map, Material, Mesh, NotConvex,
     Part as ModelPart, Ranks, Surface, Texture, TextureSource, Transparency, Volume, VolumeShape,
@@ -21,6 +22,7 @@ use crate::error::{Said, ScriptErrorKind};
 use crate::lines::{Lead, Shaped};
 use crate::things::{
     Carried, Content, FileModel, Grafted, Held, Image, Look, Noted, Part, Placed, Shape, Sign,
+    Substance,
 };
 use crate::words::quoted;
 
@@ -62,6 +64,8 @@ pub fn model(root: &Part, bench: &Bench) -> Result<Assembled, Said> {
         outlined: 0,
         engines: BTreeMap::new(),
         looks: Vec::new(),
+        matters: Vec::new(),
+        matter_at: HashMap::new(),
     };
     assembly.add(root, None, false)?;
     assembly.weigh_variants()?;
@@ -79,11 +83,12 @@ pub fn model(root: &Part, bench: &Bench) -> Result<Assembled, Said> {
         assembly.engines,
         signs,
         looks,
+        assembly.matters,
     ))
 }
 
 /// A model, what led to each part, what is noted of each, the numbers for the engine, the images laid
-/// with `:sign`, by their materials, and what is noted of each material.
+/// with `:sign`, by their materials, what is noted of each material, and the matters of the parts.
 pub type Assembled = (
     Model,
     Vec<Lead>,
@@ -91,6 +96,7 @@ pub type Assembled = (
     BTreeMap<String, f32>,
     Signs,
     Vec<NotedLook>,
+    Vec<Matter>,
 );
 
 /// What is said of a material, and that the model does not hold.
@@ -145,6 +151,9 @@ struct Assembly<'a> {
     /// What is noted of each material, by its place: those after the last one of which something is are
     /// not there.
     looks: Vec<NotedLook>,
+    /// Those that a part has, in the order they are met, and the place of each.
+    matters: Vec<Matter>,
+    matter_at: HashMap<*const Substance, usize>,
 }
 
 impl Assembly<'_> {
@@ -197,12 +206,16 @@ impl Assembly<'_> {
             shapes: self.shaped(&part.content),
         };
         self.leads.push(lead);
+        let matter = self.matter(part, parent);
+        let not_broken = self.not_broken(part, parent, matter);
         self.noted.push(Noted {
             label: part.label.clone(),
             id: part.id.clone(),
             is_point: part.content.is_point,
             role: part.content.role.clone(),
             apart: part.apart,
+            matter,
+            not_broken,
             given_by: part.given_by.clone(),
             mirrored,
         });
@@ -213,6 +226,56 @@ impl Assembly<'_> {
             }
         }
         Ok(())
+    }
+
+    /// What a part is made of: what it says, or else what the part that holds it is made of. It does not go
+    /// down into a model that is placed, a file too: that one is an output of its own for an engine, the same
+    /// wherever it is placed. A point and a volume have none.
+    fn matter(&mut self, part: &Part, holder: Option<usize>) -> Option<usize> {
+        if part.content.is_point || part.content.volume.is_some() {
+            return None;
+        }
+        let Some(said) = &part.matter else {
+            let holder = holder.filter(|_| part.given_by.is_none())?;
+            return self.noted[holder].matter;
+        };
+        let next = self.matters.len();
+        let at = *self.matter_at.entry(Rc::as_ptr(said)).or_insert(next);
+        if at == next {
+            self.matters.push(said.matter.clone());
+        }
+        Some(at)
+    }
+
+    /// Why a part is not broken into the pieces that its matter asks for, or a file into those of what
+    /// holds it.
+    fn not_broken(
+        &self,
+        part: &Part,
+        holder: Option<usize>,
+        matter: Option<usize>,
+    ) -> Option<NotBroken> {
+        let is_asked =
+            |matter: Option<usize>| matter.is_some_and(|at| self.matters[at].pieces.is_some());
+        let given = part.given_by.as_ref().and_then(|all| all.first());
+        if given.is_some_and(|given| given.home.file.is_some()) {
+            let around = holder.and_then(|holder| self.noted[holder].matter);
+            return is_asked(around).then_some(NotBroken::File);
+        }
+        if !is_asked(matter) {
+            return None;
+        }
+        let shapes = part.content.things.iter().filter_map(|thing| match thing {
+            Held::Shape(shape) => Some(shape),
+            Held::Part(_) | Held::Mesh(_) => None,
+        });
+        // The signs of a shape are cut in its faces: they are none of these.
+        let shapes: Vec<&Shape> = shapes.collect();
+        match shapes[..] {
+            [] => None,
+            [shape] => shape.solid.is_open().then_some(NotBroken::Open),
+            _ => Some(NotBroken::Shapes(shapes.len())),
+        }
     }
 
     /// Notes the variants that a part was given with.

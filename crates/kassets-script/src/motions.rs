@@ -535,6 +535,9 @@ fn differs(rest: &Made, made: &Made) -> Option<String> {
         if was.volume != is.volume {
             return Some(format!("changes what {path} carries"));
         }
+        if rest.made_of.matter(part) != made.made_of.matter(part) {
+            return Some(format!("changes the matter of {path}"));
+        }
         let (was, is) = match (was.mesh, is.mesh) {
             (None, None) => continue,
             (Some(was), Some(is)) => (&one.meshes[was], &other.meshes[is]),

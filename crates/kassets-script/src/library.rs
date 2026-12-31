@@ -14,6 +14,7 @@ use kassets_core::folder::FolderError;
 use kassets_core::glam::Vec3;
 use kassets_core::layout;
 use kassets_core::made_of::ModelKind;
+use kassets_core::matters::Matter;
 use kassets_core::model::Volume;
 use kassets_core::motions::Motion;
 use kassets_core::report::FindingKind;
@@ -30,7 +31,8 @@ use crate::settings::{Given, Setting, SettingKind};
 use crate::shelf::Shelf;
 use crate::things::{
     Carried, Content, DETAIL, Held, Home, Image, Look, LookSaid, METHODS, Making, Model, Moving,
-    Occurrence, Paint, Part, Placed, Set, Settings, Shape, Sign, Valued, held, no_setting,
+    Occurrence, Paint, Part, Placed, Set, Settings, Shape, Sign, Stuff, Substance, Valued, held,
+    no_setting,
 };
 use crate::words::{key, kind_of, nearest, or_which, plain, quoted};
 
@@ -553,6 +555,14 @@ pub fn part(lua: &Lua, desk: &Desk, call: Call) -> Answer {
         None,
         call.maybe("apart"),
     )?;
+    let made = match held::<Stuff>(&call.value("matter")) {
+        Some(Stuff(matter)) => {
+            let part = held::<Part>(&made).ok_or_else(lost)?;
+            let matter = Some(matter);
+            give(lua, Part { matter, ..part })?
+        }
+        None => made,
+    };
     identified(lua, made, call.text("id"))
 }
 
@@ -708,6 +718,7 @@ fn part_of(
                 label: None,
                 id: None,
                 apart,
+                matter: None,
                 given_by: None,
             },
         );
@@ -809,6 +820,71 @@ pub fn xyz(lua: &Lua, _: &Desk, call: Call) -> Answer {
     let part = held::<Part>(&call.this).ok_or_else(lost)?;
     let at = lua.create_sequence_from(part.place.at());
     at.map(Value::Table).map_err(|error| Said::of(&error))
+}
+
+// The matters.
+
+/// What parts are made of, whatever they are painted with. Those of one name are one, as the materials are.
+pub fn matter(lua: &Lua, desk: &Desk, call: Call) -> Answer {
+    let name = call.text("name").unwrap_or_default();
+    desk.bench.keep(ONE)?;
+    let pieces = call.maybe("pieces");
+    let inside = held::<Paint>(&call.value("inside"));
+    let seed = call.maybe("seed");
+    let alone = [("inside", inside.is_some()), ("seed", seed.is_some())];
+    let alone = alone.into_iter().find(|(_, is_said)| *is_said);
+    if let (None, Some((option, _))) = (pieces, alone) {
+        return Err(Said::failed(format!(
+            "the matter {} has {option:?} and no \"pieces\": it is broken only once their size is said",
+            quoted(name)
+        )));
+    }
+    let matter = Matter {
+        name: name.to_owned(),
+        id: call.text("id").unwrap_or(name).to_owned(),
+        pieces,
+        inside: inside.map(|Paint(look)| {
+            let id = look.said.id.as_ref();
+            id.unwrap_or(&look.name).clone()
+        }),
+        // One that says 0 is the one that says nothing.
+        seed: pieces.map(|_| seed.unwrap_or(0.0) as u64),
+    };
+
+    let mut matters = desk.bench.matters.borrow_mut();
+    if let Some(known) = matters.get(name) {
+        let Some(other) = known.differs(&matter) else {
+            return give(lua, Stuff(Rc::clone(known)));
+        };
+        let place = known
+            .at
+            .map(|(script, line)| format!(" at @{script}:{line}: "));
+        let place = place.unwrap_or_else(|| ": ".to_owned());
+        let name = quoted(name);
+        return Err(Said::failed(format!(
+            "there is another matter {name}{place}{other:?} is not the same. One of them needs another name"
+        )));
+    }
+    let mut identities = desk.bench.matter_identities.borrow_mut();
+    if let Some(other) = identities.get(&matter.id) {
+        let place = other
+            .at
+            .map(|(script, line)| format!(" at @{script}:{line}"));
+        let (name, identity) = (quoted(name), quoted(&matter.id));
+        let other = format!(
+            "{}{}",
+            quoted(&other.matter.name),
+            place.unwrap_or_default()
+        );
+        return Err(Said::failed(format!(
+            "the matter {name} has the identity {identity}, as the matter {other} has: one of them says another with id"
+        )));
+    }
+    let at = place_in(lua);
+    let substance = Rc::new(Substance { matter, at });
+    matters.insert(name.to_owned(), Rc::clone(&substance));
+    identities.insert(substance.matter.id.clone(), Rc::clone(&substance));
+    give(lua, Stuff(substance))
 }
 
 // The materials.
