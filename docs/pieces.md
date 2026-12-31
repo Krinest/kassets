@@ -12,8 +12,10 @@ Everything else in the build is what it was: the intact model is the same, to th
 - **Two parts of one output break in two ways**, even when their shapes are the same: [the number of
   chance](scripts.md#a-number-of-chance) of a part is `sha256("{seed}\n{id}")`, its first 53 bits, with the `seed` of its
   matter and its identity in the output. So they share nothing. A wall that is to be there once is a model that is placed.
-- **A piece has no identity.** Its number is its place in the file, and another size, or another shape, breaks the part in
-  another way. [What it was made from](#parts) says whether the pieces that a game noted are still those.
+- **A piece has no identity.** Its number is its place, and another size, or another shape, breaks the part in another way.
+  **What a game notes of a piece or of a contact is its number in its part**, which is its row less the first one of the
+  part, with the `id` of the part and [what it was made from](#parts): a part that is added before moves the rows, and
+  changes none of the three. While what it was made from is the same, so are these numbers.
 - **What a script calls `inside` is there without being on the intact model**: the index has it among the `materials`. A
   variant changes the outside of the pieces as it changes the part, and never that one.
 
@@ -76,14 +78,15 @@ One for each part that is broken, in the order of the nodes. `id` is that of its
 the root. Its pieces and its contacts follow each other.
 
 **Made from** is a SHA-256 of what the pieces come from: the shape and where it is in its part, the size of the pieces,
-the number of chance, and how Kassets breaks a shape. While it is the same, so are the pieces, in the same order. It
-says nothing of the materials: a wall that is painted again keeps it. It is that of a script that says the same, on
-any machine.
+the number of chance, and how Kassets breaks a shape. While it is the same, so are the pieces and the contacts, in the
+same order. It says nothing of the materials: a wall that is painted again keeps it. It is that of a script that says the
+same, on any machine.
 
 ### Pieces
 
 The volume is in cubic metres. The centre is that of the volume, where a body turns around. The envelope is convex, closed,
-of 255 points at most, and holds the piece to a few micrometres.
+of 255 points at most, and holds the piece to a few micrometres. That is up to 506 triangles, on a piece that is round: an
+engine that takes fewer, as Unity with 255, is to be given a simpler form of that one. How many it has is in its row.
 
 ### Runs
 
@@ -127,7 +130,8 @@ of it is the points. The count goes with the square of the size of the pieces fo
 
 ## What is not broken
 
-It is said, with the part and why, and the build is made without its pieces: a part of several shapes, an open one, a
+It is said, with the part and why, and the build is made without its pieces, with the part among
+[`not_broken`](engine.md#outputsnamejson): a part of several shapes, an open one, a
 file, and what [cannot be broken](broken.md#what-is-refused), as too many pieces. So is a part that a variant hides
 some of, or puts a texture on: the pieces would not look like it. A colour, a roughness and a metal of a variant are on the
 pieces.

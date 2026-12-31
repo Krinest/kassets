@@ -160,9 +160,9 @@ pub struct Asked {
     /// The variant that the model is made with, by the name of its file without `.toml`, as when another
     /// script places it: its changes are then in the model, and its settings come under all those above.
     pub placed_with: Option<String>,
-    /// To break what a project that turns `destruction` on breaks, in a build or to count it: the shapes of the parts that are broken are kept
-    /// in [`MadeOf::breakable`], and the materials that their matters have inside are in the model, after
-    /// the others.
+    /// To break what a project that turns `destruction` on breaks, in a build or to count it: the shapes of the
+    /// parts that are broken are kept in [`MadeOf::breakable`], and the materials that their matters have
+    /// inside are in the model, after the others.
     pub breaks: bool,
 }
 
