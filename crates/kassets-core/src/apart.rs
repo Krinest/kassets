@@ -482,7 +482,7 @@ pub struct Work {
     /// It is over too once this says no. None when nobody stops it.
     pub(crate) wanted: Option<Arc<AtomicBool>>,
     /// Asked in the same way, of somebody who has no flag to give.
-    go_on: Option<Box<dyn Fn() -> bool>>,
+    pub(crate) go_on: Option<Box<dyn Fn() -> bool>>,
 }
 
 /// How many looks go by before it is asked again whether the work is wanted.

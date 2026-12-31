@@ -213,7 +213,7 @@ impl Fixings {
     }
 
     /// Whether the panel shows something of them: their list, or a rope.
-    fn is_looked_at(&self) -> bool {
+    pub(super) fn is_looked_at(&self) -> bool {
         self.is_open || self.is_rope_open
     }
 

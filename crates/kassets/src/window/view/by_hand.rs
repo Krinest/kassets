@@ -609,8 +609,10 @@ impl ModelView {
                 self.glide_to(to.clone(), cx);
             }
             let is_judged = |put: &Put| put.read == id && put.pieces == to;
-            // Only a run gives the pieces that the model breaks into where a hand put what it holds.
-            let is_late = self.are_pieces_looked_at() && !self.is_made_as_placed();
+            // Only a run gives the pieces that the model breaks into, and what holds its parts, where a hand put
+            // what it holds.
+            let is_shown = self.are_pieces_looked_at() || self.fixings.is_looked_at();
+            let is_late = is_shown && !self.is_made_as_placed();
             if is_new || is_late || !self.by_hand.put.as_ref().is_some_and(is_judged) {
                 self.judge_places(text.as_ref(), &to, is_late, cx);
             }

@@ -36,7 +36,7 @@ it holds, but for a model that is placed, whose script says its own. `ka api mat
 - **A part that breaks holds closed shapes**, as many as it needs, and each breaks alone: a crate is one part of planks. `ka api holds` has a gate.
 - **What holds two parts together is a point that says it**: a door has two hinges,
   `ka.point("hinge", { role = "hinge" }):holds("frame", "leaf")`, moved to its place and each `:named`. The point is in
-  both parts, or 0.01 m from their surface at most, and `ka inspect gate.kasset` says how far each one is. What stands in
+  both parts, or 0.01 m from their surface at most, and `ka inspect <script>` says how far each one is. What stands in
   the ground is anchored: `ka.point("foot"):anchors("post")`. Kassets knows no strength, and finds none by itself: only the
   game says what gives way.
 - **A cable, a stay or a cord is a rope, never a bar**: `ka.rope({ top:xyz(), foot:xyz() }, { width = 0.012 })`, alone in

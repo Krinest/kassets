@@ -573,7 +573,7 @@ pub fn mirror(lua: &Lua, _: &Desk, call: Call) -> Answer {
 fn rope_alone(name: &str, things: &[Held]) -> std::result::Result<(), Said> {
     let shapes = things.iter().filter_map(|thing| match thing {
         Held::Shape(shape) => Some(shape),
-        Held::Part(_) | Held::Mesh(_) => None,
+        Held::Part(_) | Held::Mesh(_) | Held::Gone(_) => None,
     });
     let shapes: Vec<&Shape> = shapes.collect();
     if shapes.len() < 2 || !shapes.iter().any(|shape| shape.solid.is_rope()) {

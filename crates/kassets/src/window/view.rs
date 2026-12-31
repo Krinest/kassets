@@ -1059,7 +1059,7 @@ impl ModelView {
         }
         if is_escape
             && !self.is_typed(window, cx)
-            && (self.let_go_of_piece(cx) || self.let_go_of_fixing(cx))
+            && (self.let_go_of_piece(cx) || !self.is_piece_held() && self.let_go_of_fixing(cx))
         {
             return cx.stop_propagation();
         }

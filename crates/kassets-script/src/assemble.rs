@@ -671,7 +671,7 @@ impl Assembly<'_> {
         }
         let shape = content.things.iter().find_map(|thing| match thing {
             Held::Shape(shape) if shape.solid.is_rope() => Some(shape),
-            Held::Shape(_) | Held::Part(_) | Held::Mesh(_) => None,
+            Held::Shape(_) | Held::Part(_) | Held::Mesh(_) | Held::Gone(_) => None,
         });
         let rope = shape.and_then(|shape| placed(shape, mirrored).rope());
         if let Some(rope) = &rope {

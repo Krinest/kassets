@@ -16,6 +16,7 @@
   "variant": null,
   "trial": false,
   "destruction": null,
+  "fixings": [],
   "pieces_stopped": null,
   "size_m": {
     "width": 0.684489,
