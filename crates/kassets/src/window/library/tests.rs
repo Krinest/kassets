@@ -287,6 +287,17 @@ impl Bench {
         }
     }
 
+    /// No model is judged as long as it `is_held_back`: what is said meanwhile can be looked at.
+    fn holds_judgement(&mut self, is_held_back: bool) {
+        let hold = |library: &mut Library, cx: &mut Context<Library>| {
+            library
+                .view
+                .update(cx, |view, cx| view.hold_judgement(is_held_back, cx));
+        };
+        self.library.update(&mut self.cx, hold);
+        self.cx.run_until_parked();
+    }
+
     fn press(&mut self, key: &str) {
         self.cx.update(|window, cx| window.press(key, cx));
         self.settle();

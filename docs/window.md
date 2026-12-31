@@ -475,9 +475,13 @@ control that its limits allow. Nothing chosen is the whole model: they are in si
   it](kassets-toml.md#pieces-that-touch-nothing), as for a model that is opened and for each text that is typed:
   its picture comes first, and it is judged once nothing moves. Until then, the line of what there is to know
   stays in its place and says `Things to know once the hand rests`, the limits say `once the hand rests`, and no
-  number nor part is marked by what was judged of the model before. For a text that is typed or a file that is
-  written again, with the same parts, nothing blinks: what was said stays until the new judgement, and the
-  limits judge what is counted. The size of a model, its parts and its numbers are counted at once.
+  number nor part is marked by what was judged of the model before. For any other model of the same parts, when no
+  hand is on a setting, nothing blinks: what was said stays until the new judgement. So it is for a text that is
+  typed, a file that is written again, a value typed in its field, a variant, `As written` or a piece put down by
+  hand. The size of a model, its parts and its numbers are counted at once, and the limits judge them: a
+  strange size is said, or not any more, with its card. A texture that is there now, or that is another one, is not
+  said to be missing. The rest is of the model before, and says so: `being checked` is after a number on [the page of
+  the limits](#the-limits-of-the-project), and after the line of what there is to know once that has lasted a second.
 - **A hand on the setting of a [movement](#the-movements) runs no script** while its value is between the two ends
   of that movement and the movement is noted: the model takes the moment of that value, from the places that were
   noted, at each image. Of several movements along one setting, the first whose ends hold the value is taken. The
@@ -1141,7 +1145,8 @@ what it has. The file and the rules are those of [`ka limits`](cli.md#limits).
 With no limit nothing is judged, and nothing is said. The limits, and the category of the model, are followed without
 reading the model again, but for [`apart`](kassets-toml.md#pieces-that-touch-nothing): how far its pieces are is
 measured only once a line of the project says it, so a model is read again then. Until that line is saved, a model
-has no number for it and a trial of it judges nothing: its line says `once saved` where the number would be. A script
+has no number for it and a trial of it judges nothing: its line says `once saved` where the number would be, then
+`once the hand rests` from the save to the measure. A script
 is judged as it is seen, with the settings that are tried: what goes over only with other settings is for
 `ka validate`.
 

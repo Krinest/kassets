@@ -34,8 +34,9 @@ pub const MOST_PIECES: usize = 10_000;
 /// keys that are not known, and each reader compares what is said.
 pub const MOST_SAID: usize = 100;
 
-/// What a piece is said to go through when it is right that it touches nothing: no path is it, as each
-/// begins with the name of the model, and the model itself is not a piece.
+/// What a piece is said to go through when it is right that it touches nothing. The path of a part begins with
+/// the name of the model, so only a model that has this name and draws something itself has it as a path: the
+/// word then says both.
 pub const AIR: &str = "air";
 
 /// It is raised when what is known here changes its meaning, and only then.
@@ -325,7 +326,8 @@ fn word<'a>(table: &'a Table, name: &str) -> Result<Option<&'a str>, String> {
     Ok(Some(word))
 }
 
-fn is_word(word: &str) -> bool {
+/// What a path is written as: one line that is not empty, nor too long.
+pub fn is_word(word: &str) -> bool {
     (1..=LONGEST).contains(&word.len()) && !word.contains(char::is_control)
 }
 

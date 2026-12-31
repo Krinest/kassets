@@ -113,16 +113,18 @@ impl Checking<'_> {
             return known.turned;
         }
         self.looks();
-        let before = steps.left();
-        let turned = faces::turned(mesh, is_both_sides, steps);
+        // Its own: one that ran short before it does not say that this one did.
+        let mut own = Steps::of(steps.left());
+        let turned = faces::turned(mesh, is_both_sides, &mut own);
+        let took = steps.left() - own.left();
+        steps.take(took);
         // One that was not judged to its end may be, in another model.
-        if let Some(number) = self.numbers.get(at).filter(|_| !steps.is_short()) {
-            let steps = before - steps.left();
+        if let Some(number) = self.numbers.get(at).filter(|_| !own.is_short()) {
             self.known.keep(number, |known| {
                 known.turned = Some(Judged {
                     both_sides,
                     turned,
-                    steps,
+                    steps: took,
                 });
             });
         }
@@ -184,6 +186,40 @@ mod tests {
         assert_eq!(judge(9), (Some(12), 8));
         assert_eq!(known.looked(), 2);
         assert_eq!(judge(0), (None, 0));
+    }
+
+    #[test]
+    fn a_mesh_after_one_that_ran_short_is_kept() {
+        // Two crates in one mesh: the box of each is looked at for the other.
+        let one = inside_out();
+        let mut two = one.clone();
+        let mut other = one.surfaces[0].clone();
+        for place in &mut other.positions {
+            *place += Vec3::X * 5.0;
+        }
+        two.surfaces.push(other);
+        let meshes = [two, one];
+        let numbers = [meshes[0].number(), meshes[1].number()];
+        let known = KnownMeshes::default();
+        let checking = Checking {
+            known: &known,
+            numbers: &numbers,
+            still_wanted: &|| true,
+        };
+        let judge = || {
+            let mut steps = Steps::of(3);
+            let turned = [0, 1].map(|at| {
+                let turned = checking.turned(at, &meshes[at], |_| false, &mut steps);
+                turned.map(|it| it.triangles)
+            });
+            (turned, steps.left())
+        };
+        // Each crate of the first takes two steps: its second one is not judged.
+        assert_eq!(judge(), ([Some(12), Some(12)], 0));
+        assert_eq!(known.looked(), 2);
+        // Only the one that ran short is gone through again.
+        assert_eq!(judge(), ([Some(12), Some(12)], 0));
+        assert_eq!(known.looked(), 3);
     }
 
     #[test]

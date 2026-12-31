@@ -5,6 +5,7 @@ use kassets_core::project::FILE;
 use kassets_render::With;
 
 use super::by_hand::of_view;
+use super::column::model;
 use super::kept::chair;
 use super::line::kept;
 use super::scripts::{a_box, trusted};
@@ -283,6 +284,70 @@ fn known_so_far_does_not_count_a_file_that_changed_as_it_was(cx: &mut TestAppCon
     assert_eq!(bench.label("limits-over"), one);
 }
 
+#[gpui_kit::test]
+fn a_limit_that_is_saved_is_not_said_to_wait_for_it(cx: &mut TestAppContext) {
+    let (mut bench, folder) = stool("", cx);
+    bench.opens_limits("column-all");
+    bench.limits("limit-apart-0", "0.002");
+    let tried = "Apart: 0.002, not saved, judged once saved";
+    assert_eq!(bench.label("limit-apart"), tried);
+
+    // The model that is there was not measured apart, nor is the one that is read again for it.
+    let before = bench.reading();
+    bench.holds_judgement(true);
+    bench.click("limits-save");
+    assert_eq!(kept(&folder).as_deref(), Some("[limits]\napart = 0.002\n"));
+    let saved = "Apart: 0.002, judged once the hand rests";
+    assert_eq!(bench.label("limit-apart"), saved);
+    bench.rules_change();
+    bench.wait("the model again", |bench| bench.reading() != before);
+    bench.settle();
+    assert_eq!(bench.label("limit-apart"), saved);
+
+    bench.holds_judgement(false);
+    let is_judged = |view: &ModelView| view.shown().is_some_and(|it| !it.waits_for_facts());
+    bench.wait("the measure", |bench| of_view(bench, is_judged));
+    bench.settle();
+    assert_eq!(bench.label("limit-apart"), "Apart: 0.002, it has 0");
+}
+
+#[gpui_kit::test]
+fn known_so_far_forgets_the_model_that_was_left_for_one_that_cannot_be_read(
+    cx: &mut TestAppContext,
+) {
+    let script = a_box("1");
+    let files = [
+        ("a.kasset", script.as_str()),
+        ("b.kasset", script.as_str()),
+        ("c.kasset", "return ka."),
+        (FILE, "[limits]\nparts = 2\n"),
+    ];
+    let (mut bench, folder) = trusted(&files, cx);
+    bench.wait("the model", |bench| bench.draws() > 0);
+    let is_judged = |view: &ModelView| view.shown().is_some_and(|it| !it.waits_for_facts());
+    for file in ["b.kasset", "a.kasset"] {
+        bench.goes_to(&folder, file);
+        bench.wait("what is judged", |bench| of_view(bench, is_judged));
+        bench.settle();
+    }
+    bench.opens_limits("column-all");
+    let both = "2 of the 2 models known so far are over";
+    assert_eq!(bench.label("limits-over"), both);
+
+    // It is read again, and left before it is judged.
+    let before = bench.reading();
+    bench.holds_judgement(true);
+    bench.save(&folder.join("a.kasset"), &a_box("2"));
+    bench.wait("the model again", |bench| bench.reading() != before);
+    bench.settle();
+    assert_eq!(bench.label("limits-over"), both);
+    bench.click(&model(&folder.join("c.kasset")));
+    bench.wait("the error", |bench| bench.told().is_some());
+    bench.settle();
+    let other = "The only model known so far is over";
+    assert_eq!(bench.label("limits-over"), other);
+}
+
 /// A hundred lamps, which share the two boxes of one.
 const LAMPS: &str = "\
 local lamp = ka.model({ version = 1, make = function()
@@ -440,6 +505,42 @@ fn the_window_and_the_json_say_the_same_piece_apart(cx: &mut TestAppContext) {
     bench.click("findings");
     let line = bench.label("finding-OverLimit/apart");
     assert!(line.contains("is 1450 mm away from the part"), "{line}");
+}
+
+#[gpui_kit::test]
+fn a_number_of_the_model_before_says_that_it_is_checked(cx: &mut TestAppContext) {
+    let files = [
+        ("stool.kasset", FLOATING),
+        (FILE, "[limits]\napart = 0.002\ntriangles = 1\n"),
+    ];
+    let (mut bench, folder) = trusted(&files, cx);
+    bench.wait("the model", |bench| bench.draws() > 0);
+    bench.settle();
+    bench.wait("the limits", |bench| bench.things() > 1);
+    bench.opens_limits("column-all");
+    let far = "Apart: 0.002, it has 1.45, over";
+    assert_eq!(bench.label("limit-apart"), far);
+    let counted = "Triangles: 1, it has 24, over";
+    assert_eq!(bench.label("limit-triangles"), counted);
+
+    // The foot comes nearer, in as many parts.
+    let before = bench.reading();
+    bench.holds_judgement(true);
+    let nearer = FLOATING.replace("move(0, 0, 2)", "move(0, 0, 1)");
+    bench.save(&folder.join("stool.kasset"), &nearer);
+    bench.wait("the other model", |bench| bench.reading() != before);
+    bench.settle();
+    let waiting = "Apart: 0.002, it has 1.45, being checked, over";
+    assert_eq!(bench.label("limit-apart"), waiting);
+    // What is counted does not wait.
+    assert_eq!(bench.label("limit-triangles"), counted);
+
+    bench.holds_judgement(false);
+    let is_judged = |view: &ModelView| view.shown().is_some_and(|it| !it.waits_for_facts());
+    bench.wait("what is judged", |bench| of_view(bench, is_judged));
+    bench.settle();
+    let near = "Apart: 0.002, it has 0.45, over";
+    assert_eq!(bench.label("limit-apart"), near);
 }
 
 /// How far the pieces of a model are is only measured once the project asks it: a trial says so.

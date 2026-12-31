@@ -521,8 +521,9 @@ error: chair.kasset
   nothing, `touches_nothing`, with how far the nearest is, and one that stands where a movement moves a part, `in_the_way`,
   with the moment: [what a piece meets](assemblies.md#what-a-piece-put-by-hand-meets). They are said of the script as it is
   written, on the line of the piece, unless its table says that it is `meant`. Each ends with the command that says it is
-  right so: `. If it is right so: ka place yard.kasset yard/crate_7 --meant yard/shed`. The models that are placed are run
-  alone for their movements, and one whose movements cannot be noted so is said, `not_tried`.
+  right so: `. If it is right so: ka place yard.kasset yard/crate_7 --meant yard/shed`, with `--folder` when it was
+  given. The models that are placed are run alone for their movements, and one whose movements cannot be noted so is
+  said, `not_tried`.
 - A script that [says what it is](assemblies.md#what-a-script-says-it-is) and is not has an error, `wrong_kind`,
   on the line of its `ka.model`: an assembly that draws, an asset that places another model. It names the first
   part that is drawn, or the first model that is placed, and how many they are. The code is 1.
@@ -863,7 +864,7 @@ yard.placed.toml: yard/crate_k7m2 goes with them, to -0.3, 0.8, 1
 | `--model <model>` | One more piece: a script or a file of the project, from the current folder. It gets [a key that nothing had](assemblies.md#places-given-by-hand), which is said |
 | `--on <piece>` | With `--model`: it lies on that piece, the middle of one over the middle of the other. What is first under a line that falls there holds it up: a lid, or the seat of a chair. It may be a part that the script draws. What lies there already is not looked at |
 | `--meant <path>` | It is right that the piece meets this, and `ka validate` does not say it again: [what a piece meets](assemblies.md#what-a-piece-put-by-hand-meets), by the path that the warning says, `yard/shed`, or `air` for one that touches nothing. Again for more. With `--at`, `--by` or `--turn` too, where it goes. Neither with `--away`, `--as-script`, `--model` nor `--repeat` |
-| `--not-meant <path>` | Takes it back: it is warned again. The same way |
+| `--not-meant <path>` | Takes it back: it is warned again. A path that is not there is said, and nothing is taken back. Alone, it never writes in the script. The same way |
 | `--try` | Writes nothing, and says what would be done, or why it would be refused: the assembly is run in the same way |
 
 **Several pieces go together**, as [under a hand](window.md#placing-the-pieces-by-hand), with what stands on any of them,
@@ -908,9 +909,10 @@ moves once, and a part of one that is named goes with it.
 - **What is meant is what the piece meets**, where it is once the gesture is done, as `ka validate` looks for it: at
   rest and on the way of each movement. A path that it does not meet is refused, code 2, with what it does meet, or that
   it meets nothing: `crate_7 neither goes through nor is in the way of "yard/fence": --meant takes "yard/shed" for it`.
-  Nothing of the gesture is written then. When some of what moves could not be looked at, a path that is not known to
-  be met is written all the same, and it is said. A piece of the script that has no table gets one that moves nothing,
-  `turn = 0`, beside its `meant`.
+  Nothing of the gesture is written then. When some of what moves could not be looked at, a path of it that is not known
+  to be met is written all the same, and it is said. A piece of the script that has no table gets one that moves nothing,
+  `turn = 0`, beside its `meant`. From then on `ka validate` judges that piece, also once the word is taken back:
+  `--as-script` takes its table away. What `meant` had that is no path is taken out of it, and is said.
 - The model is run with its settings as written. A piece that only another setting brings cannot be moved from here.
 
 ## `render`
@@ -1795,6 +1797,7 @@ After `give`, `variant` and `file` are not there, and these are:
 | `is_load_unknown` | `true` when there was too much to look at to know what stands on the piece: nothing went with it, and with `--away` nothing is named. Not there otherwise |
 | `meant` | What it is right that the piece meets then, as its table says it. `[]` when it says nothing |
 | `not_known` | The paths of `--meant` that are written though the piece is not known to meet them: some of what moves was not looked at. Not there otherwise |
+| `not_paths` | With `--meant`, what `meant` had that is no path, as it was written, and that is taken out. Not there otherwise |
 
 ### `render`
 

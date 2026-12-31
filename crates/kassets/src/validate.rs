@@ -167,15 +167,24 @@ impl From<Tried> for Found {
 }
 
 /// What a piece put by hand meets ends with the command that says it is right so. The window has a button
-/// for it instead.
-fn with_commands(mut found: Found, given: &Path) -> Found {
+/// for it instead. `folder` is the one that was given, without which the script may not run.
+fn with_commands(mut found: Found, given: &Path, folder: Option<&Path>) -> Found {
     let script = typed(&given.to_string_lossy());
+    let folder = folder.map(|it| format!(" --folder {}", typed(&it.to_string_lossy())));
+    let folder = folder.unwrap_or_default();
     for finding in &mut found.findings {
         let (Some(key), Some(meeting)) = (&finding.object, &finding.meeting) else {
             continue;
         };
-        let (key, word) = (typed(key), typed(&meeting.word));
-        let command = format!(". If it is right so: ka place {script} {key} --meant {word}");
+        // What begins with a dash would be taken for an option.
+        let is_dashed = |it: &str| it.starts_with('-');
+        let sign = if is_dashed(&meeting.word) { '=' } else { ' ' };
+        let meant = format!("--meant{sign}{}{folder}", typed(&meeting.word));
+        let what = match is_dashed(key) {
+            true => format!("{meant} -- {}", typed(key)),
+            false => format!("{} {meant}", typed(key)),
+        };
+        let command = format!(". If it is right so: ka place {script} {what}");
         finding.what.push_str(&command);
     }
     found
@@ -227,7 +236,7 @@ pub fn run(
 
 fn one(path: &Path, folder: Option<&Path>, json: bool) -> Result<Code, Failure> {
     if is_script(path) {
-        return one_script(&Script::named(path, folder)?, json);
+        return one_script(&Script::named(path, folder)?, folder, json);
     }
     let (folder, real) = open(path, folder)?;
     let mut report = Report::new(json);
@@ -253,9 +262,11 @@ fn one(path: &Path, folder: Option<&Path>, json: bool) -> Result<Code, Failure> 
     }))
 }
 
-fn one_script(script: &Script, json: bool) -> Result<Code, Failure> {
+/// `given` is the folder that was, if any.
+fn one_script(script: &Script, given: Option<&Path>, json: bool) -> Result<Code, Failure> {
     let folder = script.folder();
     let mut report = Report::new(json);
+    report.folder = given.map(Path::to_owned);
     let file = script.path().to_owned();
     let allowed = report.limits(folder, slice::from_ref(&file)).of(0);
     report.left_out(folder);
@@ -480,6 +491,8 @@ impl Judges {
 /// and those of the warnings wait for the end. JSON is one document, written at the end.
 struct Report {
     json: bool,
+    /// The one of `--folder`.
+    folder: Option<PathBuf>,
     out: output::Stream,
     models: Vec<Checked>,
     warnings: String,
@@ -496,6 +509,7 @@ impl Report {
     fn new(json: bool) -> Self {
         Self {
             json,
+            folder: None,
             out: output::Stream::default(),
             models: Vec::new(),
             warnings: String::new(),
@@ -560,7 +574,7 @@ impl Report {
 
     /// `given` names the model in the messages.
     fn add(&mut self, model: String, given: &Path, checked: Result<Found, Failure>) {
-        let checked = checked.map(|found| with_commands(found, given));
+        let checked = checked.map(|found| with_commands(found, given, self.folder.as_deref()));
         let (checked, _) = Checked::of(model, checked);
         self.counts.add(&checked);
         let has_errors = checked.has_errors();
