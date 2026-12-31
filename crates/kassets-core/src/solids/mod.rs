@@ -172,7 +172,7 @@ struct Made {
     /// Where each of its signs lies on its picture, by their numbers.
     signs: Arc<[Frame]>,
     /// Where the pattern starts and how it is turned, once that was asked.
-    laid: Option<Laid>,
+    laid: Option<Arc<Laid>>,
 }
 
 /// What [`Solid::sign`] is asked, where the shape is now.
@@ -251,7 +251,7 @@ impl Solid {
                         Source::Skin(after) => after.mirrors(skin),
                         Source::Mesh(_) => false,
                     };
-                    solid.made.laid = Some(laid.again(at, mirrors, &solid.geometry));
+                    solid.made.laid = Some(Arc::new(laid.again(at, mirrors, &solid.geometry)));
                 }
                 Ok(solid)
             }
@@ -263,7 +263,7 @@ impl Solid {
                 let laid = match &self.made.laid {
                     Some(laid) => {
                         let at = laid.at.map(&mut moved).transpose()?;
-                        Some(laid.moved(at, mirrors))
+                        Some(Arc::new(laid.moved(at, mirrors)))
                     }
                     None => None,
                 };
@@ -313,7 +313,7 @@ impl Solid {
             geometry: Arc::clone(&self.geometry),
             place: self.place,
             made: Made {
-                laid: Some(Laid::new(at, (sin, cos), &self.geometry)),
+                laid: Some(Arc::new(Laid::new(at, (sin, cos), &self.geometry))),
                 ..self.made.clone()
             },
         })
@@ -368,7 +368,7 @@ impl Solid {
             Cut::Made(mesh) => {
                 let geometry = Arc::new(mesh.dress());
                 let laid = self.made.laid.as_ref();
-                let laid = laid.map(|laid| laid.completed(&geometry));
+                let laid = laid.map(|laid| Arc::new(laid.completed(&geometry)));
                 Some(Self {
                     geometry,
                     place: self.place,
