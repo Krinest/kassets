@@ -743,26 +743,22 @@ fn the_same_picture_is_not_drawn_again_while_the_light_comes(cx: &mut TestAppCon
     bench.stays(0.1);
     bench.lets_go("width", 0.1);
     let draws = bench.draws();
-    let mut seen = Vec::new();
-    let mut now = |bench: &Bench| {
-        seen.push((bench.is_whole()[0], bench.draws() - draws));
-        format!("{seen:?}")
-    };
-    // One image alone: the light of a stool takes a few.
+    // One image alone: the light of a stool takes two or three.
     bench.pass(16);
-    let said = now(&bench);
-    assert!(!bench.is_whole()[0], "it came at once: {said}");
-    assert_eq!(bench.draws(), draws, "the same picture: {said}");
-    // What changes meanwhile is drawn: here, the outline of what is chosen.
+    assert!(!bench.is_whole()[0], "it came at once");
+    assert_eq!(bench.draws(), draws, "the same picture");
+    bench.settle();
+    assert!(bench.is_whole()[0], "no exact light at rest");
+
+    // What changes meanwhile is drawn: here, the outline of what is chosen, in the place of that image.
+    bench.stays(0.05);
+    bench.lets_go("width", 0.05);
+    let draws = bench.draws();
     bench
         .cx
         .update(|window, cx| window.click(("part", 1_usize), cx));
-    let mut said = now(&bench);
-    while bench.draws() == draws && !bench.is_whole()[0] {
-        bench.pass(16);
-        said = now(&bench);
-    }
-    assert!(!bench.is_whole()[0], "the light was there first: {said}");
+    assert!(!bench.is_whole()[0], "the light was there first");
+    assert!(bench.draws() > draws, "the outline waits for the light");
     bench.settle();
     assert!(bench.is_whole()[0], "no exact light at rest");
 }
