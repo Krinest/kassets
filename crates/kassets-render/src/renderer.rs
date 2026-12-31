@@ -8,6 +8,7 @@ use bytemuck::{Pod, Zeroable, bytes_of};
 use kassets_core::glam::{Mat4, Vec3};
 use wgpu::util::DeviceExt;
 
+use crate::broken::Through;
 use crate::gpu::{with_memory, with_support};
 use crate::layers::{Kit, Layered};
 use crate::lighting::{GROUND_REACH, MAP_SIDE, TRIANGLES_AN_IMAGE, frame_group};
@@ -671,20 +672,18 @@ impl Renderer {
         for piece in of_kind(LookKind::Cutout, true) {
             put_zone(&mut pass, common, scene, piece, |zones| &zones.cutout);
         }
-        // The farthest first. The order of the model decides between two that are as far.
-        let mut clear: Vec<_> = by_kind(LookKind::Clear).collect();
-        let nearness = |piece: &Piece| scene.middle(piece).dot(back);
-        clear.sort_by(|a, b| nearness(a).total_cmp(&nearness(b)));
-        for piece in clear {
+        let clear = scene.farthest_first(by_kind(LookKind::Clear), back);
+        for together in clear.chunk_by(|one, other| one.group == other.group) {
             // Of a hollow object, the inside is behind the outside.
-            let inside = scene.materials[piece.material].double_sided;
-            for faces in [
-                inside.then(|| piece.hidden(true)),
-                Some(piece.hidden(false)),
-            ] {
-                let Some(faces) = faces else { continue };
-                put_lit(&mut pass, common, scene, piece, |lit| &lit.dimmed, faces);
-                put_lit(&mut pass, common, scene, piece, |lit| &lit.added, faces);
+            for backs in [true, false] {
+                for seen in together {
+                    if backs && !scene.materials[seen.piece.material].double_sided {
+                        continue;
+                    }
+                    let faces = seen.piece.hidden(backs);
+                    put_through(&mut pass, common, scene, seen, |lit| &lit.dimmed, faces);
+                    put_through(&mut pass, common, scene, seen, |lit| &lit.added, faces);
+                }
             }
         }
         if let Some(draft) = &scene.draft
@@ -893,6 +892,23 @@ fn put_lit(
     pass.set_pipeline(step(&layered.lit).get(cull));
     pass.set_bind_group(3, &layered.group, &[]);
     put_layered(pass, scene, piece, layered, None);
+}
+
+/// Draws the light of what is seen through: a piece, or some of its triangles, those of a broken one.
+fn put_through(
+    pass: &mut wgpu::RenderPass,
+    common: &Common,
+    scene: &Scene,
+    seen: &Through,
+    step: fn(&Lit) -> &ByCull,
+    cull: Cull,
+) {
+    let Some(triangles) = &seen.triangles else {
+        return put_lit(pass, common, scene, seen.piece, step, cull);
+    };
+    pass.set_pipeline(step(&scene.pipelines(common).lit).get(cull));
+    let third = scene.third(seen.piece);
+    put_some(pass, scene, seen.piece, triangles.clone(), third);
 }
 
 /// Draws a piece with the pipeline that is set, which has its layers. `third` is as in [`put_some`].

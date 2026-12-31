@@ -937,8 +937,9 @@ ka render yard.kasset --broken 0 --piece-colours
   or that they put a texture on, is not broken. They change nothing of the faces inside when the matter says their material.
 - All the parts have [one limit](pieces.md#what-is-not-broken) together, and what is shown has another one, 10,000,000 triangles.
   Past either, it is the error `too_large`, with the part, and nothing is drawn.
-- **Pieces that are seen through are not sorted between themselves.** Those of one part and of one material are drawn at once:
-  of two pieces of glass one behind the other, the near one does not dim the light of the far one as another part would.
+- **Pieces that are seen through are drawn the farthest first**, from where they went, with their faces inside: of two pieces
+  of glass one behind the other, the near one dims the light of the far one, as another part would. It costs a few draws for
+  each piece of glass shown, whatever the size of the model.
 - A part that cannot be broken is drawn whole, and a warning says why, `cannot_break`. When none can be, it is an error of
   that name, and the code is 1.
 - **The layers and the zones of a part are not drawn on its pieces.** One warning says of which parts.

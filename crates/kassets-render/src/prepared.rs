@@ -681,7 +681,7 @@ impl Prepared {
                         let material = joined.surface.material;
                         let look = &materials[material.unwrap_or(model.materials.len())];
                         let mut shape = Shape::new(&joined.surface, look.normal_map.as_ref());
-                        let (corners, numbers) = joined.corners(&shape);
+                        let (corners, numbers, runs) = joined.corners(&shape);
                         // A corner of the box goes away as far as any of its pieces: see `Way::gone`.
                         for middle in broken::middles(&given.broken, &numbers) {
                             let [low, high] = shape.around;
@@ -689,6 +689,7 @@ impl Prepared {
                         }
                         apart.corners.push(Some(corners));
                         apart.numbers.push(Some(numbers));
+                        apart.runs.push(Some(runs));
                         worn.push((material, joined.is_inside));
                         shapes.push(Arc::new(shape));
                     }

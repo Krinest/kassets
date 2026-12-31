@@ -12,6 +12,7 @@ use kassets_core::solids::{Detail, Solid, cuboid};
 use kassets_core::{Folder, Limits, Model};
 
 use super::*;
+use crate::prepared::LookKind;
 use crate::renderer::view_projection;
 use crate::{
     Answer, Background, COLOR_FORMAT, Camera, Driver, FIELD_OF_VIEW, Gpu, Marked, Outline, Picture,
@@ -904,6 +905,14 @@ fn two_panes_apart_are_sorted_by_where_their_pieces_are() {
     assert!(is_same(difference("two panes", &truth, &seen)));
 }
 
+/// What is seen through in a picture, as it is drawn.
+fn through<'a>(scene: &'a Scene, request: &Request) -> Vec<Through<'a>> {
+    let clear = scene.pieces_shown().filter(|piece| {
+        piece.over.is_none() && scene.materials[piece.material].kind == LookKind::Clear
+    });
+    scene.farthest_first(clear, request.camera.axes()[2])
+}
+
 /// The yard, with a pane of glass before the wall when it is asked for.
 fn yard_and(pane: bool) -> (Model, Vec<(Vec<Surface>, Mat4)>) {
     let standing = Mat4::from_translation(Vec3::Y * 0.75);
@@ -952,6 +961,7 @@ fn an_opaque_model_apart_is_drawn_as_before() {
     let mut truth = renderer.upload(&truth).unwrap();
     light_as(&mut truth, &scene);
     let request = at(&around(Vec3::new(0.3, 0.75, 0.0), 30.0, 7.0), 0.3, 0.0);
+    assert!(through(&scene, &request).is_empty());
     let seen = renderer.picture(&scene, &request).unwrap();
     let truth = renderer.picture(&truth, &request).unwrap();
     assert!(is_same(difference("opaque", &truth, &seen)));
@@ -968,6 +978,9 @@ fn a_whole_pane_is_drawn_as_before() {
     let mut truth = renderer.upload(&truth).unwrap();
     light_as(&mut truth, &scene);
     let request = at(&around(Vec3::new(0.3, 0.75, 0.0), 30.0, 7.0), 0.3, 0.0);
+    // In one draw for each side, as it ever was.
+    let drawn = through(&scene, &request);
+    assert!(matches!(&drawn[..], [one] if one.triangles.is_none()));
     let seen = renderer.picture(&scene, &request).unwrap();
     let truth = renderer.picture(&truth, &request).unwrap();
     assert!(is_same(difference("a whole pane", &truth, &seen)));
