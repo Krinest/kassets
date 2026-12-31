@@ -83,6 +83,14 @@ pub struct Contact {
     pub cracks: Vec<[Vec3; 2]>,
 }
 
+impl Broken {
+    /// The side of a cube of the mean volume of the pieces, in metres.
+    pub fn mean_size(&self) -> f64 {
+        let whole: f64 = self.pieces.iter().map(|piece| piece.volume).sum();
+        (whole / self.pieces.len() as f64).cbrt()
+    }
+}
+
 impl Solid {
     /// Breaks a closed shape into pieces of about `size` metres, by a number of chance. Side by side they
     /// are the shape: two that touch have the same points there, to the last bit. What was outside keeps
@@ -168,6 +176,27 @@ impl Solid {
         for corner in self.geometry.triangles.iter().flatten() {
             hash.update(corner.to_le_bytes());
         }
+        let mut number = [0; 32];
+        number.copy_from_slice(&hash.finalize());
+        number
+    }
+
+    /// What its pieces look like, in a number: two shapes that have one, and one [`Self::broken_from`], have the
+    /// same pieces, with the same marks, the same light and the same places on the picture.
+    pub(crate) fn looks_from(&self) -> [u8; 32] {
+        let mut hash = Sha256::new();
+        for vertex in &self.geometry.vertices {
+            let ([x, y, z], [u, v]) = (vertex.normal.to_array(), vertex.uv.to_array());
+            for number in [x, y, z, u, v, vertex.around] {
+                hash.update(number.to_le_bytes());
+            }
+            hash.update(vertex.piece.to_le_bytes());
+        }
+        for mark in &self.geometry.marks {
+            hash.update(mark.to_le_bytes());
+        }
+        // Where its signs and its pattern lie.
+        hash.update(format!("{:?}", self.made).as_bytes());
         let mut number = [0; 32];
         number.copy_from_slice(&hash.finalize());
         number

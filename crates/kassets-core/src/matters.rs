@@ -56,7 +56,7 @@ impl fmt::Display for NotBroken {
     }
 }
 
-/// The shape of a part that is broken, kept for a build for an engine: a model holds only its triangles.
+/// The shape of a part that is broken, kept for what breaks it: a model holds only its triangles.
 #[derive(Clone, Debug)]
 pub struct Breakable {
     /// As the mesh of the part has it, in its mirror too.

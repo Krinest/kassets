@@ -5,10 +5,11 @@ use std::collections::HashMap;
 
 use glam::Vec2;
 
+use super::breaks::Break;
 use super::worn::Laid;
-use crate::matters::{Breakable, Matter, cover};
+use crate::matters::{Matter, cover};
 use crate::model::Surface;
-use crate::solids::{Budget, Refusal, SIGNS, Solid};
+use crate::solids::Refusal;
 
 /// The first bytes of the file.
 const MARK: [u8; 4] = *b"KAPC";
@@ -20,9 +21,6 @@ const VERSION: u32 = 1;
 const OUTSIDE: u32 = u32::MAX;
 /// The same for faces inside that are too thin to be a contact.
 const THIN: u32 = u32::MAX - 1;
-
-/// The mark of the faces inside. No cut has one so high, and those of the signs come after it.
-const INSIDE: u32 = SIGNS - 1;
 
 /// A number of the file.
 type Word = [u8; 4];
@@ -57,13 +55,7 @@ pub(super) struct Breaking<'a> {
     /// To say it.
     pub path: String,
     pub matter: &'a Matter,
-    pub breakable: &'a Breakable,
-    /// Where it is in the output: not in a mirror when the output is not.
-    pub shape: Solid,
-    pub size: f64,
-    pub seed: u64,
-    /// See [`Solid::broken_from`].
-    pub from: [u8; 32],
+    pub made: Break,
     /// The materials of the model that its mesh wears, each with the one of the output that it became.
     pub worn: Vec<(Option<usize>, usize)>,
 }
@@ -96,23 +88,12 @@ impl Pieces {
         self.parts.rows == 0
     }
 
-    /// Breaks a part and adds its pieces. `faces` are the materials of [`Breakable::faces`], in their order.
-    /// Nothing is added when it is refused.
+    /// Breaks a part and adds its pieces. `faces` are the materials of its [`Break::breakable`], in the order of
+    /// its faces. Nothing is added when it is refused.
     pub fn add(&mut self, part: &Breaking, faces: &[Worn], inside: &Worn) -> Result<(), Refusal> {
-        let mut budget = Budget::default();
-        let broken = part
-            .shape
-            .broken(part.size, part.seed, INSIDE, &mut budget)?;
-        let of_mark = |mark: u32| part.breakable.faces.iter().position(|it| it.mark == mark);
-        // That of the faces under a sign, which may hide all of them.
-        let pattern = |under: u32| {
-            let mut faces = part.breakable.faces.iter();
-            let found = faces.find(|it| part.shape.under(it.mark) == under);
-            found.and_then(|it| it.pattern)
-        };
-        let drawn = broken.pieces.iter();
-        let drawn = drawn.map(|piece| piece.shape.surfaces(pattern, &mut budget));
-        let drawn: Vec<Vec<(u32, Surface)>> = drawn.collect::<Result<_, _>>()?;
+        let (broken, drawn) = part.made.drawn()?;
+        let given = &part.made.breakable.faces;
+        let of_mark = |mark: u32| given.iter().position(|it| it.mark == mark);
 
         let (first_piece, first_contact) = (self.pieces.rows, self.contacts.rows);
         for (piece, surfaces) in broken.pieces.iter().zip(drawn) {
@@ -130,7 +111,7 @@ impl Pieces {
                     }
                     continue;
                 };
-                if let Some(pattern) = part.breakable.faces[at].cover {
+                if let Some(pattern) = given[at].cover {
                     cover(&mut surface, pattern);
                 }
                 let material = self.material(&faces[at].0);
@@ -195,7 +176,7 @@ impl Pieces {
         ];
         let (head, from) = row.split_at_mut(numbers.len());
         head.copy_from_slice(&numbers.map(whole));
-        from.as_flattened_mut().copy_from_slice(&part.from);
+        from.as_flattened_mut().copy_from_slice(&part.made.from);
         self.parts.add(row);
         Ok(())
     }

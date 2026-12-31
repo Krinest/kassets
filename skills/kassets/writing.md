@@ -83,7 +83,8 @@ return ka.model({
   `ka.matter("concrete", { pieces = 0.25, inside = raw })`, given as `{ matter = concrete }` to `ka.part`. What the part
   holds has it too, but for a model that is placed, whose own script says its own. A wall that is to be broken is one closed
   shape in one part, and its coping another part. The project turns it on, with `destruction = true` under `[modules]` in
-  `kassets.toml`: ask before writing that line. `ka api matter` has a wall.
+  `kassets.toml`: ask before writing that line. `ka api matter` has a wall. Once it is on, `ka inspect chest.kasset --pieces`
+  says how many pieces each part gives, or why it is not broken.
 - **Names last.** A tint that is put on a part, and what a game attaches to it, are found by its name. Do not rename a
   part of a script that is used, and never give a name that was used to something else.
 - A number in a name is that of a place, not a count of what is left: with one less, the others keep theirs.

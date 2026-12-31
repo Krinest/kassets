@@ -1,5 +1,5 @@
-//! `ka export --engine` of what is broken before the game runs. The file of the pieces is read by the reader
-//! below, which is written from `docs/pieces.md` alone.
+//! `ka export --engine` of what is broken before the game runs, and `ka inspect --pieces`, which counts it.
+//! The file of the pieces is read by the reader below, which is written from `docs/pieces.md` alone.
 
 #[allow(dead_code)]
 mod common;
@@ -10,8 +10,12 @@ use std::ops::Range;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
+use kassets_core::changes::{Changes, Places};
+use kassets_core::engine::breaks::Breaks;
 use kassets_core::glam::{DVec3, Vec2, Vec3};
+use kassets_core::trust::Runnable;
 use kassets_core::{Folder, Limits, read_model};
+use kassets_script::{Asked, Files, Stop};
 use serde_json::{Value, json};
 use tempfile::TempDir;
 
@@ -455,11 +459,8 @@ return ka.model({ version = 1, make = function()
 end })
 ";
 
-#[test]
-fn a_wall_placed_ten_times_has_its_pieces_once() {
-    let workshop = Workshop::new(ON);
-    workshop.put("parts/wall.kasset", WALL);
-    let yard = "\
+/// Ten times that wall.
+const TEN: &str = "\
 local wall = require('./parts/wall.kasset')
 return ka.model({ version = 1, make = function()
 	local walls = {}
@@ -471,7 +472,12 @@ return ka.model({ version = 1, make = function()
 	return ka.part('yard', walls)
 end })
 ";
-    workshop.put("yard.kasset", yard);
+
+#[test]
+fn a_wall_placed_ten_times_has_its_pieces_once() {
+    let workshop = Workshop::new(ON);
+    workshop.put("parts/wall.kasset", WALL);
+    workshop.put("yard.kasset", TEN);
     workshop.builds("yard.kasset");
     let files = workshop.files();
     let pieces: Vec<&String> = files
@@ -832,10 +838,8 @@ end })
     assert_ne!(centre(east), centre(west));
 }
 
-#[test]
-fn what_cannot_be_broken_is_said_and_the_build_is_made() {
-    let workshop = Workshop::new(ON);
-    let yard = "\
+/// A wall, and two parts that cannot be broken.
+const YARD: &str = "\
 local concrete = require('./concrete.luau')
 local dust = ka.matter('dust', { pieces = 0.01 })
 return ka.model({ version = 1, make = function()
@@ -846,7 +850,11 @@ return ka.model({ version = 1, make = function()
 	}, { matter = concrete })
 end })
 ";
-    workshop.put("yard.kasset", yard);
+
+#[test]
+fn what_cannot_be_broken_is_said_and_the_build_is_made() {
+    let workshop = Workshop::new(ON);
+    workshop.put("yard.kasset", YARD);
     let said = workshop.builds("yard.kasset");
     let lost = sentences(&said["lost"]);
     assert_eq!(lost.len(), 2, "{lost:?}");
@@ -861,4 +869,185 @@ end })
     let described = workshop.json("outputs/yard.json");
     assert_eq!(node(&described, "steps")["matter"], "concrete");
     assert_eq!(node(&described, "slab")["matter"], "dust");
+}
+
+// ------------------------------------------------------- what is counted
+
+/// The part of this path, as `ka inspect --json` says it.
+#[track_caller]
+fn part<'a>(found: &'a Value, path: &str) -> &'a Value {
+    let parts = found["parts"].as_array().unwrap();
+    let part = parts.iter().find(|it| it["path"] == path);
+    part.unwrap_or_else(|| panic!("no part {path}: {found:#}"))
+}
+
+/// The row of a part in what `ka inspect` says.
+#[track_caller]
+fn row<'a>(said: &'a str, name: &str) -> &'a str {
+    let mut rows = said.lines();
+    let row = rows.find(|row| row.trim_start().starts_with(&format!("{name} ")));
+    row.unwrap_or_else(|| panic!("no row {name}: {said}"))
+}
+
+#[test]
+fn inspect_counts_the_pieces_of_a_wall() {
+    let workshop = Workshop::new(ON);
+    let found = workshop.says(&["inspect", "shed.kasset", "--json"]);
+    // Nothing is broken before it is asked.
+    assert_eq!(part(&found, "shed/wall")["pieces"], Value::Null);
+
+    let found = workshop.says(&["inspect", "shed.kasset", "--pieces", "--json"]);
+    workshop.builds("shed.kasset");
+    let count = workshop.pieces("outputs/shed.json").pieces.len();
+    let pieces = &part(&found, "shed/wall")["pieces"];
+    assert_eq!(pieces["count"], count);
+    assert_eq!(pieces["same_as"], Value::Null);
+    assert_eq!(pieces["why"], Value::Null);
+    let mean = (2.0 * 1.5 * 0.2 / count as f64).cbrt();
+    near(pieces["mean"].as_f64().unwrap(), mean, 1e-5);
+    for path in ["shed", "shed/shelf"] {
+        assert_eq!(part(&found, path)["pieces"], Value::Null);
+    }
+    // The one that is only inside is no material of the model.
+    assert_eq!(each(&found["materials"], "name"), ["plaster", "oak"]);
+
+    let said = text(&workshop.run(&["inspect", "shed.kasset", "--pieces"]).stdout);
+    let line = format!("pieces     {count}, each part once");
+    assert!(said.lines().any(|it| it == line), "{said}");
+    let wanted = format!("  {count}, {mean:.2} m");
+    assert!(row(&said, "wall").ends_with(&wanted), "{said}");
+}
+
+#[test]
+fn ten_walls_that_are_one_are_counted_once() {
+    let workshop = Workshop::new(ON);
+    workshop.put("parts/wall.kasset", WALL);
+    workshop.put("yard.kasset", TEN);
+    let found = workshop.says(&["inspect", "yard.kasset", "--pieces", "--json"]);
+    workshop.builds("yard.kasset");
+    let count = workshop.pieces("outputs/parts.wall.json").pieces.len();
+    for at in 1..=10 {
+        let pieces = &part(&found, &format!("yard/wall_{at}"))["pieces"];
+        assert_eq!(pieces["count"], count, "{at}");
+        let first = (at > 1).then_some("yard/wall_1");
+        assert_eq!(pieces["same_as"], json!(first), "{at}");
+    }
+    let said = text(&workshop.run(&["inspect", "yard.kasset", "--pieces"]).stdout);
+    let line = format!("pieces     {count}, each part once");
+    assert!(said.lines().any(|it| it == line), "{said}");
+    assert!(row(&said, "wall_1").ends_with(" m, ×10"), "{said}");
+}
+
+#[test]
+fn a_part_that_cannot_be_broken_says_why() {
+    let workshop = Workshop::new(ON);
+    workshop.put("yard.kasset", YARD);
+    let found = workshop.says(&["inspect", "yard.kasset", "--pieces", "--json"]);
+    let said = text(&workshop.run(&["inspect", "yard.kasset", "--pieces"]).stdout);
+    for (name, why) in [("steps", "2 shapes"), ("slab", "a larger size makes fewer")] {
+        let pieces = &part(&found, &format!("yard/{name}"))["pieces"];
+        assert_eq!(pieces["count"], Value::Null);
+        assert_eq!(pieces["mean"], Value::Null);
+        assert!(pieces["why"].as_str().unwrap().contains(why), "{pieces}");
+        let row = row(&said, name);
+        assert!(row.contains("not broken: ") && row.contains(why), "{said}");
+    }
+    // The others are counted all the same.
+    assert!(part(&found, "yard/wall")["pieces"]["count"].as_u64() > Some(1));
+}
+
+#[test]
+fn pieces_are_counted_where_the_module_is_on() {
+    // Without a line, nobody chose: it says the one to write.
+    let workshop = Workshop::new("");
+    let output = workshop.run(&["inspect", "shed.kasset", "--pieces"]);
+    assert_eq!(output.status.code(), Some(1));
+    let said = text(&output.stderr);
+    assert!(
+        said.contains("destruction = true under [modules]"),
+        "{said}"
+    );
+
+    workshop.put("kassets.toml", OFF);
+    let found = workshop.says(&["inspect", "shed.kasset", "--pieces", "--json"]);
+    assert_eq!(part(&found, "shed/wall")["pieces"], Value::Null);
+    let said = text(&workshop.run(&["inspect", "shed.kasset", "--pieces"]).stdout);
+    assert!(!said.contains("pieces   "), "{said}");
+}
+
+#[test]
+fn what_is_counted_is_what_a_build_has() {
+    let workshop = Workshop::new(ON);
+    workshop.put("parts/wall.kasset", WALL);
+    // The wall is its own mirror, and is only there in one. The corner is not, nor what holds a wall aside.
+    let yard = "\
+local concrete = require('./concrete.luau')
+local wall = require('./parts/wall.kasset')
+local corner = ka.model({ id = 'corner', version = 1, make = function()
+	local ring = { { 0, 0, 0 }, { 1, 0, 0 }, { 1, 0, 0.3 }, { 0.3, 0, 0.3 }, { 0.3, 0, 1 }, { 0, 0, 1 } }
+	return ka.part('corner', { ka.extruded(ring, 0.4) }, { matter = concrete })
+end })
+local gate = ka.model({ id = 'gate', version = 1, make = function()
+	return ka.part('gate', {
+		ka.part('post', { ka.box(0.4, 2, 0.4) }):move(1, 1, 0),
+		ka.part('lintel', { ka.box(2, 0.3, 0.4) }):move(0, 2.2, 0),
+	}, { matter = concrete })
+end })
+return ka.model({ version = 1, make = function()
+	return ka.part('yard', {
+		ka.part('kerb', { ka.box(3, 0.2, 0.2) }, { matter = concrete }),
+		wall:make():mirror('x'):named('wall'),
+		corner:make():named('corner'),
+		corner:make():mirror('x'):named('turned'),
+		gate:make():mirror('x'):named('gate'),
+	})
+end })
+";
+    workshop.put("yard.kasset", yard);
+    workshop.builds("yard.kasset");
+    let index = workshop.json("index.json");
+    let files = each(&index["outputs"], "file").into_iter();
+    let files = files.filter(|file| !workshop.json(file)["pieces"].is_null());
+    let built = files.flat_map(|file| workshop.pieces(file).parts);
+    let built = built.map(|part| (part.made_from, part.pieces.len()));
+    let built: BTreeSet<([u8; 32], usize)> = built.collect();
+
+    let folder = Folder::open(workshop.project.path()).unwrap();
+    let folder = folder.known_as_project();
+    let runnable = Runnable::named(&folder, &folder.root().join("yard.kasset")).unwrap();
+    let asked = Asked {
+        breaks: true,
+        ..Asked::default()
+    };
+    let limits = kassets_script::Limits::default();
+    let (stop, mut files) = (Stop::default(), Files::default());
+    let made = kassets_script::model(&runnable, &asked, &limits, &stop, &mut files).unwrap();
+    let model = &made.reading.model;
+    let looks = Places::of(model).looks(&Changes::default());
+    let all = Breaks::of(model, &made.made_of, &looks, &folder).unwrap();
+    let seen = all.breaks.iter();
+    let seen = seen.map(|it| (it.from, it.pieces().unwrap().pieces.len()));
+    let seen: BTreeSet<([u8; 32], usize)> = seen.collect();
+    // The kerb, the wall, the corner and its mirror, the post and the lintel.
+    assert_eq!(all.breaks.len(), 6);
+    assert_eq!(seen, built);
+}
+
+#[test]
+fn a_part_that_a_variant_changes_is_counted_as_it_is_seen() {
+    let workshop = Workshop::new(ON);
+    let variant = "version = 1\nname = \"Bare\"\nmodel = \"yard.kasset\"\n\n\
+         [[change]]\non = { object = \"yard/steps\" }\nhidden = true\n";
+    workshop.put("yard.kasset", YARD);
+    workshop.put("kassets/variants/bare-9f8e.toml", variant);
+    let asked = ["inspect", "yard.kasset", "--pieces", "--json"];
+    let plain = workshop.says(&asked);
+    let found = workshop.says(&[&asked[..], &["--variant", "Bare"]].concat());
+    // The parts that are left keep their own pieces.
+    let paths = each(&found["parts"], "path");
+    assert_eq!(paths, ["yard", "yard/slab", "yard/wall"]);
+    for path in ["yard/slab", "yard/wall"] {
+        let wanted = &part(&plain, path)["pieces"];
+        assert_eq!(part(&found, path)["pieces"], *wanted);
+    }
 }

@@ -1121,6 +1121,7 @@ mod tests {
             kind: PartKind::Part,
             role: None,
             matter: None,
+            pieces: None,
             name: name.to_owned(),
             label: None,
             parent: None,

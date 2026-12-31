@@ -231,8 +231,8 @@ pub struct MadeOf {
     /// For each part of the model, why it is not broken as a matter asks. None for one that is, and for one
     /// of which it is not asked.
     pub not_broken: Vec<Option<NotBroken>>,
-    /// For each part of the model, its shape when it is one that is broken. All None unless it was asked:
-    /// only a build for an engine breaks them.
+    /// For each part of the model, its shape when it is one that is broken. All None unless it was asked,
+    /// by a build for an engine or by what counts the pieces: [`Breaks`](crate::engine::breaks::Breaks).
     pub breakable: Vec<Option<Arc<Breakable>>>,
     /// For each part that `:make` gave, the name that its model gave it: `:named` may have given it
     /// another one since, where it is placed.

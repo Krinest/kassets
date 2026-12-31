@@ -6,7 +6,7 @@
 ka [<folder>]
 ka api [<name>] [--json | --luau]
 ka new <file.kasset> [--json]
-ka inspect <model or script> [--set <name>=<value>]... [--detail fine|light] [--variant <name or file>] [--trial] [--folder <path>] [--json]
+ka inspect <model or script> [--set <name>=<value>]... [--detail fine|light] [--variant <name or file>] [--trial] [--pieces] [--folder <path>] [--json]
 ka validate <model, script or folder> [--folder <path>] [--trust] [--json]
 ka search <words>... [--folder <path>] [--json]
 ka categories [--folder <path>] [--json]
@@ -228,6 +228,29 @@ it is said once: with a line that says `false`, under `modules`, and without a l
 modules    destruction is off in kassets.toml: no part is broken into pieces
 ```
 
+With `--pieces`, in a project that turns it on, the parts are [broken](broken.md), which may take seconds: how many pieces
+each one gives and their mean size, or why it is not broken. They are those of [the build](pieces.md): the same count, of the
+same pieces. The script is run once more for it. Without the line in `kassets.toml`, it is refused as a build is, with the
+line to write. With `false`, nothing is broken nor said.
+
+```text
+pieces     88, each part once
+...
+parts (7)
+  part        triangles  materials  matter    pieces
+  yard        0
+    ground    12         slate
+    lamp      12         iron       steel
+    corner    0                     concrete
+      wall    32         paint      concrete  78, 0.22 m
+      coping  12         slate      stone     10, 0.23 m
+      steps   24         paint      concrete  not broken: it holds 2 shapes, and one is broken at a time. Give each its own part
+```
+
+Parts that have the same pieces, as those of a wall that is placed ten times, are broken once: the count is on the first,
+with `×10`, and the others say `the same`. The mean size is the side of a cube of the mean volume: a wall that is thinner than
+its pieces has a smaller one than its script asks for. A part that cannot be broken is no error of the command.
+
 Two parts of one name in one place are [a warning](#validate), as for `validate`.
 
 | Option | |
@@ -237,6 +260,7 @@ Two parts of one name in one place are [a warning](#validate), as for `validate`
 | `--variant <name or file>` | With a [variant](variants.md) of the model, named as for [`render`](#a-variant) |
 | `--trial` | With what is tried on the model in the window, or on the variant with `--variant`, as for [`render`](#render). It is not kept: nothing is written |
 | `--motions` | With the [movements](movements.md) of a script noted |
+| `--pieces` | With the parts of a script [broken into pieces](broken.md), and counted |
 
 All that is said is then of the model so made: `ka inspect chair.kasset --set width=0.62 --detail light` says its size
 and its triangles without an export. The variant and the light detail are said under the name of the model, and so is
@@ -1251,6 +1275,7 @@ not UTF-8 in a file name is replaced by `U+FFFD`.
 | `memory_bytes` | What the model takes on a graphics card, in bytes: `shapes`, and `textures` with their smaller copies |
 | `same` | [The parts that are the same](#the-objects-that-are-the-same): `groups`, each a list of two parts or more, with their `path` and `mirrored` (from the first of the group, which never is), and `complete` (`false` when a limit was reached: others may be the same). A part that is alone is in no group |
 | `parts` | `path` (identifies the part, after another export too), `id` ([what an engine holds it by](assemblies.md#the-identity), the empty text for the root), `kind` (`part`, `point`, `volume`, or `occurrence` for one that `:make` gave; a part of a file is a `part` or a `volume`), `role` (the word that a script gives a [point or a volume](assemblies.md#points-pivots-what-comes-off-volumes) with `role`, or `null`), `matter` (the `name` of [what it is made of](scripts.md#what-a-part-is-made-of), its own or that of what holds it, or `null`), `name`, `label` (the text that a script gives [to read beside the name](assemblies.md#the-label), or `null`), `parent` (a `path`), `triangles` (its own), `same_corners` (how many of those have [the same corners](#the-same-corners) as one before them, 0 when none has, `null` for a mesh of more than 4 million triangles), `materials` (keys), `source` (the place in `sources` of the model that gave it, or `null` for a part that `:make` did not give) |
+| `parts[].pieces` | With `--pieces`, for a part that is to be broken: `count`, `mean` (the side of a cube of the mean volume of its pieces, in metres, to the micrometre), `same_as` (the `path` of the first part that has the same pieces, or `null`) and `why` (why it is not broken, or `null`: `count` and `mean` are `null` with it). `null` without `--pieces`, for any other part, and where `destruction` is off |
 | `parts[].box` | The box around its own triangles, in its own coordinates and unit: `min` and `max`, each `[x, y, z]`. `null` without any |
 | `parts[].volume` | The [volume](assemblies.md#points-pivots-what-comes-off-volumes) that it carries: `[width, height, depth]` in metres, to the micrometre, once its size is corrected and with that of what holds it, those of the box around another shape. `null` without one |
 | `parts[].volume_triangles` | Those of a volume that is not a box, which no other count holds. `null` for a box, and without a volume |

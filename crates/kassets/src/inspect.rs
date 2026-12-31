@@ -7,9 +7,10 @@ use std::path::{Path, PathBuf};
 use clap::Args;
 use kassets_core::changes::{Changes, Known, Places};
 use kassets_core::distances::{self, Distances};
+use kassets_core::engine::breaks::Breaks;
 use kassets_core::export::one::Drawn;
 use kassets_core::facts::{
-    self, Facts, MaterialFacts, Memory, PartFacts, SourceFacts, TextureFacts,
+    self, Facts, MaterialFacts, Memory, PartFacts, PiecesFacts, SourceFacts, TextureFacts,
 };
 use kassets_core::folder::FolderError;
 use kassets_core::glam::{DMat2, DVec2};
@@ -22,7 +23,7 @@ use kassets_core::same::Same;
 use kassets_core::scripts::{self, is_script};
 use kassets_core::sizes::Correction;
 use kassets_core::solids::{Detail, grouped};
-use kassets_core::{Finding, FindingKind, Folder, Limits, Model, Reading, read_model};
+use kassets_core::{Finding, FindingKind, Folder, Limits, Model, Reading, read_model, zones};
 use kassets_render::{memory, memory_in_picture};
 use kassets_script::motions::note;
 use kassets_script::{Chosen, Shared, Sleeping, Stop, plain};
@@ -56,6 +57,10 @@ pub struct Options {
     /// why it is refused. The script is run again along each of them
     #[arg(long)]
     motions: bool,
+    /// With the parts of a script broken as their matters ask, in a project that turns `destruction` on: how
+    /// many pieces each one gives, or why it is not broken. The script is run once more
+    #[arg(long)]
+    pieces: bool,
 }
 
 #[derive(Serialize)]
@@ -365,7 +370,7 @@ pub fn run(options: &Options, json: bool) -> Result<Code, Failure> {
         variant: options.variant.as_deref(),
         trial: options.trial,
     };
-    let inspection = inspect(&asked, options.motions)?;
+    let inspection = inspect(&asked, options.motions, options.pieces)?;
     let findings = &inspection.facts.findings;
     let code = if findings.iter().any(|finding| finding.kind.is_error()) {
         Code::ModelErrors
@@ -387,8 +392,8 @@ pub fn run(options: &Options, json: bool) -> Result<Code, Failure> {
     Ok(output::print_document(&inspection, code))
 }
 
-/// `noting` is `--motions`.
-fn inspect(asked: &Asked, noting: bool) -> Result<Inspection, Failure> {
+/// `noting` is `--motions`, and `breaking` is `--pieces`.
+fn inspect(asked: &Asked, noting: bool, breaking: bool) -> Result<Inspection, Failure> {
     let model = asked.model;
     let script = is_script(model).then(|| Script::named(model, asked.folder));
     let script = script.transpose()?;
@@ -484,6 +489,19 @@ fn inspect(asked: &Asked, noting: bool) -> Result<Inspection, Failure> {
         facts.findings.extend(found);
         is_on
     });
+    if breaking {
+        // As a build does: nobody chose.
+        let mut findings = facts.findings.iter();
+        if let Some(unsaid) = findings.find(|it| it.kind == FindingKind::ModuleNotSaid) {
+            let (kind, what) = ("module_not_said", unsaid.what.clone());
+            return Err(Failure::of_kind(Code::ModelErrors, kind, Some(model), what));
+        }
+        if let (Some(true), Some(script), Some(run_with)) = (destruction, &script, &opened.run_with)
+        {
+            let changed = (&opened.changes, became.as_deref());
+            count_pieces(script, run_with, &opened.folder, changed, &mut facts.parts)?;
+        }
+    }
     // What its export takes, in its one picture when it is laid.
     let laid = picture.as_ref().and_then(|it| it.width.zip(it.height));
     let memory_bytes = match laid {
@@ -541,7 +559,7 @@ pub(crate) fn said(model: &Path) -> String {
         variant: None,
         trial: false,
     };
-    text(&inspect(&asked, false).unwrap())
+    text(&inspect(&asked, false, false).unwrap())
 }
 
 /// The movements of a script, each noted along its way when `noting`, as the script was run, and what
@@ -594,6 +612,67 @@ fn motions_of(
     });
     let facts = facts.collect();
     Ok((facts, long))
+}
+
+/// Breaks the parts of a script, and says of each what it gives. The script is run again with the shapes of
+/// those parts, which a model does not keep. `became` is what each part is now, once the changes are put on it.
+fn count_pieces(
+    script: &Script,
+    run_with: &kassets_script::Asked,
+    folder: &Folder,
+    (changes, became): (&Changes, Option<&[Option<usize>]>),
+    parts: &mut [PartFacts],
+) -> Result<(), Failure> {
+    let asked = kassets_script::Asked {
+        breaks: true,
+        ..run_with.clone()
+    };
+    let (made, _) = script.run(&asked).map_err(|error| script.failure(error))?;
+    let model = &made.reading.model;
+    let (with_zones, _) = zones::on(model, changes);
+    let looks = Places::of(&with_zones).looks(changes);
+    let all = Breaks::of(model, &made.made_of, &looks, folder);
+    let all = all.map_err(|error| {
+        let (file, what) = (Some(script.given()), error.to_string());
+        Failure::of_kind(Code::ModelErrors, "too_large", file, what)
+    })?;
+    // The first part of each break, with what is said of it.
+    let mut known: Vec<Option<(String, PiecesFacts)>> = vec![None; all.breaks.len()];
+    for (before, asked) in all.parts.into_iter().enumerate() {
+        let now = became.map_or(Some(before), |became| became[before]);
+        let (Some(now), Some(asked)) = (now, asked) else {
+            continue;
+        };
+        let part = &mut parts[now];
+        part.pieces = Some(match asked {
+            Err(why) => PiecesFacts {
+                why: Some(why),
+                ..PiecesFacts::default()
+            },
+            Ok(at) => match &known[at] {
+                Some((first, said)) => PiecesFacts {
+                    same_as: said.count.map(|_| first.clone()),
+                    ..said.clone()
+                },
+                None => {
+                    let said = match all.breaks[at].pieces() {
+                        Ok(broken) => PiecesFacts {
+                            count: Some(broken.pieces.len()),
+                            mean: Some((broken.mean_size() * 1e6).round() / 1e6),
+                            ..PiecesFacts::default()
+                        },
+                        Err(why) => PiecesFacts {
+                            why: Some(why.to_string()),
+                            ..PiecesFacts::default()
+                        },
+                    };
+                    known[at] = Some((part.path.clone(), said.clone()));
+                    said
+                }
+            },
+        });
+    }
+    Ok(())
 }
 
 /// Refuses a file that is meant to be a model and is not named so: nothing reads it as the model it was
@@ -721,6 +800,17 @@ fn text(inspection: &Inspection) -> String {
             let apart: Vec<String> = apart.collect();
             lines.push(format!("apart      {}", apart.join(", ")));
         }
+    }
+
+    let broken = facts.parts.iter().filter_map(|part| part.pieces.as_ref());
+    let mut broken = broken.peekable();
+    if broken.peek().is_some() {
+        let once = broken.filter(|pieces| pieces.same_as.is_none());
+        let count: usize = once.filter_map(|pieces| pieces.count).sum();
+        lines.push(format!(
+            "pieces     {}, each part once",
+            grouped(count as u64)
+        ));
     }
 
     // Without a line in the project, a warning says it.
@@ -1063,6 +1153,13 @@ fn tree(parts: &[PartFacts], same: &Groups) -> Vec<String> {
     let some_carry_one = parts.iter().any(|part| part.volume.is_some());
     let some_have_a_matter = parts.iter().any(|part| part.matter.is_some());
     let some_are_the_same = !same.groups.is_empty();
+    let some_are_broken = parts.iter().any(|part| part.pieces.is_some());
+    let mut times: HashMap<&str, usize> = HashMap::new();
+    for part in parts {
+        if let Some(first) = broken_as(part) {
+            *times.entry(first).or_default() += 1;
+        }
+    }
     let more = cut(&mut shown_at);
     let rows = shown_at.into_iter().map(|(at, depth)| {
         let part = &parts[at];
@@ -1089,6 +1186,12 @@ fn tree(parts: &[PartFacts], same: &Groups) -> Vec<String> {
         if let Some(group) = group_of[at].filter(|&group| firsts[group] == Some(at)) {
             let twins = &same.groups[group];
             row.push(others(parts, twins, at, &is_inside));
+        } else if some_are_the_same && some_are_broken {
+            row.push(String::new());
+        }
+        // Last: why a part is not broken is a sentence.
+        if some_are_broken {
+            row.push(pieces(part, &times));
         }
         row
     });
@@ -1108,6 +1211,9 @@ fn tree(parts: &[PartFacts], same: &Groups) -> Vec<String> {
     }
     if some_are_the_same {
         titles.push("the same");
+    }
+    if some_are_broken {
+        titles.push("pieces");
     }
     rows.insert(0, titles.into_iter().map(str::to_owned).collect());
     let mut lines = table(rows);
@@ -1139,11 +1245,39 @@ fn what_is_said(
             &part.materials,
             &part.matter,
             volume(part),
+            broken_as(part),
+            part.pieces.as_ref().and_then(|it| it.why.as_deref()),
         );
         let new = known.len();
         says[at] = *known.entry((group_of[at], row, held)).or_insert(new);
     }
     says
+}
+
+/// The path of the first part that has the pieces of this one: its own when it is that one. None when it is not
+/// broken.
+fn broken_as(part: &PartFacts) -> Option<&str> {
+    let pieces = part.pieces.as_ref().filter(|it| it.count.is_some())?;
+    Some(pieces.same_as.as_deref().unwrap_or(&part.path))
+}
+
+/// How many pieces a part gives and their mean size, or why it is not broken. `times` is how many parts have
+/// those of each first one.
+fn pieces(part: &PartFacts, times: &HashMap<&str, usize>) -> String {
+    let Some(pieces) = &part.pieces else {
+        return String::new();
+    };
+    if let Some(why) = &pieces.why {
+        return format!("not broken: {}", shown(why));
+    }
+    let (Some(count), Some(mean), None) = (pieces.count, pieces.mean, &pieces.same_as) else {
+        return "the same".to_owned();
+    };
+    let said = format!("{}, {mean:.2} m", grouped(count as u64));
+    match times.get(part.path.as_str()) {
+        Some(&times) if times > 1 => format!("{said}, ×{times}"),
+        _ => said,
+    }
 }
 
 /// How many are the same as the part of this row, and the names of the others: the path of those
@@ -1310,6 +1444,7 @@ mod tests {
             kind: kassets_core::made_of::PartKind::Part,
             role: None,
             matter: None,
+            pieces: None,
             name: "stool".into(),
             label: None,
             parent: None,

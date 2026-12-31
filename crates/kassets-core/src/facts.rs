@@ -82,6 +82,9 @@ pub struct PartFacts {
     pub role: Option<String>,
     /// The name of what it is made of, in [`Facts::matters`].
     pub matter: Option<String>,
+    /// What it breaks into. None unless whoever asks for the facts breaks it, and for a part of which nothing asks
+    /// it.
+    pub pieces: Option<PiecesFacts>,
     pub name: String,
     /// What a script wrote beside the name, for whoever reads. It identifies nothing.
     pub label: Option<String>,
@@ -113,6 +116,19 @@ pub struct PartFacts {
     /// metres, when its script says so. It judges the limit `apart`: the command line does not say it.
     #[serde(skip)]
     pub apart: Option<f64>,
+}
+
+/// What a part breaks into: see `docs/broken.md`.
+#[derive(Clone, Debug, Default, Serialize)]
+pub struct PiecesFacts {
+    /// None when it is not broken.
+    pub count: Option<usize>,
+    /// The side of a cube of the mean volume of the pieces, in metres, to the micrometre.
+    pub mean: Option<f64>,
+    /// The path of the first part that has the same pieces. None for that one.
+    pub same_as: Option<String>,
+    /// Why it is not broken.
+    pub why: Option<String>,
 }
 
 /// A model of a script, with the settings it was given: what is repeated.
@@ -475,6 +491,7 @@ fn parts(model: &Model, left: &mut usize) -> Option<Vec<PartFacts>> {
             kind: PartKind::Part,
             role: None,
             matter: None,
+            pieces: None,
             name: part.name.clone(),
             label: None,
             parent,

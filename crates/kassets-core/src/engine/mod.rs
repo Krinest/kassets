@@ -5,6 +5,7 @@
 //! each configuration that it is made of: see [`Source::key`]. Nothing here knows of Luau, of a command
 //! nor of a window.
 
+pub mod breaks;
 mod cut;
 mod disk;
 mod pieces;
@@ -26,9 +27,10 @@ use glam::{Mat4, Quat, Vec3};
 pub(crate) use self::disk::is_build;
 pub use self::disk::{BUILD, Place, Written};
 
+use self::breaks::{broken_as, is_changed, is_symmetric};
 use self::cut::{Cut, cut, end_of, flipped, is_occurrence, with_textures};
 use self::pieces::{Breaking, Pieces};
-use self::same::{Worn, is_own_mirror, number_of};
+use self::same::{Worn, number_of};
 use self::text::{Field, Holds, Number, document, line, numbers};
 use self::worn::{Described, Laid, Picture, described};
 use crate::changes::{Changes, Given, Looks, Piece, Places};
@@ -46,7 +48,6 @@ use crate::motions::{Clip, Noted, Place as Placed, Track};
 use crate::own_file::refusal;
 use crate::report::quoted;
 use crate::scripts::is_script;
-use crate::solids::{Axis, seed_of};
 use crate::{Limits, Model, fbx, project};
 
 /// What the identity of a configuration ends with when its shapes are those of a mirror. No other key has
@@ -493,13 +494,7 @@ impl<'a> Building<'a> {
 
     /// Cuts the model of a piece. Gives the identity of its output.
     fn cut_asked(&mut self, ran: &Ran) -> Result<String, EngineError> {
-        let mut left = MOST_NAMES;
-        let identities = ran.made_of.identities(ran.model, &mut left);
-        let identities = identities.ok_or_else(|| {
-            EngineError::Model(format!(
-                "the identities of its parts take more than {MOST_NAMES} bytes"
-            ))
-        })?;
+        let identities = identities_of(ran.model, ran.made_of)?;
         let is_dressed = !ran.model.dressed.is_empty();
         let looks = is_dressed.then(|| Places::of(ran.model).looks(&Changes::default()));
         let mut cutting = Cutting {
@@ -621,7 +616,7 @@ impl<'a> Building<'a> {
         }
         // What the pieces are made from tells them, and they are only made for an output that is not there.
         for part in &breaking {
-            own_number.add(&part.from);
+            own_number.add(&part.made.from);
             own_number.add(format!("{:?}", part.matter.inside).as_bytes());
         }
         let own_number = own_number.digits();
@@ -913,7 +908,7 @@ impl<'a> Building<'a> {
         // Those that the output has inside alone: no variant changes them.
         let mut alone: BTreeMap<Option<usize>, pieces::Worn> = BTreeMap::new();
         for part in breaking {
-            let breakable = part.breakable;
+            let breakable = &part.made.breakable;
             let materials = breakable.faces.iter().map(|it| it.material);
             let inside = breakable.inside.or(breakable.paint);
             let mut worn = Vec::with_capacity(breakable.faces.len() + 1);
@@ -1053,12 +1048,10 @@ impl<'a> Building<'a> {
 
     /// Whether nothing tells an output from its mirror: neither its shapes, nor the places in it.
     fn is_symmetric(&self, shown: &Shown, placed: &[Option<String>]) -> bool {
-        let worn = worn_of(&shown.worn);
-        let mut parts = shown.model.parts.iter().zip(placed);
-        parts.all(|(part, placed)| {
-            let is_other = placed.as_ref().and_then(|id| self.outputs.get(id));
-            flipped(part.local) == part.local && is_other.is_none_or(|other| other.is_symmetric)
-        }) && shapes(&shown.model).all(|mesh| is_own_mirror(mesh, &worn))
+        is_symmetric(&shown.model, &shown.worn, |part| {
+            let other = placed[part].as_ref().and_then(|id| self.outputs.get(id));
+            other.is_none_or(|other| other.is_symmetric)
+        })
     }
 
     /// The movements that a model declares, as the clips of its FBX and as its description says them.
@@ -1416,35 +1409,32 @@ fn to_break<'a>(
         // What is placed says why in its own output, but for a file: it has none of the matter of what holds it.
         let is_placed = own > 0 && is_occurrence(ran.model, made_of, whole);
         let why = made_of.not_broken.get(whole).copied().flatten();
-        if let Some(why) = why.filter(|why| is_placed == (*why == NotBroken::File)) {
-            shown.lost.push(not_broken(&path, &why));
+        if is_placed != (why == Some(NotBroken::File)) {
+            continue;
         }
-        let breakable = made_of.breakable.get(whole).and_then(Option::as_deref);
-        let (Some(breakable), Some(matter)) = (breakable, made_of.matter(whole)) else {
-            continue;
-        };
-        let (Some(size), false) = (matter.pieces, is_placed) else {
-            continue;
-        };
         let mesh = |model: &Model, part: usize| model.parts[part].mesh;
         let before = mesh(&cut.model, own).map(|mesh| &cut.model.meshes[mesh].surfaces);
-        let after = mesh(&shown.model, now).map(|mesh| &shown.model.meshes[mesh].surfaces);
         let before = before.into_iter().flatten();
         let before = before.filter(|surface| !surface.triangles.is_empty());
         let before: Vec<Option<usize>> = before.map(|surface| surface.material).collect();
-        let is_changed = before.iter().any(|&material| {
-            let look = looks.of(Piece {
-                part: own,
-                material,
-            });
-            look.hidden || look.texture.is_some()
-        });
-        if is_changed {
-            let why = "a variant hides some of its faces, or puts a texture on them";
-            shown.lost.push(not_broken(&path, &why));
+        let is_changed = is_changed(looks, own, before.iter().copied());
+        let id = match own {
+            0 => String::new(),
+            _ => identities[whole].clone(),
+        };
+        let made = match broken_as(made_of, whole, &id, is_changed, || is_folded) {
+            None => continue,
+            Some(Ok(made)) => made,
+            Some(Err(why)) => {
+                shown.lost.push(not_broken(&path, &why));
+                continue;
+            }
+        };
+        let Some(matter) = made_of.matter(whole) else {
             continue;
-        }
+        };
         // The surfaces of the mesh are still there, in their order.
+        let after = mesh(&shown.model, now).map(|mesh| &shown.model.meshes[mesh].surfaces);
         let after = after.into_iter().flatten();
         let worn = before.into_iter().zip(after);
         let worn = worn.filter_map(|(material, surface)| {
@@ -1452,25 +1442,11 @@ fn to_break<'a>(
             Some((whole, surface.material?))
         });
         let worn = worn.collect();
-        // The plain one is taken in its place once it is there: the two have the same pieces.
-        let shape = match is_folded {
-            true => breakable.shape.mirrored(Axis::X),
-            false => breakable.shape.clone(),
-        };
-        let id = match own {
-            0 => String::new(),
-            _ => identities[whole].clone(),
-        };
-        let seed = seed_of(matter.seed.unwrap_or_default(), &id);
         breaking.push(Breaking {
-            from: shape.broken_from(size, seed),
             id,
             path,
             matter,
-            breakable,
-            shape,
-            size,
-            seed,
+            made,
             worn,
         });
     }
@@ -1502,6 +1478,17 @@ fn leaves_out(ran: &Ran, cut: &Cut, shown: &mut Shown) -> bool {
     );
     shown.lost.push(what);
     true
+}
+
+/// What an engine holds each part of a model by: see [`MadeOf::identities`].
+fn identities_of(model: &Model, made_of: &MadeOf) -> Result<Vec<String>, EngineError> {
+    let mut left = MOST_NAMES;
+    let identities = made_of.identities(model, &mut left);
+    identities.ok_or_else(|| {
+        EngineError::Model(format!(
+            "the identities of its parts take more than {MOST_NAMES} bytes"
+        ))
+    })
 }
 
 /// For each part, whether a variant is on it, on what holds it or on something that it holds.

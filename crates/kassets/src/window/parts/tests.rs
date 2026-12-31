@@ -20,6 +20,7 @@ fn facts(objects: &[(&str, &[&str])]) -> Facts {
             kind: PartKind::Part,
             role: None,
             matter: None,
+            pieces: None,
             name: name_in(step),
             label: None,
             parent,
