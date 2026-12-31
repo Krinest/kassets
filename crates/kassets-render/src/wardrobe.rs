@@ -14,6 +14,7 @@ use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use kassets_core::changes::{LayerLook, Looks, TextureFile, Worn};
 use kassets_core::folder::FolderError;
 use kassets_core::model::{Channel, Wrap};
+use kassets_core::solids::grouped;
 use kassets_core::{Folder, Limits, Role};
 
 use crate::gpu::with_memory;
@@ -1006,7 +1007,8 @@ impl Shared {
                 file: (*file).clone(),
                 why: format!(
                     "its {} x {} pixels are more than the memory allowed",
-                    largest.width, largest.height
+                    grouped(largest.width.into()),
+                    grouped(largest.height.into())
                 ),
             });
         }
