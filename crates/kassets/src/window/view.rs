@@ -1240,6 +1240,10 @@ impl ModelView {
             if !was_moving && self.pose.is_moving(self.now) {
                 window.request_animation_frame();
             }
+            if self.follow_camera() {
+                // What it is lined up with was taken before this image.
+                window.request_animation_frame();
+            }
         }
         // The sizes of a model that is not in the picture are not said.
         let is_there = (self.shown.as_ref().zip(self.card.as_ref()))
