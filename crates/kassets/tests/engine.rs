@@ -1175,7 +1175,8 @@ fn a_sign_that_lies_otherwise_is_another_output() {
     };
     let workshop = Workshop::with(&[("yard.kasset", &yard(90, 90))]);
     workshop.builds(&["yard.kasset"]);
-    let outputs = each(&workshop.index()["outputs"], "id");
+    let index = workshop.index();
+    let outputs = each(&index["outputs"], "id");
     assert_eq!(outputs, ["yard:door", "yard:door~mirrored", "yard"]);
 
     // Two of one key, one of them upside down.
