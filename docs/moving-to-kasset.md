@@ -3,7 +3,8 @@
 Since 1.4, **a model is a `.kasset` file, and a `.luau` file is a helper** ([the rule](scripts.md#the-files)).
 A project of before has its models in `.luau` files: they are no longer models, and Kassets renames nothing. This
 page says what to do by hand, in this order. The commands are run from the root of the project, in a repository of
-Git, after a commit: `git diff` then shows all that they changed.
+Git, after a commit: `git diff` then shows all that they changed. A project without Git is made one for the time of the
+move, with `git init`, `git add -A` and `git commit -m before`: once all is right, its folder `.git` can go.
 
 In the window first, before anything is renamed:
 
@@ -70,8 +71,10 @@ done <models.txt
 rm models.txt
 ```
 
-A record of an export that was written again may say its export is out of date: `ka export --all` writes again
-those that are.
+**Every export is then out of date**: a record has the paths of the scripts in the number that tells it. `ka export
+--all`, once the project is [trusted](cli.md#trust), writes them all again, with the same bytes, but for a GLB with a
+part that is turned by half a turn (since 1.4, it is written as a turn). A CI that runs `ka export --all --check` is red until
+that is committed.
 
 ## 4. The check
 
@@ -94,5 +97,5 @@ Then, for the editors, the two lines of [`In an editor`](scripts.md#in-an-editor
 ## What was tried
 
 Steps 1 to 3 were run on the project above, with Git 2 and GNU sed: they gave the files, the `require` and the paths
-that this page says. Step 4 needs Kassets 1.4, which was not published when the page was written: what it says is
-what its tests check.
+that this page says. The whole page was then followed on several real projects with 1.4: step 4 had nothing left to say,
+and each model gave the export of before.

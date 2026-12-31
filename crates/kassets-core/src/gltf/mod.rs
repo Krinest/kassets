@@ -926,7 +926,8 @@ impl Reader<'_> {
     }
 
     fn report_what_is_not_read(&mut self) {
-        if !self.root.animations.is_empty() {
+        // Those that Kassets wrote are the movements of a script, which is where they are read.
+        if !self.root.animations.is_empty() && self.root.asset.generator != GENERATOR {
             let what = "animations are not read";
             self.findings.add(FindingKind::NotRead, "animations", what);
         }
