@@ -141,6 +141,12 @@ impl ModelView {
         Some(moment)
     }
 
+    /// Whether the moment that is shown is that of a hand, which may have let it go: the model of its value
+    /// is on its way then, and the exact light of this one would be for nothing.
+    pub(super) fn is_moment_held(&self) -> bool {
+        self.motions.goes.is_none() && self.motions.by_hand.is_some()
+    }
+
     /// The moment that a hand let go stays no longer: the model of its value is not coming.
     pub(super) fn forget_held_moment(&mut self) {
         self.motions.by_hand = None;

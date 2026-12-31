@@ -1403,7 +1403,7 @@ were 580 ms, 330 ms and 3 s. A memory of shapes would save little there.
    leaves with the last of them.
 3. **What is known to change is not computed during the gesture**: the small pictures, the masks of the layers,
    what is checked and measured of the model, and how far each piece is from the others wait for the hand to rest. So does the exact light: under the hand, one direction of four lights the model,
-   and the others come over the images that follow.
+   or of eight when it is very large, and the others come over the images that follow.
 4. **A shape made from the same numbers is not made again**: a wheel does not change when the back leans. The
    window keeps what `ka.box`, `ka.turned`, `ka.swept`, `ka.extruded` and `ka.skin` gave to the model that is looked at, by
    all that they were given, to the last bit, and by the detail. What it keeps [is bounded](window.md#the-memory) and

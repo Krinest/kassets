@@ -121,8 +121,8 @@ fn a_model_of_five_million_triangles_holds_in_its_memory() {
     assert_eq!(buffers.sum::<u64>(), geometry);
     let few = lighting::few(5_000_000, 1, TRIANGLES_AN_IMAGE);
     let usual: u64 = scene.pictures.iter().map(|picture| picture.memory).sum();
-    // Its place, its number among those whose shadows are drawn, its change.
-    let piece = (PLACE_FLOATS * 4 + 4 + size_of::<Change>()) as u64;
+    // Its place, its number among those whose shadows are drawn, then among those in sight, its change.
+    let piece = (PLACE_FLOATS * 4 + 4 + 4 + size_of::<Change>()) as u64;
     let expected = geometry + lighting::memory(MAP_SIDE, few) + usual + piece;
     assert_eq!(scene.memory, expected);
     assert!(scene.memory <= ON_CARD, "{} bytes", scene.memory);

@@ -1300,11 +1300,12 @@ impl ModelView {
         let part = self.guest_part(cut, seen.1);
         let growth = self.growth(self.now);
         let (breaking, are_pieces_moved) = self.pieces_asked();
+        self.pose_card();
         let is_moved = self.is_setting_moved()
             || self.is_motion_played()
+            || self.is_moment_held()
             || self.is_piece_moved()
             || are_pieces_moved;
-        self.pose_card();
         let Some(id) = self.scene_drawn() else { return };
         let Some(card) = &mut self.card else { return };
         if !card.has(id) {
@@ -1399,10 +1400,6 @@ impl ModelView {
             let drawn = card.draw(id, &request, &outline, part, window);
             painted = drawn.map(|measuring| {
                 self.losing.draws(self.now);
-                if card.is_new(id, &request, &outline, part) {
-                    // The light of a large model takes several images.
-                    cx.on_next_frame(window, |_, _, cx| cx.notify());
-                }
                 if let Some(beat) = &mut self.beat {
                     beat.leave_out(measuring);
                 }
@@ -1412,6 +1409,12 @@ impl ModelView {
             {
                 self.draws += 1;
             }
+        } else {
+            card.go_on(id, &request, part);
+        }
+        if painted.is_ok() && card.is_unfinished() {
+            // The light of a large model takes several images.
+            cx.on_next_frame(window, |_, _, cx| cx.notify());
         }
         if painted.is_ok()
             && !card.is_asked()

@@ -10,13 +10,18 @@ use kassets_core::{Folder, Limits, read_model};
 
 use super::*;
 use crate::{
-    Beside, COLOR_FORMAT, Camera, Driver, Gpu, Outline, Picture, Prepared, Renderer, Request, View,
+    Beside, COLOR_FORMAT, Camera, Driver, Error, Gpu, Outline, Picture, Prepared, Progress,
+    Renderer, Request, Uploader, View,
 };
+
+/// One of the ways an [`Uploader`] sends a model.
+type Way = fn(&Uploader, &Prepared, Light, &dyn Fn() -> bool) -> Option<Result<Scene, Error>>;
 
 /// A renderer, and the chair as it has it.
 struct Studio {
-    gpu: Gpu,
+    _gpu: Gpu,
     renderer: Renderer,
+    prepared: Prepared,
     scene: Scene,
     request: Request,
     bounds: Bounds,
@@ -45,8 +50,9 @@ impl Studio {
         let bounds = prepared.bounds.unwrap();
         let camera = Camera::named(View::ThreeQuarters, &bounds, 1.25);
         let mut studio = Self {
-            gpu,
+            _gpu: gpu,
             renderer,
+            prepared,
             scene,
             request: Request::new(camera, 200, 160),
             bounds,
@@ -64,26 +70,29 @@ impl Studio {
         self.renderer.picture(&self.scene, &self.request).unwrap()
     }
 
+    /// Takes the model as an `Uploader` sends it, and gives the triangles its light took.
+    fn send(&mut self, way: Way) -> usize {
+        let sent = way(
+            &self.renderer.uploader(),
+            &self.prepared,
+            self.request.light,
+            &|| true,
+        );
+        self.scene = sent.expect("it is wanted").unwrap();
+        self.scene.lighting.asked.take()
+    }
+
     /// The next image of a window, whether it is the last one it needs, and the triangles its light
     /// took.
     fn image(&mut self) -> (Picture, bool, usize) {
-        let texture = self.gpu.device.create_texture(&wgpu::TextureDescriptor {
-            label: None,
-            size: extent(self.request.width, self.request.height),
-            mip_level_count: 1,
-            sample_count: 1,
-            dimension: wgpu::TextureDimension::D2,
-            format: COLOR_FORMAT,
-            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
-            view_formats: &[],
-            texture_binding_view_dimension: None,
-        });
-        let view = texture.create_view(&Default::default());
-        let is_last = (self.renderer)
-            .follow(&self.scene, &self.request, &Outline::default(), &view)
-            .unwrap();
-        let picture = Picture::read(&self.gpu.device, &self.gpu.queue, &texture).unwrap();
+        let (picture, is_last) = followed(&mut self.renderer, &self.scene, &self.request);
         (picture, is_last, self.scene.lighting.asked.take())
+    }
+
+    /// The same when the window has this very picture: only its light goes on.
+    fn go_on(&mut self) -> (Progress, usize) {
+        let progress = self.renderer.go_on(&self.scene, &self.request, None);
+        (progress, self.scene.lighting.asked.take())
     }
 
     /// Draws images until nothing is left to do. The last one, and how many there were.
@@ -101,6 +110,26 @@ impl Studio {
     fn shown(&self) -> Main {
         self.scene.lighting.state.borrow().shown.clone().unwrap()
     }
+}
+
+/// An image of a window, and whether it is the last one it needs.
+fn followed(renderer: &mut Renderer, scene: &Scene, request: &Request) -> (Picture, bool) {
+    let common = renderer.common.clone();
+    let texture = common.device.create_texture(&wgpu::TextureDescriptor {
+        label: None,
+        size: extent(request.width, request.height),
+        mip_level_count: 1,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        format: COLOR_FORMAT,
+        usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
+        view_formats: &[],
+        texture_binding_view_dimension: None,
+    });
+    let view = texture.create_view(&Default::default());
+    let is_last = renderer.follow(scene, request, &Outline::default(), &view);
+    let picture = Picture::read(&common.device, &common.queue, &texture).unwrap();
+    (picture, is_last.unwrap())
 }
 
 /// The largest difference of a channel, the mean of them, and how much lighter the second one is.
@@ -186,15 +215,16 @@ fn the_light_at_rest_is_the_exact_one() {
 
 #[test]
 fn the_light_of_a_model_under_a_hand_waits_for_it_to_rest() {
-    // One whose exact light fits in an image, and one of which only a few directions do.
-    for twice in [2 * RAYS, 40] {
+    // One whose exact light fits in an image, and one of which only a few directions do: a value of its
+    // settings asks half as much.
+    for (twice, step, most) in [(2 * RAYS, COARSE, 1.5), (40, COARSEST, 2.0)] {
         let mut studio = Studio::new(|triangles| triangles * twice / 2);
         let exact = studio.exact();
         studio.scene.lighting.state.take();
         assert!(studio.scene.hold(true));
         let light = studio.request.light;
         (studio.scene).light_coarsely(&studio.renderer.common, light, &mut |_| true);
-        let few = RAYS / COARSE;
+        let few = RAYS / step;
         assert_eq!(studio.scene.lighting.asked.take(), studio.triangles * few);
 
         // Nothing more is looked for, however long the hand stays.
@@ -237,10 +267,200 @@ fn the_light_of_a_model_under_a_hand_waits_for_it_to_rest() {
         let (largest, mean, lighter) = difference(&exact, &held);
         let _ = writeln!(
             io::stderr(),
-            "under a hand: {largest} at most, {mean:.3} on the average, {lighter:+.3} lighter, \
-             {images} images to be exact"
+            "{few} maps under a hand: {largest} at most, {mean:.3} on the average, {lighter:+.3} \
+             lighter, {images} images to be exact"
         );
-        assert!(mean < 1.5 && lighter.abs() < 0.5, "{mean} {lighter}");
+        assert!(
+            mean < most && lighter.abs() < most / 3.0,
+            "{mean} {lighter}"
+        );
+    }
+}
+
+#[test]
+fn a_large_model_is_seen_before_its_light_is_exact() {
+    let mut studio = Studio::new(|triangles| triangles * 20);
+    let exact = studio.exact();
+    let few = RAYS / COARSE;
+    assert_eq!(studio.send(Uploader::upload_seen), studio.triangles * few);
+    let (seen, is_last, first) = studio.image();
+    assert!(!is_last && !studio.scene.has_exact_light());
+    // The whole of its light, from fewer directions.
+    let (_, mean, lighter) = difference(&exact, &seen);
+    assert!(mean < 1.5 && lighter.abs() < 0.5, "{mean} {lighter}");
+    // Then the others alone, over the images that follow, and what is seen does not change before.
+    let mut asked = first;
+    let rest = loop {
+        let (picture, is_last, more) = studio.image();
+        asked += more;
+        if is_last {
+            break picture;
+        }
+        assert!(picture == seen);
+    };
+    assert_eq!(asked, studio.triangles * (RAYS - few));
+    assert!(rest == exact, "it is not the picture of `ka render`");
+}
+
+#[test]
+fn a_small_model_is_seen_at_once_with_its_exact_light() {
+    let mut studio = Studio::new(|triangles| triangles * MAIN);
+    let exact = studio.exact();
+    assert_eq!(studio.send(Uploader::upload_seen), studio.triangles * RAYS);
+    assert!(studio.scene.has_exact_light());
+    assert!(studio.image() == (exact, true, 0));
+}
+
+#[test]
+fn the_same_picture_is_not_drawn_again_while_the_light_comes() {
+    let mut studio = Studio::new(|triangles| triangles * 20);
+    let exact = studio.exact();
+    studio.send(Uploader::upload_seen);
+    let (_, is_last, mut asked) = studio.image();
+    assert!(!is_last);
+    // A hand has the priority: nothing is looked for as long as it stays.
+    studio.scene.hold(true);
+    let held = Progress {
+        is_exact: true,
+        is_changed: false,
+    };
+    assert_eq!(studio.go_on(), (held, 0));
+    studio.scene.hold(false);
+    for images in 1.. {
+        let (progress, more) = studio.go_on();
+        assert!(images < 100 && more > 0);
+        asked += more;
+        // Only the last maps change the picture.
+        assert_eq!(progress.is_changed, progress.is_exact);
+        if progress.is_exact {
+            break;
+        }
+    }
+    assert_eq!(asked, studio.triangles * (RAYS - RAYS / COARSE));
+    assert!(studio.image() == (exact, true, 0));
+
+    // What is hidden no longer hides the light around it, a direction after the other: that is seen.
+    studio.scene.wear_each(|_| Look {
+        hidden: true,
+        ..Look::default()
+    });
+    assert!(!studio.image().1);
+    studio.scene.wear_each(|_| Look::default());
+    assert!(!studio.image().1);
+    let mut changes = 0;
+    loop {
+        let (progress, _) = studio.go_on();
+        changes += usize::from(progress.is_changed);
+        if progress.is_exact {
+            break;
+        }
+    }
+    assert!(changes > 1, "{changes}");
+}
+
+#[test]
+fn the_exact_light_is_the_one_of_today() {
+    let mut studio = Studio::new(|triangles| triangles * 20);
+    let exact = studio.exact();
+    let ways: [Way; 3] = [
+        Uploader::upload,
+        Uploader::upload_seen,
+        Uploader::upload_held,
+    ];
+    for way in ways {
+        for is_turned in [false, true] {
+            studio.send(way);
+            studio.scene.hold(false);
+            if is_turned {
+                // The light goes away and comes back before all of its maps are there.
+                studio.image();
+                for turn in [30.0, -30.0] {
+                    studio.request.light.yaw += turn;
+                    studio.image();
+                }
+            }
+            let (rest, _) = studio.rest();
+            assert!(rest == exact, "it is not the picture of `ka render`");
+            assert!(studio.scene.has_exact_light());
+        }
+    }
+}
+
+#[test]
+fn a_picture_asked_by_a_command_is_exact() {
+    let mut studio = Studio::new(|triangles| triangles * 20);
+    let exact = studio.exact();
+    // The small pictures and the portraits come from an `Uploader`: all is lit in its small steps, and
+    // nothing is left to ask at once for the picture.
+    assert_eq!(studio.send(Uploader::upload), studio.triangles * RAYS);
+    assert!(studio.scene.has_exact_light());
+    assert!(studio.exact() == exact);
+    // `ka render` and `ka shot` draw what has no light yet. Were it a coarse one, it is finished first.
+    studio.scene = studio.renderer.upload(&studio.prepared).unwrap();
+    assert!(studio.exact() == exact);
+    studio.send(Uploader::upload_seen);
+    assert!(studio.exact() == exact);
+    assert!(studio.scene.has_exact_light());
+}
+
+#[test]
+fn a_shadow_follows_its_ground_while_the_exact_light_comes() {
+    let mut studio = Studio::new(|triangles| triangles * 20);
+    studio.send(Uploader::upload_seen);
+    assert!(!studio.image().1);
+    studio.request.ground = Some(studio.scene.ground - 0.2);
+    let (moved, is_last, _) = studio.image();
+    assert!(!is_last);
+    studio.send(Uploader::upload_seen);
+    let (there, ..) = studio.image();
+    assert!(moved == there, "the shadow is that of the ground of before");
+}
+
+/// The picture that says whether a coarse light looks wrong: thin legs under a low light. All three are
+/// written in `target/image-tests/`.
+#[test]
+fn a_table_under_a_low_light_is_seen_from_few_directions() {
+    let mut made = Made::new(
+        "return ka.model({ version = 1, make = function()
+    local grey = ka.material('grey', { tint = '#b9bcc0', roughness = 0.8 })
+    local wood = ka.material('wood', { tint = '#a9794a', roughness = 0.6 })
+    local leg = ka.part('leg', { ka.box(0.03, 0.7, 0.03):move(0, 0.4, 0):paint(wood) })
+    return ka.part('room', {
+        ka.part('floor', { ka.box(3, 0.1, 3):paint(grey) }),
+        ka.part('top', { ka.box(1.2, 0.04, 0.7):move(0, 0.77, 0):paint(wood) }),
+        leg:move(-0.55, 0, -0.3):named('leg_1'),
+        leg:move(0.55, 0, -0.3):named('leg_2'),
+        leg:move(-0.55, 0, 0.3):named('leg_3'),
+        leg:move(0.55, 0, 0.3):named('leg_4'),
+    })
+end })
+",
+    );
+    (made.request.width, made.request.height) = (1000, 800);
+    made.request.light.pitch = 20.0;
+    let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/image-tests");
+    std::fs::create_dir_all(&folder).unwrap();
+    let write = |picture: &Picture, maps: usize| {
+        let file = folder.join(format!("table-{maps}-maps.png"));
+        std::fs::write(file, picture.png().unwrap()).unwrap();
+    };
+    let exact = made.renderer.picture(&made.scene, &made.request).unwrap();
+    write(&exact, RAYS);
+    // Its light stays as it is given.
+    made.scene.hold(true);
+    let common = made.renderer.common.clone();
+    for step in [COARSE, COARSEST] {
+        let main = Main::coarse(made.request.light, step);
+        made.scene.light_with(&common, main, &mut |_| true);
+        let (seen, is_last) = followed(&mut made.renderer, &made.scene, &made.request);
+        assert!(is_last && !made.scene.has_exact_light());
+        write(&seen, RAYS / step);
+        let (largest, mean, lighter) = difference(&exact, &seen);
+        println!(
+            "{} maps: {largest} at most, {mean:.3} on the average, {lighter:+.3} lighter",
+            RAYS / step
+        );
+        assert!(mean < 3.0 && lighter.abs() < 1.0, "{mean} {lighter}");
     }
 }
 

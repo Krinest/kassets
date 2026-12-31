@@ -49,6 +49,12 @@ fn arrives(ray: u32, at: vec3<f32>) -> f32 {
     return textureSampleCompareLevel(depth_maps, depth_sampler, uv, ray, min(depth, 1.0));
 }
 
+// Which ray stands for a step of them, the first step being 0. The same as `nth` in `studio.rs`.
+fn nth(at: u32, every: u32) -> u32 {
+    let turned = select(0u, at, every == 8u);
+    return at * every + (every / 2u + turned) % every;
+}
+
 // The picture of the ground is finer near its middle.
 const BEND: f32 = 0.35;
 

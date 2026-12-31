@@ -951,6 +951,31 @@ fn yard_apart(model: &Model, whole: Vec<(Vec<Surface>, Mat4)>, given: &InPieces)
 }
 
 #[test]
+fn pieces_that_go_out_of_sight_are_not_drawn() {
+    let model = yard();
+    let broken = prepare(&model).with_pieces(&model, &[(0, Arc::new(pieces()))]);
+    let mut renderer = renderer();
+    let scene = renderer.upload(&broken.unwrap()).unwrap();
+    let mut close = in_front();
+    close.camera.target = LAMP;
+    close.camera.distance = 0.6;
+    // The lamp alone at first. Then it leaves, and the wall comes.
+    for apart in [0.0, 0.5, 1.0] {
+        let request = at(&close, apart, 0.0);
+        let mut drawn = |alone| {
+            scene.alone.set(alone);
+            scene.asked.take();
+            let picture = renderer.picture(&scene, &request).unwrap();
+            (picture, scene.asked.take())
+        };
+        let (picture, [draws, _]) = drawn(false);
+        let (whole, [all, _]) = drawn(true);
+        assert!(draws < all, "{apart}: {draws} draws of {all}");
+        assert!(picture == whole, "{apart}: it is not the same picture");
+    }
+}
+
+#[test]
 fn an_opaque_model_apart_is_drawn_as_before() {
     let mut renderer = renderer();
     let (model, whole) = yard_and(false);

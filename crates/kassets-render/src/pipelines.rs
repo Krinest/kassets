@@ -20,7 +20,8 @@ pub const STUDIO_FORMAT: TextureFormat = TextureFormat::Rg16Float;
 const MODEL_SHADER: &str = concat!(
     include_str!("shaders/lights.wgsl"),
     include_str!("shaders/material.wgsl"),
-    include_str!("shaders/model.wgsl")
+    include_str!("shaders/model.wgsl"),
+    include_str!("shaders/together.wgsl")
 );
 const PARTS_SHADER: &str = concat!(
     include_str!("shaders/lights.wgsl"),
@@ -62,7 +63,7 @@ const PLACE_ATTRIBUTES: [wgpu::VertexAttribute; 6] = wgpu::vertex_attr_array![
     4 => Float32x4, 5 => Float32x4, 6 => Float32x4,
     7 => Float32x4, 8 => Float32x4, 9 => Float32x4
 ];
-/// The piece an instance is, among those whose shadows are drawn together.
+/// The piece an instance is, among those that are drawn together.
 const CASTER_ATTRIBUTES: [wgpu::VertexAttribute; 1] = wgpu::vertex_attr_array![11 => Uint32];
 /// How much of a zone there is.
 const ZONE_ATTRIBUTES: [wgpu::VertexAttribute; 1] = wgpu::vertex_attr_array![10 => Float32];
@@ -122,6 +123,9 @@ pub struct Layouts {
     pub material: BindGroupLayout,
     pub frame: BindGroupLayout,
     pub layers: BindGroupLayout,
+    /// Where the pieces are, for those that are drawn together. In the place of the layers: what has some
+    /// is drawn alone, and they take all the lists that every card offers.
+    pub places: BindGroupLayout,
     pub hidden: BindGroupLayout,
     pub tone: BindGroupLayout,
     pub outline: BindGroupLayout,
@@ -245,6 +249,7 @@ impl Layouts {
             material: layout("material", &material),
             frame: layout("frame", &[values(false), flat, flat]),
             layers: layout("layers", &layers),
+            places: layout("places", &[numbers]),
             hidden: layout("hidden", &[flat]),
             tone: layout("tone", &[samples, values(false)]),
             outline: layout("outline", &[flat, values(false)]),
@@ -271,7 +276,7 @@ enum Reads {
     Nothing,
     Model,
     /// The vertices, and the piece of each instance: the shader reads where it is.
-    ModelOfCasters,
+    ModelByNumber,
     /// Where the pieces are. Their vertices are read by the shader itself.
     Places,
     /// The same as the last two, with how much of a zone there is.
@@ -279,11 +284,19 @@ enum Reads {
     PlacesOfZone,
     /// Where the pieces are, and the corners of a draft.
     Draft,
-    /// The same as `Model` and `ModelOfCasters`, with what each corner has of its broken piece.
+    /// The same as `Model` and `ModelByNumber`, with what each corner has of its broken piece.
     ModelInPieces,
     CastersInPieces,
     /// Where the pieces are, and the lines of the cracks.
     Cracks,
+}
+
+/// How the pieces come to a pipeline: its groups, what the shader starts with, and what it reads.
+#[derive(Clone, Copy)]
+struct Start<'a> {
+    groups: &'a [&'a BindGroupLayout],
+    vertex: &'a str,
+    reads: Reads,
 }
 
 /// What changes from a pipeline to another.
@@ -346,7 +359,7 @@ fn pipeline(device: &wgpu::Device, recipe: Recipe) -> RenderPipeline {
     let buffers: &[Option<wgpu::VertexBufferLayout>] = match recipe.reads {
         Reads::Nothing => &[],
         Reads::Model => &[Some(vertices), Some(places)],
-        Reads::ModelOfCasters => &[Some(vertices), Some(casters)],
+        Reads::ModelByNumber => &[Some(vertices), Some(casters)],
         Reads::Places => &[None, Some(places)],
         Reads::ModelOfZone => &[Some(vertices), Some(places), Some(zones)],
         Reads::PlacesOfZone => &[None, Some(places), Some(zones)],
@@ -444,26 +457,26 @@ fn light(blend: Option<wgpu::BlendState>) -> wgpu::ColorTargetState {
 }
 
 impl Lit {
-    /// Each fragment shader is named, in the order of the fields.
+    /// `there` is for what is solid or cut out, and `clear` for what is seen through. Each fragment shader
+    /// is named, in the order of the fields.
     fn new(
         device: &wgpu::Device,
-        groups: &[&BindGroupLayout],
         shader: &wgpu::ShaderModule,
-        (vertex, reads): (&str, Reads),
+        [there, clear]: [Start; 2],
         [solid, cutout, dimmed, added]: [&str; 4],
     ) -> Self {
         use wgpu::CompareFunction::{Greater, GreaterEqual};
-        let lit = |fragment, depth: wgpu::DepthStencilState, blend| {
+        let lit = |start: Start, fragment, depth: wgpu::DepthStencilState, blend| {
             ByCull::new(|cull| {
                 pipeline(
                     device,
                     Recipe {
                         label: fragment,
-                        groups,
+                        groups: start.groups,
                         shader,
-                        vertex,
+                        vertex: start.vertex,
                         fragment: Some(fragment),
-                        reads,
+                        reads: start.reads,
                         cull,
                         depth: Some(depth.clone()),
                         samples: SAMPLES,
@@ -474,30 +487,35 @@ impl Lit {
             })
         };
         Self {
-            solid: lit(solid, depth(GreaterEqual, false), None),
-            cutout: lit(cutout, depth(Greater, true), None),
-            dimmed: lit(dimmed, depth(Greater, false), Some(DIM)),
-            added: lit(added, depth(Greater, false), Some(ADD)),
+            solid: lit(there, solid, depth(GreaterEqual, false), None),
+            cutout: lit(there, cutout, depth(Greater, true), None),
+            dimmed: lit(clear, dimmed, depth(Greater, false), Some(DIM)),
+            added: lit(clear, added, depth(Greater, false), Some(ADD)),
         }
     }
 
     /// Those of the pieces that have layers. `by_faces` is for the layers that have to know the rank
     /// of each triangle: the pieces are then drawn without their indexes.
     pub fn layered(device: &wgpu::Device, layouts: &Layouts, by_faces: bool) -> Self {
-        Self::new(
-            device,
-            &[
+        let (vertex, reads) = if by_faces {
+            ("by_faces", Reads::Places)
+        } else {
+            ("under_layers", Reads::Model)
+        };
+        let start = Start {
+            groups: &[
                 &layouts.lights,
                 &layouts.material,
                 &layouts.frame,
                 &layouts.layers,
             ],
+            vertex,
+            reads,
+        };
+        Self::new(
+            device,
             &shader(device, "layers", LAYERS_SHADER),
-            if by_faces {
-                ("by_faces", Reads::Places)
-            } else {
-                ("under_layers", Reads::Model)
-            },
+            [start; 2],
             [
                 "layered_solid",
                 "layered_cutout",
@@ -557,19 +575,20 @@ struct Way<'a> {
     model: &'a wgpu::ShaderModule,
     parts: &'a wgpu::ShaderModule,
     map: &'a wgpu::ShaderModule,
-    vertex: &'a str,
+    start: Start<'a>,
+    /// For the depth of what is solid, then the light of what is solid or cut out: the pieces of one mesh
+    /// and one material are drawn together. The same as `start` when they never are.
+    together: Start<'a>,
     pointed: &'a str,
     from_light: &'a str,
     /// As in [`Lit::new`].
     lit: [&'a str; 4],
-    reads: Reads,
     casters: Reads,
 }
 
 impl OfModel {
     fn new(device: &wgpu::Device, layouts: &Layouts, way: &Way) -> Self {
         use wgpu::CompareFunction::{Always, Greater, GreaterEqual, Less};
-        let of_model = [&layouts.lights, &layouts.material, &layouts.frame];
         let of_map = [&layouts.toward, &layouts.material];
         let marked = |label, compare| {
             ByCull::new(|cull| {
@@ -577,11 +596,11 @@ impl OfModel {
                     device,
                     Recipe {
                         label,
-                        groups: &of_model,
+                        groups: way.start.groups,
                         shader: way.parts,
-                        vertex: way.vertex,
+                        vertex: way.start.vertex,
                         fragment: Some("marked"),
-                        reads: way.reads,
+                        reads: way.start.reads,
                         cull,
                         depth: Some(depth(compare, false)),
                         samples: SAMPLES,
@@ -622,11 +641,11 @@ impl OfModel {
                     device,
                     Recipe {
                         label: "depth",
-                        groups: &of_model,
+                        groups: way.together.groups,
                         shader: way.model,
-                        vertex: way.vertex,
+                        vertex: way.together.vertex,
                         fragment: None,
-                        reads: way.reads,
+                        reads: way.together.reads,
                         cull,
                         depth: Some(depth(Greater, true)),
                         samples: SAMPLES,
@@ -635,20 +654,14 @@ impl OfModel {
                     },
                 )
             }),
-            lit: Lit::new(
-                device,
-                &of_model,
-                way.model,
-                (way.vertex, way.reads),
-                way.lit,
-            ),
+            lit: Lit::new(device, way.model, [way.together, way.start], way.lit),
             map: map_pipeline("depth map", None),
             map_with_holes: map_pipeline("depth map with holes", Some("holes")),
             marked: marked("marks", Always),
             marked_seen: marked("marks of what is seen", GreaterEqual),
             number: ByCull::new(|cull| {
                 let names = ["number of a piece", way.pointed, "number_of"];
-                numbered(device, layouts, way.parts, names, way.reads, cull)
+                numbered(device, layouts, way.parts, names, way.start.reads, cull)
             }),
         }
     }
@@ -657,11 +670,17 @@ impl OfModel {
 impl Broken {
     pub fn new(device: &wgpu::Device, layouts: &Layouts) -> Self {
         let broken = shader(device, "broken", BROKEN_SHADER);
+        let start = Start {
+            groups: &[&layouts.lights, &layouts.material, &layouts.frame],
+            vertex: "broken",
+            reads: Reads::ModelInPieces,
+        };
         let way = Way {
             model: &broken,
             parts: &broken,
             map: &shader(device, "depth map", DEPTH_SHADER),
-            vertex: "broken",
+            start,
+            together: start,
             pointed: "broken_pointed",
             from_light: "broken_from_light",
             lit: [
@@ -670,7 +689,6 @@ impl Broken {
                 "broken_dimmed",
                 "broken_added",
             ],
-            reads: Reads::ModelInPieces,
             casters: Reads::CastersInPieces,
         };
         Self {
@@ -754,12 +772,25 @@ impl Pipelines {
                     model: &model,
                     parts: &parts,
                     map: &map,
-                    vertex: "model",
+                    start: Start {
+                        groups: &of_model,
+                        vertex: "model",
+                        reads: Reads::Model,
+                    },
+                    together: Start {
+                        groups: &[
+                            &layouts.lights,
+                            &layouts.material,
+                            &layouts.frame,
+                            &layouts.places,
+                        ],
+                        vertex: "together",
+                        reads: Reads::ModelByNumber,
+                    },
                     pointed: "pointed",
                     from_light: "from_light",
                     lit: ["solid", "cutout", "dimmed", "added"],
-                    reads: Reads::Model,
-                    casters: Reads::ModelOfCasters,
+                    casters: Reads::ModelByNumber,
                 },
             ),
             background: pipeline(
