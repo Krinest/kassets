@@ -209,7 +209,9 @@ impl ModelView {
                 Some((id, part, wide, low))
             })
         });
-        let shown = fade("place-ring", ringed.is_some(), HOVER, window, cx);
+        // `place-ring` is that of the title of the section, and one name is one fade: the two would undo each
+        // other at each image.
+        let shown = fade("place-around", ringed.is_some(), HOVER, window, cx);
         let grip = &mut self.by_hand.grip;
         grip.is_there = ringed.is_some();
         grip.of = ringed.or(grip.of).filter(|_| shown > 0.0);
