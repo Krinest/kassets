@@ -1,4 +1,5 @@
-//! `ka export --engine` of what is broken before the game runs, and `ka inspect --pieces`, which counts it.
+//! `ka export --engine` of what is broken before the game runs, `ka inspect --pieces`, which counts it, and
+//! `ka render --broken`, which draws it.
 //! The file of the pieces is read by the reader below, which is written from `docs/pieces.md` alone.
 
 #[allow(dead_code)]
@@ -1082,4 +1083,250 @@ fn a_part_that_a_variant_changes_is_counted_as_it_is_seen() {
         let wanted = &part(&plain, path)["pieces"];
         assert_eq!(part(&found, path)["pieces"], *wanted);
     }
+}
+
+// --------------------------------------------------------- what is drawn
+
+/// A grey wall, red inside, and a green lamp that nothing breaks.
+const LIT: &str = "\
+local raw = ka.material('raw', { tint = '#c01010', roughness = 1 })
+local plaster = ka.material('plaster', { tint = '#b0b0b0', roughness = 1 })
+local iron = ka.material('iron', { tint = '#20a020', roughness = 1 })
+local concrete = ka.matter('concrete', { pieces = 0.5, inside = raw })
+return ka.model({ version = 1, make = function()
+	return ka.part('yard', {
+		ka.part('wall', { ka.box(2, 1.5, 0.2):move(0, 0.75, 0):paint(plaster) }, { matter = concrete }),
+		ka.part('lamp', { ka.box(0.3, 0.6, 0.3):move(1.5, 0.3, 0.3):paint(iron) }),
+	})
+end })
+";
+
+impl Workshop {
+    /// One that has this yard.
+    fn with_yard(yard: &str) -> Self {
+        let workshop = Self::new(ON);
+        workshop.put("yard.kasset", yard);
+        workshop
+    }
+
+    /// The yard as `ka render` draws it with these options, alone and without a shadow, and what it says.
+    #[track_caller]
+    fn draws(&self, more: &[&str]) -> (image::RgbaImage, Value) {
+        let args = "render yard.kasset --driver software --size 256x256 --light inside \
+                    --background transparent --output out.png --force --json";
+        let args: Vec<&str> = args.split(' ').collect();
+        let said = self.says(&[&args[..], more].concat());
+        let picture = image::open(self.at("out.png")).unwrap();
+        (picture.into_rgba8(), said)
+    }
+
+    /// That `ka render` refuses to draw this, with this code and these words.
+    #[track_caller]
+    fn refuses(&self, model: &str, more: &[&str], code: i32, wanted: &str) {
+        let args = ["render", model, "--output", "refused.png"];
+        let output = self.run(&[&args[..], more].concat());
+        assert_eq!(output.status.code(), Some(code));
+        let said = text(&output.stderr);
+        assert!(said.contains(wanted), "{wanted}: {said}");
+        assert!(!self.at("refused.png").exists());
+    }
+}
+
+fn count(picture: &image::RgbaImage, is_one: impl Fn([u8; 4]) -> bool) -> usize {
+    picture.pixels().filter(|pixel| is_one(pixel.0)).count()
+}
+
+fn is_red([r, g, _, a]: [u8; 4]) -> bool {
+    a == 255 && r > g.saturating_add(60)
+}
+
+fn is_green([r, g, _, a]: [u8; 4]) -> bool {
+    a == 255 && g > r.saturating_add(30)
+}
+
+/// The share of the pixels that are seen to differ.
+fn difference(one: &image::RgbaImage, other: &image::RgbaImage) -> f64 {
+    let pairs = one.pixels().zip(other.pixels());
+    let apart = pairs.filter(|(a, b)| a.0.iter().zip(&b.0).any(|(a, b)| a.abs_diff(*b) > 24));
+    apart.count() as f64 / f64::from(one.width() * one.height())
+}
+
+/// The findings of the drawing that are of this kind.
+fn drawn_findings<'a>(said: &'a Value, kind: &str) -> Vec<&'a Value> {
+    let found = said["drawing_findings"].as_array().unwrap().iter();
+    found.filter(|it| it["kind"] == kind).collect()
+}
+
+#[test]
+fn render_draws_a_model_in_its_pieces() {
+    let workshop = Workshop::with_yard(LIT);
+    let (whole, said) = workshop.draws(&[]);
+    assert_eq!(said["broken"], Value::Null);
+    let camera = said["camera"].to_string();
+    let found = workshop.says(&["inspect", "yard.kasset", "--pieces", "--json"]);
+    let pieces = &part(&found, "yard/wall")["pieces"]["count"];
+    assert!(pieces.as_u64() >= Some(12), "{pieces}");
+
+    // Side by side, they are the model with its cracks.
+    let (together, now) = workshop.draws(&["--broken", "0", "--camera", &camera]);
+    let wanted = json!({ "apart": 0.0, "pieces": pieces, "colours": false });
+    assert_eq!(now["broken"], wanted);
+    assert_eq!(now["camera"], said["camera"]);
+    let cracks = difference(&whole, &together);
+    assert!(cracks > 0.0 && cracks < 0.05, "{cracks}");
+    assert_eq!(count(&together, is_red), 0);
+
+    // Away from each other, they show what is inside, and the lamp is still there.
+    let (apart, halfway) = workshop.draws(&["--broken", "0.5"]);
+    assert_eq!(halfway["broken"]["apart"], 0.5);
+    let red = count(&apart, is_red);
+    assert!(red > 200, "{red}");
+    assert!(count(&apart, is_green) > 20);
+
+    // A side has one frame however far they are, which holds all of it. The eyes of someone do not move.
+    let camera = |more: &[&str]| workshop.draws(more).1["camera"].clone();
+    for apart in ["0", "1"] {
+        assert_eq!(camera(&["--broken", apart]), halfway["camera"]);
+    }
+    let distance = |camera: &Value| camera["distance"].as_f64().unwrap();
+    assert!(distance(&halfway["camera"]) > distance(&said["camera"]));
+    let eyes = ["--view", "eye-level"];
+    assert_eq!(
+        camera(&[&eyes[..], &["--broken", "0.5"]].concat()),
+        camera(&eyes)
+    );
+}
+
+#[test]
+fn each_piece_has_a_colour_when_it_is_asked() {
+    let workshop = Workshop::with_yard(LIT);
+    let blue = |[r, _, b, a]: [u8; 4]| a == 255 && b > r.saturating_add(25);
+    let warm = |[r, _, b, a]: [u8; 4]| a == 255 && r > b.saturating_add(25);
+    let (plain, _) = workshop.draws(&["--broken", "0"]);
+    assert_eq!([count(&plain, blue), count(&plain, warm)], [0, 0]);
+    assert!(count(&plain, is_green) > 20);
+    let (coloured, said) = workshop.draws(&["--broken", "0", "--piece-colours"]);
+    assert_eq!(said["broken"]["colours"], true);
+    let seen = [count(&coloured, blue), count(&coloured, warm)];
+    assert!(seen.iter().all(|it| *it > 100), "{seen:?}");
+}
+
+#[test]
+fn a_sign_laid_with_a_material_is_the_same_on_the_pieces() {
+    // Red in its middle: laid by its metres, it would show all of the red or none.
+    let mut png = std::io::Cursor::new(Vec::new());
+    let is_middle = |at: u32| (16..48).contains(&at);
+    image::RgbImage::from_fn(64, 64, |x, y| match is_middle(x) && is_middle(y) {
+        true => image::Rgb([200, 10, 10]),
+        false => image::Rgb([10, 10, 200]),
+    })
+    .write_to(&mut png, image::ImageFormat::Png)
+    .unwrap();
+    let sign = "\
+:paint(plaster):sign(ka.material('number', { texture = { color = './textures/number.png' }, pattern = 2 }), \
+{ 0, 0.75, 0.1 }, { 0, 0, 1 }, 0.8, { height = 0.8 })";
+    let workshop = Workshop::with_yard(&LIT.replace(":paint(plaster)", sign));
+    workshop.put("textures/number.png", png.into_inner());
+    let (whole, said) = workshop.draws(&["--view", "front"]);
+    let camera = said["camera"].to_string();
+    let (pieces, _) = workshop.draws(&["--broken", "0", "--camera", &camera]);
+    let [whole, pieces] = [whole, pieces].map(|it| count(&it, is_red));
+    // The cracks go over it.
+    assert!(whole > 400, "{whole}");
+    assert!(
+        pieces * 2 > whole && pieces <= whole + 50,
+        "{pieces} {whole}"
+    );
+}
+
+#[test]
+fn layers_that_pieces_do_not_show_are_said() {
+    let workshop = Workshop::with_yard(LIT);
+    let dusty = "version = 1\nname = \"Dusty\"\nmodel = \"yard.kasset\"\n\n\
+         [[change]]\non = \"model\"\n\n[[change.layer]]\nid = 1\nname = \"Dust\"\nstrength = 0.5\n\
+         tint = \"#ffffff\"\n";
+    workshop.put("kassets/variants/dusty-9f8e.toml", dusty);
+    let zone = "zone.Stain={ object = \"yard/wall\", steps = [{ region = [0, 0.75, 0.1] }], \
+         tint = \"#3f6a8c\" }";
+    let said = |more: &[&str]| {
+        let said = workshop.draws(more).1;
+        let found = drawn_findings(&said, "not_read");
+        let found = found.iter().map(|it| it["message"].as_str().unwrap());
+        found.map(str::to_owned).collect::<Vec<_>>()
+    };
+    let broken = ["--broken", "0.5"];
+    assert_eq!(said(&broken), [""; 0]);
+    for more in [["--variant", "Dusty"], ["--set", zone]] {
+        assert_eq!(said(&more), [""; 0]);
+        // Once, and not of the lamp, which is whole.
+        let said = said(&[&broken[..], &more].concat());
+        let wanted =
+            "the layers and the zones of a part are not drawn on its pieces: \"yard/wall\"";
+        assert_eq!(said, [wanted]);
+    }
+}
+
+#[test]
+fn a_part_that_cannot_be_broken_is_drawn_whole() {
+    let workshop = Workshop::with_yard(YARD);
+    let (_, said) = workshop.draws(&["--broken", "0.5"]);
+    let found = drawn_findings(&said, "cannot_break");
+    let whole: Vec<&str> = found
+        .iter()
+        .map(|it| it["object"].as_str().unwrap())
+        .collect();
+    assert_eq!(whole, ["yard/steps", "yard/slab"]);
+    for (found, why) in found.iter().zip(["2 shapes", "a larger size makes fewer"]) {
+        assert!(found["message"].as_str().unwrap().contains(why), "{found}");
+    }
+
+    // With none that can be, there is nothing to draw.
+    let wall = "ka.part('wall', { ka.box(1, 1, 0.2) }),";
+    workshop.put("yard.kasset", YARD.replace(wall, ""));
+    workshop.refuses("yard.kasset", &["--broken", "0.5"], 1, "2 shapes");
+}
+
+#[test]
+fn pieces_are_drawn_of_a_script_that_asks_for_them() {
+    let workshop = Workshop::new(ON);
+    let chair = common::demo().join("chair.glb");
+    let wanted = "--broken goes with a script";
+    workshop.refuses(chair.to_str().unwrap(), &["--broken", "0.5"], 2, wanted);
+    workshop.put("concrete.luau", "return ka.matter('concrete')\n");
+    let wanted = "--broken goes with a script that asks for pieces";
+    workshop.refuses("shed.kasset", &["--broken", "0.5"], 2, wanted);
+}
+
+#[test]
+fn pieces_are_drawn_where_the_module_is_on() {
+    let workshop = Workshop::with_yard(LIT);
+    for (says, code) in [("", 1), (OFF, 2)] {
+        workshop.put("kassets.toml", says);
+        let wanted = "destruction = true under [modules]";
+        workshop.refuses("yard.kasset", &["--broken", "0.5"], code, wanted);
+    }
+}
+
+#[test]
+fn what_does_not_go_with_pieces_is_refused() {
+    let workshop = Workshop::with_yard(LIT);
+    let motion = ["--broken", "0.5", "--motion", "open"];
+    workshop.refuses("yard.kasset", &motion, 2, "--motion");
+    workshop.refuses("yard.kasset", &["--piece-colours"], 2, "--broken");
+    for apart in ["1.5", "-0.1", "NaN", "far"] {
+        let wanted = "the pieces go from 0";
+        workshop.refuses("yard.kasset", &["--broken", apart], 2, wanted);
+    }
+}
+
+#[test]
+fn the_other_model_of_a_picture_stays_whole() {
+    let workshop = Workshop::with_yard(LIT);
+    let (picture, _) = workshop.draws(&["--broken", "0.5", "--beside", "yard.kasset"]);
+    let half = |from: u32| {
+        let half = image::imageops::crop_imm(&picture, from, 0, 128, 256).to_image();
+        count(&half, is_red)
+    };
+    let (left, right) = (half(0), half(128));
+    assert!(left > 50 && right == 0, "{left} {right}");
 }

@@ -36,7 +36,7 @@ ka references [<model>] [--folder <path>] [--json]
 ka references add <model> <picture> [--name <name>] [--view <name> | --camera <json or file>] [--over [--opacity <0 to 1>] [--move <right>,<down>] [--scale <n>]]
 ka references rename <name or file> <new name>
 ka references delete <name or file>
-ka render <model or script> [--set <name>=<value>]... [--detail fine|light] [--output <file.png>] [--size WxH] [--view <name> | --camera <json or file> | --reference <name or file> [--with-reference]] [--variant <name or file>] [--trial] [--motion <name> [--at <seconds>]] [--beside <other> | --curtain <other> [--at <0 to 1>]] [--other-variant <name or file>] [--other-set <name>=<value>]...
+ka render <model or script> [--set <name>=<value>]... [--detail fine|light] [--output <file.png>] [--size WxH] [--view <name> | --camera <json or file> | --reference <name or file> [--with-reference]] [--variant <name or file>] [--trial] [--motion <name> [--at <seconds>] | --broken <0 to 1> [--piece-colours]] [--beside <other> | --curtain <other> [--at <0 to 1>]] [--other-variant <name or file>] [--other-set <name>=<value>]...
 ka export <script> [--to <file.glb|file.fbx>] [--set <name>=<value>]... [--detail fine|light] [--variant <name or file>] [--folder <path>] [--json]
 ka export --all [--check | --trust] [--folder <path>] [--json]
 ka export <script>... --engine [--folder <path>] [--json]
@@ -767,6 +767,8 @@ current folder: the whole model at three quarters, 1024 x 1024, on the grey of t
 | `--variant <name or file>` | With a [variant](variants.md) of the model: [see below](#a-variant) |
 | `--trial` | With the changes tried on the model in the window, or on the variant with `--variant`, as they are [kept](changes.md#where-a-trial-is-kept). The textures, the tint, the roughness, the metal, the layers and what is hidden are drawn. A texture that cannot be read is a finding: what it is put on is drawn as the model says, and a layer that has it is not drawn. None of them is ever written over. The camera does not move for what is hidden. What is not understood in them is a warning, and so is a model without any |
 | `--motion <name>` | With a script, the model at a moment of one of its movements: [see below](#a-moment-of-a-movement) |
+| `--broken <0 to 1>` | With a script, its parts in the pieces that they break into, so far from each other: [see below](#a-model-in-its-pieces) |
+| `--piece-colours` | With `--broken`: a colour for each piece, and grey for what is not broken |
 | `--beside <model or script>` | With another model at its right: [see below](#two-models) |
 | `--curtain <model or script>` | With another model at the same place, cut by a line |
 | `--at <0 to 1>` | With `--curtain`: where the line is, from the left. `0.5` without it. With `--motion`, the time in seconds |
@@ -898,6 +900,35 @@ ka render door.kasset --motion open --at 0.7
   error, `motion_refused`, with its sentence, and the code is 1.
 - `--json` says it: `motion` has its `name`, the time `at` and how long it is, `seconds`. It is null at rest.
 - Not with `--curtain`, whose `--at` is the line.
+
+### A model in its pieces
+
+`--broken` draws what [the matters](scripts.md#what-a-part-is-made-of) of a script [break](broken.md), in a project that
+turns [`destruction`](kassets-toml.md#modules) on:
+
+```text
+ka render yard.kasset --broken 0.3
+ka render yard.kasset --broken 0 --piece-colours
+```
+
+- **`0` is the whole model, with its cracks.** At `1`, the middle of each piece is twice as far from the middle of the
+  ground under the model. What is not broken goes away too, and stays whole. It is no blow and no fall: what a wall
+  resists is known by the game alone.
+- The pieces are those of [the build](pieces.md), with the same material inside, and `ka inspect --pieces` counts them. To
+  break them may take seconds. Without `--broken`, nothing is broken.
+- **The camera** of a side frames the pieces at their furthest: the frame is the same for every value, and wider than that of
+  the whole model. `--view eye-level`, a view of the project, `--camera` and `--reference` stay where they are without it.
+- `--piece-colours` gives a colour to each piece, another one than those it touches as far as eight colours allow.
+- `--set`, `--variant` and `--trial` are as without it. What they hide is not there, and a part of which they hide some faces,
+  or that they put a texture on, is not broken.
+- A part that cannot be broken is drawn whole, and a warning says why, `cannot_break`. When none can be, it is an error of
+  that name, and the code is 1.
+- **The layers and the zones of a part are not drawn on its pieces.** One warning says of which parts.
+- A file, a script that asks for no piece and a project that says `destruction = false` are a wrong command. Without a line for
+  it, it is the error `module_not_said`, with the line to write, and the code is 1.
+- Not with `--motion`. With `--beside` or `--curtain`, the first model alone is in its pieces: the same one may be whole
+  beside it.
+- `--json` says it: `broken` has `apart`, the number of `pieces` and whether they have `colours`. It is null without it.
 
 ### A variant
 
@@ -1198,7 +1229,7 @@ are there. Otherwise the document only holds `version` and `error`.
 
 | Field | |
 |---|---|
-| `kind` | `usage`, `unreadable`, `damaged`, `not_read`, `outside` or `too_large`; of a script: `not_luau`, `script_failed`, `too_large` (memory or triangles), `too_long`, `not_run` (it could not be started), and `unreadable` with a `line` for a file it names (code 1); of `trust`: `not_trusted`; of `export --all` with `--plan` or `--engine`: `not_trusted` and `never_made` (code 1), and of a build or its plan: `module_not_said`, when a script asks for a module that [`kassets.toml`](kassets-toml.md#modules) has no line for (code 1); of `engine`: `not_understood` or `unwritable`, about `kassets.toml` or the file of a variant (code 3); of `new`: `unwritable` (code 3); of `export`: `not_written` (the model cannot be a GLB or an FBX, or be in a build, code 1; of `inspect` and `--variant` too, when the changes need too much memory), `not_understood` (a record, or the file of a variant, code 3) and `unwritable` (code 3); of `update`: `local_build`, `gh`, `no_release`, `older`, `not_writable`, `damaged`, `tool` or `settings` (`gh`: GitHub cannot be asked, or refuses, or `curl` is missing); of `remove`: `running` (code 1); of `categories`, `size` and `limits`: `not_understood` or `unwritable`, about `kassets.toml` (code 3); of `size`: `a_script`, which has no factor (code 2); of `views` and `variants`: the same two, about the file of a view or of a variant (code 3); of `looks`: the same two, about the file of a look (code 3); of `references`: the same two, about the file of a reference, and `damaged`, about a picture (code 3); of `render`: `not_understood`, about the file of a view, of a reference or of a variant (code 3), `damaged` too, about the picture of a reference (code 3), `nothing_shown` (code 1), `unwritable` (code 3), `no_graphics` or `graphics` (code 4) |
+| `kind` | `usage`, `unreadable`, `damaged`, `not_read`, `outside` or `too_large`; of a script: `not_luau`, `script_failed`, `too_large` (memory or triangles), `too_long`, `not_run` (it could not be started), and `unreadable` with a `line` for a file it names (code 1); of `trust`: `not_trusted`; of `export --all` with `--plan` or `--engine`: `not_trusted` and `never_made` (code 1), and of a build or its plan: `module_not_said`, when a script asks for a module that [`kassets.toml`](kassets-toml.md#modules) has no line for (code 1); of `engine`: `not_understood` or `unwritable`, about `kassets.toml` or the file of a variant (code 3); of `new`: `unwritable` (code 3); of `export`: `not_written` (the model cannot be a GLB or an FBX, or be in a build, code 1; of `inspect` and `--variant` too, when the changes need too much memory), `not_understood` (a record, or the file of a variant, code 3) and `unwritable` (code 3); of `update`: `local_build`, `gh`, `no_release`, `older`, `not_writable`, `damaged`, `tool` or `settings` (`gh`: GitHub cannot be asked, or refuses, or `curl` is missing); of `remove`: `running` (code 1); of `categories`, `size` and `limits`: `not_understood` or `unwritable`, about `kassets.toml` (code 3); of `size`: `a_script`, which has no factor (code 2); of `views` and `variants`: the same two, about the file of a view or of a variant (code 3); of `looks`: the same two, about the file of a look (code 3); of `references`: the same two, about the file of a reference, and `damaged`, about a picture (code 3); of `render`: `not_understood`, about the file of a view, of a reference or of a variant (code 3), `damaged` too, about the picture of a reference (code 3), `nothing_shown` (code 1), with `--broken` `cannot_break`, `module_not_said` and `too_large` (code 1), `unwritable` (code 3), `no_graphics` or `graphics` (code 4) |
 | `file` | The file, as it was given to the command, or `null` |
 | `place` | Where in the file, such as `meshes[2].primitives[0]`, or `null` |
 | `line` | The line of the script `file`, from 1. `null` for anything else, and when it is not known |
@@ -1522,11 +1553,12 @@ After `give`, `variant` and `file` are not there, and these are:
 | `model` | The model, as it was given |
 | `variant` | The one that was drawn: `name` and `file`. `null` without `--variant` |
 | `settings` | Those of a script, in the form of [`inspect`](#inspect-1), `value` being the one that was drawn. `null` for a file |
+| `broken` | [The pieces](#a-model-in-its-pieces) that were drawn: `apart`, from 0 to 1, `pieces`, how many there are in the picture, and `colours`, whether each had its own. `null` without `--broken` |
 | `other` | [The other model](#two-models), or `null`: `way` (`beside` or `curtain`), `at` (where the line of the curtain is, or `null`), and its own `model`, `variant`, `settings`, `findings` and `drawing_findings` |
 | `textures` | How the pixels of a texture look from close: `filter` (`smooth` or `sharp`), and `from`, what said it: `option` (`--textures`), `project` ([`kassets.toml`](kassets-toml.md#render)) or `default` |
 | `adapter` | What drew: `name`, `driver` (`card` or `software`), `version` (of the driver, as it says) |
 | `findings` | Those of the model, as for `inspect` |
-| `drawing_findings` | What could not be drawn as the model says, in the same form. `part_gone`: the variant says a part that the model does not have |
+| `drawing_findings` | What could not be drawn as the model says, in the same form. `part_gone`: the variant says a part that the model does not have. `cannot_break`: with `--broken`, a part that is drawn whole, its `object`. `not_read`, at `pieces`: the parts whose layers and zones are not drawn |
 
 ### `export`
 

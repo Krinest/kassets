@@ -15,7 +15,7 @@ use kassets_core::facts::{
 use kassets_core::folder::FolderError;
 use kassets_core::glam::{DMat2, DVec2};
 use kassets_core::layout::{Picture, Signs, Texels};
-use kassets_core::made_of::{ModelKind, own_identity};
+use kassets_core::made_of::{MadeOf, ModelKind, own_identity};
 use kassets_core::matters;
 use kassets_core::model::Material;
 use kassets_core::project;
@@ -473,19 +473,7 @@ fn inspect(asked: &Asked, noting: bool, breaking: bool) -> Result<Inspection, Fa
     };
     facts.findings.extend(long);
     let destruction = made_of.asks_for_destruction().then(|| {
-        let (is_on, found) = match project::modules(&opened.folder) {
-            Ok(modules) => match modules.destruction {
-                Some(is_on) => (is_on, None),
-                None => (false, matters::not_said(&made_of)),
-            },
-            Err(error) => {
-                let what = format!("{}: {error}. No module is on", project::FILE);
-                (
-                    false,
-                    Some(Finding::new(FindingKind::ModuleNotSaid, "", what)),
-                )
-            }
-        };
+        let (is_on, found) = destruction(&opened.folder, &made_of);
         facts.findings.extend(found);
         is_on
     });
@@ -493,8 +481,7 @@ fn inspect(asked: &Asked, noting: bool, breaking: bool) -> Result<Inspection, Fa
         // As a build does: nobody chose.
         let mut findings = facts.findings.iter();
         if let Some(unsaid) = findings.find(|it| it.kind == FindingKind::ModuleNotSaid) {
-            let (kind, what) = ("module_not_said", unsaid.what.clone());
-            return Err(Failure::of_kind(Code::ModelErrors, kind, Some(model), what));
+            return Err(module_not_said(model, unsaid));
         }
         if let (Some(true), Some(script), Some(run_with)) = (destruction, &script, &opened.run_with)
         {
@@ -614,6 +601,43 @@ fn motions_of(
     Ok((facts, long))
 }
 
+/// Whether the project of a script that asks for pieces turns `destruction` on, and what is to be said when
+/// nobody chose.
+pub(crate) fn destruction(folder: &Folder, made_of: &MadeOf) -> (bool, Option<Finding>) {
+    match project::modules(folder) {
+        Ok(modules) => match modules.destruction {
+            Some(is_on) => (is_on, None),
+            None => (false, matters::not_said(made_of)),
+        },
+        Err(error) => {
+            let what = format!("{}: {error}. No module is on", project::FILE);
+            let found = Finding::new(FindingKind::ModuleNotSaid, "", what);
+            (false, Some(found))
+        }
+    }
+}
+
+pub(crate) fn module_not_said(model: &Path, unsaid: &Finding) -> Failure {
+    let (kind, what) = ("module_not_said", unsaid.what.clone());
+    Failure::of_kind(Code::ModelErrors, kind, Some(model), what)
+}
+
+/// What the parts of a script break into, once the changes are put on them. The model is as its run gave it,
+/// with the shapes that are broken, and without its zones.
+pub(crate) fn breaks_of(
+    given: &Path,
+    folder: &Folder,
+    (model, made_of): (&Model, &MadeOf),
+    changes: &Changes,
+) -> Result<Breaks, Failure> {
+    let (with_zones, _) = zones::on(model, changes);
+    let looks = Places::of(&with_zones).looks(changes);
+    Breaks::of(model, made_of, &looks, folder).map_err(|error| {
+        let what = error.to_string();
+        Failure::of_kind(Code::ModelErrors, "too_large", Some(given), what)
+    })
+}
+
 /// Breaks the parts of a script, and says of each what it gives. The script is run again with the shapes of
 /// those parts, which a model does not keep. `became` is what each part is now, once the changes are put on it.
 fn count_pieces(
@@ -629,13 +653,7 @@ fn count_pieces(
     };
     let (made, _) = script.run(&asked).map_err(|error| script.failure(error))?;
     let model = &made.reading.model;
-    let (with_zones, _) = zones::on(model, changes);
-    let looks = Places::of(&with_zones).looks(changes);
-    let all = Breaks::of(model, &made.made_of, &looks, folder);
-    let all = all.map_err(|error| {
-        let (file, what) = (Some(script.given()), error.to_string());
-        Failure::of_kind(Code::ModelErrors, "too_large", file, what)
-    })?;
+    let all = breaks_of(script.given(), folder, (model, &made.made_of), changes)?;
     // The first part of each break, with what is said of it.
     let mut known: Vec<Option<(String, PiecesFacts)>> = vec![None; all.breaks.len()];
     for (before, asked) in all.parts.into_iter().enumerate() {

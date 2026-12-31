@@ -13,8 +13,8 @@
 //! [`Wardrobe`] does the same with their textures and their layers, which it makes ready in the
 //! background.
 //!
-//! [`Prepared::with_pieces`] gives a model whose parts are broken into the pieces of a shape. A
-//! [`Request`] says how far they are from each other.
+//! [`Prepared::with_pieces`] gives a model whose parts are broken into the pieces of a shape, which
+//! [`Shattered`] makes for the model of a script. A [`Request`] says how far they are from each other.
 //!
 //! A window draws with [`Renderer::follow`], which also takes an [`Outline`], and asks what is under
 //! its pointer with [`Renderer::ask`]. With a [`Guest`], another model takes a side of the picture: a
@@ -64,7 +64,7 @@ pub mod thumbnails;
 mod wardrobe;
 mod wearing;
 
-pub use broken::{Faces, InPieces};
+pub use broken::{InPieces, Shattered};
 pub use camera::{Camera, FIELD_OF_VIEW, View};
 pub use company::{Company, Cut};
 pub use draft::Draft;

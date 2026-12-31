@@ -23,7 +23,7 @@ use crate::script::Script;
 use crate::variants;
 
 /// What only a script takes.
-#[derive(Args, Default)]
+#[derive(Args, Clone, Default)]
 pub struct Making {
     /// With a script, the value of one of its settings, as `ka inspect` lists them. With any model, a
     /// zone: `zone.Seat={ object = "chair", steps = [{ region = [0, 0.45, 0.1] }], tint = "#3f6a8c" }`.
@@ -45,7 +45,8 @@ pub struct Making {
     /// The variant that such a model is made with, as when a script places it.
     #[arg(skip)]
     placed_with: Option<String>,
-    /// The project of such a build turns `destruction` on.
+    /// The shapes of what is broken are kept: for such a build, in a project that turns `destruction` on, or
+    /// to draw the pieces.
     #[arg(skip)]
     breaks: bool,
 }
@@ -92,6 +93,14 @@ impl Making {
             breaks,
             placed_with: variant.map(str::to_owned),
             ..Self::default()
+        }
+    }
+
+    /// The same, for what breaks the parts of the script.
+    pub fn breaking(&self) -> Self {
+        Self {
+            breaks: true,
+            ..self.clone()
         }
     }
 

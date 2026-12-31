@@ -16,7 +16,9 @@ use std::sync::Arc;
 
 use bytemuck::{Pod, Zeroable, cast_slice};
 use kassets_core::changes::Tint;
+use kassets_core::engine::breaks::{Break, Breaks, INSIDE};
 use kassets_core::glam::Vec3;
+use kassets_core::matters::{Faces, cover};
 use kassets_core::model::{Bounds, Surface};
 use kassets_core::solids::{self, Budget, Refusal};
 
@@ -63,14 +65,37 @@ pub struct InPieces {
     pub faces: Vec<Faces>,
 }
 
-/// What the faces of a mark show.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Faces {
-    pub mark: u32,
-    /// By its index in the model. None for the neutral one.
-    pub material: Option<usize>,
-    /// The length of its pattern, as [`Solid::surfaces`](solids::Solid::surfaces) asks for it.
-    pub pattern: Option<f64>,
+/// The parts of a model that are broken, for [`Prepared::with_pieces`](crate::Prepared::with_pieces).
+#[derive(Clone, Debug, Default)]
+pub struct Shattered {
+    /// By their indices. Those that share a break share their pieces.
+    pub parts: Vec<(usize, Arc<InPieces>)>,
+    /// Those that were to be, and why they are not.
+    pub whole: Vec<(usize, String)>,
+}
+
+impl Shattered {
+    /// Breaks all of them, each break once: it may take seconds.
+    pub fn of(all: &Breaks) -> Self {
+        let made = all.breaks.iter().map(|own| InPieces::of(own).map(Arc::new));
+        let made: Vec<Result<Arc<InPieces>, Refusal>> = made.collect();
+        let mut shattered = Self::default();
+        for (part, own) in all.parts.iter().enumerate() {
+            let why = match own {
+                None => continue,
+                Some(Err(why)) => why.clone(),
+                Some(Ok(at)) => match &made[*at] {
+                    Ok(pieces) => {
+                        shattered.parts.push((part, Arc::clone(pieces)));
+                        continue;
+                    }
+                    Err(refusal) => refusal.to_string(),
+                },
+            };
+            shattered.whole.push((part, why));
+        }
+        shattered
+    }
 }
 
 /// The faces of all the pieces that show one material, outside or inside.
@@ -128,6 +153,22 @@ pub(crate) fn foot(bounds: &Bounds) -> Vec3 {
 }
 
 impl InPieces {
+    /// Breaks the shape of a part, which may take seconds. Its faces wear what those of a build do.
+    pub fn of(made: &Break) -> Result<Self, Refusal> {
+        let worn = &made.breakable;
+        let inside = Faces {
+            mark: INSIDE,
+            material: worn.inside.or(worn.paint),
+            pattern: None,
+            cover: None,
+        };
+        Ok(Self {
+            broken: made.pieces()?,
+            inside: INSIDE,
+            faces: worn.faces.iter().copied().chain([inside]).collect(),
+        })
+    }
+
     fn of_mark(&self, mark: u32) -> Option<&Faces> {
         self.faces.iter().find(|faces| faces.mark == mark)
     }
@@ -143,9 +184,18 @@ impl InPieces {
         let pieces = self.broken.pieces.iter().zip(colours(&self.broken));
         for (piece, colour) in pieces {
             let corner = Corner::new(middle(piece), HUES[colour]);
-            let pattern = |mark| self.of_mark(mark).and_then(|faces| faces.pattern);
+            // That of the faces under a sign, which may hide all of them.
+            let pattern = |under: u32| {
+                let mut faces = self.faces.iter();
+                let found = faces.find(|it| piece.shape.under(it.mark) == under);
+                found.and_then(|it| it.pattern)
+            };
             for (mark, mut surface) in piece.shape.surfaces(pattern, &mut budget)? {
-                surface.material = self.of_mark(mark).and_then(|faces| faces.material);
+                let faces = self.of_mark(mark);
+                surface.material = faces.and_then(|it| it.material);
+                if let Some(pattern) = faces.and_then(|it| it.cover) {
+                    cover(&mut surface, pattern);
+                }
                 if mark != self.inside {
                     join(&mut joined, surface, false, corner);
                     continue;

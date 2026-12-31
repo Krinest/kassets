@@ -4,6 +4,7 @@
 use std::io::{self, Write};
 
 use kassets_core::glam::{Mat4, Vec3};
+use kassets_core::matters::Breakable;
 use kassets_core::model::{Material, Mesh, Part};
 use kassets_core::solids::{Detail, Solid, cuboid};
 use kassets_core::{Folder, Limits, Model};
@@ -42,6 +43,7 @@ fn pieces() -> InPieces {
         mark,
         material: Some(material),
         pattern: None,
+        cover: None,
     };
     InPieces {
         broken: broken(&wall(), 0.5, 1),
@@ -410,4 +412,46 @@ fn too_many_pieces_for_the_card_are_refused_in_a_sentence() {
     assert!(refusal.over_budget);
     let said = "and 10,000,000 are shown at most: a larger size makes fewer pieces";
     assert!(refusal.what.ends_with(said), "{refusal}");
+}
+
+#[test]
+fn parts_that_share_a_break_share_their_pieces() {
+    let to_break = |size| Break {
+        breakable: Arc::new(Breakable {
+            shape: wall(),
+            faces: vec![Faces {
+                mark: 0,
+                material: Some(PAINT),
+                pattern: None,
+                cover: None,
+            }],
+            paint: Some(PAINT),
+            inside: Some(CONCRETE),
+        }),
+        shape: wall(),
+        size,
+        seed: 1,
+        from: [0; 32],
+    };
+    let all = Breaks {
+        parts: vec![
+            Some(Ok(0)),
+            None,
+            Some(Err("it is open".to_owned())),
+            Some(Ok(1)),
+            Some(Ok(0)),
+        ],
+        // The second has far too many pieces.
+        breaks: vec![to_break(0.5), to_break(0.002)],
+    };
+    let shattered = Shattered::of(&all);
+    let [(0, one), (4, other)] = &shattered.parts[..] else {
+        panic!("{:?}", shattered.whole);
+    };
+    assert!(Arc::ptr_eq(one, other));
+    let inside = one.of_mark(one.inside).unwrap();
+    assert_eq!(inside.material, Some(CONCRETE));
+    let whole: Vec<usize> = shattered.whole.iter().map(|(part, _)| *part).collect();
+    assert_eq!(whole, [2, 3]);
+    assert_eq!(shattered.whole[0].1, "it is open");
 }
