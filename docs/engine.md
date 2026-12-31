@@ -293,7 +293,7 @@ It passes over a field that it does not know: one that is added does not make an
 | `nodes[].matter` | Of a part: the `id` of [what it is made of](scripts.md#what-a-part-is-made-of), whether it is broken or not. Only there when `destruction` is on and it is made of something |
 | `movements` | [Those](movements.md) that the model declares: `name`, `seconds`, `clip` (the name of its animation in the FBX) and `nodes` (the `id` of those that it moves) |
 | `fixings` | [What the points of its script hold together](fixings.md#in-the-build), and where, with the pieces that carry it. Only there when `destruction` is on and the script says one: an empty list when none holds |
-| `fixings_left_out` | [Those that do not hold](fixings.md#what-is-left-out): `id`, `reason` (`too_far`, `hidden` or `taken_away`) and `what`, a sentence. Only there when there is one |
+| `fixings_left_out` | [Those that do not hold](fixings.md#what-is-left-out): `id`, `reason` (`too_far`, `hidden`, `taken_away` or `moved_by_hand`) and `what`, a sentence. Only there when there is one |
 | `ropes` | [The ropes](ropes.md#in-the-build) that its parts draw, in the order of the nodes: `id`, `width`, and `line`, its points in the space of that node, each with the metres of rope before it. Only there when there is one, whatever `destruction` says |
 | `ties` | [What the ropes are tied to](ropes.md#what-a-rope-is-tied-to), by the fixings that this output says: `id` of the point, `rope` (`path`, `along`, in metres, and `position`, the point of its line there), and `other` (`path`, `position`, `rotation`) or `to`, `"outside"`. Only there when there is one, whatever `destruction` says |
 

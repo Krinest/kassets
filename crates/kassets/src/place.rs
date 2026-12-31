@@ -378,6 +378,13 @@ pub fn run(options: &Options, json: bool) -> Result<Code, Failure> {
     };
     let (kept, kept_was) = kept.unzip();
     let kept_was = kept_was.flatten();
+    // With a place that is asked, `hold` did not run: nothing else says where the script puts it with what is kept now.
+    if options.at.is_some()
+        && kept_was.is_some()
+        && let Some(Gesture::Moves { was, .. }) = &mut planned.gesture
+    {
+        *was = kept_was;
+    }
     // The place that is asked with settings is written as it is: they may move its root.
     planned.goes_home(!keeps || options.at.is_none());
     let before = assembly.text();

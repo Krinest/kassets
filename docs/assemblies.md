@@ -366,7 +366,7 @@ before and knows nothing of them: a cable that it hung on a lamp stays where it 
 | `key` | The path of the piece from the root of the model, as `ka inspect` says it: `yard/crate_7`. Of one more, the path of what holds it, `/`, and a name of its own |
 | `at` | Where its pivot is, in metres, in what holds it: `[x, y, z]`, as `:xyz` says it. Without it, a piece stays where the script puts it, and one more is where its model leaves it |
 | `turn` | Degrees around the vertical of what holds it, the same way as `:turn("y", …)`, over the turn that the script gave: a crate that lies on its side stays on its side. Its pivot does not move |
-| `was` | Where the script put it when it was moved, turned, taken away, or given `settings` or a `variant`. It changes nothing: it is there for Kassets to say when the script moves the piece afterwards, or gives its key to another one. Without it, nothing is said |
+| `was` | Where the script put it when it was moved, turned, taken away, or given `settings` or a `variant`. It changes nothing: it is there for Kassets to say when the script moves the piece afterwards, or gives its key to another one. Without it, nothing is said. It is where the script put it with the settings of then: `settings` typed by hand, on a piece whose root they move, may then have `moved since` said though the script did not move it, and `ka place` with the same settings writes it again |
 | `gone` | `true`: the piece is not there. It goes with neither `at`, `turn` nor `model`. `settings` and `variant` change nothing beside it |
 | `model` | One more piece: the path of its model from the folder of the script, with its extension. A `.kasset`, as `require` takes it, or a `.glb`, a `.gltf` or a `.fbx`, as `ka.file` does |
 | `settings`, `variant` | Those of its model, written as for `:make`: `settings = { wide = 0.5 }`, `variant = "worn-2k4p"`. Without `model`, they are for the piece that the script places: see [below](#its-settings-and-its-variant). A setting that the model does not have, or a value that it does not take, is no error here as it is with `:make`: it is said, and the nearest value is used |
@@ -456,7 +456,9 @@ piece has the key of a part of the script, with every setting as it writes it:
 
 **A model that a hand put down and that is renamed since** is looked for under its old name, and no command writes the new one:
 `"./block.kasset": the file is not found. If it was renamed, change the line model = "./block.kasset" in yard.placed.toml: yard.kasset requires "./box.kasset"`.
-The name at the end is one that the script requires now, when it is near or alone.
+The name at the end is one that the script requires now, when it is near. The only one that it requires may be another
+model, and is asked: `… in yard.placed.toml. yard.kasset requires only "./box.kasset": is it that one?`. Else it is a
+file of that folder whose name is near, as for a slip: `… in yard.placed.toml: "blok.kasset"?`.
 
 `ka inspect` lists [what is placed by hand](cli.md#inspect), and where the script puts each.
 

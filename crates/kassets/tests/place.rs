@@ -1335,6 +1335,16 @@ fn a_piece_that_its_settings_raise_is_not_moved_by_its_script() {
 }
 
 #[test]
+fn a_piece_put_somewhere_with_another_setting_is_not_said_moved_by_its_script() {
+    let project = project();
+    with_roots_at_half(&project);
+    done(&project, &["yard/crate_3", "--setting", "high=2"]);
+    let at = ["--at", "6,0.75,3", "--setting", "high=1.5"];
+    done(&project, &[&["yard/crate_3"][..], &at[..]].concat());
+    assert!(moved_since(&project).is_empty());
+}
+
+#[test]
 fn what_is_kept_on_a_piece_says_where_its_script_had_it() {
     let project = project();
     with_heights(&project);

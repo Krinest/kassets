@@ -48,7 +48,7 @@ It judges only the pieces that a hand put: what the script itself puts in front 
 | It goes through a thing, or is in the way of it | Move it. When it is right, run the command that ends the warning: `ka place` on the piece with `--meant` and the path that is said. `--not-meant` takes it back |
 | It touches nothing | `over` something or the ground: lower it by that much. `beside` something: move it by the lengths that are said. Or `--meant air` |
 | It does not follow a movement any more | `--as-script` gives it back to the script, or `--meant` and the name of the movement |
-| A fixing is left out, as a hand moved a piece | Run the command that it says, or move the piece in the script. A build is made without it |
+| A fixing is left out, as a hand moved a piece | Run the command that it says, or move the piece in the script. A build is made without it. That command, `--as-script`, takes the settings and the variant that were kept too: `--at` where `ka inspect` says that the script puts it, with `--turn 0`, keeps them |
 | The script moved it since | Look. `--as-script` follows the script, `--at` puts it again. When it says that it may be another piece, do the same gesture again if it is right; else `--as-script`, which takes the settings that were kept too |
 | It is not there: this place waits | The script has no piece of that name any more: correct `key`, or take the table away |
 

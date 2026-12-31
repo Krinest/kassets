@@ -589,13 +589,14 @@ impl<'a> Judge<'a> {
         let said_by = said_by(self.model, self.made_of, fixing);
         let far = ends.iter().map(|end| self.far(end, said_by));
         let far = far.collect::<Result<Vec<Option<f64>>, Cut>>()?;
-        let is_far = |far: f64| far > REACH + ROUNDING;
-        // Whether the script alone has it hold, where a hand put a part too far.
+        // Whether the script alone has it hold, where a hand put a part too far: at all its ends, as one that a hand
+        // mended may be one that the script has wrong.
         let mut by_hand = fixing.by_hand.as_deref();
-        if let Some(moved) = by_hand {
-            for (end, far) in moved.ends.all().iter().zip(&far) {
-                let is_undone = far.is_some_and(is_far);
-                if is_undone && self.far(end, said_by)?.is_none_or(is_far) {
+        if let Some(moved) = by_hand
+            && far.iter().flatten().any(|far| is_far(*far))
+        {
+            for end in moved.ends.all() {
+                if self.far(end, said_by)?.is_none_or(is_far) {
                     by_hand = None;
                 }
             }
@@ -665,7 +666,9 @@ impl<'a> Judge<'a> {
                         .map(|(part, far)| format!("{} m from the part {}", metres(*far), name(*part)))
                         .collect(),
                 };
-                let pieces: Vec<String> = moved.pieces.iter().map(|&piece| name(piece)).collect();
+                let parts: Vec<usize> = far.iter().map(|(part, _)| *part).collect();
+                let pieces = causes(self.model, moved, fixing.point, &parts);
+                let pieces: Vec<String> = pieces.into_iter().map(name).collect();
                 let it = if pieces.len() == 1 { "it" } else { "them" };
                 let what = format!(
                     "{who} is left out, as a hand moved {}: it is {place}, {REACH} m at most. Move {it} in the script, or put {it} back",
@@ -1252,7 +1255,7 @@ pub fn without_held(
         let mut holders = iter::successors(Some(part), |&part| model.parts[part].parent);
         holders.find(|part| pieces.contains(part))
     };
-    let mut hanging: HashSet<usize> = HashSet::new();
+    let mut left: Vec<Vec<Option<usize>>> = Vec::new();
     let fixings = made_of.fixings.iter();
     for fixing in fixings.filter(|it| held.get(&it.point) == Some(&OncePut::Holds)) {
         let mut sides: Vec<Option<usize>> = Vec::new();
@@ -1261,11 +1264,23 @@ pub fn without_held(
         if sides.len() == 1 {
             sides.push(around(fixing.point));
         }
-        if sides.iter().any(|side| *side != sides[0]) {
-            hanging.extend(sides.into_iter().flatten());
-        }
+        left.push(sides);
     }
-    found.retain(|finding| part_of(finding).is_none_or(|part| !hanging.contains(&part)));
+    // Those that hold each other in the air still hang: a side has to be on what is not said to, by one fixing or
+    // several.
+    let mut held_up: HashSet<usize> = HashSet::new();
+    loop {
+        let is_firm = |side: &Option<usize>| side.is_none_or(|part| held_up.contains(&part));
+        let (firm, rest): (Vec<_>, Vec<_>) = left
+            .into_iter()
+            .partition(|sides| sides.iter().any(is_firm));
+        left = rest;
+        if firm.is_empty() {
+            break;
+        }
+        held_up.extend(firm.into_iter().flatten().flatten());
+    }
+    found.retain(|finding| part_of(finding).is_none_or(|part| !held_up.contains(&part)));
 }
 
 /// With what is said of the models that are refused, first. An error is the sentence that says that none is looked at.
@@ -1284,14 +1299,18 @@ fn hold_nothing(
         if !go_on() {
             return Err(String::new());
         }
-        if let Some(mut left_out) = judge.known(fixing)?.left_out {
+        let judged = judge.known(fixing)?;
+        if let Some(mut left_out) = judged.left_out {
             left_out.what = kept(left_out.what, &mut left)?;
             let path = kept(model.part_path(fixing.point), &mut left)?;
             let Some(mut finding) = finding_of(&left_out, path, false) else {
                 continue;
             };
             if left_out.reason == Reason::MovedByHand {
-                let keys = given_back((model, made_of), fixing);
+                let far = fixing.ends.all().iter().zip(&judged.far);
+                let far = far.filter(|(_, far)| far.is_some_and(is_far));
+                let far: Vec<usize> = far.map(|(end, _)| end.part).collect();
+                let keys = given_back((model, made_of), fixing, &far);
                 let keys = keys.into_iter().map(|key| kept(key, &mut left));
                 finding.gives_back = keys.collect::<Result<_, _>>()?;
             }
@@ -1305,11 +1324,34 @@ fn hold_nothing(
     Ok(findings)
 }
 
-/// The pieces that a hand moved from a fixing, by their paths. None when one is in a model that is placed: it is moved
-/// there.
-fn given_back((model, made_of): (&Model, &MadeOf), fixing: &Fixing) -> Vec<String> {
+/// Whether a part is too far from its end for a fixing to hold.
+fn is_far(far: f64) -> bool {
+    far > REACH + ROUNDING
+}
+
+/// The pieces that a hand moved and that leave a fixing out: those around its point, or around one of the parts that
+/// are too far from it. One that was pushed and still holds is no cause.
+fn causes(model: &Model, moved: &MovedByHand, point: usize, far: &[usize]) -> Vec<usize> {
+    let is_around = |piece: usize, part: usize| {
+        let mut holders = iter::successors(Some(part), |&part| model.parts[part].parent);
+        holders.any(|it| it == piece)
+    };
+    let pieces = moved.pieces.iter().copied();
+    let pieces = pieces.filter(|&piece| {
+        iter::once(&point)
+            .chain(far)
+            .any(|&part| is_around(piece, part))
+    });
+    pieces.collect()
+}
+
+/// The pieces that a hand moved from a fixing and that leave it out, by their paths: `far` has the parts that are too
+/// far. None when one is in a model that is placed: it is moved there.
+fn given_back((model, made_of): (&Model, &MadeOf), fixing: &Fixing, far: &[usize]) -> Vec<String> {
     let by_hand = fixing.by_hand.iter();
-    let pieces: Vec<usize> = by_hand.flat_map(|it| it.pieces.clone()).collect();
+    let pieces: Vec<usize> = by_hand
+        .flat_map(|it| causes(model, it, fixing.point, far))
+        .collect();
     let is_own = |piece: &usize| {
         let holder = model.parts[*piece].parent;
         holder.is_some_and(|holder| {

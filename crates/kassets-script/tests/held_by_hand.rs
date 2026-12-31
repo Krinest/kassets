@@ -153,6 +153,36 @@ fn a_fixing_that_the_script_puts_too_far_is_an_error_whatever_a_hand_moved() {
 }
 
 #[test]
+fn a_fixing_that_a_hand_mended_at_one_end_and_undid_at_the_other_is_an_error() {
+    // The script puts crate_2 1 m from the point: a hand brings it there, and takes crate_1 away from it.
+    let strap = "ka.point('strap'):move(0.5, 0.5, 0):holds('crate_1', 'crate_2'),";
+    let tables = "[[placed]]\nkey = 'yard/crate_1'\nat = [-1, 0, 0]\n\n[[placed]]\nkey = 'yard/crate_2'\nat = [1, 0, 0]\n";
+    let made = yard(strap, tables);
+    let all = said(&made, true);
+    let kinds: Vec<FindingKind> = all.iter().map(|it| it.kind).collect();
+    assert_eq!(kinds, [FindingKind::HoldsNothing], "{all:?}");
+    assert!(all[0].gives_back.is_empty());
+}
+
+#[test]
+fn only_the_piece_that_leaves_a_fixing_out_is_named_and_given_back() {
+    // crate_1 is pushed 2 mm and still holds; crate_2 goes 1 m away.
+    let things = "crate:make():named('crate_1'),
+crate:make():move(1, 0, 0):named('crate_2'),
+ka.point('strap'):move(0.5, 0.5, 0):holds('crate_1', 'crate_2'),";
+    let tables = "[[placed]]\nkey = 'yard/crate_1'\nat = [-0.002, 0, 0]\n\n[[placed]]\nkey = 'yard/crate_2'\nat = [2, 0, 0]\n";
+    let made = right(project(things, tables).model("yard.kasset"));
+    let all = said(&made, true);
+    let [finding] = &all[..] else {
+        panic!("{all:?}")
+    };
+    assert_eq!(finding.kind, FindingKind::FixingLeftOut);
+    let what = "the fixing \"strap\" is left out, as a hand moved \"crate_2\": it is 1 m from";
+    assert!(finding.what.starts_with(what), "{}", finding.what);
+    assert_eq!(finding.gives_back, ["yard/crate_2"]);
+}
+
+#[test]
 fn a_piece_that_a_yard_moved_is_put_back_there() {
     let project = project(
         &format!("{PIECES}{STRAP}"),

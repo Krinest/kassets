@@ -684,14 +684,14 @@ fn a_model_put_by_hand_that_was_renamed_has_the_name_that_the_script_requires() 
     let table =
         "[[placed]]\nkey = \"yard/block_k7m2\"\nmodel = \"./block.kasset\"\nat = [0, 0, 5]\n";
     let project = project(table);
-    // Near by its name, and nothing asks for it.
+    // The only one that the script requires may be another model: it is asked.
     project.write("blok2.kasset", CRATE.as_bytes());
     project.write("gate.kasset", CRATE.as_bytes());
     let start = "yard.placed.toml:3: \"./block.kasset\": the file is not found. If it was renamed, change the line model = \"./block.kasset\" in yard.placed.toml";
     let error = |project: &Project| project.model("yard.kasset").unwrap_err().what;
-    let now = format!("{start}: yard.kasset requires \"./crate.kasset\"");
+    let now = format!("{start}. yard.kasset requires only \"./crate.kasset\": is it that one?");
     assert_eq!(error(&project), now);
-    // Of two, one that is not near is not said.
+    // Of two, one that is not near is not said: the file that is near by its name is.
     let first = "local crate = require('./crate.kasset')";
     let two = YARD.replace(
         first,
@@ -699,7 +699,7 @@ fn a_model_put_by_hand_that_was_renamed_has_the_name_that_the_script_requires() 
     );
     assert_ne!(two, YARD);
     project.write("yard.kasset", two.as_bytes());
-    assert_eq!(error(&project), start);
+    assert_eq!(error(&project), format!("{start}: \"blok2.kasset\"?"));
     // Moved to another folder, it has its name still.
     project.write("parts/block.kasset", CRATE.as_bytes());
     let moved = two.replace("./gate.kasset", "./parts/block.kasset");

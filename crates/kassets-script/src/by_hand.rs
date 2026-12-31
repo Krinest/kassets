@@ -698,13 +698,36 @@ impl ByHand {
             return None;
         }
         // The text is right once it comes.
-        if let Some(whole) = desk.folder.whole(&desk.from, written) {
-            desk.used.missing(&whole);
+        let whole = desk.folder.whole(&desk.from, written);
+        if let Some(whole) = &whole {
+            desk.used.missing(whole);
         }
         let script = self.calls.first().map(|line| line.script as usize);
         let required = script.map(|script| desk.scripts.required_by(script));
-        let now = required.and_then(|all| renamed(written, &all));
-        let now = now.map(|now| format!(": {} requires {}", self.text.script, quoted(&now)));
+        let required = required.unwrap_or_default();
+        let named = &self.text.script;
+        // A slip in the name: what the folder has beside it.
+        let beside = || {
+            let whole = whole.as_ref()?;
+            let names = desk.folder.names_beside(whole);
+            let near = nearest(
+                whole.file_name()?.to_str()?,
+                names.iter().map(String::as_str),
+            )?;
+            Some(format!(": {}?", quoted(near)))
+        };
+        // The only one that is required may be another model: it is asked, not told.
+        let only = required
+            .first()
+            .filter(|_| required.len() == 1 && is_script(path));
+        let now = match (renamed(written, &required), only) {
+            (Some(near), _) => Some(format!(": {named} requires {}", quoted(&near))),
+            (None, Some(only)) => Some(format!(
+                ". {named} requires only {}: is it that one?",
+                quoted(only)
+            )),
+            (None, None) => beside(),
+        };
         let what = format!(
             "{}: the file is not found. If it was renamed, change the line model = {} in {}{}",
             quoted(written),
@@ -753,8 +776,7 @@ fn is_elsewhere(was: [f64; 3], given: [f64; 3]) -> bool {
     both.any(|(was, now)| (was - now).abs() >= SAME_PLACE)
 }
 
-/// Which of the models that a script requires may be the one of before, by its new name: one that has nearly its name,
-/// or the only one.
+/// Which of the models that a script requires may be the one of before, by its new name: one that has nearly its name.
 fn renamed(written: &str, required: &[String]) -> Option<String> {
     let stem = |path: &str| Some(Path::new(path).file_stem()?.to_str()?.to_owned());
     let all: Vec<&String> = match is_script(Path::new(written)) {
@@ -764,8 +786,7 @@ fn renamed(written: &str, required: &[String]) -> Option<String> {
     let stems: Vec<String> = all.iter().filter_map(|it| stem(it)).collect();
     let near = nearest(&stem(written)?, stems.iter().map(String::as_str));
     let near = near.and_then(|near| all.iter().find(|it| stem(it).as_deref() == Some(near)));
-    let only = all.first().filter(|_| all.len() == 1);
-    near.or(only).map(|it| (*it).clone())
+    near.map(|it| (*it).clone())
 }
 
 /// The model of a script, or of a file, by the path that is written of it.

@@ -9,7 +9,7 @@ use std::time::Duration;
 
 use kassets_core::Model;
 use kassets_core::glam::{Mat4, Vec3};
-use kassets_core::model::{Mesh, Surface};
+use kassets_core::model::{Dressed, Mesh, Surface};
 use kassets_core::motions::{Motion, Noted, Place, Track};
 use kassets_core::solids::grouped;
 
@@ -280,7 +280,9 @@ impl<F: FnMut(&Asked) -> Result<Made, ScriptError>> Noting<'_, F> {
             }
         }
         for piece in &mut self.placed {
-            let now = given(&made, piece.part);
+            // Once a latch has gone, the piece has another rank in the run.
+            let at = were.binary_search_by_key(&piece.part, |(it, _)| *it);
+            let now = at.ok().and_then(|at| given(&made, are[at].0));
             piece.is_moved |= now.is_some_and(|now| !now.abs_diff_eq(piece.given, NOISE));
         }
         self.kept += moved.len();
@@ -684,7 +686,18 @@ fn differs(rest: &Made, made: &Made, [rest_parts, parts]: &[Paths; 2]) -> Option
     if !same_materials {
         return Some("changes the materials".to_owned());
     }
-    if one.dressed != other.dressed {
+    // A variant says its part by its rank, which a latch that went changes.
+    let is_alike = |(was, is): (&Dressed, &Dressed)| {
+        let at = rest_parts.binary_search_by_key(&was.part, |(it, _)| *it);
+        at.is_ok_and(|at| parts[at].0 == is.part)
+            && *was
+                == Dressed {
+                    part: was.part,
+                    ..is.clone()
+                }
+    };
+    let mut dressed = one.dressed.iter().zip(&other.dressed);
+    if one.dressed.len() != other.dressed.len() || !dressed.all(is_alike) {
         return Some("changes the variants it places".to_owned());
     }
     None
