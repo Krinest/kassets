@@ -220,9 +220,8 @@ fn a_turn_stays_the_shorter_way_around() {
         line: 1,
         key: key.to_owned(),
         does: Does::Moves(Moved {
-            at: None,
             turn: 270.0,
-            was: None,
+            ..Moved::default()
         }),
         meant: Arc::default(),
     });
@@ -336,7 +335,12 @@ fn what_is_in_another_group_goes_the_same_way() {
             Piece {
                 line: 1,
                 key,
-                does: Does::Moves(Moved { at, turn, was }),
+                does: Does::Moves(Moved {
+                    at,
+                    turn,
+                    was,
+                    ..Moved::default()
+                }),
                 meant: Arc::default(),
             }
         });

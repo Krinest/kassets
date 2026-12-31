@@ -25,6 +25,7 @@ use kassets_core::by_hand::carrying::around;
 use kassets_core::by_hand::sliding::{Trees, Under};
 use kassets_core::by_hand::standing::{NotPut, Placer, Puts};
 use kassets_core::by_hand::{Does, ENDING, MOST_BYTES, Moved, Piece, is_by_hand, read};
+use kassets_core::changes::PieceTried;
 use kassets_core::folder::FolderError;
 use kassets_core::scripts::asking::asking;
 use kassets_core::typed::{Typed, shown as as_shown};
@@ -282,6 +283,14 @@ fn turn_said(does: Option<&Does>) -> f64 {
     }
 }
 
+/// The settings and the variant that a text gives to a piece of the script. None when it says none.
+fn made_with(does: Option<&Does>) -> Option<&PieceTried> {
+    match does {
+        Some(Does::Moves(moved)) if !moved.with.is_empty() => Some(&moved.with),
+        _ => None,
+    }
+}
+
 /// The same pieces, but for this one, which is there.
 fn with_piece(mut pieces: Vec<Piece>, key: &str, stood: Stood) -> Vec<Piece> {
     let rank = pieces.iter().position(|it| it.key == key);
@@ -296,11 +305,16 @@ fn put_at(pieces: &mut Vec<Piece>, rank: Option<usize>, key: &str, (at, turn): S
             does: Does::Adds(added),
             ..
         }) => (added.at, added.turn) = (Some(at), turn),
+        // What it is made with stays: only a run changes it.
+        Some(Piece {
+            does: Does::Moves(moved),
+            ..
+        }) => (moved.at, moved.turn, moved.was) = (Some(at), turn, None),
         own => {
             let does = Does::Moves(Moved {
                 at: Some(at),
                 turn,
-                was: None,
+                ..Moved::default()
             });
             match own {
                 Some(own) => own.does = does,
@@ -765,7 +779,11 @@ impl ModelView {
             .drafts_of(&path)
             .iter()
             .any(|(file, _)| is_by_hand(file));
-        if !(self.by_hand.is_on || script.by_hand.is_some() || has_draft || has_text) {
+        // What is tried on a piece may be kept there.
+        let tried = self.trials.seen().map(|changes| changes.placed());
+        let is_tried = tried.is_some_and(|placed| !placed.is_empty());
+        let is_of_use = self.by_hand.is_on || script.by_hand.is_some() || is_tried;
+        if !(is_of_use || has_draft || has_text) {
             return;
         }
         self.by_hand.is_due = false;

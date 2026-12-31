@@ -226,6 +226,28 @@ fn what_is_more_than_a_place_asks_for_a_run() {
 }
 
 #[test]
+fn a_piece_that_keeps_its_settings_goes_where_a_run_puts_it() {
+    let project = project();
+    let asked = Asked::default();
+    let kept = "[[placed]]\nkey = 'yard/crate'\nsettings = { high = 0.4 }\n";
+    // Only a run makes it again, one way and the other.
+    let plain = run(&project, NOTHING, &asked);
+    assert_eq!(put(&plain, kept), Err(NotPut::Runs));
+    let made = run(&project, kept, &asked);
+    assert_eq!(put(&made, NOTHING), Err(NotPut::Runs));
+    let higher = kept.replace("0.4", "0.5");
+    assert_eq!(put(&made, &higher), Err(NotPut::Runs));
+    // It is moved without one, and taken away.
+    let moved = format!("{kept}at = [0.4, 0.05, -1.234]\nturn = 33.3\n");
+    let truth = run(&project, &moved, &asked).reading.model;
+    let mut model = made.reading.model.clone();
+    put(&made, &moved).unwrap().swap(&mut model);
+    assert_eq!(places(&model), places(&truth));
+    let away = "[[placed]]\nkey = 'yard/crate'\ngone = true\n";
+    assert_eq!(put(&made, away).unwrap().gone.len(), 3);
+}
+
+#[test]
 fn a_piece_that_is_tried_goes_where_a_run_puts_it() {
     let project = project();
     let mut kept = Choices::default();

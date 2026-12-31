@@ -104,7 +104,7 @@ pub struct Unkept {
     pub names: Vec<SharedString>,
     /// The settings of the script that are not as they were kept, by their names.
     pub settings: Vec<SharedString>,
-    /// The pieces of an assembly that something is tried on. Nothing keeps it.
+    /// The pieces of an assembly that something is tried on. No variant keeps it.
     pub pieces: Vec<UnkeptPiece>,
 }
 
@@ -153,7 +153,7 @@ pub fn still_tried(changes: &Changes, by: Option<&str>) -> Option<String> {
     };
     let by = by.map_or_else(|| format!("the script that places {them}"), str::to_owned);
     Some(format!(
-        "{names} {are} still tried: only {by} can keep {them}."
+        "{names} {are} still tried: only {by} or its places can keep {them}."
     ))
 }
 

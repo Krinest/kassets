@@ -26,7 +26,8 @@ the text. It changes the table of that piece, and leaves what a hand did to the 
   One that cannot be moved stops them all, and each is said. A plank on two crates goes only when both go.
 - `--by 1.5,0,0 --repeat 3` puts down three more, each 1.5 m farther, from pivot to pivot.
 - `ka place --help` has the rest: take one away, put one more down on another, give one back to its script.
-- One more that has settings says them in its table: `settings = { width = 0.90 }`.
+- One more that has settings says them in its table: `settings = { width = 0.90 }`. So does a piece of the script, over what
+  that one gives it: `ka place` writes them with `--setting width=0.90`, and `--variant <file or none>`.
 
 **Moved in the window, and not in the text? It is not saved.** Ask for `Save` before you write. **The script asks for a text
 that is not there**: Git may have it. Without it, take the line `placed` out of the script, and each piece is where the

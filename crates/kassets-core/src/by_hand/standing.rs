@@ -13,6 +13,7 @@ use glam::{DMat3, DVec3, Mat4};
 
 use super::{Added, Does, Piece};
 use crate::Model;
+use crate::changes::PieceTried;
 use crate::model::key;
 use crate::solids::{Axis, Place, Refusal};
 
@@ -100,8 +101,8 @@ pub fn put_by_hand(given: &Place, at: Option<[f64; 3]>, turn: f64) -> Result<Pla
 /// Why the places of a text are not put on a model.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum NotPut {
-    /// It says more than places: a piece that is not in the model, or of another make. The script has to
-    /// run.
+    /// It says more than places: a piece that is not in the model, or that is made with other settings. The
+    /// script has to run.
     Runs,
     /// A place is out of reach.
     Refused(Refusal),
@@ -202,6 +203,11 @@ impl Placer {
             let Some((part, stand, given)) = self.piece(key) else {
                 continue;
             };
+            // Of one that is not there any more, nothing is made.
+            let is_away = does == Some(&Does::TakesAway);
+            if !is_away && made_with(does) != made_with(was.get(key).copied()) {
+                return Err(NotPut::Runs);
+            }
             let Before { place, is_added } = given.before;
             let place = match (does, is_added) {
                 (Some(Does::Adds(added)), true) => put_by_hand(&place, added.at, added.turn),
@@ -326,6 +332,14 @@ impl Placer {
 
 fn by_key(pieces: &[Piece]) -> HashMap<&str, &Does> {
     pieces.iter().map(|it| (&*it.key, &it.does)).collect()
+}
+
+/// What a text makes a piece of the script with. None when it leaves that to the script.
+fn made_with(does: Option<&Does>) -> Option<&PieceTried> {
+    match does {
+        Some(Does::Moves(moved)) if !moved.with.is_empty() => Some(&moved.with),
+        _ => None,
+    }
 }
 
 /// Whether one more piece is there as it is asked for, but for its place.

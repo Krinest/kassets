@@ -1379,7 +1379,12 @@ place](assemblies.md#other-settings-tried-on-one), under the hand, and all the r
   history](#taking-it-back) for a gesture, that of the whole model; and it waits with the model from one start to the next.
   The arrow at the end of a line, or Delete, gives one value back, `As placed` in the menu of the title all those of the
   piece. The mark of a slider is at the value that it gives back.
-- **Nothing keeps it but the trial.** The line to write is under the settings,
+- **`Keep beside its place` writes it in [the text of the places](assemblies.md#its-settings-and-its-variant)**, for a piece
+  that a hand can move: what is tried goes over what was kept there, one setting at a time, and is not tried any more. It is
+  one step of the history, for both. As a move, it is not on the disk before `Save`, and the script is not touched, but for
+  the line that asks for that text, the first time. A value that is kept says `kept in yard.placed.toml` in the place of the
+  script that gave it, and `As the script says`, beside `Place`, takes the whole table back.
+- **The line for the script is under it**, for who wants it there,
   `lamp:make({ high = 4 }, { variant = "worn-2k4p" })`, with a button that copies it and the place where it goes. The
   message of the copy says when that line of the script places others too: the piece then needs a line of its own. The value
   is the one that is seen: `s.high` is to be put back by hand.
@@ -1425,6 +1430,8 @@ it. The script is not touched, but for the line that asks for that text, the fir
 | Type where it is | `X`, `Y`, `Z` and `Turn`, in the panel | |
 | Turn the camera, move it | As always, beside the pieces | Shift and the arrows |
 
+- **A piece that has [settings of its own](#trying-other-settings-on-one) in the text keeps them** wherever it is moved, back
+  where its script puts it too. One that is taken away loses them.
 - **What is dragged follows the pointer, and rests on what is under its middle and looks up**: the ground, a slab, the lid
   of another crate. Nobody has to think of a height. Seen from under 10° over the ground, a piece moves across only.
 - **What stands on a piece goes with it**, two crates on a third, when it is dragged, turned, pushed by a key or by a

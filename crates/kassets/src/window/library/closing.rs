@@ -144,7 +144,7 @@ impl Unkept {
             None if are_many => "the script that places them".to_owned(),
             None => "the script that places it".to_owned(),
         };
-        Some(format!("Only {script} can keep {names}."))
+        Some(format!("Only {script} or its places can keep {names}."))
     }
 
     /// What waits in its file for a variant that is not there any more, by the name of that file.

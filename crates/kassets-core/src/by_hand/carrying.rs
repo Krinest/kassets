@@ -378,7 +378,12 @@ impl Load {
             };
             let Some(rank) = ranks.get(&*key) else {
                 let turn = turn.unwrap_or_default();
-                let does = Does::Moves(Moved { at, turn, was });
+                let does = Does::Moves(Moved {
+                    at,
+                    turn,
+                    was,
+                    ..Moved::default()
+                });
                 all.push(Piece {
                     line: 0,
                     key,

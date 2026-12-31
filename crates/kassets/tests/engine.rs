@@ -894,6 +894,43 @@ return ka.model({
     assert_eq!(place("door.glb"), 1.000_000_4);
 }
 
+#[test]
+fn the_settings_of_a_place_are_in_the_build() {
+    let door = "\
+return ka.model({
+	version = 1,
+	settings = { ka.length('wide', 1, { min = 0.5, max = 2 }) },
+	make = function(s)
+		return ka.part('door', { ka.box(s.wide, 2, 0.05) })
+	end,
+})
+";
+    let yard = "\
+local door = require('./door.kasset')
+return ka.model({ version = 1, placed = './yard.placed.toml', make = function()
+	return ka.part('yard', { door:make():named('a'), door:make():move(3, 0, 0):named('b') })
+end })
+";
+    let places = "version = 1\n\n[[placed]]\nkey = \"yard/b\"\nsettings = { wide = 1.5 }\n";
+    let workshop = Workshop::with(&[
+        ("door.kasset", door),
+        ("yard.kasset", yard),
+        ("yard.placed.toml", places),
+    ]);
+    workshop.builds(&["yard.kasset"]);
+    let ids = ["door", "door#wide=1.5", "yard"];
+    assert_eq!(each(&workshop.index()["outputs"], "id"), ids);
+    let output = workshop.output("yard");
+    let of = |id: &str| node(&output, id)["output"].clone();
+    assert_eq!([of("a"), of("b")], [json!("door"), json!("door#wide=1.5")]);
+    let wide = workshop.output("door#wide=1.5");
+    assert_eq!(wide["source"]["settings"], json!({ "wide": 1.5 }));
+    // As the script says, it is one output again.
+    workshop.put("yard.placed.toml", "version = 1\n");
+    workshop.builds(&["yard.kasset"]);
+    assert_eq!(each(&workshop.index()["outputs"], "id"), ["door", "yard"]);
+}
+
 /// The file of a box whose material `wood` is of this colour, or wears this picture.
 fn bench(look: &str, pictures: &[(&str, &[u8])]) -> Vec<u8> {
     let script = format!(

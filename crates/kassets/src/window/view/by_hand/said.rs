@@ -1082,8 +1082,7 @@ mod tests {
             key,
             does: Does::Moves(by_hand::Moved {
                 at: Some([at, 0.0, 0.0]),
-                turn: 0.0,
-                was: None,
+                ..by_hand::Moved::default()
             }),
             meant: Arc::default(),
         }

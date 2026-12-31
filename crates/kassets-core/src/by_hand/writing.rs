@@ -6,12 +6,14 @@ use std::path::{Path, PathBuf};
 use toml_edit::{Array, ArrayOfTables, DocumentMut, InlineTable, Item, RawString, Table, Value};
 
 use super::{
-    AT, GONE, KEY, MEANT, MODEL, PLACED, SETTINGS, TURN, VARIANT, VERSION, WAS, is_word, number,
-    piece, place,
+    AT, GONE, KEY, MEANT, MODEL, PLACED, SAID, SETTINGS, TURN, VARIANT, VERSION, WAS, is_word,
+    number, piece, place,
 };
 use crate::Folder;
-use crate::changes::Choices;
-use crate::changes::text::{VERSION_KEY, given, on_one_line, parsed, put};
+use crate::changes::text::{
+    VERSION_KEY, choices, given, on_one_line, parsed, put, put_choices, put_tried_variant,
+};
+use crate::changes::{Choices, PieceTried, TriedVariant};
 use crate::facts::relative;
 use crate::kept::{TRIES, drawn};
 use crate::rewrite::{self, Step, Why};
@@ -41,6 +43,9 @@ pub enum Gesture {
         settings: Choices,
         variant: Option<String>,
     },
+    /// It is made with these settings and this variant, over those that the text says already: each setting
+    /// alone. A piece without a table gets one that moves nothing.
+    Keeps(PieceTried),
     /// It is right that it meets this, a path or [`AIR`](super::AIR): one word more in
     /// [`meant`](super::Piece::meant). A piece without a table gets one that moves nothing.
     Means(String),
@@ -191,10 +196,15 @@ fn change(table: &mut Table, gesture: &Gesture) {
             (Some(*at), *turn)
         }
         Gesture::TakesAway => {
-            for name in [AT, TURN, WAS] {
+            for name in [AT, TURN, WAS, SETTINGS, VARIANT] {
                 table.remove(name);
             }
             put(table, GONE, Some(true.into()));
+            return;
+        }
+        Gesture::Keeps(with) => {
+            table.remove(GONE);
+            keeps(table, with);
             return;
         }
         Gesture::Means(word) => {
@@ -224,14 +234,51 @@ fn change(table: &mut Table, gesture: &Gesture) {
     }
 }
 
+/// Puts settings and a variant over those of a table: the others stay, as they are written.
+fn keeps(table: &mut Table, with: &PieceTried) {
+    let is_table = table.get(SETTINGS).is_some_and(Item::is_table_like);
+    if !(is_table || with.settings.is_empty()) {
+        // On the line of its name: a piece has few of them.
+        table.insert(SETTINGS, Item::Value(InlineTable::new().into()));
+    }
+    let new = |old: &InlineTable, name: &str| !old.contains_key(name);
+    if let Some(Value::InlineTable(old)) = table.get(SETTINGS).and_then(Item::as_value)
+        && with.settings.iter().any(|(name, _)| new(old, name))
+    {
+        // What parts the last one from the end of the line is not to stay between two of them.
+        let mut all = InlineTable::new();
+        for (name, value) in old.iter() {
+            let mut value = value.clone();
+            value.decor_mut().clear();
+            all.insert(name, value);
+        }
+        for (name, value) in with.settings.iter().filter(|(name, _)| new(old, name)) {
+            all.insert(name, given(value));
+        }
+        put(table, SETTINGS, Some(all.into()));
+    }
+    if let Some(there) = table.get(SETTINGS).and_then(Item::as_table_like) {
+        let mut settings = choices(there, &mut Vec::new());
+        for (name, value) in with.settings.iter() {
+            settings.put(name, Some(value.clone()), &[]);
+        }
+        put_choices(table, &settings);
+    }
+    match with.variant {
+        TriedVariant::AsPlaced => {}
+        // The script gives none to one that a hand put down.
+        TriedVariant::Without if table.contains_key(MODEL) => drop(table.remove(VARIANT)),
+        _ => put_tried_variant(table, &with.variant),
+    }
+}
+
 /// Adds a word to what a piece may meet. Whether something changed. What is no word leaves its list, which
 /// is not read with it, and what is no list gives its place to a new one.
 fn means(table: &mut Table, word: &str) -> bool {
     // A table that says nothing else is not read, and a turn of nothing over that of the script keeps the
     // piece where it is.
-    let is_whole = [AT, TURN, GONE, MODEL]
-        .iter()
-        .any(|name| table.contains_key(name));
+    let mut whole = SAID.iter().chain(&[GONE, MODEL]);
+    let is_whole = whole.any(|name| table.contains_key(name));
     if !is_whole {
         put(table, TURN, Some(written_number(0.0)));
     }
@@ -523,6 +570,7 @@ fn save_while(changes: &[Change], meanwhile: impl FnMut(&Path)) -> Result<(), No
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::changes::Given;
 
     const TEXT: &str = "\
 # The yard, as it was on the day of the visit.
@@ -622,7 +670,7 @@ turn = 1.50e1
         let still = super::super::Moved {
             at: None,
             turn: 0.0,
-            was: None,
+            ..super::super::Moved::default()
         };
         assert_eq!(piece.does, super::super::Does::Moves(still));
         assert_eq!(*piece.meant, ["air"]);
@@ -635,6 +683,51 @@ turn = 1.50e1
         // So is the first one.
         let first = done("", "yard/crate_5", &gesture);
         assert_eq!(first, format!("version = 1\n\n{table}"));
+    }
+
+    #[test]
+    fn what_a_piece_is_made_with_goes_in_its_table() {
+        let keeps = |settings: &[(&str, f64)], variant: TriedVariant| {
+            let mut with = PieceTried::from(variant);
+            for (name, value) in settings {
+                let value = Some(Given::Number(*value));
+                with.settings.put(name, value, &[]);
+            }
+            Gesture::Keeps(with)
+        };
+        let worn = TriedVariant::Named("worn-2k4p".to_owned());
+        let high = keeps(&[("high", 4.0)], TriedVariant::AsPlaced);
+        let first = done("", "yard/lamp_2", &high);
+        let table = "version = 1\n\n[[placed]]\nkey = \"yard/lamp_2\"\nsettings = { high = 4 }\n";
+        assert_eq!(first, table);
+        assert_eq!(done(&first, "yard/lamp_2", &high), first);
+        // One setting at a time, and the others stay.
+        let wide = keeps(&[("wide", 0.5)], worn);
+        let both = done(&first, "yard/lamp_2", &wide);
+        let expected = table.replace("4 }\n", "4, wide = 0.5 }\nvariant = \"worn-2k4p\"\n");
+        assert_eq!(both, expected);
+        let without = done(&both, "yard/lamp_2", &keeps(&[], TriedVariant::Without));
+        assert_eq!(without, both.replace("\"worn-2k4p\"", "false"));
+        // They stay with a move, and go with a piece that is taken away.
+        let moved = done(&both, "yard/lamp_2", &moves([2.0, 0.0, 0.0]));
+        assert_eq!(
+            moved,
+            format!("{both}at = [2, 0, 0]\nwas = [0.6, 0.05, 0]\n")
+        );
+        let away = done(&both, "yard/lamp_2", &Gesture::TakesAway);
+        assert_eq!(super::super::read(&away).unwrap().wrong.len(), 0);
+        assert!(
+            !away.contains("settings") && !away.contains("variant"),
+            "{away}"
+        );
+        // The table of one that a hand put down takes them too, and `false` is no variant of its own.
+        let added = "version = 1\n\n[[placed]]\nkey = \"yard/lamp_k7m2\"\n\
+                     model = \"./lamp.kasset\"\nvariant = \"red-1a2b\"\n";
+        let kept = done(added, "yard/lamp_k7m2", &keeps(&[], TriedVariant::Without));
+        assert_eq!(kept, added.replace("variant = \"red-1a2b\"\n", ""));
+        // A piece that is only kept as it is made is said to meet something without a turn.
+        let air = done(&first, "yard/lamp_2", &Gesture::Means("air".to_owned()));
+        assert_eq!(air, format!("{first}meant = [\"air\"]\n"));
     }
 
     #[test]

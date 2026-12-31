@@ -16,8 +16,8 @@ use std::sync::Arc;
 
 use toml_edit::{Item, Table, Value};
 
-use crate::changes::text::{TextError, VERSION_KEY, check_version, choices, parsed};
-use crate::changes::{Choices, MOST_CHOICES};
+use crate::changes::text::{TextError, VERSION_KEY, check_version, choices, parsed, tried_variant};
+use crate::changes::{Choices, MOST_CHOICES, PieceTried, TriedVariant};
 use crate::declared::{plain, quoted};
 use crate::solids::{FARTHEST, grouped};
 
@@ -63,6 +63,9 @@ const MEANT: &str = "meant";
 const KNOWN: [&str; 11] = [
     KEY, AT, TURN, WAS, GONE, MODEL, SETTINGS, VARIANT, LABEL, ID, MEANT,
 ];
+
+/// What the table of a piece of the script says of it, when it is there: one of them at least.
+const SAID: [&str; 4] = [AT, TURN, SETTINGS, VARIANT];
 
 /// Whether a file holds such places: by its name alone.
 pub fn is_by_hand(path: &Path) -> bool {
@@ -117,8 +120,8 @@ pub enum Does {
     Adds(Box<Added>),
 }
 
-/// Another place for a piece of the script.
-#[derive(Clone, Debug, PartialEq)]
+/// Another place for a piece of the script, or other settings.
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct Moved {
     /// Where its pivot is in what holds it, in metres. None when it is where the script puts it.
     pub at: Option<[f64; 3]>,
@@ -126,6 +129,8 @@ pub struct Moved {
     pub turn: f64,
     /// Where the script put it when it was moved.
     pub was: Option<[f64; 3]>,
+    /// What it is made with, over what its script gives it: as a trial says it.
+    pub with: PieceTried,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -269,7 +274,7 @@ fn piece<'a>(table: &'a Table, left: &mut Vec<String>) -> Result<(&'a str, Does)
         Some(None) => return Err("`gone` is not true".to_owned()),
     };
     if is_gone {
-        let other = [MODEL, AT, TURN].into_iter();
+        let other = [MODEL, AT, TURN, SETTINGS, VARIANT].into_iter();
         if let Some(other) = other.into_iter().find(|it| table.contains_key(it)) {
             return Err(format!(
                 "it is `gone` and has `{other}`: it says one of them"
@@ -300,15 +305,17 @@ fn piece<'a>(table: &'a Table, left: &mut Vec<String>) -> Result<(&'a str, Does)
         };
         return Ok((key, Does::Adds(Box::new(added))));
     }
-    for name in [SETTINGS, VARIANT, LABEL, ID] {
+    for name in [LABEL, ID] {
         if table.contains_key(name) {
             left.push(format!(
                 "`{name}` goes with `model`: on a piece that the script places, it changes nothing"
             ));
         }
     }
-    if !is_gone && at.is_none() && !table.contains_key(TURN) {
-        return Err("it has none of `at`, `turn`, `gone` and `model`".to_owned());
+    let is_said = SAID.iter().any(|name| table.contains_key(name));
+    if !is_gone && !is_said {
+        let what = "it has none of `at`, `turn`, `gone`, `settings`, `variant` and `model`";
+        return Err(what.to_owned());
     }
     // It is there to say that the script moved a piece that stays where a hand put it.
     if was.is_some() && at.is_none() {
@@ -317,7 +324,25 @@ fn piece<'a>(table: &'a Table, left: &mut Vec<String>) -> Result<(&'a str, Does)
     if is_gone {
         return Ok((key, Does::TakesAway));
     }
-    Ok((key, Does::Moves(Moved { at, turn, was })))
+    let with = PieceTried {
+        settings: settings(table, left)?,
+        variant: match table.get(VARIANT).map(tried_variant) {
+            None => TriedVariant::AsPlaced,
+            Some(Some(variant)) => variant,
+            Some(None) => {
+                let what = "`variant` is neither a name nor false, so it changes nothing";
+                left.push(what.to_owned());
+                TriedVariant::AsPlaced
+            }
+        },
+    };
+    let moved = Moved {
+        at,
+        turn,
+        was,
+        with,
+    };
+    Ok((key, Does::Moves(moved)))
 }
 
 /// A text that is there: one line that is not empty.
@@ -492,6 +517,7 @@ label = \"By the door\"
             at: Some([-1.9, 0.0, 1.2]),
             turn: 15.0,
             was: Some([-1.5, 0.0, 1.2]),
+            ..Moved::default()
         };
         assert_eq!(read.pieces[0].does, Does::Moves(moved));
         assert_eq!(read.pieces[1].does, Does::TakesAway);
@@ -532,6 +558,15 @@ label = \"By the door\"
                 "key = 'yard/a'\ngone = true\nat = [0, 0, 0]",
                 "it is `gone` and has `at`",
             ),
+            (
+                "key = 'yard/a'\ngone = true\nsettings = { high = 4 }",
+                "it is `gone` and has `settings`",
+            ),
+            (
+                "key = 'yard/a'\ngone = true\nvariant = false",
+                "it is `gone` and has `variant`",
+            ),
+            ("key = 'yard/a'\nsettings = 4", "`settings` is not a table"),
             ("key = 'yard/a'\ngone = 'yes'", "`gone` is not true"),
             (
                 "key = 'crate'\nmodel = './a.kasset'",
@@ -564,7 +599,7 @@ layer = 3
 key = \"yard/a\"
 turn = 5
 onto = \"yard/b\"
-variant = \"red-1a2b\"
+label = \"By the door\"
 
 [[placed]]
 key = \"yard/a\"
@@ -586,7 +621,7 @@ turn = 6
             (
                 4,
                 false,
-                "`variant` goes with `model`: on a piece that the script places, it changes nothing",
+                "`label` goes with `model`: on a piece that the script places, it changes nothing",
             ),
             (
                 10,
@@ -595,6 +630,31 @@ turn = 6
             ),
         ];
         assert_eq!(said, expected);
+    }
+
+    #[test]
+    fn a_piece_of_the_script_has_its_settings_and_its_variant() {
+        let with = |table: &str| {
+            let read = read(&format!("[[placed]]\nkey = 'yard/a'\n{table}\n")).unwrap();
+            let Does::Moves(moved) = &read.pieces[0].does else {
+                panic!("{:?}", read.pieces);
+            };
+            (moved.clone(), read.wrong.len())
+        };
+        let (moved, wrong) = with("settings = { high = 4, lit = false }\nvariant = 'worn-2k4p'");
+        assert_eq!((moved.at, moved.turn, wrong), (None, 0.0, 0));
+        assert_eq!(moved.with.settings.get("high"), Some(&Given::Number(4.0)));
+        assert_eq!(moved.with.settings.get("lit"), Some(&Given::Switch(false)));
+        let worn = TriedVariant::Named("worn-2k4p".to_owned());
+        assert_eq!(moved.with.variant, worn);
+        let (moved, wrong) = with("at = [1, 0, 0]\nvariant = false");
+        assert_eq!((moved.at, wrong), (Some([1.0, 0.0, 0.0]), 0));
+        assert_eq!(moved.with, PieceTried::from(TriedVariant::Without));
+        // What is not understood is said, and the rest is taken.
+        let (moved, wrong) = with("turn = 5\nvariant = 3\nsettings = { high = [4], wide = 2 }");
+        assert_eq!((moved.turn, wrong), (5.0, 2));
+        assert_eq!(moved.with.variant, TriedVariant::AsPlaced);
+        assert_eq!(moved.with.settings.len(), 1);
     }
 
     #[test]

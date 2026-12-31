@@ -126,24 +126,9 @@ impl Scripts {
         self.shelf.variant(bench, making, file)
     }
 
-    /// The same, that a trial asks for: one that is not there is said alone.
-    pub fn tried_variant(
-        &self,
-        bench: &Bench,
-        making: &Making,
-        file: &str,
-    ) -> std::result::Result<Rc<Placed>, Said> {
-        self.shelf.tried_variant(bench, making, file)
-    }
-
-    /// The same, by its name or by its file, as someone types it.
-    pub fn variant_named(
-        &self,
-        bench: &Bench,
-        making: &Making,
-        given: &str,
-    ) -> std::result::Result<Rc<Placed>, Said> {
-        self.shelf.variant_named(bench, making, given)
+    /// Where all the variants are found.
+    pub fn shelf(&self) -> Rc<Shelf> {
+        Rc::clone(&self.shelf)
     }
 
     /// What the variants that were placed say, and that is not in the model. `noted` is of its parts.

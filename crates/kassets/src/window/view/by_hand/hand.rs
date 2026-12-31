@@ -15,6 +15,7 @@ use kassets_core::by_hand::sliding::{Slide, Trees, Under, Worlds};
 use kassets_core::by_hand::standing::{Placer, Puts};
 use kassets_core::by_hand::writing::{Gesture, to_millimetre, written_all};
 use kassets_core::by_hand::{MOST_BYTES, Piece, read};
+use kassets_core::changes::PieceTried;
 use kassets_core::glam::Vec3;
 use kassets_core::solids::grouped;
 use kassets_core::typed::shown as as_shown;
@@ -22,7 +23,7 @@ use kassets_script::Fixed;
 
 use super::super::{ModelView, moment};
 use super::beside::{Along, bounds_of};
-use super::{Stood, does, name_of, stood, turn_said, with_piece};
+use super::{Stood, does, made_with, name_of, stood, turn_said, with_piece};
 use crate::window::choice::How;
 use crate::window::controls::STILL;
 use crate::window::parts::last_step;
@@ -177,8 +178,10 @@ fn gestures(
     if at.is_none() && turn.is_none() {
         return Vec::new();
     }
-    // Back where its script puts it, and as turned, nothing is said of a piece any more.
-    let own = match given == Some(there) && now.1 == 0.0 {
+    // Back where its script puts it, and as turned, nothing is said of a piece any more, but for what it is
+    // made with.
+    let keeps = |key: &str| made_with(does(pieces, key)).is_some();
+    let own = match given == Some(there) && now.1 == 0.0 && !keeps(key) {
         true => Gesture::Leaves,
         false => Gesture::Moves {
             at,
@@ -190,7 +193,7 @@ fn gestures(
     let others = others.into_iter().flatten().map(|(key, gesture)| {
         let before = turn_said(does(pieces, &key));
         let is_home = matches!(gesture, Gesture::Moves { at, turn, was }
-            if at.is_some() && at == was && turn.unwrap_or(before) == 0.0);
+            if at.is_some() && at == was && turn.unwrap_or(before) == 0.0 && !keeps(&key));
         (key, if is_home { Gesture::Leaves } else { gesture })
     });
     [(key.to_owned(), own)].into_iter().chain(others).collect()
@@ -995,6 +998,64 @@ impl ModelView {
         goes_on: bool,
         cx: &mut Context<Self>,
     ) -> Option<Arc<str>> {
+        let (was, text) = self.text_once_done(gestures, from, cx)?;
+        if text != was {
+            self.trials.place(&was, &text, goes_on);
+            self.write_places(&text, cx);
+        }
+        Some(text)
+    }
+
+    /// What is tried on a piece goes in the text of the places, beside where it is, and is not tried any more:
+    /// both are one step. The text is saved when it is asked, as after a move.
+    pub(in crate::window::view) fn keep_on_piece(&mut self, key: &str, cx: &mut Context<Self>) {
+        self.stop_playing(cx);
+        self.stop_motion(cx);
+        self.trials.finish();
+        let tried = self.trials.placed_on(key);
+        if tried.is_empty() {
+            return;
+        }
+        let gesture = (key.to_owned(), Gesture::Keeps(tried));
+        let Some((was, text)) = self.text_once_done(&[gesture], None, cx) else {
+            return;
+        };
+        self.trials.keep_placed(key, &was, &text);
+        if text != was {
+            self.write_places(&text, cx);
+            // The script runs once, with both.
+            self.by_hand.asks = Some(text);
+        }
+        cx.notify();
+    }
+
+    /// Whether what is tried on a piece can go in the text of the places: a hand can move it.
+    pub(in crate::window::view) fn can_keep_on(&self, key: &str) -> bool {
+        let read = self.shown.as_ref().and_then(|shown| shown.read.as_ref());
+        let is_piece = read.is_some_and(|read| {
+            let part = read.model.part_at(key);
+            let stand = part.and_then(|part| read.script.stands.parts.get(part));
+            stand.is_some_and(|stand| stand.given.is_some())
+        });
+        is_piece && self.can_place()
+    }
+
+    /// What the text of the places gave to a piece of the script in the model that is shown, and the name of
+    /// that text. None when all is as the script says.
+    pub(in crate::window::view) fn kept_on(&self, key: &str) -> Option<(PieceTried, String)> {
+        let script = &self.shown.as_ref()?.read.as_ref()?.script;
+        let with = made_with(does(&script.stands.pieces, key))?;
+        Some((with.clone(), name_of(&self.places_file()?)))
+    }
+
+    /// The text of the places, and the same once this is done in it, or in that `from` which the gesture
+    /// started. None when nothing can be written, which is said.
+    fn text_once_done(
+        &mut self,
+        gestures: &[(String, Gesture)],
+        from: Option<&Arc<str>>,
+        cx: &mut Context<Self>,
+    ) -> Option<(Arc<str>, Arc<str>)> {
         let (file, was) = self.text_to_write(cx)?;
         let text = match written_all(from.unwrap_or(&was), gestures) {
             Ok(text) => text,
@@ -1026,17 +1087,13 @@ impl ModelView {
             true => Arc::default(),
             false => text.into(),
         };
-        if text != was {
-            if self.places_text().is_none() {
-                self.say_others(&was, &name_of(&file), cx);
-            }
-            self.trials.place(&was, &text, goes_on);
-            self.write_places(&text, cx);
+        if text != was && self.places_text().is_none() {
+            self.say_others(&was, &name_of(&file), cx);
         }
-        Some(text)
+        Some((was, text))
     }
 
-    /// The same, for a gesture that the script ran for before it was written.
+    /// Says the places that were there already, for a gesture that the script ran for before it was written.
     pub(super) fn say_others_there(&mut self, cx: &mut Context<Self>) {
         if let Some((file, text)) = self.text_to_write(cx) {
             self.say_others(&text, &name_of(&file), cx);

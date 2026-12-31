@@ -226,7 +226,7 @@ fn not_given<S: Serializer>(made_with: &Arc<MadeWith>, serializer: S) -> Result<
 }
 
 /// A whole number is written as one.
-fn json(value: &Given) -> Value {
+pub fn json(value: &Given) -> Value {
     /// Every whole number is exact up to there.
     const LARGEST: f64 = (1_u64 << 53) as f64;
     match value {

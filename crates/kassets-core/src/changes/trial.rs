@@ -439,6 +439,19 @@ impl Trial {
         }
     }
 
+    /// What is tried on a piece is kept in that text, which was `was` and is `is`: nothing is tried on it any
+    /// more, and both are one step.
+    pub fn keep_placed(&mut self, key: &str, was: &Arc<str>, is: &Arc<str>) {
+        self.end();
+        self.is_text_back = false;
+        let tried = self.changes.placed.remove(key).unwrap_or_default();
+        self.push(Step {
+            placed: BTreeMap::from([(key.to_owned(), (tried, PieceTried::default()))]),
+            text: (was != is).then(|| (was.clone(), is.clone())),
+            ..Step::default()
+        });
+    }
+
     /// The text that the next undo gives back, or that the next redo does.
     pub fn text_after(&self, is_undo: bool) -> Option<&Arc<str>> {
         let step = if is_undo {

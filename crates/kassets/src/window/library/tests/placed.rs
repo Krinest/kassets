@@ -1,5 +1,5 @@
 //! What an occurrence that is chosen was made with: every setting of its script, and where its value comes
-//! from. One alone is tried with other values in its place: nothing keeps them, the line to write is given.
+//! from. One alone is tried with other values in its place: they are kept there, or the line to write is given.
 //! Its script is opened with these values by `Open as placed`.
 
 use gpui_kit::{Modifiers, MouseButton};
@@ -8,6 +8,7 @@ use kassets_core::variants::{Variant, Variants};
 use kassets_core::watch;
 
 use super::again::saved;
+use super::by_hand::{enters, unsaved};
 use super::keeping::{path_of, the_only, variants};
 use super::scripts::{scripts, trusted};
 use super::*;
@@ -467,6 +468,82 @@ fn one_occurrence_is_tried_with_other_settings_in_its_place(cx: &mut TestAppCont
 }
 
 #[gpui_kit::test]
+fn what_is_tried_on_a_piece_is_kept_without_the_script(cx: &mut TestAppContext) {
+    let (mut bench, folder) = yard(cx);
+    let before = content(&folder);
+    assert!(!bench.sees("placed-keep"));
+    bench.drags_the_piece(&[0.5]);
+    let high = high_of(&bench.on_lamp());
+    // The line for the script stays, below.
+    assert!(bench.top_of("placed-keep") < bench.top_of("placed-write"));
+    bench.click("placed-keep");
+    bench.rests();
+    // It is not tried any more, and is seen as it was.
+    assert!(bench.tried().is_empty());
+    assert_eq!(bench.highs(), [3.0, high, 3.0]);
+    let kept = format!(
+        "version = 1\n\n[[placed]]\nkey = \"yard/lamp_2\"\nsettings = {{ high = {high} }}\n"
+    );
+    assert_eq!(unsaved(&bench, &folder).as_ref(), Some(&kept));
+    assert_eq!(content(&folder), before);
+    let said = bench.label("placed-high");
+    assert!(said.ends_with(", kept in yard.placed.toml"), "{said}");
+    let note = "1 kept in yard.placed.toml, over what yard.kasset gives.";
+    assert_eq!(bench.label("placed-note"), note);
+    assert!(!bench.sees("placed-write") && !bench.sees("placed-keep"));
+
+    // One step, for the text and for what was tried.
+    bench.press("ctrl-z");
+    bench.rests();
+    assert_eq!(high_of(&bench.on_lamp()), high);
+    assert_eq!(unsaved(&bench, &folder), None);
+    assert_eq!(bench.highs(), [3.0, high, 3.0]);
+    bench.press("ctrl-shift-z");
+    bench.rests();
+    assert!(bench.tried().is_empty());
+    assert_eq!(unsaved(&bench, &folder).as_ref(), Some(&kept));
+    assert_eq!(bench.highs(), [3.0, high, 3.0]);
+
+    // Saved, the script has the line that asks for the text, and nothing of the lamp.
+    bench.click("places-save");
+    bench.rests();
+    let read = |name: &str| fs::read_to_string(folder.join(name)).unwrap();
+    assert_eq!(read("yard.placed.toml"), kept);
+    let script = read("yard.kasset");
+    assert!(
+        script.contains("placed = \"./yard.placed.toml\""),
+        "{script}"
+    );
+    assert!(script.contains("lamp:make({ high = s.high })"), "{script}");
+}
+
+#[gpui_kit::test]
+fn a_piece_that_goes_home_is_still_made_with_what_was_kept(cx: &mut TestAppContext) {
+    let text = YARD.replace(
+        "version = 1,",
+        "version = 1, placed = './yard.placed.toml',",
+    );
+    let places = "version = 1\n\n[[placed]]\nkey = \"yard/lamp_2\"\nat = [1, 0, 0]\n\
+                  was = [0, 0, 0]\nsettings = { high = 4 }\n";
+    let files = [
+        ("yard.kasset", &*text),
+        ("lamp.kasset", LAMP),
+        ("yard.placed.toml", places),
+    ];
+    let (mut bench, folder) = yard_of(&files, cx);
+    assert_eq!(bench.highs(), [3.0, 4.0, 3.0]);
+    enters(&mut bench);
+    bench.library.update(&mut bench.cx, |library, cx| {
+        let view = library.view.clone();
+        view.update(cx, |view, cx| view.steps_x(KEY, 0.0, cx));
+    });
+    bench.rests();
+    let home = places.replace("at = [1, 0, 0]", "at = [0, 0, 0]");
+    assert_eq!(unsaved(&bench, &folder), Some(home));
+    assert_eq!(bench.highs(), [3.0, 4.0, 3.0]);
+}
+
+#[gpui_kit::test]
 fn the_others_of_its_source_stay_as_they_are(cx: &mut TestAppContext) {
     let (mut bench, _) = yard(cx);
     bench.drags_the_piece(&[0.5]);
@@ -570,7 +647,7 @@ fn what_is_tried_on_a_piece_goes_on_after_a_keep(cx: &mut TestAppContext) {
         (on_lamp.clone(), vec![all, high, all])
     );
     let said = bench.toasts().pop().unwrap_or_default();
-    let still = "lamp_2 is still tried: only yard.kasset can keep it.";
+    let still = "lamp_2 is still tried: only yard.kasset or its places can keep it.";
     assert!(
         said.starts_with("Tall kept") && said.ends_with(still),
         "{said}"
@@ -611,7 +688,7 @@ fn closing_a_tab_with_a_piece_that_is_tried_gives_its_line(cx: &mut TestAppConte
     assert_eq!(bench.label("leave-action"), "Leave it");
     assert!(!bench.sees("leave-field"));
     assert_eq!(bench.label("leave-write-0"), line);
-    let asked = "Not kept: 1 setting of lamp_2. Only yard.kasset can keep lamp_2. Left as it is, it \
+    let asked = "Not kept: 1 setting of lamp_2. Only yard.kasset or its places can keep lamp_2. Left as it is, it \
                  is there the next time.";
     assert_eq!(bench.asks_of_the_tab(), asked);
     bench.click("leave-copy-0");
@@ -1096,7 +1173,7 @@ fn a_variant_of_a_piece_goes_out_as_its_settings_do(cx: &mut TestAppContext) {
     let line = bench.label("placed-write");
     bench.press("ctrl-w");
     assert_eq!(bench.label("leave-write-0"), line);
-    let asked = "Not kept: the variant of lamp_2. Only yard.kasset can keep lamp_2. Left as it is, \
+    let asked = "Not kept: the variant of lamp_2. Only yard.kasset or its places can keep lamp_2. Left as it is, \
                  it is there the next time.";
     assert_eq!(bench.asks_of_the_tab(), asked);
     bench.click("leave-action");
@@ -1115,7 +1192,7 @@ fn a_variant_of_a_piece_goes_out_as_its_settings_do(cx: &mut TestAppContext) {
     assert_eq!(tall.changes, before.without_placed());
     assert_eq!(bench.variant_on_lamp(), worn());
     let said = bench.toasts().pop().unwrap_or_default();
-    let still = "lamp_2 is still tried: only yard.kasset can keep it.";
+    let still = "lamp_2 is still tried: only yard.kasset or its places can keep it.";
     assert!(said.ends_with(still), "{said}");
 
     // It waits on that one while another is worn.

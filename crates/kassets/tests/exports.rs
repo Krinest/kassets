@@ -605,6 +605,35 @@ fn a_place_changes_the_number_of_an_export() {
 }
 
 #[test]
+fn a_setting_that_is_kept_makes_an_export_late() {
+    let workshop = Workshop::new();
+    let feet = "\
+return ka.model({
+	version = 1,
+	settings = { ka.length('high', 0.4, { min = 0.1, max = 1 }) },
+	make = function(s)
+		return ka.part('feet', { ka.box(0.1, s.high, 0.1) })
+	end,
+})
+";
+    let file = "furniture/yard.placed.toml";
+    let kept = |high: &str| {
+        let place = "version = 1\n\n[[placed]]\nkey = \"yard/feet\"\nturn = 15\n";
+        format!("{place}settings = {{ high = {high} }}\n")
+    };
+    workshop.put("furniture/feet.kasset", feet);
+    workshop.put("furniture/yard.kasset", YARD);
+    workshop.put(file, kept("0.4"));
+    ended(&workshop.run(&["export", "furniture/yard.kasset"]), 0);
+    ended(&workshop.run(&["trust"]), 0);
+    workshop.assert_state("up_to_date", 0);
+    workshop.put(file, kept("0.5"));
+    workshop.assert_state("out_of_date", 1);
+    workshop.put(file, kept("0.4"));
+    workshop.assert_state("up_to_date", 0);
+}
+
+#[test]
 fn what_is_meant_leaves_the_number_of_an_export() {
     let workshop = Workshop::new();
     let file = "furniture/yard.placed.toml";
