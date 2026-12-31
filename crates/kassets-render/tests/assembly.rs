@@ -40,8 +40,18 @@ fn timed(counts: &[usize]) {
     assert_eq!(made, all.collect::<Vec<_>>(), "not all were measured");
     for it in &measured {
         assert_eq!(it.pieces, it.count, "{it:?}");
-        // Each piece once for its depth, and once for its light.
-        assert!(it.draws >= 2 * it.count, "{it:?}");
+        // One in three is glass, each drawn alone: twice, or four times where its back is seen too. The
+        // pieces of the two other meshes are drawn together, for their depth then for their light.
+        let glass = (it.count + 1) / 3;
+        if it.different {
+            assert!(it.draws >= it.count, "{it:?}");
+        } else {
+            assert!(it.draws <= 2 * 2 + 4 * glass, "{it:?}");
+        }
+        if it.count >= 1_000 {
+            assert!(it.near_draws < it.draws, "{it:?}");
+            assert!(it.near_triangles < it.triangles / 2, "{it:?}");
+        }
         // The pieces of one mesh and one material are drawn together in the maps of the light.
         let meshes = if it.different { it.count } else { 3 };
         assert_eq!(it.map_draws, meshes, "{it:?}");

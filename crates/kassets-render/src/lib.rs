@@ -33,6 +33,7 @@ mod camera;
 mod company;
 mod decoded;
 mod draft;
+mod drawn;
 mod freed;
 mod gpu;
 mod laid;

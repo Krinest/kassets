@@ -244,6 +244,24 @@ fn the_view_does_not_wait_for_a_texture() {
 }
 
 #[test]
+fn what_wears_a_texture_is_drawn_alone() {
+    let mut bench = Bench::new(1 << 20);
+    bench.gate.open();
+    let draws = |bench: &mut Bench| {
+        bench.scene.asked.take();
+        bench.picture();
+        bench.scene.asked.take()[0]
+    };
+    // The nine of them, for their depth then for their light.
+    assert_eq!(draws(&mut bench), 2);
+    bench.wear(3);
+    assert_eq!(draws(&mut bench), 18);
+    let bare = bench.places.looks(&Changes::default());
+    bench.wardrobe.dress(&mut bench.scene, &bench.folder, &bare);
+    assert_eq!(draws(&mut bench), 2);
+}
+
+#[test]
 fn a_texture_is_on_the_card_once_and_leaves_it() {
     // Room for one that nobody wears.
     let mut bench = Bench::new(30_000);

@@ -2110,9 +2110,10 @@ tools/measure.sh ./kassets ./large-models
 **An assembly while the camera turns around it**: a few pieces placed ten, a hundred, a thousand and ten
 thousand times, then as many that are all different, made by a script. For each, the time of its first
 picture, then of those while the camera moves and while the light moves: on the processor step by step,
-until the card is done, and of its commands on the card by its own clock; what a picture asks of the card;
-and a click; then two of its pieces that turn along a movement, held as the window plays it, without the script,
-with the same line as `moment` above. No time makes the test fail. CI times up to a thousand pieces with its software driver
+until the card is done, and of its commands on the card by its own clock; the draws and the triangles of a
+picture, from where all of it is seen and from close by; and a click; then two of its pieces that turn along
+a movement, held as the window plays it, without the script, with the same line as `moment` above. No time
+makes the test fail. CI times up to a thousand pieces with its software driver
 (`the_pictures_of_a_large_assembly_are_timed`), and ten thousand when
 `the_pictures_of_the_largest_assembly_are_timed` is asked for by its name. A card is timed by
 the third program of the same archive, without a window. The light of ten thousand pieces is drawn again

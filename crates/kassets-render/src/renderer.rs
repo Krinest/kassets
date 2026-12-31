@@ -9,6 +9,7 @@ use kassets_core::glam::{Mat4, Vec3};
 use wgpu::util::DeviceExt;
 
 use crate::broken::Through;
+use crate::drawn::Run;
 use crate::gpu::{with_memory, with_support};
 use crate::layers::{Kit, Layered};
 use crate::lighting::{GROUND_REACH, MAP_SIDE, TRIANGLES_AN_IMAGE, frame_group};
@@ -572,13 +573,22 @@ impl Renderer {
         if let Some(clock) = clock {
             encoder.write_timestamp(&clock.set, 0);
         }
-        let of_kind = |kind: LookKind, is_zone: bool| {
+        let view = &view_projection;
+        let (runs, numbers) = scene.runs(view);
+        common
+            .queue
+            .write_buffer(&scene.numbers_in_sight, 0, bytemuck::cast_slice(&numbers));
+        let runs_of = |kind: LookKind| {
+            let runs = runs.iter();
+            runs.filter(move |run| scene.materials[run.piece.material].kind == kind)
+        };
+        let zones_of = |kind: LookKind| {
             scene.pieces_shown().filter(move |piece| {
-                piece.over.is_some() == is_zone && scene.materials[piece.material].kind == kind
+                piece.over.is_some()
+                    && scene.materials[piece.material].kind == kind
+                    && scene.is_in_sight(piece, view)
             })
         };
-        let by_kind = |kind| of_kind(kind, false);
-        let cull = |piece| scene.cull(piece);
         let pipelines = scene.pipelines(common);
         let within = |pass: &mut wgpu::RenderPass| {
             pass.set_scissor_rect(columns.start, 0, columns.len() as u32, request.height);
@@ -595,9 +605,9 @@ impl Renderer {
         });
         within(&mut pass);
         bind_frame(&mut pass, scene, frame_group);
-        for piece in by_kind(LookKind::Opaque) {
-            pass.set_pipeline(pipelines.depth.get(cull(piece)));
-            put(&mut pass, scene, piece);
+        for run in runs_of(LookKind::Opaque) {
+            pass.set_pipeline(pipelines.depth.get(scene.cull(run.piece)));
+            put_run(&mut pass, scene, run);
         }
         drop(pass);
 
@@ -624,18 +634,11 @@ impl Renderer {
         });
         within(&mut pass);
         bind_frame(&mut pass, scene, frame_group);
-        for piece in by_kind(LookKind::Opaque) {
-            put_lit(
-                &mut pass,
-                common,
-                scene,
-                piece,
-                |lit| &lit.solid,
-                cull(piece),
-            );
+        for run in runs_of(LookKind::Opaque) {
+            put_run_lit(&mut pass, common, scene, run, |lit| &lit.solid);
         }
         // In their order: a later one is over the others.
-        for piece in of_kind(LookKind::Opaque, true) {
+        for piece in zones_of(LookKind::Opaque) {
             put_zone(&mut pass, common, scene, piece, |zones| &zones.solid);
         }
         // Before the cutouts, whose edges mix with what is behind them.
@@ -659,20 +662,13 @@ impl Renderer {
             }
             bind_frame(&mut pass, scene, frame_group);
         }
-        for piece in by_kind(LookKind::Cutout) {
-            put_lit(
-                &mut pass,
-                common,
-                scene,
-                piece,
-                |lit| &lit.cutout,
-                cull(piece),
-            );
+        for run in runs_of(LookKind::Cutout) {
+            put_run_lit(&mut pass, common, scene, run, |lit| &lit.cutout);
         }
-        for piece in of_kind(LookKind::Cutout, true) {
+        for piece in zones_of(LookKind::Cutout) {
             put_zone(&mut pass, common, scene, piece, |zones| &zones.cutout);
         }
-        let clear = scene.farthest_first(by_kind(LookKind::Clear), back);
+        let clear = scene.clear_in_sight(view, back);
         for together in clear.chunk_by(|one, other| one.group == other.group) {
             // Of a hollow object, the inside is behind the outside.
             for backs in [true, false] {
@@ -875,7 +871,23 @@ impl Piece {
     }
 }
 
-/// Draws the light of a piece, with its layers.
+/// Draws the light of what is solid or cut out: pieces together, or one with its layers.
+fn put_run_lit(
+    pass: &mut wgpu::RenderPass,
+    common: &Common,
+    scene: &Scene,
+    run: &Run,
+    step: fn(&Lit) -> &ByCull,
+) {
+    let cull = scene.cull(run.piece);
+    if run.piece.layered.is_some() && scene.shows_layers(run.piece) {
+        return put_lit(pass, common, scene, run.piece, step, cull);
+    }
+    pass.set_pipeline(step(&scene.pipelines(common).lit).get(cull));
+    put_run(pass, scene, run);
+}
+
+/// Draws the light of a piece alone, with its layers.
 fn put_lit(
     pass: &mut wgpu::RenderPass,
     common: &Common,
@@ -927,8 +939,9 @@ fn put_layered(
     }
     pass.set_bind_group(1, scene.values(piece), &[]);
     pass.set_vertex_buffer(1, scene.places.slice(..));
-    let corners = scene.triangles(piece) as u32 * 3;
-    pass.draw(0..corners, piece.index..piece.index + 1);
+    let triangles = scene.triangles(piece);
+    pass.draw(0..triangles as u32 * 3, piece.index..piece.index + 1);
+    scene.asks(triangles);
 }
 
 /// Draws the light of a piece of a zone over what is there. Nothing until a
@@ -955,7 +968,27 @@ fn put_zone(
     put_layered(pass, scene, piece, layered, Some(&over.weights));
 }
 
-/// Draws a piece with the pipeline that is set, one of [`Scene::pipelines`] or of a whole model.
+/// Draws pieces together with the pipeline that is set, one of those of [`Scene::pipelines`] that draw
+/// what is solid or cut out.
+fn put_run(pass: &mut wgpu::RenderPass, scene: &Scene, run: &Run) {
+    // Its pipelines draw a piece alone.
+    if scene.apart.is_some() {
+        return put(pass, scene, run.piece);
+    }
+    let Some(shape) = &scene.shapes[run.piece.shape] else {
+        return;
+    };
+    pass.set_bind_group(1, scene.values(run.piece), &[]);
+    pass.set_bind_group(3, &scene.places_group, &[]);
+    pass.set_vertex_buffer(0, shape.vertices.slice(..));
+    pass.set_vertex_buffer(1, scene.numbers_in_sight.slice(..));
+    pass.set_index_buffer(shape.triangles.slice(..), wgpu::IndexFormat::Uint32);
+    pass.draw_indexed(0..shape.count, 0, run.numbers.clone());
+    scene.asks(scene.triangles(run.piece) * run.numbers.len());
+}
+
+/// Draws a piece alone with the pipeline that is set, one of the others of [`Scene::pipelines`] or of a
+/// whole model.
 pub(crate) fn put(pass: &mut wgpu::RenderPass, scene: &Scene, piece: &Piece) {
     let triangles = 0..scene.triangles(piece);
     put_some(pass, scene, piece, triangles, scene.third(piece));
@@ -982,6 +1015,7 @@ fn put_some(
     pass.set_index_buffer(shape.triangles.slice(..), wgpu::IndexFormat::Uint32);
     let corners = triangles.start as u32 * 3..triangles.end as u32 * 3;
     pass.draw_indexed(corners, 0, piece.index..piece.index + 1);
+    scene.asks(triangles.len());
 }
 
 pub(crate) fn depth(

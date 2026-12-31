@@ -59,6 +59,9 @@ the exact ones are drawn over the images that follow the end of the move. Only t
 A model whose settings are under a hand is lit from one direction of four, the exact ones among them,
 until the hand rests. Its textures are those of the model before, on the card too, when their files
 did not change.
+A picture draws the pieces of one mesh and one material together too, and leaves out those that the camera
+does not see: it asks no more of the card for what is beside it or behind it. A piece with a texture or
+layers of its own is drawn alone, and so is what is seen through, the farthest first.
 The card keeps the model that is shown and, within 512 MB, the last ones before it, whatever tabs
 they are in: there is one view for all the tabs, and one that is not shown holds neither a model nor
 anything of the card. The model it is compared with is kept beside them as long as it is, and counts in
