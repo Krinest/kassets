@@ -55,8 +55,8 @@ It judges only the pieces that a hand put: what the script itself puts in front 
 ## Another setting, or a variant, of one
 
 `ka render meeting_place.kasset --set meeting_place/bench_3:width=0.9` tries it, and `--set-variant meeting_place/bench_3=worn`
-another variant. To keep them, `ka place meeting_place.kasset meeting_place/bench_3 --setting width=0.9 --variant worn`: the
-script is not touched, and what it computed from its own width stays.
+another variant. To keep them, `ka place meeting_place.kasset meeting_place/bench_3 --setting width=0.9`, and
+`--variant worn` for the variant: the script is not touched, and what it computed from its own width stays.
 
 A variant is kept with `Keep` in the window. When you are asked for one, it is a file, `kassets/variants/bench-no-back.toml`
 at the root of the project:
