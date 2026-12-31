@@ -1060,7 +1060,7 @@ fn other_splinters_have_another_number() {
         .map(|it| format!("{it:02x}"))
         .collect();
     assert_eq!(
-        now, "PIN",
+        now, "44471ab55d24f99fb0169d80db00134f81c59cc3c7ebc296ae007d0bec2d53ed",
         "the splinters are others: unless LONG alone changed, the word that broken_from adds for them changes in \
          solids/broken/mod.rs, then this number is written"
     );
