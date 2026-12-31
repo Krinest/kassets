@@ -19,7 +19,7 @@ use gpui_kit::{
 };
 use kassets_core::changes::Choices;
 use kassets_core::motions::{Motion, Noted};
-use kassets_render::Noting;
+use kassets_render::{Noting, Wanted};
 use kassets_script::Given;
 
 use super::ModelView;
@@ -34,6 +34,11 @@ const SIDE: f32 = 14.0;
 pub struct NoteMotions;
 
 impl EventEmitter<NoteMotions> for ModelView {}
+
+/// Another setting has the keyboard or the pointer: its movement goes before the others.
+pub struct WantMotions;
+
+impl EventEmitter<WantMotions> for ModelView {}
 
 #[derive(Default)]
 pub struct Motions {
@@ -171,13 +176,38 @@ impl ModelView {
         self.played().or_else(|| self.trials.chosen_setting())
     }
 
-    /// The moment of the value under a hand, when the first movement along its setting whose ends
-    /// hold that value is noted. None when the script is to follow the hand.
-    fn under_hand(&self) -> Option<(Arc<Noted>, f32)> {
-        let name = self.setting_under_hand()?;
-        let value = self.number_of(name)?;
+    /// The first movement along a setting whose ends hold its value, and that value.
+    fn motion_along(&self, setting: &str) -> Option<(&Motion, f64)> {
+        let value = self.number_of(setting)?;
         let mut motions = self.motions().iter();
-        let motion = motions.find(|motion| motion.setting == name && is_within(motion, value))?;
+        let motion = motions.find(|it| it.setting == setting && is_within(it, value))?;
+        Some((motion, value))
+    }
+
+    /// The movements to note before the others: that of the setting that is held, or the one that is
+    /// played, then those of the settings that have the keyboard and the pointer.
+    pub fn wanted_motions(&self) -> Wanted {
+        let of = |setting: &str| Some(self.motion_along(setting)?.0.name.clone());
+        if let Some(held) = self.setting_under_hand().and_then(of) {
+            return Wanted {
+                first: vec![held],
+                is_held: true,
+            };
+        }
+        let is_played = matches!(self.motions.goes, Some(Goes::Played(_)));
+        let played = self.motions.chosen.clone().filter(|_| is_played);
+        let near = [&self.deciding.keyed, &self.deciding.pointed];
+        let near = near.into_iter().flatten().filter_map(|name| of(name));
+        Wanted {
+            first: played.into_iter().chain(near).collect(),
+            is_held: false,
+        }
+    }
+
+    /// The moment of the value under a hand, when the movement along its setting is noted. None when
+    /// the script is to follow the hand.
+    fn under_hand(&self) -> Option<(Arc<Noted>, f32)> {
+        let (motion, value) = self.motion_along(self.setting_under_hand()?)?;
         let noted = self.noted(&motion.name)?;
         let share = (value - motion.from) / (motion.to - motion.from);
         Some((noted.clone(), share as f32 * noted.seconds()))

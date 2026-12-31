@@ -218,6 +218,9 @@ pub struct Made {
     /// What its materials are for the shader of an engine, by their keys: see
     /// [`Material::key`](kassets_core::model::Material::key). Those that say nothing are not there.
     pub numbers: BTreeMap<String, f32>,
+    /// The [number](kassets_core::model::Mesh::number) of each mesh of the model, in their order: two runs
+    /// that give the same one give the same mesh.
+    pub mesh_numbers: Vec<String>,
     /// The movements it declares, in their order, checked against its settings: they are noted only
     /// when it is asked, by [`motions::note`].
     pub motions: Vec<Motion>,
@@ -591,7 +594,7 @@ impl Ran<'_> {
         let is_trying = !asked.placed.is_empty();
         let mut tries =
             is_trying.then(|| Tries::new(Rc::clone(self.scripts), asked.placed, &part.content));
-        let (model, leads, noted, numbers, signs, looks, matters) =
+        let (model, leads, noted, numbers, signs, looks, matters, mesh_numbers) =
             assemble::model(&part, self.bench, asked.breaks, tries.as_mut())?;
         if making.picture.is_some() {
             let refused = |what: String| Said {
@@ -670,6 +673,7 @@ impl Ran<'_> {
             picture: making.picture,
             sharing: making.sharing.clone(),
             numbers,
+            mesh_numbers,
             motions: making.motions.clone(),
             clips: making.clips,
             signs,

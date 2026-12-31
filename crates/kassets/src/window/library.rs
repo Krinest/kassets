@@ -109,7 +109,7 @@ use super::trials::Way;
 use super::view::{
     AboutLook, Ask, BreakUp, Give, Keep, KeepPixels, Left, ModelView, NeedsRoom, NoteMotions,
     OnLimits, OnReference, OnSizes, OnView, OpenPlaced, OpenSource, Resize, Retry, RunScripts,
-    Save, StopRun, TakeBack, ThrowAll, Trouble, WriteSettings, size_keys,
+    Save, StopRun, TakeBack, ThrowAll, Trouble, WantMotions, WriteSettings, size_keys,
 };
 use super::widths::{self, Widths};
 use crate::output::{message_line, shown};
@@ -238,6 +238,7 @@ pub struct Library {
     _run: Subscription,
     _stop: Subscription,
     _note: Subscription,
+    _want: Subscription,
     _breaks: Subscription,
     _room: Subscription,
     _source: Subscription,
@@ -491,6 +492,7 @@ impl Library {
             this.stop_run(asked, cx);
         });
         let note = cx.subscribe(&view, |this, _, _: &NoteMotions, cx| this.note_motions(cx));
+        let want = cx.subscribe(&view, |this, _, _: &WantMotions, cx| this.want_motions(cx));
         let breaks = cx.subscribe(&view, |this, _, asked: &BreakUp, cx| {
             this.break_up(asked, cx)
         });
@@ -597,6 +599,7 @@ impl Library {
             _run: run,
             _stop: stop,
             _note: note,
+            _want: want,
             _breaks: breaks,
             _room: room,
             _source: source,

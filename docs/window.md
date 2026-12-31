@@ -574,8 +574,10 @@ the button that plays it again and again. The section is there only for a script
   of the question of a tab, are drawn from the model as it is made. The slider of its setting shows the value it
   goes by, written to its step as a hand writes it; the model is not rounded.
 - **They are noted once the model rests**: at once in a tab, after a second for a model chosen in the list, never
-  for one that is only gone through, nor for a model beside it. One that is asked to be played is noted at once;
-  until then its button waits, with the sign of what is on its way, and it is played as soon as it is noted.
+  for one that is only gone through, nor for a model beside it. That of a setting under a hand is noted while the
+  hand holds it, and [the one that is waited for](movements.md#a-moment-without-the-script) goes before the others.
+  One that is asked to be played is noted at once; until then its button waits, with the sign of what is on its way,
+  and it is played as soon as it is noted.
 - **One that is refused says why**: its line is in the colour of what is wrong, with the whole sentence under it,
   and it has no button.
 

@@ -46,6 +46,9 @@ struct Inner {
     turns: Mutex<Turns>,
     /// A script has ended, or has to.
     changed: Condvar,
+    /// How many runs came to their end to note movements.
+    #[cfg(test)]
+    noted: std::sync::atomic::AtomicUsize,
 }
 
 #[derive(Default)]
@@ -436,12 +439,14 @@ impl Scripts {
     }
 
     /// Notes the places of the parts along a movement of the model of a script, with the settings of
-    /// `with`: see [`note`]. Its runs wait for the models that are looked at, and it is given up as
-    /// soon as `go_on` says no.
+    /// `with`: see [`note`]. `rest` is the model as it is shown, from which each of its movements goes:
+    /// the first of them makes it, and the others find it there. Its runs wait for the models that are
+    /// looked at, and it is given up as soon as `go_on` says no.
     pub(crate) fn note(
         &self,
         (folder, path, with): (&Folder, &Path, &With),
         motion: &Motion,
+        rest: &mut Option<Made>,
         go_on: &dyn Fn() -> bool,
     ) -> Result<Noted, Unnoted> {
         let script = self.runnable(folder, path);
@@ -450,6 +455,11 @@ impl Scripts {
         let run = |asked: &Asked| {
             while go_on() {
                 if let Some((made, _)) = self.run(&script, Who::Small, asked, (&|| false, go_on)) {
+                    #[cfg(test)]
+                    {
+                        let noted = &self.0.noted;
+                        noted.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                    }
                     return made;
                 }
             }
@@ -467,12 +477,14 @@ impl Scripts {
             detail: with.detail,
             ..Asked::default()
         };
-        // The model that is shown, from which it goes.
-        let rest = run(&asked).map_err(|error| match error.kind {
-            ScriptErrorKind::Stopped => Unnoted::Stopped,
-            _ => Unnoted::Refused(error.to_string()),
-        })?;
-        note(motion, &rest, &asked, &Stop::default(), run)
+        let made = match rest.take() {
+            Some(made) => made,
+            None => run(&asked).map_err(|error| match error.kind {
+                ScriptErrorKind::Stopped => Unnoted::Stopped,
+                _ => Unnoted::Refused(error.to_string()),
+            })?,
+        };
+        note(motion, rest.insert(made), &asked, &Stop::default(), run)
     }
 
     /// Puts the settings that are tried in the text of a script, which stands for what its file holds:

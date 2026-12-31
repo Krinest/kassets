@@ -87,6 +87,11 @@ pub fn model(
     let dressed = assembly.dressed.into_iter().map(|(it, _, _)| it);
     assembly.model.dressed = dressed.rev().collect();
     let signs = assembly.laid;
+    // Each mesh has one entry, which holds its index.
+    let mut numbers = vec![String::new(); assembly.model.meshes.len()];
+    for ((number, _), index) in assembly.numbers {
+        numbers[index] = number;
+    }
     let mut looks = assembly.looks;
     looks.resize(assembly.model.materials.len(), NotedLook::default());
     Ok((
@@ -101,12 +106,13 @@ pub fn model(
             .into_iter()
             .zip(assembly.matters_at)
             .collect(),
+        numbers,
     ))
 }
 
 /// A model, what led to each part, what is noted of each, the numbers for the engine, the images laid
 /// with `:sign`, by their materials, what is noted of each material, and the matters of the parts, each with
-/// the script and the line that said it first.
+/// the script and the line that said it first, and the [number](Mesh::number) of each mesh.
 pub type Assembled = (
     Model,
     Vec<Lead>,
@@ -115,6 +121,7 @@ pub type Assembled = (
     Signs,
     Vec<NotedLook>,
     Vec<(Matter, Option<(usize, u32)>)>,
+    Vec<String>,
 );
 
 /// What is said of a material, and that the model does not hold.

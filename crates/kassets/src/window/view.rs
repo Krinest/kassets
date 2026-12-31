@@ -95,7 +95,7 @@ pub use made_of::{OpenSource, UsedBy};
 pub use marking::{ARROW, Drawn, DrawnPoint, Face};
 use marking::{Marking, Marks};
 use motions::Motions;
-pub use motions::NoteMotions;
+pub use motions::{NoteMotions, WantMotions};
 use panel::Panel;
 pub use pixels::KeepPixels;
 use pixels::Pixels as Seeing;

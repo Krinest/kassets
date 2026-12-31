@@ -530,6 +530,7 @@ fn differs(rest: &Made, made: &Made) -> Option<String> {
         let first = first.map_or("", |(was, _)| was.as_str());
         return Some(format!("changes the order of the parts, from {first}"));
     }
+    let mut compared = HashSet::new();
     for (part, (was, is)) in one.parts.iter().zip(&other.parts).enumerate() {
         let path = &were[part];
         if was.volume != is.volume {
@@ -540,11 +541,18 @@ fn differs(rest: &Made, made: &Made) -> Option<String> {
         }
         let (was, is) = match (was.mesh, is.mesh) {
             (None, None) => continue,
-            (Some(was), Some(is)) => (&one.meshes[was], &other.meshes[is]),
+            (Some(was), Some(is)) => (was, is),
             _ => return Some(format!("changes the shape of {path}")),
         };
-        let same_surfaces = was.surfaces.len() == is.surfaces.len()
-            && was.surfaces.iter().zip(&is.surfaces).all(same_shape);
+        // Many pieces have one mesh: what was found for the first of them holds for the others.
+        if !compared.insert((was, is)) {
+            continue;
+        }
+        let has_same_number = rest.mesh_numbers[was] == made.mesh_numbers[is];
+        let (was, is) = (&one.meshes[was], &other.meshes[is]);
+        let same_surfaces = has_same_number
+            || (was.surfaces.len() == is.surfaces.len()
+                && was.surfaces.iter().zip(&is.surfaces).all(same_shape));
         if !same_surfaces {
             return Some(format!("changes the shape of {path}"));
         }
@@ -571,8 +579,18 @@ fn differs(rest: &Made, made: &Made) -> Option<String> {
     None
 }
 
+#[cfg(test)]
+thread_local! {
+    /// How many surfaces were compared, point by point.
+    static COMPARED: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
 /// Whether two surfaces have the same shape, whatever their materials, to the last bit.
 fn same_shape((one, other): (&Surface, &Surface)) -> bool {
+    #[cfg(test)]
+    {
+        COMPARED.set(COMPARED.get() + 1);
+    }
     // Whole: a field that is added has to be compared to compile.
     let Surface {
         material: _,
@@ -589,4 +607,61 @@ fn same_shape((one, other): (&Surface, &Surface)) -> bool {
         && *uv_sets == other.uv_sets
         && *colours == other.colours
         && *triangles == other.triangles
+}
+
+#[cfg(test)]
+mod tests {
+    use std::fs;
+
+    use kassets_core::Folder;
+    use kassets_core::trust::Runnable;
+
+    use super::*;
+    use crate::{Files, Limits, model};
+
+    /// Forty crates of one shape, and ten lamps of another.
+    const YARD: &str = "return ka.model({ version = 1, make = function(s)
+        local crate = ka.part('crate', { ka.box(1, 1, 1) })
+        local lamp = ka.part('lamp', { ka.box(0.2, 3, 0.2) })
+        local all = {}
+        for i = 1, 40 do table.insert(all, crate:move(i * 2, 0, 0):named('crate_' .. i)) end
+        for i = 1, 10 do table.insert(all, lamp:move(i * 2, 0, 4):named('lamp_' .. i)) end
+        return ka.part('yard', all)
+    end })";
+
+    #[test]
+    fn a_shape_is_compared_once_however_many_pieces_have_it() {
+        let around = tempfile::tempdir().unwrap();
+        fs::write(around.path().join("yard.kasset"), YARD).unwrap();
+        let folder = Folder::open(around.path()).unwrap();
+        let script = Runnable::named(&folder, &folder.root().join("yard.kasset")).unwrap();
+        let yard = || {
+            let (asked, limits, stop) = (Asked::default(), Limits::default(), Stop::default());
+            let made = model(&script, &asked, &limits, &stop, &mut Files::default());
+            made.unwrap_or_else(|error| panic!("{error}"))
+        };
+        let rest = yard();
+        let shown = rest.reading.model.parts.iter();
+        assert_eq!(shown.filter(|part| part.mesh.is_some()).count(), 50);
+        assert_eq!(rest.reading.model.meshes.len(), 2);
+        let compared = |made: &Made| {
+            COMPARED.set(0);
+            assert_eq!(differs(&rest, made), None);
+            COMPARED.get()
+        };
+        // The number of a mesh says that it is the same.
+        assert_eq!(compared(&yard()), 0);
+
+        // 0 and -0 are two numbers and one place: the points say it, once for each shape.
+        let mut made = yard();
+        let meshes = made.reading.model.meshes.iter_mut();
+        for (mesh, number) in meshes.zip(&mut made.mesh_numbers) {
+            let normals = mesh.surfaces.iter_mut().flat_map(|it| &mut it.normals);
+            let turned = |it: f32| if it == 0.0 { -0.0 } else { it };
+            normals.for_each(|normal| *normal = normal.to_array().map(turned).into());
+            *number = mesh.number();
+        }
+        assert_ne!(made.mesh_numbers, rest.mesh_numbers);
+        assert_eq!(compared(&made), 2);
+    }
 }
