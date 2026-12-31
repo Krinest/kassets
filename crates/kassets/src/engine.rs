@@ -95,6 +95,8 @@ pub fn run(models: &[PathBuf], folder: Option<&Path>, json: bool) -> Result<Code
         return Err(Failure::usage_of(other.given(), what));
     }
     let place = Place::of(project).map_err(|error| refused(None, &error))?;
+    // A script may take long: a folder that the build cannot take is said first.
+    place.may_take().map_err(|error| refused(None, &error))?;
     let mut making = Making::new(project, &place);
     for script in &scripts {
         making.add(script, None)?;
@@ -458,6 +460,7 @@ impl Made {
         let choices = Choices::of(project);
         let choices = choices.map_err(|error| wanted::not_planned(project.root(), &error))?;
         let place = Place::of(project).map_err(|error| refused(None, &error))?;
+        place.may_take().map_err(|error| refused(None, &error))?;
         let mut making = Making::new(project, &place);
         let asked: Vec<_> = choices.asked().collect();
         if !asked.is_empty() {
@@ -537,8 +540,8 @@ impl Made {
         let root = self.place.root();
         if !self.plan.stopped.is_empty() {
             let why = self.plan.stopped.iter().map(|it| wanted::stopped(root, it));
-            let why = why.collect::<Vec<_>>().join(". ");
-            return Err(Failure::of_kind(Code::ModelErrors, "never_made", None, why));
+            let why: Vec<String> = why.collect();
+            return Err(Failure::of_lines(Code::ModelErrors, "never_made", &why));
         }
         if self.plan.is_unasked() {
             return Err(Failure::usage(wanted::nothing_asked(root, &self.plan)));
