@@ -125,14 +125,15 @@ pub enum NotBroken {
     /// It is larger than these pieces, that its matter asks for, and all that would come off it is too small to be
     /// one. Known once it is broken.
     Joined(Pieces),
-    /// Its shapes go so far into each other that what they break into is one piece. Known once it is broken.
+    /// What its shapes break into is one piece: they go far into each other, or are small and go with a large one.
+    /// Known once it is broken, but for what [`stays_in_one`](crate::solids::BrokenPart::stays_in_one) tells before.
     Tied(Pieces),
     /// It is a rope, which a game cuts where it chooses: nothing is said of it.
     Rope,
 }
 
 /// See [`NotBroken::same_size`].
-pub(crate) type SameSize = (Option<Form>, bool, u64);
+pub(crate) type SameSize = (Option<Form>, u8, u64);
 
 impl NotBroken {
     /// For a shape that [`Solid::stays_whole`] says of these pieces.
@@ -149,13 +150,14 @@ impl NotBroken {
         }
     }
 
-    /// What the parts have in common that one size leaves in one, and whether they are thin: they are said once.
-    /// None for another reason.
+    /// What the parts have in common that one size leaves in one, with a number for each reason: they are said
+    /// once. None for another reason.
     pub(crate) fn same_size(self) -> Option<SameSize> {
         match self {
-            Self::Whole(size) => Some((None, false, size.to_bits())),
-            Self::Splinters(size) => Some((Some(Form::Splinters), false, size.to_bits())),
-            Self::Thin(size) => Some((Some(Form::Splinters), true, size.to_bits())),
+            Self::Whole(size) => Some((None, 0, size.to_bits())),
+            Self::Splinters(size) => Some((Some(Form::Splinters), 0, size.to_bits())),
+            Self::Thin(size) => Some((Some(Form::Splinters), 1, size.to_bits())),
+            Self::Tied(Pieces { size, into }) => Some((into, 2, size.to_bits())),
             _ => None,
         }
     }
@@ -205,8 +207,8 @@ impl fmt::Display for NotBroken {
             ),
             Self::Tied(pieces) => write!(
                 f,
-                "in {} of {} m, its shapes go so far into each other that it stays in one. Write a smaller size, or \
-                 give what comes off its own part",
+                "in {} of {} m, its shapes stay in one: they go far into each other, or are too small to come off \
+                 alone. Write a smaller size, or give what comes off its own part",
                 called(pieces.into),
                 pieces.size
             ),

@@ -8,15 +8,19 @@ use std::mem;
 use glam::{DVec3, Vec3};
 use sha2::{Digest, Sha256};
 
-use super::super::{Budget, Refusal, Solid};
+use super::super::{Budget, Refusal, Solid, grouped};
 use super::settled::{Loose, Settled, Touch, settled};
-use super::{Broken, Contact, Piece, Pieces, cells, fits, no_envelope, stopped};
+use super::{Broken, Contact, Piece, Pieces, cells, fits, measure, no_envelope, stopped};
 use crate::model::{SHARP_DEGREES, Surface, edges};
 
 /// How the pieces of several shapes are settled. The number goes up when the same shapes, size and number of
 /// chance give other pieces, as with another share or another distance in `settled.rs`: see
 /// [`BrokenPart::made_from`]. A part of one shape has none of it.
 const SETTLED: &str = "several 1";
+
+/// Where no shape of a part has this share of its matter, two of them at least are too large to go with another one
+/// as a bolt does. It only spares work: see [`BrokenPart::stays_in_one`].
+const NEARLY_ALL: f64 = 0.9;
 
 /// Two faces of an envelope that meet at less than this angle, in degrees, are one: it is found with some
 /// rounding.
@@ -105,6 +109,12 @@ impl BrokenPart {
             let broken = shape.broken_while(pieces, seed, inside, budget, go_on)?;
             return Ok(broken.into());
         }
+        if shapes.len() > cells::MOST as usize {
+            let (count, most) = (grouped(shapes.len() as u64), grouped(cells::MOST.into()));
+            return Err(Refusal::new(format!(
+                "it holds {count} shapes, each a piece at least, and {most} are made at most: share them out among several parts"
+            )));
+        }
         let mut count = 0.0;
         for shape in shapes {
             count += shape.grid(pieces)?.count();
@@ -129,6 +139,27 @@ impl BrokenPart {
         let settled = settled(&loose, go_on).ok_or_else(stopped)?;
         let settled = settled.map_err(|why| no_envelope(why).why)?;
         Ok(Self::joined(all, settled))
+    }
+
+    /// Whether a part of several shapes stays in one piece, where it is known without cutting any of them: each
+    /// [stays whole](Solid::stays_whole), and one has nearly all the matter, as a plate with its bolts. They are then
+    /// settled as [`Self::of`] does, for any number of chance. False for the others, which may stay in one too.
+    pub fn stays_in_one(shapes: &[Solid], pieces: Pieces, go_on: &dyn Fn() -> bool) -> bool {
+        let volumes = shapes.iter().map(|shape| {
+            let geometry = &shape.geometry;
+            let place = |at: u32| geometry.vertices[at as usize].place;
+            measure(geometry.triangles.iter().map(|it| it.map(place))).volume
+        });
+        let volumes: Vec<f64> = volumes.collect();
+        let whole: f64 = volumes.iter().sum();
+        if !volumes.iter().any(|&own| own >= NEARLY_ALL * whole)
+            || !shapes.iter().all(|shape| shape.stays_whole(pieces))
+        {
+            return false;
+        }
+        // No face is made inside: its mark is of nothing.
+        let broken = Self::of(shapes, pieces, 0, 0, &mut Budget::default(), go_on);
+        broken.is_ok_and(|broken| broken.pieces.len() == 1)
     }
 
     /// The pieces of each shape of a part, in the order of the shapes, once it is known which of them are one.
