@@ -12,6 +12,11 @@
       "displayName": "Break a part",
       "description": "The mesh of the pieces that hold together, the object of those that come off, and the lines of the cracks. It decides nothing of what gives way.",
       "path": "Samples~/Break"
+    },
+    {
+      "displayName": "Break a pane",
+      "description": "The shards of a pane of glass around the point where the game hits it, and again around a second blow. What falls is for the game to say.",
+      "path": "Samples~/Pane"
     }
   ]
 }

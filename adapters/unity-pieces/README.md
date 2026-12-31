@@ -8,7 +8,7 @@ part gives way, and what falls, is for the game to say.
    `https://github.com/Krinest/kassets.git?path=adapters/unity-pieces`. Then **Tools › Kassets › Export the build**.
 2. On a prefab that has pieces, `GetComponent<HasPieces>().pieces.parts` has one entry for each part that breaks: `path` finds
    its object, and is empty for the root itself, `matter` says what it is made of.
-3. What it holds is said in `Runtime/PiecesOfOutput.cs`. The sample **Break a part**, in the Package Manager, draws it.
+3. What it holds is said in `Runtime/PiecesOfOutput.cs`. The sample **Break a part**, in the Package Manager, draws it. The sample **Break a pane** breaks a pane of glass where the game hits it, which Kassets cannot know.
 4. The files are in binary. When a `.gitattributes` says that `*.asset` is text, as a common one for Unity does, Git takes
    bytes out of them. Write this line after that one, with the path of the generated folder from that file:
 

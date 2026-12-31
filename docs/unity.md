@@ -458,6 +458,56 @@ reflection, no generic type made while the game runs, no `unsafe`, no `Marshal`,
 Unity reads the asset. One case is left: a game that has the pieces in asset bundles alone, with a stripping above
 `Minimal`, may have to keep `HasPieces` and `PiecesOfOutput` with a `link.xml`. That was not tried.
 
+### Break a pane
+
+A pane of glass breaks around the point where it is hit, which only the game knows: a star made before, with the model,
+says that the blow was elsewhere. So Kassets makes no shards of glass, and the package gives a second sample to copy,
+**Break a pane**: one file, `BrokenPane`, a static class that needs nothing but `UnityEngine`.
+
+`BrokenPane.Break(outline, thickness, blow, size, seed)` takes an outline in the plane XY of the pane, either way round,
+with corners that go in and no hole, and gives a `Pane`: its `shards`, each with its outline, its mesh, those it touches
+and how long, and which of its edges are on the frame.
+
+- **The shards are on rings and rays around the blow.** The blow is the first point. Around it, `N` rays and
+  `ceil(N / 8)` rings, ring `k` of `R` at `reach × (k / R)^1.5`, where `reach` goes to the farthest corner: the same rays
+  from a ring to the next, each point off its ring and its ray by up to 0.15 of their spacing. `N` is the fewest, by
+  fours, that puts inside as many points as the pane has squares of `size`. Small shards near the blow, long ones far
+  from it.
+- **Each shard is the part of the pane nearer to its point than to the others**: the outline cut by the half plane of
+  each other point, the nearest first, until one is more than twice as far as the farthest corner left. Measured in a
+  player, cutting by all of them takes twice the time at `size` 0.1, and five times the memory. Where the outline goes
+  in, the part of one point may be in two pieces: each is a shard.
+- **On a line nearer than 0.01 mm, a corner is on it**, as for [a cut](scripts.md#a-cut): a line through a corner or
+  along an edge leaves no sliver. Two corners nearer than that are one. A bit of less than 1 mm² is left out, as dust:
+  the pane loses it.
+- **What touches what is by the cut they share**, with its length, the same from both sides. `frame[i]` is the edge of
+  the outline, as it was given, that the edge `i` of the shard lies on, or `-1` for a cut. The triangles are made at the
+  end, for the mesh alone, and their edges are none of these.
+- **The mesh**: both faces, then the sides, in two sub-meshes, with flat normals, and tangents for a normal map. The
+  picture of the pane is laid in metres across the faces, as Kassets lays one, and along the outline on the sides.
+  `envelopes` are for `MeshCollider`s that are convex: the mesh itself for a convex shard; for one that is not, which holds
+  a corner that goes in, the prism of each triangle of its face.
+- **A second blow**, `BrokenPane.BreakAgain(pane, blow, seed)`: the shards that are not `gone` and come within `size` of
+  it are cut again around it, each inside its own outline, and are then `gone`. The new ones are put after the others,
+  with the number of the shard they were cut from. The others keep their meshes, their numbers and their places, and touch
+  the new ones where they touched the old: a long edge then touches several small ones. A shard that the game let fall is
+  `gone` too, is never cut, and nothing new touches it; what touched it is left as it was.
+- **The same arguments give the same shards**, to the bit, on one machine. The chance is a SplitMix64 of the sample, not
+  that of Unity; `Math.Cos` and `Math.Sin` of the system come after it, and their last bit may differ from one to another.
+
+What falls, what stays in the frame, the sound and the crumbs are for the game. Measured in the same player as above,
+on a pane of 1 × 1.2 m hit in its middle, then beside the hole of what fell within 18 cm, the median of six calls after a
+first one:
+
+| `size` | First blow | Its time | Its managed memory | Second blow | Its time | Its managed memory |
+|---|---|---|---|---|---|---|
+| 0.2 | 41 shards | 1.7 ms | 0.34 MB | 5 cut into 16 | 0.33 ms | 0.10 MB |
+| 0.1 | 136 shards | 11 ms | 1.6 MB | 11 cut into 39 | 1.3 ms | 0.30 MB |
+
+The first call of all took 17 ms, the code being compiled then. The memory is what the managed heap grew by, the
+collector held during the call: lists of points and pieces, and for each shard its arrays; the meshes are made in memory
+of their own, not counted. The time is the cut and the meshes together.
+
 ## Not there yet
 
 - The tangents of the pieces: the game has Unity compute them. Whether a normal map is then the same in a mirror has a
@@ -525,6 +575,7 @@ From the trials of the first package, in Unity 6000.5 and 6000.7, with the built
   #624, on the pieces, are on `Data~/broken`, which Kassets makes by `Data~/make.sh broken`, and want a project that has both
   packages; `pieces_without_their_package_are_said` and `a_player_holds_nothing_of_kassets` want one that has the first
   alone. They ran in 6000.7.1f1, with the built-in pipeline for the project of the first package alone, and with URP 17.7
-  for the one that has both. The
+  for the one that has both. Those of #653 compile the sample Break a pane from the package, as the Package Manager
+  gives it, and break a pane of 1 × 1.2 m and the window of a shed of five corners, one going in, by 1,000 blows. The
   editor was killed by hand on Linux at four moments of a first export of 520 outputs, and at four of a second one: each
   time it started again, every file was as before, to the byte. Nothing was run on Windows or macOS, nor with a power cut.
