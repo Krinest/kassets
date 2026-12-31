@@ -7,7 +7,7 @@ use kassets_core::glam::Vec2;
 use kassets_core::limits::ModelLimits;
 use kassets_render::{Noting, PieceKey};
 
-use super::more::{drags_low, piles, placing_in};
+use super::more::{drags_low, leads, piles, placing_in};
 use super::several::picks_all;
 use super::*;
 use crate::script::Script;
@@ -64,13 +64,18 @@ fn gated(places: Option<&str>, cx: &mut TestAppContext) -> (Bench, PathBuf) {
 }
 
 /// Drags the second crate by its lid beside the gate. Seen from the three quarters, its middle is then just over the lid
-/// of crate_3, which is nearer to the eye, and it rests there: the camera turns toward the front first.
+/// of crate_3, which is nearer to the eye, and it rests there: the camera turns toward the front first. With Alt, as
+/// the middle of the whole gate is 5 cm aside, and it would line up with it.
 #[track_caller]
 fn drags_by_the_gate(bench: &mut Bench) {
     for _ in 0..2 {
         bench.press("left");
     }
-    drags_second(bench, BY_THE_GATE);
+    let ends = [LID, LID + BY_THE_GATE - SECOND].map(|place| in_window(bench, place));
+    leads(bench, ends[0], ends[1], Modifiers::alt());
+    (bench.cx).simulate_mouse_up(ends[1], MouseButton::Left, Modifiers::alt());
+    bench.cx.run_until_parked();
+    bench.settle();
     let found = pivot(bench, "crate_2");
     let yaw = (bench.library).read_with(&bench.cx, |library, cx| {
         let view = library.view.read(cx);
