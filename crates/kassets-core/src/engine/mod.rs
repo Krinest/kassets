@@ -32,7 +32,7 @@ pub use self::disk::{BUILD, Place, Written};
 use self::breaks::{Together, Unbroken, broken_as, changed_in, is_gone, is_symmetric, too_much};
 use self::cut::{Cut, cut, is_occurrence, with_textures};
 use self::pieces::{Breaking, Pieces};
-use self::same::{Worn, is_own_mirror, number_of};
+use self::same::{Worn, number_of};
 use self::text::{Field, Holds, Number, document, line, numbers};
 use self::worn::{Described, Laid, Picture, described};
 use crate::changes::{Changes, Given, Looks, Piece, Places};
