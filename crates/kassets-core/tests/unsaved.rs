@@ -102,7 +102,7 @@ fn the_places_come_back_with_the_file_that_they_were_typed_over() {
         ..desk.text("chair.placed.toml", "version = 1\n")
     };
     desk.unsaved().keep(&places).unwrap();
-    assert_eq!(desk.list().0, [places.clone()]);
+    assert_eq!(desk.list().0, std::slice::from_ref(&places));
     // One that is not the file that its number says is of no use, and the text is there all the same.
     let kept = fs::read_to_string(desk.file()).unwrap();
     fs::write(desk.file(), kept.replace("before", "another")).unwrap();
