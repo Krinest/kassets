@@ -475,8 +475,9 @@ control that its limits allow. Nothing chosen is the whole model: they are in si
   it](kassets-toml.md#pieces-that-touch-nothing), as for a model that is opened and for each text that is typed:
   its picture comes first, and it is judged once nothing moves. Until then, the line of what there is to know
   stays in its place and says `Things to know once the hand rests`, the limits say `once the hand rests`, and no
-  number nor part is marked by what was judged of the model before. Its size, its parts and its numbers are
-  counted at once.
+  number nor part is marked by what was judged of the model before. For a text that is typed or a file that is
+  written again, with the same parts, nothing blinks: what was said stays until the new judgement, and the
+  limits judge what is counted. The size of a model, its parts and its numbers are counted at once.
 - **A hand on the setting of a [movement](#the-movements) runs no script** while its value is between the two ends
   of that movement and the movement is noted: the model takes the moment of that value, from the places that were
   noted, at each image. Of several movements along one setting, the first whose ends hold the value is taken. The
@@ -2262,7 +2263,8 @@ tools/measure.sh ./kassets ./large-models
 thousand times, then as many that are all different, made by a script. For each, the time of its first
 picture, then of those while the camera moves and while the light moves: on the processor step by step,
 until the card is done, and of its commands on the card by its own clock; the draws and the triangles of a
-picture, from where all of it is seen and from close by; and a click; then two of its pieces that turn along
+picture, from where all of it is seen and from close by, with what choosing its pieces takes, and their boxes
+against the view alone; and a click; then two of its pieces that turn along
 a movement, held as the window plays it, without the script, with the same line as `moment` above. No time
 makes the test fail. CI times up to a thousand pieces with its software driver
 (`the_pictures_of_a_large_assembly_are_timed`), and ten thousand when
@@ -2281,10 +2283,11 @@ What the window holds in the memory of the machine, beside what is on the card:
 | What | Until when |
 |---|---|
 | The decoded pixels of a model: four bytes each, and a third more for the smaller levels | The card has them, or another model is given before they were sent |
-| The files of its textures as they were read, and its shapes: once to be drawn, once to be given [zones](#choosing-a-zone) | The model leaves the last ones seen: 1 GiB for all of them, and any one that is shown, compared or in a question |
+| The files of its textures as they were read, its shapes, once to be drawn and once to be given [zones](#choosing-a-zone), and what the panel says of its parts | The model leaves the last ones seen: 1 GiB for all of them, and any one that is shown, compared or in a question |
 | The pixels of a texture that is tried, or of the layers | They are sent. Two are read at once at most |
 | The [shapes that a script made](scripts.md#speed), for its next run | The window is closed: 256 MiB at most, counted by what a run may take to make them, which is over what they hold. Those that no run asked for since the longest leave first |
 | The meshes of the parts that were laid from these shapes, for its next run too | The same, beside them: 64 MiB at most, counted by what they hold |
+| What was checked of these meshes, for the next model to be judged sooner | The same, 40,000 of them at most: past that, all are forgotten |
 | The [pictures of the list](thumbnails.md#where-they-are-kept) and of the textures | 96 MiB of each, those in sight and those seen last |
 
 **Two poses of a script share what did not change.** A shape whose mesh is the same to the last bit, as

@@ -5,6 +5,7 @@ pub mod boxes;
 pub mod by_hand;
 pub mod categories;
 pub mod changes;
+pub mod checking;
 mod checks;
 mod conflicts;
 mod content;

@@ -4,8 +4,9 @@
 use std::collections::HashMap;
 
 use crate::Folder;
+use crate::checking::Checking;
 use crate::conflicts;
-use crate::faces::{self, Turned};
+use crate::faces::{self, Steps, Turned};
 use crate::facts::{PartFacts, Size, SourceFacts};
 use crate::limits::header_of;
 use crate::model::{Channel, Map, Material, Model, Transparency};
@@ -20,13 +21,14 @@ pub(crate) const SMALLEST: f64 = 0.01;
 pub(crate) const BIGGEST: f64 = 1000.0;
 
 /// `size` and `parts` are those of the model as they are said, so that a finding never contradicts
-/// them.
+/// them. None once it is given up.
 pub(crate) fn of(
     model: &Model,
     size: Option<Size>,
     parts: &[PartFacts],
     folder: &Folder,
-) -> Vec<Finding> {
+    checking: &Checking,
+) -> Option<Vec<Finding>> {
     let mut findings = Findings::default();
     match size {
         None if model.animated && model.meshes.is_empty() => {
@@ -46,11 +48,13 @@ pub(crate) fn of(
         }
     }
     without_uvs(model, &mut findings);
-    inside_out(model, parts, &mut findings);
+    inside_out(model, parts, checking, &mut findings)?;
+    checking.go_on()?;
     in_conflict(model, parts, &mut findings);
+    checking.go_on()?;
     pictures(model, parts, folder, &mut findings);
     cut_without_holes(model, folder, &mut findings);
-    findings.into_vec()
+    Some(findings.into_vec())
 }
 
 /// The parts of a script that only their order tells apart: a change on one of them goes to another when
@@ -110,19 +114,32 @@ struct SameName {
 }
 
 /// The parts whose triangles show their back. A mesh is judged once, whatever the parts that show it:
-/// a mirrored part is drawn with its triangles turned over, so that its front is the one of the mesh.
-fn inside_out(model: &Model, parts: &[PartFacts], findings: &mut Findings) {
+/// a mirrored part is drawn with its triangles turned over, so that its front is the one of the mesh. None
+/// once it is given up.
+fn inside_out(
+    model: &Model,
+    parts: &[PartFacts],
+    checking: &Checking,
+    findings: &mut Findings,
+) -> Option<()> {
     let both_sides = |material: Option<usize>| {
         material.is_some_and(|material| model.materials[material].double_sided)
     };
-    let mut steps = faces::STEPS;
+    let mut steps = Steps::of(faces::STEPS);
     let mut known: Vec<Option<Option<Turned>>> = vec![None; model.meshes.len()];
     for (part, facts) in model.parts.iter().zip(parts) {
         // One that is made flat has no inside.
         let mesh = part.mesh.filter(|_| part.world.determinant() != 0.0);
         let Some(mesh) = mesh else { continue };
-        let judge = || faces::turned(&model.meshes[mesh], both_sides, &mut steps);
-        let Some(Turned { triangles, of }) = *known[mesh].get_or_insert_with(judge) else {
+        let turned = match known[mesh] {
+            Some(turned) => turned,
+            None => {
+                checking.go_on()?;
+                let turned = checking.turned(mesh, &model.meshes[mesh], both_sides, &mut steps);
+                *known[mesh].insert(turned)
+            }
+        };
+        let Some(Turned { triangles, of }) = turned else {
             continue;
         };
         let name = quoted(&facts.path);
@@ -134,6 +151,7 @@ fn inside_out(model: &Model, parts: &[PartFacts], findings: &mut Findings) {
         let finding = Finding::new(FindingKind::InsideOut, "", what);
         findings.push(finding.about(Some(facts.path.clone()), None));
     }
+    Some(())
 }
 
 /// The parts whose picture is stretched, or is laid on coordinates that hold no surface.

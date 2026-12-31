@@ -4,8 +4,8 @@
 //! places is known by that file and its place in it.
 //!
 //! None of these is held here: a picture or a shape leaves with the last model that has it. One whose pixels
-//! were let go, since they are on the card, is taken all the same. The boxes of the meshes are kept beside
-//! them, within a number of them.
+//! were let go, since they are on the card, is taken all the same. The boxes of the meshes, and what was
+//! checked of each, are kept beside them, within a number of them.
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -14,6 +14,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
 use std::time::SystemTime;
 
 use kassets_core::boxes::{Boxes, KnownBoxes};
+use kassets_core::checking::KnownMeshes;
 use kassets_core::coordinates::Coordinates;
 use kassets_core::model::Mesh;
 use kassets_core::{Folder, Model};
@@ -36,6 +37,8 @@ pub(crate) struct Decoded {
     /// What the coordinates of the pieces were found worth, as long as their shapes are there.
     measured: Mutex<HashMap<MeasuredKey, (Weak<Shape>, Coordinates)>>,
     boxes: Mutex<KnownBoxes>,
+    /// Shared with what is judged of a model after its picture.
+    meshes: Arc<KnownMeshes>,
     /// How many pictures were decoded.
     made: AtomicU64,
     /// How many meshes had their number looked for.
@@ -115,6 +118,11 @@ impl Decoded {
         // What it holds is right whatever stopped who had it.
         let mut known = self.boxes.lock().unwrap_or_else(PoisonError::into_inner);
         Boxes::after(model, numbers, &mut known)
+    }
+
+    /// What was checked of the meshes of the models before.
+    pub fn meshes(&self) -> &Arc<KnownMeshes> {
+        &self.meshes
     }
 
     /// The [number](Mesh::number) of a mesh that nobody gave one.

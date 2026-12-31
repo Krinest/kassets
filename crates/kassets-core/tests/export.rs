@@ -67,7 +67,7 @@ fn huge(side: u32) -> Vec<u8> {
 fn texture(name: &str, bytes: Vec<u8>) -> Texture {
     Texture {
         name: name.to_owned(),
-        source: TextureSource::Embedded(bytes),
+        source: TextureSource::Embedded(bytes.into()),
         found: None,
     }
 }
@@ -285,7 +285,7 @@ fn first<'a>(model: &'a Model, path: &str) -> &'a Material {
 fn pixels(model: &Model, map: &Option<Map>) -> DynamicImage {
     let texture = &model.textures[map.as_ref().expect("there is a picture").texture];
     let bytes = match &texture.source {
-        TextureSource::Embedded(bytes) => bytes.clone(),
+        TextureSource::Embedded(bytes) => bytes.to_vec(),
         TextureSource::File(path) => fs::read(path).unwrap(),
         TextureSource::Missing(name) => panic!("{name} is missing"),
     };

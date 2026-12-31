@@ -445,6 +445,20 @@ impl Measures {
         self.apart = Some(apart::measure(model, facts));
     }
 
+    /// The same for the next model of the same parts, until it is measured: `facts` are what is counted of
+    /// it, and `memory` what it takes on a card.
+    pub fn meanwhile(&self, facts: &Facts, memory: Memory) -> Self {
+        let mut measures = Self {
+            memory,
+            ..self.clone()
+        };
+        // They are said by the ranks of the textures: with more or fewer, whose they are is not known.
+        if measures.sides.len() != facts.textures.len() {
+            measures.sides = Vec::new();
+        }
+        measures
+    }
+
     /// Whether [`Measures::measure_apart`] was called: until then, no piece is said apart.
     pub fn is_measured_apart(&self) -> bool {
         self.apart.is_some()

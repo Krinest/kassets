@@ -1083,6 +1083,75 @@ fn a_letter_is_seen_before_what_takes_time_is_judged(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
+fn what_was_said_stays_until_the_next_judgement(cx: &mut TestAppContext) {
+    // As many boxes in the top as the first line says, and one more part from 4 on.
+    let top = "local parts = { ka.part('top', { ka.box(s.width, 0.1, 1) }) }\n";
+    let boxes = "local boxes = {}\n\
+                 for i = 1, many do table.insert(boxes, ka.box(s.width, 0.1, 1):move(0, i, 0)) end\n\
+                 local parts = { ka.part('top', boxes) }\n\
+                 if many > 3 then\n\
+                 table.insert(parts, ka.part('pad', { ka.box(0.1, 0.1, 0.1):move(2, 0, 0) }))\n\
+                 end\n";
+    let legged = legged();
+    assert!(legged.contains(top));
+    let text = format!("local many = 1\n{}", legged.replace(top, boxes));
+    let limits = "[limits]\ntriangles = 20\n";
+    let (mut bench, _) = trusted(&[("a.kasset", &*text), ("kassets.toml", limits)], cx);
+    bench.wait("the model", |bench| bench.draws() > 0);
+    bench.settle();
+    bench.press("ctrl-e");
+    bench.wait("the legs and the limit", |bench| bench.to_know() == 2);
+    let (marked, red, judged) = of_view(&bench, ModelView::says);
+    let first = judged.expect("it is judged").0.triangles;
+    assert!(marked > 0);
+    assert_eq!(red, 1);
+    let words = bench.label("findings");
+
+    // What is said each time that a model waits to be judged.
+    let meanwhile = std::rc::Rc::new(RefCell::new(Vec::new()));
+    let seen = meanwhile.clone();
+    bench.library.update(&mut bench.cx, |library, cx| {
+        let look = move |_: &mut Library, view: Entity<ModelView>, cx: &mut Context<Library>| {
+            let view = view.read(cx);
+            if view.shown().is_some_and(|shown| shown.waits_for_facts()) {
+                seen.borrow_mut().push(view.says());
+            }
+        };
+        cx.observe(&library.view, look).detach();
+    });
+    let types = |bench: &mut Bench, letter: &str| {
+        let before = bench.reading();
+        bench.types(letter);
+        bench.wait("another model", |bench| bench.reading() != before);
+        bench.is_done();
+        bench.wait("the findings", |bench| !bench.findings().is_empty());
+        bench.settle();
+    };
+
+    // The same parts: it all stays, with the number that is counted at once.
+    types(&mut bench, "2");
+    let said = meanwhile.take();
+    assert!(!said.is_empty());
+    for (still_marked, still_red, judged) in said {
+        assert_eq!((still_marked, still_red), (marked, 1));
+        let (facts, _) = judged.expect("something is said");
+        assert_eq!(facts.triangles, first + 12);
+        assert!(!facts.findings.is_empty());
+    }
+    assert_eq!(bench.label("findings"), words);
+
+    // Another part: nothing of the model before is said of this one.
+    types(&mut bench, "4");
+    let said = meanwhile.take();
+    assert!(!said.is_empty());
+    for (marked, red, judged) in said {
+        assert_eq!((marked, red), (0, 0));
+        assert!(judged.is_none());
+    }
+    assert_eq!(bench.label("findings"), words);
+}
+
+#[gpui_kit::test]
 fn what_is_judged_comes_once_nothing_moves(cx: &mut TestAppContext) {
     let (mut bench, _) = stool(&legged(), cx);
     let said = bench.is_judged_after();
@@ -1114,6 +1183,9 @@ fn a_model_that_comes_is_laid_out_away_from_the_window(cx: &mut TestAppContext) 
         found_in.expect("all is found with the model")
     };
     assert_ne!(found_in(&bench), thread::current().id());
+    // The loader counts what it holds.
+    let laid_out = bench.read_of_it().laid_out.clone();
+    assert!(laid_out.expect("it is laid out").bytes > 0);
     let before = bench.reading();
     bench.drags("width", &[0.4, 0.9]);
     assert_ne!(bench.reading(), before);
@@ -1170,6 +1242,44 @@ fn the_rows_are_found_once_while_the_camera_turns(cx: &mut TestAppContext) {
     }
     assert!(bench.draws() >= draws + 4);
     assert_eq!(made(&bench), before);
+}
+
+#[gpui_kit::test]
+fn the_look_of_the_whole_model_is_found_once_while_nothing_changes(cx: &mut TestAppContext) {
+    let (mut bench, _) = stool(STOOL, cx);
+    bench.resize(WIDE, HIGH);
+    // Folded, its layers are looked for all the same: the page of the textures may be about one.
+    bench.settle();
+    let found = |bench: &Bench| of_view(bench, |view| (view.look_found(), view.parts.made()));
+    let folded = found(&bench);
+    bench.click("look");
+    bench.settle();
+    let (before, draws) = (found(&bench), bench.draws());
+    assert!(before.0 > folded.0, "nothing is said of the look");
+    for _ in 0..4 {
+        let turn = |library: &mut Library, cx: &mut Context<Library>| {
+            let act = Act::Turn(12.0, 0.0);
+            library.view.update(cx, |view, cx| view.act(act, cx));
+        };
+        bench.library.update(&mut bench.cx, turn);
+        bench.settle();
+    }
+    assert!(bench.draws() >= draws + 4);
+    assert_eq!(found(&bench), before);
+
+    // Another look of a part is found, without a word to say so.
+    let tint = |library: &mut Library, cx: &mut Context<Library>| {
+        library.view.update(cx, |view, cx| {
+            let tint = Setting::Tint(changes::Said::To(Tint([200, 30, 30])));
+            let change = Change::Done(LayerChange::Setting(tint));
+            let targets = || vec![Target::Object("stool/top".to_owned())];
+            view.trials.change(change, None, targets);
+            cx.notify();
+        });
+    };
+    bench.library.update(&mut bench.cx, tint);
+    bench.settle();
+    assert!(found(&bench).0 > before.0);
 }
 
 #[gpui_kit::test]

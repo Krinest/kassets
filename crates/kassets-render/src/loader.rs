@@ -33,6 +33,7 @@ use std::{fs, io, mem, thread};
 
 use kassets_core::by_hand::is_by_hand;
 use kassets_core::changes::{Given as Value, Places};
+use kassets_core::checking::Checking;
 use kassets_core::facts::Facts;
 use kassets_core::limits::{Kind, Measures};
 use kassets_core::model::TextureSource;
@@ -102,8 +103,14 @@ pub struct Ready {
     pub laid_out: Option<LaidOut>,
 }
 
-/// What a window makes of a model that was read. It knows what it is.
-pub type LaidOut = Arc<dyn Any + Send + Sync>;
+/// What a window makes of a model that was read.
+#[derive(Clone)]
+pub struct LaidOut {
+    /// The window knows what it is.
+    pub what: Arc<dyn Any + Send + Sync>,
+    /// About how many it takes: they are counted with those of the model.
+    pub bytes: u64,
+}
 
 /// Makes it, of a model and its path.
 pub type LayOut = dyn Fn(&Ready, &Path) -> LaidOut + Send + Sync;
@@ -780,7 +787,13 @@ fn read(
     let mut facts = Facts::counted(path, &reading.model, folder, made_of, &boxes);
     // What is only judged of a model that is looked at is not on the way to its picture.
     if !waits && let Ok(facts) = &mut facts {
-        facts.check(&reading.model, reading.findings.clone(), folder);
+        let checking = Checking {
+            known: decoded.meshes(),
+            numbers: &numbers,
+            still_wanted,
+        };
+        let findings = reading.findings.clone();
+        facts.check(&reading.model, findings, folder, &checking)?;
     }
     let mut spent = Spent {
         facts: lap(),
@@ -817,10 +830,16 @@ fn read(
         let judging = waits.then(|| {
             let (model, counted, folder) = (model.clone(), facts.clone(), folder.clone());
             let (findings, on_card) = (reading.findings, prepared.on_card());
+            let known = decoded.meshes().clone();
             let judging = move |still_wanted: &dyn Fn() -> bool| {
                 // It may have waited for its turn.
                 let mut facts = still_wanted().then(|| Facts::clone(&counted))?;
-                facts.check(&model, findings.clone(), &folder);
+                let checking = Checking {
+                    known: &known,
+                    numbers: &numbers,
+                    still_wanted,
+                };
+                facts.check(&model, findings.clone(), &folder, &checking)?;
                 let measures = still_wanted().then(|| Measures::of(&model, &textures, on_card))?;
                 let mut measures = measures.with_signs(&model, &signs);
                 if apart && still_wanted() {
@@ -1032,8 +1051,9 @@ impl Shared {
                 values,
             }
         });
+        let laid_out = ready.laid_out.as_ref().map_or(0, |laid_out| laid_out.bytes);
         Loaded(Arc::new(Held {
-            memory: ready.prepared.lasting() + held_by(&ready.model),
+            memory: ready.prepared.lasting() + held_by(&ready.model, &ready.prepared) + laid_out,
             ready: Some((ready, made_of)),
             freed: self.freed.clone(),
             from: (key.clone(), path.to_owned()),
@@ -1410,8 +1430,9 @@ fn held(seen: &VecDeque<(Key, Loaded)>) -> u64 {
     held
 }
 
-/// The bytes of the geometry of a model, and of the pictures inside it, which stay for what is judged.
-fn held_by(model: &Model) -> u64 {
+/// The bytes of the geometry of a model, and of the pictures inside it, which stay for what is judged: but for
+/// those that what is prepared of it counts already.
+fn held_by(model: &Model, prepared: &Prepared) -> u64 {
     let surfaces = model.meshes.iter().flat_map(|mesh| &mesh.surfaces);
     let bytes = surfaces.map(|it| {
         let uvs = it.uv_sets.iter().map(|uvs| size_of_val(&**uvs));
@@ -1423,7 +1444,10 @@ fn held_by(model: &Model) -> u64 {
             + size_of_val(&*it.triangles)
     });
     let pictures = model.textures.iter().map(|it| match &it.source {
-        TextureSource::Embedded(bytes) => bytes.len(),
+        TextureSource::Embedded(bytes) => {
+            let is_counted = prepared.pictures.iter().any(|it| it.shares(bytes));
+            if is_counted { 0 } else { bytes.len() }
+        }
         TextureSource::File(_) | TextureSource::Missing(_) => 0,
     });
     (bytes.sum::<usize>() + pictures.sum::<usize>()) as u64

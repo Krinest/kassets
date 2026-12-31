@@ -874,7 +874,7 @@ fn another_writing_has_another_version() {
     };
     model.textures.push(Texture {
         name: "blue".into(),
-        source: TextureSource::Embedded(picture.into_inner()),
+        source: TextureSource::Embedded(picture.into_inner().into()),
         found: None,
     });
     model.materials.push(Material {
@@ -933,7 +933,7 @@ fn painted(grey: u8) -> Model {
     let mut model = model(1.0);
     model.textures.push(Texture {
         name: "fabric".into(),
-        source: TextureSource::Embedded(picture.into_inner()),
+        source: TextureSource::Embedded(picture.into_inner().into()),
         found: None,
     });
     model.materials.push(Material {

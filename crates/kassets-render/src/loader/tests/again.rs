@@ -110,6 +110,20 @@ fn the_box_of_a_model_is_found_once_and_is_exact() {
 }
 
 #[test]
+fn what_was_checked_of_a_shape_serves_the_next_run() {
+    let runs = Runs::new(&[("yard.kasset", YARD.as_bytes())]);
+    let judged = |degrees: f64| {
+        let ready = runs.read("yard.kasset", &opened(degrees));
+        let judging = ready.judging.expect("it is looked at");
+        judging.judge(&|| true).expect("it is wanted");
+        runs.decoded.meshes().looked()
+    };
+    // Each of the three meshes twice, then none of them: only the lamp turned.
+    assert_eq!(judged(30.0), 6);
+    assert_eq!(judged(50.0), 6);
+}
+
+#[test]
 fn the_number_of_a_shape_is_found_once() {
     let runs = Runs::new(&[("yard.kasset", YARD.as_bytes())]);
     // The run found them as it made the meshes, and nobody looks for them again.
@@ -133,6 +147,33 @@ fn the_number_of_a_shape_is_found_once() {
     let shown = meshes.filter(|mesh| mesh.triangle_count() > 0).count();
     assert!(shown > 0);
     assert_eq!(runs.decoded.counts()[1], shown as u64);
+}
+
+#[test]
+fn the_pictures_of_a_file_are_held_once() {
+    let demo = Path::new(&std::env::var("CARGO_MANIFEST_DIR").unwrap()).join("../../assets/demo");
+    let chair = fs::read(demo.join("chair.glb")).unwrap();
+    let runs = Runs::new(&[("chair.glb", chair.as_slice())]);
+    let ready = runs.read("chair.glb", &With::default());
+    let inside = ready
+        .model
+        .textures
+        .iter()
+        .filter_map(|it| match &it.source {
+            TextureSource::Embedded(bytes) => Some(bytes),
+            TextureSource::File(_) | TextureSource::Missing(_) => None,
+        });
+    let inside: Vec<_> = inside.collect();
+    assert!(!inside.is_empty());
+    for bytes in inside {
+        let mut pictures = ready.prepared.pictures.iter();
+        assert!(pictures.any(|it| it.shares(bytes)), "a picture is copied");
+    }
+    // They are counted with what is prepared, and once.
+    let mut bare = Model::clone(&ready.model);
+    bare.textures = Vec::new();
+    let held = [&*ready.model, &bare].map(|model| held_by(model, &ready.prepared));
+    assert_eq!(held[0], held[1]);
 }
 
 /// The bytes that the picture has in the file beside the stool, those that it does not use too.

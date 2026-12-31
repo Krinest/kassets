@@ -66,7 +66,7 @@ impl Reader<'_> {
             let here = place("Texture", &texture.element);
             let source = if !texture.content.is_empty() {
                 self.memory.take(&here, texture.content.len(), 1)?;
-                TextureSource::Embedded(texture.content.to_vec())
+                TextureSource::Embedded(texture.content.to_vec().into())
             } else if written.is_empty() {
                 let what = "the picture has neither a file nor data";
                 self.findings.add(FindingKind::Damaged, here, what);

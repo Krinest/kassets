@@ -324,8 +324,8 @@ pub enum Found {
 pub enum TextureSource {
     /// The real path of a file of the opened folder.
     File(PathBuf),
-    /// The bytes of the picture file, held by the model.
-    Embedded(Vec<u8>),
+    /// The bytes of the picture file, held by the model, and shared with what is decoded from them.
+    Embedded(Arc<Vec<u8>>),
     /// What the model names, as it is written, when there is no file to read there.
     Missing(String),
 }

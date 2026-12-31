@@ -47,6 +47,38 @@ const PLACES: usize = 8;
 pub(crate) const STEPS: usize = 100_000_000;
 const SEEN: usize = 8;
 
+/// What is left of that work.
+pub(crate) struct Steps {
+    left: usize,
+    is_short: bool,
+}
+
+impl Steps {
+    pub fn of(left: usize) -> Self {
+        Self {
+            left,
+            is_short: false,
+        }
+    }
+
+    pub fn left(&self) -> usize {
+        self.left
+    }
+
+    /// Whether some work was not done, for want of steps.
+    pub fn is_short(&self) -> bool {
+        self.is_short
+    }
+
+    /// None when fewer are left.
+    pub fn take(&mut self, count: usize) -> Option<()> {
+        let left = self.left.checked_sub(count);
+        self.is_short |= left.is_none();
+        self.left = left?;
+        Some(())
+    }
+}
+
 /// How many triangles are turned over, among those that have a surface.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct Turned {
@@ -55,12 +87,12 @@ pub(crate) struct Turned {
 }
 
 /// None when nothing is wrong, or when nothing tells. `both_sides` says whether a material is drawn on
-/// both sides, and `steps` is what is left of [`STEPS`]. The mesh is judged as a part that is not
+/// both sides, and `steps` starts from [`STEPS`] for a model. The mesh is judged as a part that is not
 /// mirrored shows it.
 pub(crate) fn turned(
     mesh: &Mesh,
     both_sides: impl Fn(Option<usize>) -> bool,
-    steps: &mut usize,
+    steps: &mut Steps,
 ) -> Option<Turned> {
     if mesh.triangle_count() > MOST_TRIANGLES {
         return None;
@@ -326,7 +358,7 @@ impl<'a> Pieces<'a> {
         Self { faces, all, of }
     }
 
-    fn turned_over(&self, steps: &mut usize) -> usize {
+    fn turned_over(&self, steps: &mut Steps) -> usize {
         let mut count = self.inward(steps);
         let loose = || self.all.iter().filter(|piece| !piece.is_closed);
         let area: f64 = loose().flat_map(|piece| piece.area).sum();
@@ -339,7 +371,7 @@ impl<'a> Pieces<'a> {
 
     /// The triangles of the closed pieces that look inward. A piece inside another one may be the wall
     /// of a hollow: it is not judged.
-    fn inward(&self, steps: &mut usize) -> usize {
+    fn inward(&self, steps: &mut Steps) -> usize {
         let wrong = self.all.iter().enumerate();
         let wrong: Vec<_> = wrong
             .filter_map(|(index, piece)| Some((index, piece.inward()?)))
@@ -363,7 +395,7 @@ impl<'a> Pieces<'a> {
     }
 
     /// Whether a piece is wholly inside another one, or may be. None without any step left.
-    fn is_inside(&self, piece: usize, sorted: &[u32], steps: &mut usize) -> Option<bool> {
+    fn is_inside(&self, piece: usize, sorted: &[u32], steps: &mut Steps) -> Option<bool> {
         let own = triangles(sorted, &self.of, piece);
         let every = own.len().div_ceil(PLACES);
         let places = own.iter().step_by(every);
@@ -371,7 +403,7 @@ impl<'a> Pieces<'a> {
         let places: Vec<DVec3> = places
             .map(|at| self.faces.places[at as usize].as_dvec3())
             .collect();
-        *steps = steps.checked_sub(self.all.len())?;
+        steps.take(self.all.len())?;
         for (index, other) in self.all.iter().enumerate() {
             if index == piece || !other.is_around(&self.all[piece]) {
                 continue;
@@ -381,7 +413,7 @@ impl<'a> Pieces<'a> {
                 return Some(true);
             }
             let around = triangles(sorted, &self.of, index);
-            *steps = steps.checked_sub(around.len() * places.len() * SEEN)?;
+            steps.take(around.len() * places.len() * SEEN)?;
             if places.iter().all(|&place| self.holds(around, place)) {
                 return Some(true);
             }

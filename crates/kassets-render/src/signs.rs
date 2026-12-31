@@ -47,7 +47,7 @@ pub fn with_signs_shown<T>(
         map.texture = next;
         model.textures.push(Texture {
             name,
-            source: TextureSource::Embedded(png.to_vec()),
+            source: TextureSource::Embedded(png),
             found: None,
         });
     }

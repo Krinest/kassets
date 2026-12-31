@@ -1469,13 +1469,13 @@ impl File {
                 let bytes = folder.read(&file, largest).map_err(refused)?;
                 let source = Source::of_file(file, began, bytes.len() as u64);
                 let tga = is_tga(&path.to_string_lossy());
-                (bytes, tga, Some(source))
+                (Arc::new(bytes), tga, Some(source))
             }
         };
         let header = pixels::header(&bytes, tga).map_err(Refused::Because)?;
         takes(&header, bytes.len() as u64)?;
         Ok(Self {
-            bytes: Arc::new(bytes),
+            bytes,
             header,
             source,
             made: None,
@@ -1653,8 +1653,8 @@ mod tests {
             ..Material::default()
         };
         let sources = vec![
-            TextureSource::Embedded(b"not a picture".to_vec()),
-            TextureSource::Embedded(b"nor this one".to_vec()),
+            TextureSource::Embedded(b"not a picture".to_vec().into()),
+            TextureSource::Embedded(b"nor this one".to_vec().into()),
             TextureSource::Missing("gone.png".to_owned()),
         ];
         let prepared = prepare(&model(material, sources), &Limits::default());
@@ -1684,7 +1684,7 @@ mod tests {
                 base_color_map: Some(map(0)),
                 ..Material::default()
             };
-            let model = model(material, vec![TextureSource::Embedded(bytes)]);
+            let model = model(material, vec![TextureSource::Embedded(bytes.into())]);
             let prepared = prepare(&model, &Limits::default());
             assert_eq!(prepared.findings.len(), 1);
             let what = &prepared.findings[0].what;

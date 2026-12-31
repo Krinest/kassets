@@ -2,7 +2,9 @@
 //! read and written for real, and what the watch says of it is said by the test.
 
 use kassets_core::project::FILE;
+use kassets_render::With;
 
+use super::by_hand::of_view;
 use super::kept::chair;
 use super::line::kept;
 use super::scripts::{a_box, trusted};
@@ -218,6 +220,67 @@ fn limits_changed_by_another_tool_are_followed(cx: &mut TestAppContext) {
     bench.click("limits-save");
     assert_eq!(kept(&folder), Some(format!("{theirs}triangles = 10\n")));
     assert_eq!(bench.things(), 2);
+}
+
+#[gpui_kit::test]
+fn known_so_far_does_not_count_a_file_that_changed_as_it_was(cx: &mut TestAppContext) {
+    let script = a_box("1");
+    let files = [
+        ("a.kasset", script.as_str()),
+        ("b.kasset", script.as_str()),
+        (FILE, "[limits]\nparts = 2\n"),
+    ];
+    let (mut bench, folder) = trusted(&files, cx);
+    bench.wait("the model", |bench| bench.draws() > 0);
+    let looks_at = |bench: &mut Bench, file: &str| {
+        bench.goes_to(&folder, file);
+        let is_judged = |view: &ModelView| view.shown().is_some_and(|it| !it.waits_for_facts());
+        bench.wait("what is judged", |bench| of_view(bench, is_judged));
+        bench.settle();
+    };
+    looks_at(&mut bench, "b.kasset");
+    looks_at(&mut bench, "a.kasset");
+    bench.opens_limits("column-all");
+    let both = "2 of the 2 models known so far are over";
+    assert_eq!(bench.label("limits-over"), both);
+
+    // The file has one part now. It is read, and not judged yet.
+    let file = folder.join("a.kasset");
+    let small = "return ka.model({ version = 1, make = function()\n\
+                 return ka.part('stool', { ka.box(1, 0.1, 1) })\n\
+                 end })";
+    fs::write(&file, small).unwrap();
+    let (scripts, opened) = bench.read(|library| {
+        let opened = library.folder().expect("a folder").clone();
+        (library.loader.scripts().clone(), opened)
+    });
+    let loader = Loader::with_scripts(Limits::default(), 1 << 30, scripts, || {}).unwrap();
+    let path = bench.read(|library| library.wanted().expect("a row").place.path.clone());
+    loader.ask(&opened, &path, &With::default());
+    let start = Instant::now();
+    let read = loop {
+        if let Some(read) = loader.take() {
+            break read.expect("a model");
+        }
+        assert!(start.elapsed() < Duration::from_secs(60), "the model");
+        thread::sleep(Duration::from_millis(5));
+    };
+    assert!(read.judged().is_none());
+    bench.library.update(&mut bench.cx, |library, cx| {
+        library.knows_model(&path, "a".into(), &read);
+        library.count_over(cx);
+    });
+    bench.settle();
+    // As long as it is looked at, nothing blinks.
+    assert_eq!(bench.label("limits-over"), both);
+
+    // Left before it is judged, it is not counted as it was.
+    looks_at(&mut bench, "b.kasset");
+    let other = "The only model known so far is over";
+    assert_eq!(bench.label("limits-over"), other);
+    looks_at(&mut bench, "a.kasset");
+    let one = "1 of the 2 models known so far is over";
+    assert_eq!(bench.label("limits-over"), one);
 }
 
 /// A hundred lamps, which share the two boxes of one.

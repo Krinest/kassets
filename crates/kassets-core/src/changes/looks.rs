@@ -718,6 +718,14 @@ pub struct Looks {
 }
 
 impl Looks {
+    /// About how many bytes it takes, without what it shares.
+    pub fn bytes(&self) -> usize {
+        let settings = self.materials.capacity() + self.objects.capacity();
+        settings * size_of::<Settings>()
+            + self.pieces.capacity() * size_of::<(Piece, Settings)>()
+            + self.layers.capacity() * size_of::<(Piece, Stack)>()
+    }
+
     /// Whether nothing is said of this piece: neither of its settings nor by a layer, even one that
     /// does not show. The one answer for all that says what was changed.
     pub fn is_as_opened(&self, piece: Piece) -> bool {

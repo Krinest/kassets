@@ -521,15 +521,15 @@ impl ModelView {
             return;
         };
         // Nothing of the pose before is said of this one.
-        if shown.waits_for_facts() {
+        let Some(basis) = self.knowing.basis().cloned() else {
             self.limiting.seen = Seen::default();
             self.limiting._judging = None;
             return;
-        }
-        let (facts, measures) = (shown.facts.clone(), shown.measures.clone());
+        };
         let (file, of) = (shown.file.clone(), self.limiting.of.clone());
         let limits = self.limiting.with_trial();
         let judged = cx.background_spawn(async move {
+            let (facts, measures) = basis.whole();
             let own = limits.unwrap_or_default().of(of.as_deref());
             let has = has(&own, &facts, &measures);
             let has = has
@@ -1014,11 +1014,10 @@ impl ModelView {
         let has = limiting.seen.has.get(&kind).filter(|_| is_beside).cloned();
         // The pieces of a model are measured apart only once the project asks it: a trial waits for
         // its save.
-        let is_unmeasured = self
-            .shown
-            .as_ref()
-            .is_some_and(|shown| kind == Kind::Apart && !shown.measures.is_measured_apart());
-        let is_held = (self.shown.as_ref()).is_some_and(|shown| shown.waits_for_facts());
+        let basis = self.knowing.basis();
+        let is_unmeasured =
+            kind == Kind::Apart && basis.is_some_and(|basis| !basis.is_measured_apart());
+        let is_held = self.shown.is_some() && basis.is_none();
         let waits = is_beside && is_set && (is_unmeasured || is_held);
         let once = if is_held { ONCE_STILL } else { ONCE_SAVED };
         let has = has.or_else(|| waits.then(|| SharedString::from(once)));
