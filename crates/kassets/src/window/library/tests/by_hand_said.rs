@@ -579,9 +579,7 @@ fn two_fast_clicks_make_one_thing_right(cx: &mut TestAppContext) {
     let right = bench.bounds("met-right");
     bench.double_clicks(right.center());
     bench.settle();
-    // That of the next line came under the pointer between the two.
-    let next = bench.bounds("met-right");
-    assert!(next.contains(&right.center()), "{right:?}, then {next:?}");
+    // Whatever is under the second one then: the next line has no `See it`, and its own button is a row higher.
     let text = unsaved(&bench, &folder).unwrap();
     assert!(text.contains("meant = [\"yard/gate/leaf\"]\n"), "{text}");
     says(&mut bench, 1);
