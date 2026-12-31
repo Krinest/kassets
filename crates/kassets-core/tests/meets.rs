@@ -13,7 +13,7 @@ use kassets_core::model::{Mesh, Model, Part, Surface};
 use kassets_core::motions::{Noted, Track};
 use kassets_core::{FindingKind, Folder, Reading};
 
-use FindingKind::{GoesThrough, InTheWay, TouchesNothing};
+use FindingKind::{GoesThrough, InTheWay, NotTried, TouchesNothing};
 
 /// A box between two corners, its eight corners shared by its twelve triangles.
 fn block(min: [f32; 3], max: [f32; 3]) -> Surface {
@@ -120,6 +120,20 @@ fn part(name: &str, mesh: usize, world: Mat4) -> Part {
         mesh: Some(mesh),
         volume: None,
     }
+}
+
+/// A part that draws nothing, at this rank, and the one that it holds, which draws the first mesh.
+fn holding(rank: usize, name: &str, held: &str, world: Mat4) -> [Part; 2] {
+    let holder = Part {
+        mesh: None,
+        ..part(name, 0, world)
+    };
+    let held = Part {
+        parent: Some(rank),
+        local: Mat4::IDENTITY,
+        ..part(held, 0, world)
+    };
+    [holder, held]
 }
 
 /// What is said when a hand put these.
@@ -282,16 +296,18 @@ fn three_hundred_pieces_are_judged_in_time() {
 fn a_hundred_gates_are_followed_in_time() {
     // A leaf of 2 m along X, that opens towards +Z in a second, and a ball in front of forty of them.
     let leaf = block([0.0, 0.0, -0.05], [2.0, 1.0, 0.05]);
-    let mut yard = model(vec![("gate_0", vec![leaf], Mat4::IDENTITY)]);
-    for gate in 1..100 {
-        let name = format!("gate_{gate}");
-        yard.parts
-            .push(part(&name, 0, at(5.0 * gate as f32, 0.0, 0.0)));
+    let mut yard = Model::default();
+    for surface in [leaf, ball(0.2, 32)] {
+        yard.meshes.push(Mesh {
+            name: String::new(),
+            surfaces: vec![surface],
+        });
     }
-    yard.meshes.push(Mesh {
-        name: String::new(),
-        surfaces: vec![ball(0.2, 32)],
-    });
+    for gate in 0..100 {
+        let name = format!("gate_{gate}");
+        let place = at(5.0 * gate as f32, 0.0, 0.0);
+        yard.parts.extend(holding(2 * gate, &name, "leaf", place));
+    }
     let names: Vec<String> = (0..40).map(|at| format!("ball_{at}")).collect();
     for (gate, name) in names.iter().enumerate() {
         let place = at(5.0 * gate as f32 + 1.0, 0.5, 1.0);
@@ -300,7 +316,7 @@ fn a_hundred_gates_are_followed_in_time() {
     let shares = [0.0_f32, 0.25, 0.5, 0.75, 1.0];
     let turned = shares.map(|share| Quat::from_rotation_y(-share * PI / 2.0));
     let moves = Moves {
-        rest: vec![part("gate", 0, Mat4::IDENTITY)],
+        rest: holding(0, "gate", "leaf", Mat4::IDENTITY).to_vec(),
         movements: vec![Moving {
             name: "open".to_owned(),
             seconds: 1.0,
@@ -308,7 +324,7 @@ fn a_hundred_gates_are_followed_in_time() {
                 times: shares.to_vec(),
                 values: shares.map(|share| f64::from(share) * 90.0).to_vec(),
                 tracks: vec![Track {
-                    part: 0,
+                    part: 1,
                     translations: vec![Vec3::ZERO; 5],
                     rotations: turned.to_vec(),
                     scales: vec![Vec3::ONE],
@@ -316,8 +332,8 @@ fn a_hundred_gates_are_followed_in_time() {
             },
         }],
     };
-    let moved = (0..100).map(|part| Moved {
-        part,
+    let moved = (0..100).map(|gate| Moved {
+        part: 2 * gate,
         is_mirrored: false,
         moves: Some(&moves),
     });
@@ -329,9 +345,149 @@ fn a_hundred_gates_are_followed_in_time() {
     // At 35 degrees of 90.
     let expected: Vec<(FindingKind, String)> = (0..40)
         .map(|at| {
-            let what = format!("ball_{at} is in the way of \"gate_{at}\", from 0.4 s of open");
+            let what = format!("ball_{at} is in the way of \"gate_{at}/leaf\", from 0.4 s of open");
             (InTheWay, what)
         })
         .collect();
     assert_eq!(found, expected);
+}
+
+/// A movement of a second, from the first place of a part to the second one.
+fn slid(rest: Vec<Part>, part: usize, places: [Vec3; 2], scales: Vec<Vec3>) -> Moves {
+    Moves {
+        rest,
+        movements: vec![Moving {
+            name: "slide".to_owned(),
+            seconds: 1.0,
+            noted: Noted {
+                times: vec![0.0, 1.0],
+                values: vec![0.0, 1.0],
+                tracks: vec![Track {
+                    part,
+                    translations: places.to_vec(),
+                    rotations: vec![Quat::IDENTITY; 2],
+                    scales,
+                }],
+            },
+        }],
+    }
+}
+
+/// What is said of the movements, where nothing touches anything at rest.
+fn said_of_moves(model: Model, by_hand: &[&str], moved: &[Moved]) -> Vec<(FindingKind, String)> {
+    let mut found = said_with(model, by_hand, moved);
+    found.retain(|(kind, _)| *kind != TouchesNothing);
+    found
+}
+
+fn itself(moves: &Moves) -> Moved<'_> {
+    Moved {
+        part: 0,
+        is_mirrored: false,
+        moves: Some(moves),
+    }
+}
+
+#[test]
+fn a_size_that_changes_on_the_way_is_followed() {
+    // From 1 m to 2 m wide: it comes to the crate, 0.3 m away, at 0.6 of its way.
+    let yard = model(vec![
+        ("tent", vec![around(0.5)], Mat4::IDENTITY),
+        ("crate", vec![around(0.25)], at(1.05, 0.0, 0.0)),
+    ]);
+    let rest = vec![yard.parts[0].clone()];
+    let moves = slid(rest, 0, [Vec3::ZERO; 2], vec![Vec3::ONE, Vec3::splat(2.0)]);
+    let found = said_of_moves(yard, &["crate"], &[itself(&moves)]);
+    let what = "crate is in the way of \"tent\", from 0.6 s of slide";
+    assert_eq!(found, [(InTheWay, what.to_owned())]);
+}
+
+#[test]
+fn what_moves_the_root_of_a_placed_model_is_left_out() {
+    let yard = || {
+        let mut yard = model(vec![
+            ("cart", vec![around(0.25)], Mat4::IDENTITY),
+            ("crate", vec![around(0.25)], at(2.0, 0.0, 0.0)),
+        ]);
+        let [holder, held] = holding(0, "yard", "cart", Mat4::IDENTITY);
+        let last = yard.parts.pop();
+        yard.parts = [holder, held].into_iter().chain(last).collect();
+        yard
+    };
+    let places = [Vec3::ZERO, Vec3::new(4.0, 0.0, 0.0)];
+    // The yard moves its cart.
+    let moves = slid(yard().parts, 1, places, vec![Vec3::ONE]);
+    let found = said_of_moves(yard(), &["crate"], &[itself(&moves)]);
+    let what = "crate is in the way of \"yard/cart\", from 0.4 s of slide";
+    assert_eq!(found, [(InTheWay, what.to_owned())]);
+    // The cart moves its own root, which is where the yard places it.
+    let rest = vec![part("cart", 0, Mat4::IDENTITY)];
+    let moves = slid(rest, 0, places, vec![Vec3::ONE]);
+    let moved = Moved {
+        part: 1,
+        ..itself(&moves)
+    };
+    let found = said_of_moves(yard(), &["crate"], &[moved]);
+    assert!(found.is_empty(), "{found:?}");
+}
+
+#[test]
+fn a_movement_that_cannot_be_followed_is_said() {
+    let yard = || {
+        model(vec![
+            ("cart", vec![around(0.25)], Mat4::IDENTITY),
+            ("crate", vec![around(0.25)], at(2.0, 0.0, 0.0)),
+        ])
+    };
+    // Its way is longer than a number says.
+    let places = [Vec3::ZERO, Vec3::new(f32::MAX, 0.0, 0.0)];
+    let rest = vec![part("cart", 0, Mat4::IDENTITY)];
+    let moves = slid(rest, 0, places, vec![Vec3::ONE]);
+    let why = "not looked at: a place on the way has numbers that are too large, or is flat";
+    let one = format!("the movement slide of \"cart\" is {why}");
+    let found = said_of_moves(yard(), &["crate"], &[itself(&moves)]);
+    assert_eq!(found, [(NotTried, one)]);
+    let two = format!("2 movements, the first slide of \"cart\", are {why}");
+    let found = said_of_moves(yard(), &["crate"], &[itself(&moves), itself(&moves)]);
+    assert_eq!(found, [(NotTried, two)]);
+}
+
+/// A sheet of so many squares on each side. `at` gives the place of a point, from 0 to 1 along each.
+fn sheet(squares: u32, at: impl Fn(f32, f32) -> Vec3) -> Surface {
+    let share = |at: u32| at as f32 / squares as f32;
+    let points = (0..=squares).flat_map(|row| (0..=squares).map(move |column| (column, row)));
+    let positions: Vec<Vec3> = points
+        .map(|(column, row)| at(share(column), share(row)))
+        .collect();
+    let next = squares + 1;
+    let corners = (0..squares).flat_map(|row| (0..squares).map(move |it| row * next + it));
+    let triangles =
+        corners.flat_map(|it| [[it, it + next, it + 1], [it + 1, it + next, it + next + 1]]);
+    Surface {
+        normals: vec![Vec3::Y; positions.len()],
+        triangles: triangles.collect(),
+        positions,
+        ..Surface::default()
+    }
+}
+
+#[test]
+fn a_heavy_piece_under_a_portal_is_followed_in_time() {
+    // The portal slides 4 m along it, and nothing touches: the box of one is in that of the other for 3 m.
+    let side = |x: f32| sheet(2, move |a, b| Vec3::new(x, a - 0.5, 0.2 * b - 0.1));
+    let heavy = sheet(100, |a, b| Vec3::new(a - 0.5, 0.2 * a, 3.0 * b - 1.5));
+    let start = Vec3::new(0.0, 0.0, -2.0);
+    let yard = model(vec![
+        (
+            "portal",
+            vec![side(-1.0), side(1.0)],
+            Mat4::from_translation(start),
+        ),
+        ("cover", vec![heavy], Mat4::IDENTITY),
+    ]);
+    let rest = vec![yard.parts[0].clone()];
+    let moves = slid(rest, 0, [start, -start], vec![Vec3::ONE]);
+    let found = said_of_moves(yard, &["cover"], &[itself(&moves)]);
+    // Over the work that is allowed, a sentence says so.
+    assert!(found.is_empty(), "{found:?}");
 }

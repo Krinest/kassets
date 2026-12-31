@@ -118,9 +118,7 @@ impl<'a> Making<'a> {
     fn new(project: &'a Folder, place: &Place) -> Self {
         Self {
             project,
-            building: Building::new(place.root(), move |source| {
-                noted_alone(project, source, true)
-            }),
+            building: Building::new(place.root(), move |source| noted_alone(project, source)),
             lost: Vec::new(),
             said: BTreeSet::new(),
         }

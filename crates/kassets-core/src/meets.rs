@@ -9,8 +9,9 @@
 //!
 //! A piece goes through a body when their triangles cross, or when a skin of one is inside the other,
 //! and when nothing frees it that moves each of its points by 5 mm at most along each of its axes: it
-//! is drawn in on all its sides, then shifted each way. The depth of two triangles would not say it, as
-//! those of a round piece are smaller than that length. How deep is said of the two boxes.
+//! is drawn in on all its sides, then made larger, as a lid that is drawn in closes on what it covers,
+//! then shifted each way. The depth of two triangles would not say it, as those of a round piece are
+//! smaller than that length. How deep is said of the two boxes.
 //!
 //! What a movement moves is then looked at on its way, against the pieces alone: see `on_the_way.rs`.
 
@@ -23,7 +24,7 @@ use glam::{DMat4, DVec3, Vec3};
 
 pub use self::on_the_way::Moved;
 
-use self::on_the_way::{Found, Ways, corners_of};
+use self::on_the_way::{Found, Hit, Ways, corners_of};
 
 use crate::apart::{Cut, Node, RAYS, Work, between, build, crosses, gap, meets};
 use crate::by_hand::{AIR, MOST_SAID};
@@ -105,14 +106,15 @@ fn said(
     let mut on_the_way: Vec<Found<'_>> = Vec::with_capacity(put.len());
     // Nothing more is looked at once the work is over.
     let ways = (judged.len() == put.len()).then(|| Ways::of(&mut space, moved));
-    if let Some(Ok(ways)) = ways {
-        for (rank, (body, met)) in own.iter().zip(&judged).enumerate() {
+    let ways = ways.and_then(Result::ok);
+    if let Some(ways) = &ways {
+        for (rank, body) in own.iter().enumerate() {
             let is_meant = |part: usize, other: Option<usize>| {
                 meant[rank].contains(path_of(part))
                     || other.is_some_and(|other| meant[other].contains(put[rank].key))
             };
             let found = body.map_or(Ok(Found::default()), |body| {
-                ways.judge(&mut space, body, &met.through, &is_meant)
+                ways.judge(&mut space, body, &is_meant)
             });
             match found {
                 Ok(found) => on_the_way.push(found),
@@ -120,10 +122,7 @@ fn said(
             }
         }
     }
-    let looked_at = match judged.len() == put.len() {
-        true => on_the_way.len(),
-        false => judged.len(),
-    };
+    let dropped = ways.map_or_else(Vec::new, |ways| ways.dropped);
     // What is meant and has its effect on the way.
     let mut of_use: Vec<HashSet<&str>> = vec![HashSet::new(); put.len()];
     for (rank, found) in on_the_way.iter().enumerate() {
@@ -135,7 +134,9 @@ fn said(
         }
     }
     let unknown = moved.iter().filter(|it| it.moves.is_none());
-    let unknown: Vec<&str> = unknown.map(|it| path_of(it.part)).collect();
+    let unknown = unknown.map(|it| it.part);
+    let unknown = unknown.chain(dropped.iter().map(|it| it.1));
+    let unknown: Vec<&str> = unknown.map(path_of).collect();
 
     let path = |body: usize| path_of(space.bodies[body].part);
     let mut findings = Vec::new();
@@ -170,12 +171,20 @@ fn said(
             );
             say(FindingKind::TouchesNothing, what);
         }
-        for &(movement, part, from) in on_the_way.get(rank).iter().flat_map(|it| &it.first) {
-            let what = format!(
-                "{name} is in the way of {:?}, from {} s of {movement}",
-                path_of(part),
-                tenths(from)
+        let found = on_the_way.get(rank);
+        let first: Vec<&Hit<'_>> = found.into_iter().flat_map(|it| &it.first).collect();
+        for hit in &first {
+            let mut what = format!(
+                "{name} is in the way of {:?}, from {} s of {}",
+                path_of(hit.part),
+                tenths(hit.from),
+                hit.movement
             );
+            // A model may move a part of one that it places, whose own movement has the same name.
+            let is_same = |it: &&&Hit<'_>| (it.movement, it.part) == (hit.movement, hit.part);
+            if first.iter().filter(is_same).count() > 1 {
+                what.push_str(&format!(", a movement of {:?}", path_of(hit.of)));
+            }
             say(FindingKind::InTheWay, what);
         }
         // A movement that was not looked at may be what a word is for.
@@ -185,6 +194,16 @@ fn said(
             is_unknown || unknown.any(|it| is_in(word, it) || is_in(it, piece.key))
         };
         let through: HashSet<&str> = met.through.iter().map(|it| path(it.0)).collect();
+        let on_its_way = first.iter().map(|hit| hit.part);
+        let meant_there = found.into_iter().flat_map(|it| &it.meant).map(|it| it.0);
+        let on_its_way = on_its_way.chain(meant_there).map(path_of);
+        let paths = met.through.iter().map(|it| path(it.0)).chain(on_its_way);
+        let paths: Vec<&str> = paths.collect();
+        // What holds what is met, or is in it, is not what the warning says.
+        let near = |word: &str| {
+            let mut paths = paths.iter();
+            paths.find(|it| is_in(it, word) || is_in(word, it))
+        };
         for word in piece.meant {
             let what = match word.as_str() {
                 AIR if met.touches => {
@@ -195,10 +214,16 @@ fn said(
                 AIR => continue,
                 word if through.contains(word) || of_use[rank].contains(word) => continue,
                 word if may_be_of_use(word) => continue,
-                word => format!(
-                    "`meant` names {}, which {name} neither goes through nor is in the way of: it changes nothing",
-                    quoted(word)
-                ),
+                word => match near(word) {
+                    Some(path) => format!(
+                        "`meant` names {}, and {name} meets {path:?}: it changes nothing, as only the path that is met does",
+                        quoted(word)
+                    ),
+                    None => format!(
+                        "`meant` names {}, which {name} neither goes through nor is in the way of: it changes nothing",
+                        quoted(word)
+                    ),
+                },
             };
             without_effect += 1;
             if without_effect <= MOST_SAID {
@@ -211,11 +236,32 @@ fn said(
         let what = format!("and {more} more of what is `meant` changes nothing");
         findings.push(Finding::new(FindingKind::NotRead, "", what));
     }
-    if looked_at < put.len() {
+    if let Some(&(movement, part)) = dropped.first() {
+        let of = path_of(part);
+        let which = match dropped.len() {
+            1 => format!("the movement {movement} of {of:?} is"),
+            count => format!(
+                "{} movements, the first {movement} of {of:?}, are",
+                grouped(count as u64)
+            ),
+        };
         let what = format!(
-            "of the {} pieces put by hand, the first {} were looked at for what they meet: the model takes too long",
-            grouped(put.len() as u64),
-            grouped(looked_at as u64)
+            "{which} not looked at: a place on the way has numbers that are too large, or is flat"
+        );
+        findings.push(Finding::new(FindingKind::NotTried, "", what));
+    }
+    if on_the_way.len() < put.len() {
+        let at_rest = grouped(judged.len() as u64);
+        let looked_at = match moved.iter().any(|it| it.moves.is_some()) {
+            true => format!(
+                "the first {at_rest} were looked at where they are, and the first {} on the way of what moves",
+                grouped(on_the_way.len() as u64)
+            ),
+            false => format!("the first {at_rest} were looked at for what they meet"),
+        };
+        let what = format!(
+            "of the {} pieces put by hand, {looked_at}: the model takes too long",
+            grouped(put.len() as u64)
         );
         findings.push(Finding::new(FindingKind::NotRead, "", what));
     }
@@ -512,10 +558,16 @@ struct Nudge {
 impl Nudge {
     /// Those that may free a piece from what it is only against. `slack` is how exact its places are:
     /// one that is shifted is drawn in by a little more, as two shapes whose faces are in the same planes
-    /// have no triangles that cross.
+    /// have no triangles that cross. One that is drawn in has its hollows closed around what is in them,
+    /// so it is made larger too, by as little, then by all that is let through.
     fn all(half: DVec3, slack: f64) -> impl Iterator<Item = Self> {
         let less = move |by: f64| {
             let size = |half: f64| (1.0 - by / half).max(LEAST_SIZE);
+            DVec3::from_array(half.to_array().map(size))
+        };
+        let more = move |by: f64| {
+            // One that is flat has no size there to be made larger.
+            let size = |half: f64| if half > 0.0 { 1.0 + by / half } else { 1.0 };
             DVec3::from_array(half.to_array().map(size))
         };
         let ways = [0.0, LET, -LET];
@@ -524,11 +576,12 @@ impl Nudge {
             rest.map(move |(x, z)| DVec3::new(x, y, z))
         });
         let shifts = shifts.filter(|shift| *shift != DVec3::ZERO);
-        let drawn_in = Self {
-            size: less(LET),
+        let sizes = [less(LET), more(3.0 * slack), more(LET)];
+        let sized = sizes.into_iter().map(|size| Self {
+            size,
             shift: DVec3::ZERO,
-        };
-        iter::once(drawn_in).chain(shifts.map(move |shift| Self {
+        });
+        sized.chain(shifts.map(move |shift| Self {
             size: less(3.0 * slack),
             shift,
         }))
@@ -895,10 +948,12 @@ fn go_through(one: &Triangle, two: &Triangle, slack: f64) -> bool {
 mod tests {
     use std::path::Path;
 
-    use glam::Mat4;
+    use glam::{Mat4, Quat};
 
     use super::*;
+    use crate::engine::{Moves, Moving};
     use crate::model::{Mesh, Part, Surface};
+    use crate::motions::{Noted, Track};
     use crate::{Folder, Reading};
 
     #[test]
@@ -946,6 +1001,38 @@ mod tests {
         assert_eq!(finding.kind, FindingKind::NotRead);
         let what = "of the 2 pieces put by hand, the first 0 were looked at for what they meet: \
                     the model takes too long";
+        assert_eq!(finding.what, what);
+
+        // The two are looked at where they are, and the moments of what moves are more than what is left.
+        let count = 5000;
+        let moves = Moves {
+            rest: reading.model.parts.clone(),
+            movements: vec![Moving {
+                name: "slide".to_owned(),
+                seconds: 1.0,
+                noted: Noted {
+                    times: (0..count).map(|at| at as f32).collect(),
+                    values: vec![0.0; count],
+                    tracks: vec![Track {
+                        part: 0,
+                        translations: vec![Vec3::ZERO; count],
+                        rotations: vec![Quat::IDENTITY; count],
+                        scales: vec![Vec3::ONE],
+                    }],
+                },
+            }],
+        };
+        let moved = Moved {
+            part: 0,
+            is_mirrored: false,
+            moves: Some(&moves),
+        };
+        let findings = said(&reading.model, &facts, &put, &[moved], 1);
+        let [finding] = &findings[..] else {
+            panic!("{findings:?}");
+        };
+        let what = "of the 2 pieces put by hand, the first 2 were looked at where they are, and the \
+                    first 0 on the way of what moves: the model takes too long";
         assert_eq!(finding.what, what);
     }
 }

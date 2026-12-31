@@ -5,12 +5,13 @@
 //! keeps its shape. Between two moments that were noted, a box is put around both, larger by half of the
 //! longest way that a point of the part may go there. When it meets the box of a piece, the time is cut in
 //! two, until no point goes farther than [`STEP`]; the triangles are looked at there, as at rest. The
-//! piece is put where the part at rest would see it, so the tree of the part is made once.
+//! piece is put where the part at rest would see it, so the tree of the part is made once. When the part
+//! is the lighter of the two, it is put where it is then, and the tree of the piece is made once.
 
 use std::collections::{HashMap, HashSet};
 use std::iter;
 
-use glam::{DMat3, DMat4, DVec3, Vec3};
+use glam::{DMat3, DMat4, DVec3, Quat, Vec3};
 
 use super::{Body, LET, PASSED, Space};
 use crate::apart::{Cut, gap};
@@ -34,13 +35,27 @@ pub struct Moved<'a> {
 }
 
 /// All the movements that are known.
-pub(super) struct Ways<'a>(Vec<Way<'a>>);
+pub(super) struct Ways<'a> {
+    ways: Vec<Way<'a>>,
+    /// Those that cannot be followed: their names, and the part of the model that declares each.
+    pub dropped: Vec<(&'a str, usize)>,
+}
+
+/// Where a part that moves first goes through a piece.
+pub(super) struct Hit<'a> {
+    pub movement: &'a str,
+    /// The part of the model that declares it.
+    pub of: usize,
+    pub part: usize,
+    /// In seconds from the start.
+    pub from: f64,
+}
 
 /// What a piece is in the way of.
 #[derive(Default)]
 pub(super) struct Found<'a> {
-    /// For each movement, its name, the part that comes first and when, in seconds.
-    pub first: Vec<(&'a str, usize, f64)>,
+    /// For each movement, the part that comes first.
+    pub first: Vec<Hit<'a>>,
     /// The parts that it is right to be in the way of, with the piece of a hand that each is in.
     pub meant: Vec<(usize, Option<usize>)>,
 }
@@ -48,6 +63,8 @@ pub(super) struct Found<'a> {
 /// One movement of one occurrence.
 struct Way<'a> {
     name: &'a str,
+    /// The part of the model that declares it.
+    of: usize,
     noted: &'a Noted,
     /// Those that hold others come first.
     movers: Vec<Mover<'a>>,
@@ -72,8 +89,6 @@ struct Mover<'a> {
     corners: Option<[DVec3; 8]>,
     /// Its shape at rest, among the bodies.
     body: usize,
-    /// The bodies that its parts are of at rest.
-    of: Vec<usize>,
     /// The rank of the piece of a hand that it is in, or is.
     piece: Option<usize>,
     /// For each way between two moments, a box around it, and the most that a point of it goes, in metres.
@@ -83,38 +98,35 @@ struct Mover<'a> {
 impl<'a> Ways<'a> {
     /// Adds the shapes of what moves to the bodies: those that are at rest are judged before.
     pub fn of(space: &mut Space<'_>, moved: &[Moved<'a>]) -> Result<Self, Cut> {
-        let mut of: HashMap<usize, usize> = HashMap::new();
-        let mut pieces: HashMap<usize, usize> = HashMap::new();
-        for (at, body) in space.bodies.iter().enumerate() {
-            of.extend(body.parts.iter().map(|&part| (part, at)));
-            pieces.extend(body.rank.map(|rank| (body.part, rank)));
-        }
+        let pieces = space.bodies.iter();
+        let pieces = pieces.filter_map(|body| Some((body.part, body.rank?)));
         let mut making = Making {
-            of,
-            pieces,
+            pieces: pieces.collect(),
             boxes: HashMap::new(),
             bodies: HashMap::new(),
         };
-        let mut ways = Vec::new();
+        let (mut ways, mut dropped) = (Vec::new(), Vec::new());
         for it in moved {
             for moving in it.moves.into_iter().flat_map(|moves| &moves.movements) {
-                ways.extend(making.way(space, it, moving)?);
+                match making.way(space, it, moving)? {
+                    Some(way) => ways.push(way),
+                    None => dropped.push((moving.name.as_str(), it.part)),
+                }
             }
         }
-        Ok(Self(ways))
+        Ok(Self { ways, dropped })
     }
 
-    /// What a piece is in the way of. `through` are the bodies that it goes through at rest: that is said
-    /// already. `is_meant` answers for a part that moves, and for the piece that it is in.
+    /// What a piece is in the way of. `is_meant` answers for a part that moves, and for the piece that it
+    /// is in.
     pub fn judge(
         &self,
         space: &mut Space<'_>,
         piece: usize,
-        through: &[(usize, f64)],
         is_meant: &dyn Fn(usize, Option<usize>) -> bool,
     ) -> Result<Found<'a>, Cut> {
         let mut found = Found::default();
-        for way in &self.0 {
+        for way in &self.ways {
             space.work.look()?;
             // It is not at rest: this movement has it elsewhere.
             if way.moves(space.model, space.bodies[piece].part) {
@@ -122,24 +134,29 @@ impl<'a> Ways<'a> {
             }
             let mut first: Option<(usize, f64)> = None;
             for (at, mover) in way.movers.iter().enumerate() {
-                if through.iter().any(|(body, _)| mover.of.contains(body)) {
-                    continue;
-                }
                 let is_meant = is_meant(mover.part, mover.piece);
                 let known = first.map_or(f64::INFINITY, |it| it.1);
                 let until = if is_meant { f64::INFINITY } else { known };
                 let Some(from) = way.meets(space, piece, at, until)? else {
                     continue;
                 };
+                // What it goes through at rest is said already. It is asked of the part alone: what holds
+                // it may have more, that does not move.
+                if space.through(piece, mover.body)?.is_some() {
+                    continue;
+                }
                 if is_meant {
                     found.meant.push((mover.part, mover.piece));
                 } else if from < known {
                     first = Some((mover.part, from));
                 }
             }
-            found
-                .first
-                .extend(first.map(|(part, from)| (way.name, part, from)));
+            found.first.extend(first.map(|(part, from)| Hit {
+                movement: way.name,
+                of: way.of,
+                part,
+                from,
+            }));
         }
         Ok(found)
     }
@@ -147,8 +164,6 @@ impl<'a> Ways<'a> {
 
 /// What is known once for all the movements.
 struct Making {
-    /// The body of each part that is drawn.
-    of: HashMap<usize, usize>,
     /// The ranks of the pieces of a hand, by their parts.
     pieces: HashMap<usize, usize>,
     /// Around each mesh, in its own space.
@@ -174,6 +189,7 @@ impl Making {
         space.work.look()?;
         let mut way = Way {
             name: &moving.name,
+            of: moved.part,
             noted: &moving.noted,
             movers: Vec::with_capacity(moving.noted.tracks.len()),
             moving: HashSet::new(),
@@ -188,7 +204,9 @@ impl Making {
             let own = &model.parts[part];
             let parent = own.parent.filter(|_| part > start);
             let mut mover = parent.and_then(|parent| movers[parent - start]);
-            if let Some(track) = tracks.next_if(|it| it.part == part - start) {
+            let track = tracks.next_if(|it| it.part == part - start);
+            // The root of a model that is placed is where it is placed: a build leaves its movement out.
+            if let Some(track) = track.filter(|it| it.part > 0 || moved.part == 0) {
                 let mut rest = moves.rest[track.part].local;
                 if moved.is_mirrored {
                     rest = flipped(rest);
@@ -208,7 +226,6 @@ impl Making {
                     back,
                     corners: None,
                     body: 0,
-                    of: Vec::new(),
                     piece: holders(model, part).find_map(|it| self.pieces.get(&it).copied()),
                     boxes: Vec::new(),
                 });
@@ -257,9 +274,6 @@ impl Making {
             for corner in corners_of([min.as_dvec3(), max.as_dvec3()]) {
                 let place = to_own.transform_point3(corner);
                 (low, high) = (low.min(place), high.max(place));
-            }
-            if let Some(&body) = self.of.get(&part).filter(|body| !mover.of.contains(*body)) {
-                mover.of.push(body);
             }
         }
         if low.cmpgt(high).any() {
@@ -312,7 +326,7 @@ impl Way<'_> {
             let [one, other] = [moment, moment + 1].map(|moment| it.track.place(moment, 0.0));
             let longest = |scale: Vec3| f64::from(scale.abs().max_element());
             let size = longest(one.scale).max(longest(other.scale));
-            let turned = f64::from(one.rotation.angle_between(other.rotation));
+            let turned = angle_between(one.rotation, other.rotation);
             let moved = f64::from(one.translation.distance(other.translation));
             far = size * far
                 + moved
@@ -416,8 +430,9 @@ impl Way<'_> {
         share: f64,
     ) -> Result<bool, Cut> {
         let it = &self.movers[mover];
-        // From where the part is now to where it is at rest.
-        let undone = (self.place(mover, moment, share) * it.back).inverse();
+        // From where the part is at rest to where it is now, and back.
+        let now = self.place(mover, moment, share) * it.back;
+        let undone = now.inverse();
         if !undone.is_finite() {
             return Ok(false);
         }
@@ -430,9 +445,24 @@ impl Way<'_> {
         if one.faces.is_empty() || one.frame.put(&undone).way_out(&two.frame) <= LET {
             return Ok(false);
         }
-        let one = one.put(&undone, &mut space.work)?;
-        Ok(one.through(two, &mut space.work)?.is_some())
+        // One of them is copied at each moment: the lighter one, or a heavy piece would take all the work.
+        let deep = if one.faces.len() <= two.faces.len() {
+            let one = one.put(&undone, &mut space.work)?;
+            one.through(two, &mut space.work)?
+        } else {
+            let two = two.put(&now, &mut space.work)?;
+            one.through(&two, &mut space.work)?
+        };
+        Ok(deep.is_some())
     }
+}
+
+/// The shortest turn from one to the other. A cosine in 32 bits does not tell a small one from none.
+fn angle_between(one: Quat, other: Quat) -> f64 {
+    let (one, other) = (one.as_dquat(), other.as_dquat());
+    // Both are one turn: the nearer one.
+    let apart = (one - other).length().min((one + other).length());
+    4.0 * (apart / 2.0).min(1.0).asin()
 }
 
 /// A part, then those that hold it.
@@ -458,4 +488,20 @@ fn stretch(by: &DMat4) -> f64 {
     let rows = [square.x_axis, square.y_axis, square.z_axis];
     let longest = rows.map(|row| row.abs().element_sum());
     longest.into_iter().fold(0.0, f64::max).sqrt()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_turn_of_a_twentieth_of_a_degree_is_measured() {
+        let turn = 0.05_f32.to_radians();
+        let (one, other) = (Quat::IDENTITY, Quat::from_rotation_y(turn));
+        for other in [other, -other] {
+            let share = angle_between(one, other) / f64::from(turn);
+            assert!((share - 1.0).abs() < 0.01, "{share}");
+        }
+        assert_eq!(angle_between(other, other), 0.0);
+    }
 }

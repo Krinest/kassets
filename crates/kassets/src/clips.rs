@@ -8,7 +8,7 @@ use kassets_core::exports::{ExportError, Exports, Inputs, Origin};
 use kassets_core::facts;
 use kassets_core::made_of::{MadeOf, Source};
 use kassets_core::motions::{Clip, Motion, Noted};
-use kassets_core::trust::Trusted;
+use kassets_core::trust::{Runnable, Trusted};
 use kassets_core::{Folder, refusal};
 use kassets_script::motions::{Unnoted, note};
 use kassets_script::{Asked, Files, Made, ScriptError, Stop};
@@ -108,23 +108,48 @@ pub fn noted_of(
     })
 }
 
-/// The movements of a model, noted from its script alone, with the settings that it was made with. A build
-/// for an engine has their values `on_grid`, and a model that is judged as it is placed does not. None for
-/// a model that stays in a script, which gives back another one.
-pub fn noted_alone(
-    project: &Folder,
-    source: &Source,
-    on_grid: bool,
-) -> Result<Option<Moves>, String> {
+/// The movements of a model, noted on this model alone.
+pub struct Alone {
+    pub moves: Moves,
+    /// Whether its script gives its part in a mirror.
+    pub is_mirrored: bool,
+}
+
+/// The movements of a model, noted from its script alone for a build. None for a model that stays in a
+/// script, which gives back another one.
+pub fn noted_alone(project: &Folder, source: &Source) -> Result<Option<Moves>, String> {
+    let Some(script) = script_alone(project, source)? else {
+        return Ok(None);
+    };
+    let script = Script::of(script, &source.script);
+    let noted = moves_of(&script, project, source, true, || false)?;
+    Ok(noted.map(|noted| noted.moves))
+}
+
+/// The script of a model, to be run alone. None for a model that stays in a script, which gives back
+/// another one.
+pub fn script_alone(project: &Folder, source: &Source) -> Result<Option<Runnable>, String> {
     if source.file.is_some() || source.line.is_some() {
         return Ok(None);
     }
-    let named = |what: String| format!("{}: {what}", facts::relative(project, &source.script));
-    let trusted = Trusted::for_this_run(project).map_err(|error| named(refusal(&error)))?;
+    let trusted = Trusted::for_this_run(project);
+    let trusted = trusted.map_err(|error| of_source(project, source, &refusal(&error)))?;
     // It ran already: what was asked for places it.
     let script = trusted.script(&source.script);
-    let script = script.map_err(|error| named(error.to_string()))?;
-    let script = Script::of(script, &source.script);
+    let script = script.map_err(|error| of_source(project, source, &error.to_string()))?;
+    Ok(Some(script))
+}
+
+/// The movements of a model whose script this is, noted with the settings that it was made with. A build
+/// for an engine has their values `on_grid`, and a model that is judged as it is placed does not. `is_over`
+/// is asked before each movement: None once it says so.
+pub fn moves_of(
+    script: &Script,
+    project: &Folder,
+    source: &Source,
+    on_grid: bool,
+    is_over: impl Fn() -> bool,
+) -> Result<Option<Alone>, String> {
     let made_with = &source.made_with;
     let settings = made_with.settings.iter().zip(&made_with.values);
     let settings = settings.map(|(setting, made)| (setting.name.clone(), made.value.clone()));
@@ -138,9 +163,12 @@ pub fn noted_alone(
     let rest = run(&asked).map_err(|error| error.to_string())?;
     let mut movements = Vec::with_capacity(rest.motions.len());
     for motion in &rest.motions {
+        if is_over() {
+            return Ok(None);
+        }
         let noted = noted_of(motion, &rest, &asked, run).map_err(|why| match why {
-            Unwritten::Refused(what) => named(what),
-            Unwritten::Stopped => named("it was stopped".to_owned()),
+            Unwritten::Refused(what) => of_source(project, source, &what),
+            Unwritten::Stopped => of_source(project, source, "it was stopped"),
         })?;
         movements.push(Moving {
             name: motion.name.clone(),
@@ -148,10 +176,18 @@ pub fn noted_alone(
             noted,
         });
     }
-    Ok(Some(Moves {
-        rest: rest.reading.model.parts,
-        movements,
+    let is_mirrored = rest.made_of.mirrored.first().copied();
+    Ok(Some(Alone {
+        is_mirrored: is_mirrored.unwrap_or_default(),
+        moves: Moves {
+            rest: rest.reading.model.parts,
+            movements,
+        },
     }))
+}
+
+fn of_source(project: &Folder, source: &Source, what: &str) -> String {
+    format!("{}: {what}", facts::relative(project, &source.script))
 }
 
 /// The movements of the models that a script places, which its file does not hold: how many, once
@@ -190,6 +226,7 @@ pub fn left_out(made_of: &MadeOf, folder: &Folder) -> Vec<String> {
 
 #[cfg(test)]
 mod tests {
+    use std::cell::Cell;
     use std::fs;
 
     use kassets_core::changes::Choices;
@@ -231,5 +268,43 @@ mod tests {
         let mixed = clips.origin(first.clone(), &exports, &inputs).unwrap();
         assert!(mixed.is_as(&first));
         assert!(!exports.origin(&inputs).unwrap().is_as(&mixed));
+    }
+
+    /// A build notes all the movements of a model, and a check no other one once its time is over.
+    #[test]
+    fn no_movement_is_begun_once_the_time_is_over() {
+        let root = tempfile::tempdir().unwrap();
+        let gate = "return ka.model({ version = 1,
+            settings = { ka.angle('open', 0, { min = 0, max = 90 }) },
+            motions = {
+                ka.motion('open', 'open', 0, 90, { seconds = 1 }),
+                ka.motion('close', 'open', 90, 0, { seconds = 1 }),
+            },
+            make = function(s)
+                local leaf = ka.part('leaf', { ka.box(2, 1, 0.1) })
+                return ka.part('gate', { leaf:turn('y', s.open) })
+            end })";
+        let yard = "local gate = require('./gate.kasset')
+            return ka.model({ version = 1, make = function()
+                return ka.part('yard', { gate:make() })
+            end })";
+        fs::write(root.path().join("gate.kasset"), gate).unwrap();
+        fs::write(root.path().join("yard.kasset"), yard).unwrap();
+        let script = Script::named(&root.path().join("yard.kasset"), None).unwrap();
+        let (made, _) = script.run(&Asked::default()).unwrap();
+        let sources = &made.made_of.sources;
+        let source = sources.iter().find(|it| it.motions > 0).unwrap();
+        let project = script.folder();
+
+        let all = noted_alone(project, source).unwrap().unwrap();
+        assert_eq!(all.movements.len(), 2);
+        let runnable = script_alone(project, source).unwrap().unwrap();
+        let alone = script.another(runnable, &source.script);
+        // It is over when the second one is asked for.
+        let asked = Cell::new(0);
+        let is_over = || asked.replace(asked.get() + 1) == 1;
+        let noted = moves_of(&alone, project, source, false, is_over).unwrap();
+        assert!(noted.is_none());
+        assert_eq!(asked.get(), 2);
     }
 }

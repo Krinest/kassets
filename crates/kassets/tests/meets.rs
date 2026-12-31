@@ -61,6 +61,37 @@ return ka.model({
 })
 ";
 
+/// It gives back the gate itself, in a mirror, and has no movement.
+const RED_GATE: &str = "\
+local gate = require('./gate.kasset')
+return ka.model({ version = 1, make = function() return gate:make():mirror('x') end })
+";
+
+/// It covers a crate of 0.5 m, with nothing free, and its pivot is on the top of it.
+const LID: &str = "\
+return ka.model({ version = 1, make = function()
+	return ka.part('lid', {
+		ka.box(0.54, 0.02, 0.54):move(0, 0.01, 0),
+		ka.box(0.02, 0.1, 0.54):move(-0.26, -0.05, 0),
+		ka.box(0.02, 0.1, 0.54):move(0.26, -0.05, 0),
+		ka.box(0.54, 0.1, 0.02):move(0, -0.05, -0.26),
+		ka.box(0.54, 0.1, 0.02):move(0, -0.05, 0.26),
+	})
+end })
+";
+
+/// The hole is 204 mm wide, and the ring 96 mm high, around its pivot.
+const RING: &str = "\
+return ka.model({ version = 1, make = function()
+	return ka.part('ring', {
+		ka.box(0.05, 0.096, 0.304):move(-0.127, 0, 0),
+		ka.box(0.05, 0.096, 0.304):move(0.127, 0, 0),
+		ka.box(0.304, 0.096, 0.05):move(0, 0, -0.127),
+		ka.box(0.304, 0.096, 0.05):move(0, 0, 0.127),
+	})
+end })
+";
+
 /// A yard with these things beside its ground and a crate, far from all.
 fn yard_with(things: &str) -> String {
     format!(
@@ -84,6 +115,9 @@ fn folder(yard: &str, gate: &str, tables: &str) -> TempDir {
         ("crate.kasset", CRATE),
         ("shed.kasset", SHED),
         ("gate.kasset", gate),
+        ("red_gate.kasset", RED_GATE),
+        ("lid.kasset", LID),
+        ("ring.kasset", RING),
         ("yard.kasset", yard),
         ("yard.placed.toml", &places),
     ] {
@@ -307,4 +341,222 @@ fn what_is_meant_on_the_way_is_not_said_again() {
     let what = "`meant` names \"yard/gate/leaf\", which crate_1 neither goes through nor is in the way of: it \
                 changes nothing";
     assert_eq!(with("[1, 0, -1]"), [["not_read", PLACE, what]]);
+}
+
+#[test]
+fn a_lid_that_fits_its_crate_goes_through_nothing() {
+    let lid = |at: &str| {
+        let table = "[[placed]]\nkey = \"yard/lid\"\nmodel = \"./lid.kasset\"\n";
+        said_of(&yard_with(""), GATE, &format!("{table}at = {at}\n"))
+    };
+    let none: [[&str; 3]; 0] = [];
+    assert_eq!(lid("[-5, 0.5, -5]"), none);
+    // Aside, one of its sides is in the crate.
+    let what = "lid goes through \"yard/crate_1\" by 100 mm";
+    assert_eq!(lid("[-4.98, 0.5, -5]"), [["goes_through", PLACE, what]]);
+}
+
+#[test]
+fn a_ring_that_is_free_between_two_flanges_goes_through_nothing() {
+    // 2 mm are free on each side of the post, and under each flange.
+    let spool = "\
+ka.part('spool', {
+			ka.box(0.4, 0.05, 0.4):move(0, 0.025, 0),
+			ka.box(0.2, 0.1, 0.2):move(0, 0.1, 0),
+			ka.box(0.4, 0.05, 0.4):move(0, 0.175, 0),
+		}),";
+    let table = "[[placed]]\nkey = \"yard/ring\"\nmodel = \"./ring.kasset\"\nat = [0, 0.1, 0]\n";
+    let none: [[&str; 3]; 0] = [];
+    assert_eq!(said_of(&yard_with(spool), GATE, table), none);
+}
+
+#[test]
+fn what_was_said_by_as_much_still_is() {
+    let through = |what: &str| format!("crate_1 goes through {what}");
+    let wall = through("\"yard/wall\" by 8 mm");
+    assert_said(&put("[-1, 0, 0.342]"), &[["goes_through", PLACE, &wall]]);
+    let slab = through("\"yard/slab\" by 250 mm");
+    assert_said(&put("[-2, -0.25, 2]"), &[["goes_through", PLACE, &slab]]);
+    let same = through("\"yard/crate_2\" by 500 mm");
+    let two = "crate:make():move(3, 0, 3):named('crate_2'),";
+    assert_said_with(two, "[3, 0, 3]", &[["goes_through", PLACE, &same]]);
+}
+
+/// The gate, with a post that does not move.
+fn gate_with_post() -> String {
+    let post = "ka.box(0.1, 1.2, 0.2):move(-0.05, 0.6, 0), leaf:turn";
+    GATE.replacen("leaf:turn", post, 1)
+}
+
+#[test]
+fn a_crate_in_the_post_of_a_gate_is_in_the_way_of_its_leaf_too() {
+    let (yard, gate) = (yard_with("gate:make(),"), gate_with_post());
+    let at = put("[0.24, 0, 0.34]");
+    let post = "crate_1 goes through \"yard/gate\" by 10 mm";
+    let post = ["goes_through", PLACE, post];
+    let leaf = "crate_1 is in the way of \"yard/gate/leaf\", from 0.1 s of open";
+    let leaf = ["in_the_way", PLACE, leaf];
+    assert_eq!(said_of(&yard, &gate, &at), [post, leaf]);
+    // The post alone is meant.
+    let meant = format!("{at}meant = [\"yard/gate\"]\n");
+    assert_eq!(said_of(&yard, &gate, &meant), [leaf]);
+    let both = format!("{at}meant = [\"yard/gate\", \"yard/gate/leaf\"]\n");
+    let none: [[&str; 3]; 0] = [];
+    assert_eq!(said_of(&yard, &gate, &both), none);
+}
+
+#[test]
+fn a_path_beside_the_one_that_is_met_is_said_with_it() {
+    let yard = yard_with("gate:make(),");
+    let meant = format!("{}meant = [\"yard/gate\"]\n", put("[1, 0, 1]"));
+    let what = "`meant` names \"yard/gate\", and crate_1 meets \"yard/gate/leaf\": it changes nothing, as \
+                only the path that is met does";
+    let expected = [IN_THE_WAY, ["not_read", PLACE, what]];
+    assert_eq!(said_of(&yard, GATE, &meant), expected);
+}
+
+#[test]
+fn a_gate_that_is_given_back_by_another_model_moves_as_it_does() {
+    let yard = yard_with("gate:make(),").replacen("./gate.kasset", "./red_gate.kasset", 1);
+    let with = |at: &str| said_of(&yard, GATE, &put(at));
+    // That model gives it in a mirror: along -X, it opens towards +Z.
+    assert_eq!(with("[-1, 0, 1]"), [IN_THE_WAY]);
+    let none: [[&str; 3]; 0] = [];
+    assert_eq!(with("[-1, 0, -1]"), none);
+}
+
+#[test]
+fn a_part_that_moves_in_a_part_that_moves_is_followed() {
+    // The arm turns as the leaf does, and what slides along it comes 2 m out of it meanwhile.
+    let gate = GATE.replacen(
+        "local leaf = ka.part('leaf', { ka.box(2, 1, 0.1):move(1, 0.5, 0) })",
+        "local slide = ka.part('slide', { ka.box(1, 0.2, 0.1):move(0.5, 0.3, 0) })
+		local leaf = ka.part('arm', {
+			ka.box(1, 0.2, 0.1):move(0.5, 0.3, 0),
+			slide:move(s.open / 45, 0, 0),
+		})",
+        1,
+    );
+    let yard = yard_with("gate:make(),");
+    // Out of the reach of the arm, and away from the way of a slide that would not turn.
+    let what = "crate_1 is in the way of \"yard/gate/arm/slide\", from 1.1 s of open";
+    let expected = [["in_the_way", PLACE, what]];
+    assert_eq!(said_of(&yard, &gate, &put("[1, 0, 2]")), expected);
+    let none: [[&str; 3]; 0] = [];
+    assert_eq!(said_of(&yard, &gate, &put("[1, 0, -2]")), none);
+}
+
+#[test]
+fn a_gate_moves_with_the_settings_that_it_is_placed_with() {
+    let gate = GATE.replacen(
+        "settings = {",
+        "settings = { ka.number('way', 1, { min = -1, max = 1 }),",
+        1,
+    );
+    let gate = gate.replacen("-s.open)", "-s.open * s.way)", 1);
+    let gates = "gate:make():move(0, 0, -5):named('other'), gate:make({ way = -1 }),";
+    let yard = yard_with(gates);
+    // The first one opens towards +Z, and this one towards -Z.
+    assert_eq!(said_of(&yard, &gate, &put("[1, 0, -1]")), [IN_THE_WAY]);
+    let none: [[&str; 3]; 0] = [];
+    assert_eq!(said_of(&yard, &gate, &put("[1, 0, 1]")), none);
+}
+
+#[test]
+fn a_gate_that_is_not_the_same_alone_is_said() {
+    // What comes before it in the yard takes the first number of chance.
+    let gate = GATE.replacen("-s.open)", "-s.open):move(math.random(), 0, 0)", 1);
+    let post = "ka.part('post', { ka.box(math.random(), 1, 1):move(5, 0.5, 5) }), gate:make(),";
+    let what = "the movements of \"yard/gate\" are not looked at: made alone, its parts are not those \
+                that are placed here";
+    let expected = [["not_tried", "", what]];
+    assert_eq!(
+        said_of(&yard_with(post), &gate, &put("[1, 0, 1]")),
+        expected
+    );
+}
+
+#[test]
+fn what_one_of_two_pieces_means_is_enough() {
+    let none: [[&str; 3]; 0] = [];
+    let with = |yard: &str, crate_at: &str, other: &str, [one, two]: [&str; 2]| {
+        let meant = |path: &str| match path {
+            "" => String::new(),
+            path => format!("meant = [\"{path}\"]\n"),
+        };
+        let first = format!("{}{}", put(crate_at), meant(one));
+        let second = format!("[[placed]]\nkey = \"{other}\"\nturn = 0\n{}", meant(two));
+        said_of(yard, GATE, &format!("{first}\n{second}"))
+    };
+    // At rest.
+    let yard = yard_with("crate:make():move(3, 0, 3):named('crate_2'),");
+    let crates = |meant| with(&yard, "[3.2, 0, 3]", "yard/crate_2", meant);
+    let what = "crate_1 goes through \"yard/crate_2\" by 300 mm";
+    assert_eq!(crates(["", ""]), [["goes_through", PLACE, what]]);
+    assert_eq!(crates(["yard/crate_2", ""]), none);
+    assert_eq!(crates(["", "yard/crate_1"]), none);
+    // On the way.
+    let yard = yard_with("gate:make(),");
+    let gates = |meant| with(&yard, "[1, 0, 1]", "yard/gate", meant);
+    assert_eq!(gates(["", ""]), [IN_THE_WAY]);
+    assert_eq!(gates(["yard/gate/leaf", ""]), none);
+    assert_eq!(gates(["", "yard/crate_1"]), none);
+}
+
+#[test]
+fn the_second_gate_of_one_name_is_meant_by_its_path() {
+    let yard = yard_with("gate:make(), gate:make():move(0, 0, 3),");
+    let with = |path: &str| {
+        let meant = format!("meant = [\"{path}\"]\n");
+        let mut said = said_of(&yard, GATE, &format!("{}{meant}", put("[1, 0, 4]")));
+        // That they have one name is said too.
+        said.retain(|it| it[0] != "same_name");
+        said
+    };
+    let none: [[&str; 3]; 0] = [];
+    assert_eq!(with("yard/gate#2/leaf"), none);
+    let second = "crate_1 is in the way of \"yard/gate#2/leaf\", from 0.6 s of open";
+    let what = "`meant` names \"yard/gate/leaf\", which crate_1 neither goes through nor is in the way of: it \
+                changes nothing";
+    let expected = [["in_the_way", PLACE, second], ["not_read", PLACE, what]];
+    assert_eq!(with("yard/gate/leaf"), expected);
+}
+
+#[test]
+fn what_is_meant_does_not_hide_what_comes_after_it() {
+    // A second leaf, 30 degrees behind the first.
+    let second = "ka.part('second', { ka.box(2, 1, 0.1):move(1, 0.5, 0) }):turn('y', 30 - s.open)";
+    let gate = GATE.replacen("leaf:turn", &format!("{second}, leaf:turn"), 1);
+    let yard = yard_with("gate:make(),");
+    let at = put("[1, 0, 1]");
+    assert_eq!(said_of(&yard, &gate, &at), [IN_THE_WAY]);
+    let meant = format!("{at}meant = [\"yard/gate/leaf\"]\n");
+    let what = "crate_1 is in the way of \"yard/gate/second\", from 1.2 s of open";
+    let expected = [["in_the_way", PLACE, what]];
+    assert_eq!(said_of(&yard, &gate, &meant), expected);
+}
+
+#[test]
+fn two_movements_of_one_name_are_told_apart() {
+    // The yard opens its gate, which opens by itself too.
+    let yard = "\
+local crate, gate = require('./crate.kasset'), require('./gate.kasset')
+return ka.model({
+	version = 1,
+	placed = './yard.placed.toml',
+	settings = { ka.angle('open', 0, { min = 0, max = 90 }) },
+	motions = { ka.motion('open', 'open', 0, 90, { seconds = 1.8 }) },
+	make = function(s)
+		return ka.part('yard', {
+			ka.part('slab', { ka.box(12, 0.1, 12):move(0, -0.05, 0) }),
+			crate:make():move(-5, 0, -5):named('crate_1'),
+			gate:make({ open = s.open }),
+		})
+	end,
+})
+";
+    let of = |whose: &str| format!("{}, a movement of \"{whose}\"", IN_THE_WAY[2]);
+    let (yards, gates) = (of("yard"), of("yard/gate"));
+    let expected = [&yards, &gates].map(|what| ["in_the_way", PLACE, what.as_str()]);
+    assert_eq!(said_of(yard, GATE, &put("[1, 0, 1]")), expected);
 }
