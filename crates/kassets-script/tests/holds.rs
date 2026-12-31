@@ -203,6 +203,45 @@ end }})"
     assert!(ends[0].size.is_some() && ends[1].size.is_none(), "{ends:?}");
 }
 
+/// A placed model that draws only in its parts: they are named, by their paths.
+#[test]
+fn a_part_that_draws_nothing_in_a_fixing_names_what_it_holds() {
+    let refused = |wheels: &[&str]| {
+        let wheels = wheels
+            .iter()
+            .map(|name| format!("ka.part('{name}', {{ ka.box(0.05, 0.05, 0.02) }})"));
+        let wheels: Vec<String> = wheels.collect();
+        let script = format!(
+            "local caster = ka.model({{ version = 1, make = function()
+	return ka.part('caster', {{ {} }})
+end }})
+return ka.model({{ version = 1, make = function()
+	return ka.part('trolley', {{
+		ka.part('deck', {{ ka.box(1, 0.04, 0.6) }}),
+		caster:make():move(-0.4, -0.05, 0):named('caster_left'),
+		ka.point('p'):holds('deck', 'caster_left'),
+	}})
+end }})",
+            wheels.join(", ")
+        );
+        let made = Project::new(&[("main.kasset", &script)]).model("main.kasset");
+        made.expect_err(&script).what
+    };
+    let said = "the fixing \"p\" holds \"caster_left\", which draws nothing itself: ";
+    let one = refused(&["wheel"]);
+    let wanted = format!("{said}name the part that it holds: \"caster_left/wheel\"");
+    assert!(one.contains(&wanted), "{one}");
+    let two = refused(&["wheel", "brake"]);
+    let wanted =
+        format!("{said}name a part that it holds: \"caster_left/wheel\" or \"caster_left/brake\"");
+    assert!(two.contains(&wanted), "{two}");
+    let five = refused(&["a", "b", "c", "d", "e"]);
+    let wanted = format!(
+        "{said}name a part that it holds: \"caster_left/a\", \"caster_left/b\", \"caster_left/c\" or 2 more"
+    );
+    assert!(five.contains(&wanted), "{five}");
+}
+
 /// The ten are the same to the last bit, wherever they are: else a build would refuse them.
 #[test]
 fn each_occurrence_has_its_own_fixings() {
@@ -279,7 +318,7 @@ ka.point('nail'):holds('leaf', 'board')",
         "ka.part('left', { ka.part('board', { ka.box(1, 1, 1) }) }),
 ka.point('nail'):holds('leaf', 'left')",
         6,
-        "\"left\", which draws nothing itself: name a part that it holds",
+        "\"left\", which draws nothing itself: name the part that it holds: \"left/board\"",
     );
     refused(
         "ka.part('lid', { ka.box(1, 1, 1) }):holds('leaf')",

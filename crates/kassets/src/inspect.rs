@@ -7,7 +7,9 @@ use std::path::{Path, PathBuf};
 use clap::Args;
 use kassets_core::changes::{Changes, Known, Places};
 use kassets_core::distances::{self, Distances};
-use kassets_core::engine::breaks::{Breaks, Together, Unbroken, in_several, too_much};
+use kassets_core::engine::breaks::{
+    Breaks, Together, Unbroken, hardly_breaks, in_several, too_much,
+};
 use kassets_core::export::one::Drawn;
 use kassets_core::facts::{
     self, Facts, MaterialFacts, Memory, PartFacts, PiecesFacts, SourceFacts, TextureFacts,
@@ -808,9 +810,10 @@ fn count_pieces(
         .collect();
     let on_fixings: HashSet<usize> = break_of.values().copied().collect();
     let mut near: HashMap<usize, Near> = HashMap::new();
-    // The breaks that are in several that touch nowhere, each with the place in `findings` of what is said of it, and
-    // those places by what is said: a hundred benches may be broken each in its own way, and are said once.
-    let mut apart: HashMap<usize, usize> = HashMap::new();
+    // The breaks that are in several that touch nowhere, or that hardly break, each with the places in `findings` of
+    // what is said of it, and those places by what is said: a hundred benches may be broken each in its own way, and
+    // are said once.
+    let mut apart: HashMap<usize, Vec<usize>> = HashMap::new();
     let mut said_apart: HashMap<String, usize> = HashMap::new();
     let (mut together, mut stopped) = (Together::default(), None);
     let to_break = all.parts.iter().flatten().filter(|it| it.is_ok()).count();
@@ -829,7 +832,7 @@ fn count_pieces(
             Ok(own) => match &known[own.at] {
                 Some((first, said)) => {
                     done += usize::from(said.count.is_some());
-                    if let Some(&at) = apart.get(&own.at) {
+                    for &at in apart.get(&own.at).into_iter().flatten() {
                         findings[at].count += 1;
                     }
                     PiecesFacts {
@@ -845,15 +848,18 @@ fn count_pieces(
                             if on_fixings.contains(&own.at) {
                                 near.extend(Near::of_broken(&broken).ok().map(|it| (own.at, it)));
                             }
-                            if let Some(several) = in_several(&broken) {
-                                let (path, what) = (part.path.clone(), format!("it is {several}"));
+                            let several = in_several(&broken)
+                                .map(|it| (FindingKind::InSeveral, format!("it is {it}")));
+                            let hardly = hardly_breaks(&broken)
+                                .map(|it| (FindingKind::HardlyBreaks, format!("it {it}")));
+                            for (kind, what) in several.into_iter().chain(hardly) {
+                                let path = part.path.clone();
                                 let next = findings.len();
                                 let at = *said_apart.entry(what.clone()).or_insert(next);
-                                apart.insert(own.at, at);
+                                apart.entry(own.at).or_default().push(at);
                                 if at < next {
                                     findings[at].count += 1;
                                 } else {
-                                    let kind = FindingKind::InSeveral;
                                     let finding = Finding::new(kind, path.clone(), what);
                                     findings.push(finding.about(Some(path), None));
                                 }

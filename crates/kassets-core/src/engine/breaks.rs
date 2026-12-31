@@ -137,6 +137,32 @@ pub fn in_several(broken: &BrokenPart) -> Option<String> {
     })
 }
 
+/// What a part of several shapes is when one of its pieces is most of it, as they go through each other: a game has
+/// a part that hardly breaks. None when it breaks well, or when that piece would be most of it anyway, as a shape
+/// that stays whole: it is not that they go through each other.
+pub fn hardly_breaks(broken: &BrokenPart) -> Option<String> {
+    let whole: f64 = broken.pieces.iter().map(|piece| piece.volume).sum();
+    let pieces = broken.pieces.iter();
+    let most = pieces.max_by(|one, other| one.volume.total_cmp(&other.volume))?;
+    let bits = || most.bits.iter();
+    let alone = bits().map(|bit| bit.volume).fold(0.0, f64::max);
+    // In the order of the shapes.
+    let mut shapes: Vec<u32> = bits().map(|bit| bit.of).collect();
+    shapes.dedup();
+    let is_said = broken.pieces.len() > 1
+        && shapes.len() > 1
+        && most.volume > whole / 2.0
+        && alone <= whole / 2.0;
+    is_said.then(|| {
+        format!(
+            "breaks into {} pieces, but one is {}% of it: {} of its shapes go through each other. Make them touch, or give each a part of its own",
+            grouped(broken.pieces.len() as u64),
+            (most.volume / whole * 100.0).floor(),
+            grouped(shapes.len() as u64)
+        )
+    })
+}
+
 /// How far the parts that are too much together went: `done` of `all` were broken before the one that is refused.
 pub fn too_much(done: usize, all: usize) -> String {
     let Budget {
@@ -575,7 +601,7 @@ mod tests {
     use super::*;
     use crate::matters::Painted;
     use crate::model::Part;
-    use crate::solids::{Detail, cuboid, turned};
+    use crate::solids::{Bit, Detail, PartPiece, cuboid, turned};
 
     /// A cube of a metre, in pieces of this size.
     fn cube(size: f64) -> Break {
@@ -611,6 +637,47 @@ mod tests {
             bytes: (whole.bytes - left.bytes) * count,
             ..whole
         }
+    }
+
+    /// A part in pieces, each of bits given as their shapes and volumes.
+    fn in_pieces(pieces: &[&[(u32, f64)]]) -> BrokenPart {
+        let shape = cuboid([0.1; 3], 0.0, Detail::Fine, &mut Budget::default()).unwrap();
+        let pieces = pieces.iter().map(|bits| PartPiece {
+            bits: bits
+                .iter()
+                .map(|&(of, volume)| Bit {
+                    of,
+                    shape: shape.clone(),
+                    volume,
+                    inside: Vec::new(),
+                })
+                .collect(),
+            envelope: Surface::default(),
+            volume: bits.iter().map(|&(_, volume)| volume).sum(),
+            centre: [0.0; 3],
+        });
+        let pieces = pieces.collect();
+        BrokenPart {
+            pieces,
+            contacts: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn a_wall_of_one_shape_is_never_said_to_hardly_break() {
+        // A bit too small went with the piece that is most of it.
+        let wall = in_pieces(&[&[(0, 0.3), (0, 0.5)], &[(0, 0.1)], &[(0, 0.1)]]);
+        assert_eq!(hardly_breaks(&wall), None);
+        // Both sides of its hollow are one piece, as an envelope has none.
+        let hollow = in_pieces(&[&[(0, 0.45), (0, 0.45)], &[(0, 0.1)]]);
+        assert_eq!(hardly_breaks(&hollow), None);
+        // Two shapes that are one piece together, and none of them alone.
+        let through = in_pieces(&[&[(0, 0.45), (1, 0.45)], &[(1, 0.1)]]);
+        let said = "breaks into 2 pieces, but one is 90% of it: 2 of its shapes go through each other. Make them touch, or give each a part of its own";
+        assert_eq!(hardly_breaks(&through).as_deref(), Some(said));
+        // One of them is most of it whatever is done.
+        let whole = in_pieces(&[&[(0, 0.6), (1, 0.3)], &[(1, 0.1)]]);
+        assert_eq!(hardly_breaks(&whole), None);
     }
 
     #[test]

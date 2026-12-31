@@ -614,7 +614,8 @@ They are drawn in place of the model: with its cracks, then away from each other
   comes what cannot be broken, with why, then, folded, what nothing asks to break. For a part it says its own, its
   matter and what it has inside, or why it is not broken.
 - **A part whose pieces are in several groups that touch nowhere is said**, with what to do, once they are there: on its
-  line, and for the part, in the words of [`ka inspect --pieces`](broken.md#several-shapes).
+  line, and for the part, in the words of [`ka inspect --pieces`](broken.md#several-shapes). So is one whose shapes go
+  through each other into a piece that is most of it.
 - **A click on a piece chooses its part, and the piece in it.** The piece has a thick line around it, and those that
   touch it a thin one, over the picture and seen through the model; no colour changes. The section of the part says its
   number, [as a build has it](pieces.md), from 0, its size along the axes of the part, its volume and how many pieces it

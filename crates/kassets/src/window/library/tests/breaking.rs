@@ -5,7 +5,7 @@ use std::collections::BTreeSet;
 
 use kassets_core::Role;
 use kassets_core::changes::{LayerChange, Said, Setting, Target, Worn};
-use kassets_core::engine::breaks::in_several;
+use kassets_core::engine::breaks::{hardly_breaks, in_several};
 use kassets_core::watch::Changes;
 use kassets_render::{Breaking, InPieces, Noting, Shards};
 
@@ -371,6 +371,39 @@ end }})
     assert!(line.ends_with(" on average"), "{line}");
     bench.chooses_row(SEAT);
     assert!(!bench.sees("pieces-several"));
+}
+
+#[gpui_kit::test]
+fn the_window_says_a_part_that_hardly_breaks(cx: &mut TestAppContext) {
+    const CRATE: usize = 1;
+    // Five boards, each through three battens: they are one piece.
+    let script = "\
+local timber = ka.matter('timber', { pieces = 0.1, into = 'splinters' })
+return ka.model({ version = 1, make = function()
+local t = {}
+for j = -2, 2 do table.insert(t, ka.box(0.96, 0.174, 0.8):move(0, 0.5 + j * 0.186, 0)) end
+for i = -1, 1 do table.insert(t, ka.box(0.09, 0.984, 0.844):move(i * 0.413, 0.5, 0)) end
+return ka.part('yard', { ka.part('crate', t, { matter = timber }) })
+end })
+";
+    let (mut bench, _) = of_script(script, ON, cx);
+    bench.chooses_row(CRATE);
+    assert!(!bench.sees("pieces-hardly"));
+    bench.breaks();
+    let made = bench.pieces_made()[0].clone();
+    let core = hardly_breaks(&made.broken).expect("one piece is most of it");
+    assert!(
+        core.ends_with(
+            " of its shapes go through each other. Make them touch, or give each a part of its own"
+        ),
+        "{core}"
+    );
+    let said = format!("It {core}.");
+    assert_eq!(bench.label("pieces-hardly"), said);
+    bench.chooses_whole();
+    let line = bench.label("pieces-0");
+    assert!(line.starts_with("crate, "), "{line}");
+    assert!(line.ends_with(&format!(" on average, {said}")), "{line}");
 }
 
 #[gpui_kit::test]

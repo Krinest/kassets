@@ -211,6 +211,8 @@ pub enum FindingKind {
     CannotBreak,
     /// The pieces of a part are in several groups that touch nowhere, before anything hits it.
     InSeveral,
+    /// One piece of a part of several shapes is most of it, as they go through each other: it hardly breaks.
+    HardlyBreaks,
     /// A fixing is too far from a part that it holds: it holds nothing.
     HoldsNothing,
     /// A fixing is as near to two pieces of a part, or nearly: a hair decides which one it goes with.
@@ -279,6 +281,7 @@ impl FindingKind {
             | Self::CutsNothing
             | Self::CannotBreak
             | Self::InSeveral
+            | Self::HardlyBreaks
             | Self::BetweenPieces
             | Self::FixingLeftOut
             | Self::TwoPlaces
@@ -327,6 +330,9 @@ impl FindingKind {
             }
             Self::InSeveral => {
                 "parts are in several that touch nowhere: put a shape across each, or give each its own part and a fixing"
+            }
+            Self::HardlyBreaks => {
+                "parts hardly break, as one of their pieces is most of each: make their shapes touch, or give each a part of its own"
             }
             Self::HoldsNothing => {
                 "fixings hold nothing: each is to be on its parts, or 0.01 m from them at most"

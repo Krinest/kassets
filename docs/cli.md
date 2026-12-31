@@ -313,7 +313,8 @@ Parts that have the same pieces, as those of a wall that is placed ten times, ar
 first, with `×10`, and the others say `the same`. The mean size is the side of a cube of the mean volume: a wall that is
 thinner than its pieces has a smaller one than its script asks for, and splinters a larger one, as they are long. A part
 that cannot be broken is no error of the command. Another one with the same reason says `not broken, as` and the path of
-the first. One whose [shapes touch nowhere](broken.md#several-shapes) has a warning.
+the first. One whose [shapes touch nowhere](broken.md#several-shapes) has a warning, and so has one whose shapes
+[go through each other](broken.md#several-shapes) into a piece that is most of it.
 
 All the parts have [one limit](pieces.md#what-is-not-broken) together. Past it, the line of the pieces says how many were
 counted, how many of the parts fit, and from which part on they are not. Those that were not say `not counted`. The code
@@ -871,6 +872,10 @@ waits: object `lamp/shade`: tint #d8d2c4: it is not there with these settings
 - A picture that is not found from the new place is a warning, with its path: a trial has the paths of
   [the folder that was opened](changes.md#where-a-trial-is-kept), which may have another name too.
 - One model is given at a time. A window that has the new one open says that its trial was changed.
+- **The new path alone, of a model that nothing is kept for, is a wrong command** that says, a line each, the variants
+  and the trials of the models that are not there any more, five at most, with the command that gives them:
+  `worn-2k4p is for lamp.kasset, which is not there: ka variants give lamp.kasset light.kasset`. Nothing is guessed nor
+  written.
 
 ## `references`
 
@@ -1671,7 +1676,8 @@ With `--pieces`, `inspect` says of [the fixings](fixings.md#what-is-checked) `ho
 to two bits of [a rope](ropes.md#what-a-rope-is-tied-to) that comes back on itself, and takes the first.
 It also says `in_several`, a warning whose `object` is a part: its pieces are in groups that touch nowhere, and a game has nothing
 that holds them together. It is said once for all that are in as many groups: `count` is how many parts, and the `object` is the
-first.
+first. `hardly_breaks` is a warning of the same kind: one piece holds bits of several shapes that go through each other,
+and more than half of the part. It is said once for all that it is said of in the same words.
 
 `inspect` also has:
 

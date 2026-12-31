@@ -98,6 +98,12 @@ pieces of all of them are settled:
    no crack, as nothing is cut there.
    **Shapes with a wider gap do not hold together**: give the part a board that touches them all, as the ledges of a door, or
    give each its own part and a fixing. `ka inspect --pieces` and a build [say it](cli.md#inspect-1), `in_several`.
+4. **Shapes that go through each other may be most of the part in one piece**: the boards of a crate through its battens.
+   When one piece holds bits of several shapes and more than half of the volume of the part, and none of its bits does
+   alone, `ka inspect --pieces`, a build and the window say it, `hardly_breaks`:
+   `the part "crate" breaks into 7 pieces, but one is 92% of it: 8 of its shapes go through each other. Make them touch, or give each a part of its own`.
+   Boards that stop at the battens, face against face, break as they are. A piece that one of its bits is most of, as a
+   plate that stays whole with a beam through it, is not said: it would be as large if they touched.
 
 - **A piece is then made of bits**, each a closed shape of its own. **What is drawn is not cut**: side by side, they are the
   part as it was, and a plank that comes off shows the 2 mm that were in the post. The matter where two shapes go into each

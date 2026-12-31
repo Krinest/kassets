@@ -14,7 +14,7 @@ use kassets_core::exports::Numbers;
 use kassets_core::scripts::is_script;
 use kassets_core::solids::grouped;
 use kassets_core::trials::Trials;
-use kassets_core::variants::{GiveError, Given, Holder, VARIANTS, VariantError};
+use kassets_core::variants::{GiveError, Given, Holder, Summary, VARIANTS, VariantError};
 use kassets_core::{Limits, Model, is_model};
 use kassets_script::{Instead, Made, Setting, Sleeping, Unmet, Untried};
 use serde::Serialize;
@@ -148,7 +148,14 @@ impl Give {
                 return Err(failed(file, why, "unreadable"));
             }
             let what = "the project keeps no variant of it, and nothing is tried on it";
-            return Err(Failure::usage_of(&self.model, what));
+            let lost = lost(project, trials, &listed.variants, &from);
+            let lines: Vec<String> = [what.to_owned()].into_iter().chain(lost).collect();
+            let failure = Failure::usage_of(&self.model, lines.join(". "));
+            // A line for each model that is gone, on the error output.
+            return Err(match lines.len() {
+                1 => failure,
+                _ => failure.said_by(lines),
+            });
         }
         let is_there = match one {
             Some(one) => one.is_there,
@@ -524,6 +531,50 @@ fn in_a_line(why: Failure) -> String {
 
 /// How many models a message says.
 const MOST_TOLD: usize = 4;
+
+/// The models that are not there any more that are said, at most.
+const MOST_LOST: usize = 5;
+
+/// What the project keeps for models that are not there any more, a line for each, with the command that gives it to
+/// `to`: whoever renamed a model may ask for the new one alone. Nothing is guessed.
+fn lost(project: &Project, trials: &Trials, variants: &[Summary], to: &Path) -> Vec<String> {
+    let tried = trials.list(&project.folder).map(|it| it.models);
+    let tried = tried.unwrap_or_default();
+    // By model: the names of its variants, and how many trials.
+    let mut lost: BTreeMap<&Path, (Vec<&str>, usize)> = BTreeMap::new();
+    for variant in variants.iter().filter(|it| !it.is_there) {
+        let (names, _) = lost.entry(&variant.model).or_default();
+        names.push(&variant.name);
+    }
+    for trial in tried.iter().filter(|it| !it.is_there) {
+        lost.entry(&trial.path).or_default().1 += 1;
+    }
+    let to = match to.is_file() {
+        true => project.by_folder(to.to_owned()),
+        false => "<other model>".to_owned(),
+    };
+    let lost = lost.into_iter().take(MOST_LOST);
+    let lines = lost.map(|(model, (names, count))| {
+        let mut kept: Vec<String> = names.into_iter().map(str::to_owned).collect();
+        match count {
+            0 => {}
+            1 => kept.push("a trial".to_owned()),
+            many => kept.push(format!("{} trials", grouped(many as u64))),
+        }
+        let is = match kept.len() == 1 && count < 2 {
+            true => "is",
+            false => "are",
+        };
+        let kept = match kept.split_last() {
+            Some((last, [])) => last.clone(),
+            Some((last, first)) => format!("{} and {last}", first.join(", ")),
+            None => String::new(),
+        };
+        let model = project.by_folder(model.to_owned());
+        format!("{kept} {is} for {model}, which is not there: ka variants give {model} {to}")
+    });
+    lines.collect()
+}
 
 /// The real path of a model, there or not.
 fn real_of(model: &Path) -> Result<PathBuf, Failure> {

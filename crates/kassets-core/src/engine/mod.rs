@@ -32,7 +32,7 @@ pub(crate) use self::disk::is_build;
 pub use self::disk::{BUILD, Place, Written};
 
 use self::breaks::{
-    Together, Unbroken, broken_as, changed_in, in_several, is_gone, is_symmetric,
+    Together, Unbroken, broken_as, changed_in, hardly_breaks, in_several, is_gone, is_symmetric,
     may_be_its_own_mirror, too_much,
 };
 use self::cut::{Cut, cut, is_occurrence, with_textures};
@@ -707,6 +707,14 @@ impl<'a> Building<'a> {
             tied.say(&mut fields);
         }
         if !not_broken.is_empty() {
+            // In the order of the nodes: those refused as they are broken were added after the others.
+            let ranks = shown.whole.iter().enumerate();
+            let ranks = ranks.map(|(at, &whole)| match at {
+                0 => ("", at),
+                _ => (identities[whole].as_str(), at),
+            });
+            let ranks: HashMap<&str, usize> = ranks.collect();
+            not_broken.sort_by_key(|id| ranks.get(id.as_str()).copied());
             fields.push(("not_broken", Field::One(line(&not_broken)?)));
         }
         if pieces.is_some() || held.is_there() || !not_broken.is_empty() {
@@ -954,7 +962,7 @@ impl<'a> Building<'a> {
     ) -> Result<Option<Vec<u8>>, EngineError> {
         let (mut pieces, mut together) = (Pieces::default(), Together::default());
         let mut done = 0;
-        // By what is said of those that are in several: the first of them, and how many.
+        // By what is said of those that are in several, or that hardly break: the first of them, and how many.
         let mut several_ones: BTreeMap<String, (String, usize)> = BTreeMap::new();
         // Those that the output has inside alone: no variant changes them.
         let mut alone: BTreeMap<Option<usize>, pieces::Worn> = BTreeMap::new();
@@ -980,8 +988,9 @@ impl<'a> Building<'a> {
                 }
             };
             done += 1;
-            if let Some(several) = in_several(&broken) {
-                let first = several_ones.entry(several);
+            let several = in_several(&broken).map(|it| format!("is {it}"));
+            for said in several.into_iter().chain(hardly_breaks(&broken)) {
+                let first = several_ones.entry(said);
                 first.or_insert_with(|| (quoted(&part.path), 0)).1 += 1;
             }
             let breakable = &part.made.breakable;
@@ -1015,7 +1024,7 @@ impl<'a> Building<'a> {
         shown
             .lost
             .extend(several_ones.map(|(several, (path, count))| {
-                in_places(format!("the part {path} is {several}"), count)
+                in_places(format!("the part {path} {several}"), count)
             }));
         Ok((!pieces.is_empty()).then(|| pieces.bytes()))
     }

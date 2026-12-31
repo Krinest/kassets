@@ -25,7 +25,7 @@ use gpui_kit::{
     Transformation, Window, div, point, px, radians, rgb, white,
 };
 use kassets_core::changes::{Changes, Looks};
-use kassets_core::engine::breaks::in_several;
+use kassets_core::engine::breaks::{hardly_breaks, in_several};
 use kassets_core::glam::{Mat4, Vec2, Vec3};
 use kassets_core::made_of::MadeOf;
 use kassets_core::matters::NotBroken;
@@ -107,6 +107,8 @@ struct Counted {
     mean: f64,
     /// That they are in several that touch nowhere, in a sentence.
     several: Option<SharedString>,
+    /// That one of them is most of the part, in a sentence.
+    hardly: Option<SharedString>,
 }
 
 /// The same, or why it gives nothing.
@@ -130,6 +132,7 @@ impl Known {
                 pieces: it.broken.pieces.len(),
                 mean: it.broken.mean_size(),
                 several: in_several(&it.broken).map(|it| sentence(&format!("it is {it}")).into()),
+                hardly: hardly_breaks(&it.broken).map(|it| sentence(&format!("it {it}")).into()),
             });
             Some(count.map_err(SharedString::from))
         };
@@ -1486,15 +1489,22 @@ impl ModelView {
                 pieces,
                 mean,
                 several,
+                hardly,
             })) => {
                 let (count, mean) = (grouped(*pieces as u64), format!("{mean:.2} m"));
                 let mut label = format!("{count} pieces, {mean} on average");
                 let mut said = vec![number(count), number(mean)];
-                if let Some(several) = several {
-                    label = format!("{label}, {several}");
-                    said.insert(0, words("in several".into(), colors.wait));
+                let mut whole: Vec<&str> = Vec::new();
+                for (short, it) in [("in several", several), ("hardly breaks", hardly)] {
+                    if let Some(it) = it {
+                        label = format!("{label}, {it}");
+                        said.insert(whole.len(), words(short.into(), colors.wait));
+                        whole.push(it);
+                    }
                 }
-                (label, several.clone(), said)
+                let whole: Option<SharedString> =
+                    (!whole.is_empty()).then(|| whole.join(" ").into());
+                (label, whole, said)
             }
             Said::Why(short, whole) => {
                 let said = vec![words(short.clone(), colors.wait)];
@@ -1604,6 +1614,8 @@ impl ModelView {
         });
         let several = count.and_then(|count| count.several.as_ref());
         let several = several.map(|several| says("pieces-several", several, cx));
+        let hardly = count.and_then(|count| count.hardly.as_ref());
+        let hardly = hardly.map(|hardly| says("pieces-hardly", hardly, cx));
         let inside = match &matter.inside {
             Some(inside) => shown(inside),
             None => "As outside".to_owned(),
@@ -1615,6 +1627,7 @@ impl ModelView {
             .child(self.pieces_controls(cx))
             .children(self.wrong_lines(cx))
             .children(several)
+            .children(hardly)
             .child(one)
             .child(pair("pieces-matter", "Matter", asked, cx))
             .child(pair("pieces-inside", "Inside", inside, cx));
@@ -1918,6 +1931,7 @@ mod tests {
             bits: vec![Bit {
                 of: 0,
                 shape,
+                volume: 0.001,
                 inside: Vec::new(),
             }],
             envelope: Surface::default(),

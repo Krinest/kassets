@@ -1326,6 +1326,20 @@ fn what_cannot_be_broken_is_said_and_the_build_is_made() {
     assert_eq!(described["not_broken"], json!(["steps", "slab"]));
 }
 
+/// The slab is refused as it is broken, the steps before anything is: each is where its node is.
+#[test]
+fn not_broken_is_in_the_order_of_the_nodes() {
+    let workshop = Workshop::new(ON);
+    let steps = "\t\tka.part('steps', { ka.box(1, 0.2, 1), ka.skin({ ka.ring(1, 0.5, 0.1), ka.ring(1, 0.5, 0.3) }, { open = 'end' }) }),\n";
+    let slab = "\t\tka.part('slab', { ka.box(4, 0.2, 4) }, { matter = dust }),\n";
+    let swapped = YARD.replace(&format!("{steps}{slab}"), &format!("{slab}{steps}"));
+    assert_ne!(swapped, YARD);
+    workshop.put("yard.kasset", swapped);
+    workshop.builds("yard.kasset");
+    let described = workshop.json("outputs/yard.json");
+    assert_eq!(described["not_broken"], json!(["slab", "steps"]));
+}
+
 #[test]
 fn a_matter_that_breaks_nothing_is_said() {
     let workshop = Workshop::new(ON);
@@ -3033,4 +3047,147 @@ end })
         FindingKind::InSeveral.of_several(2).as_deref(),
         Some(several)
     );
+}
+
+/// Five boards, each through three battens: all of them are one piece, as their envelopes cannot be parted.
+const CRATE: &str = r##"
+local pine = ka.material("pine", { tint = "#b08a5c" })
+return ka.model({ version = 1, make = function()
+	local t = {}
+	for j = -2, 2 do table.insert(t, ka.box(0.96, 0.174, 0.8):move(0, 0.5 + j * 0.186, 0):paint(pine)) end
+	for i = -1, 1 do table.insert(t, ka.box(0.09, 0.984, 0.844):move(i * 0.413, 0.5, 0):paint(pine)) end
+	return ka.part("crate", t, { matter = ka.matter("timber", { pieces = 0.1, into = "splinters" }) })
+end })
+"##;
+
+/// What is said of the crate after its share.
+const THROUGH: &str =
+    ": 8 of its shapes go through each other. Make them touch, or give each a part of its own";
+
+/// The findings of `ka inspect --pieces` that say a part hardly breaks.
+fn hardly(found: &Value) -> Vec<&Value> {
+    let findings = found["findings"].as_array().unwrap().iter();
+    findings
+        .filter(|it| it["kind"] == "hardly_breaks")
+        .collect()
+}
+
+#[test]
+fn a_crate_whose_boards_go_through_its_battens_is_said() {
+    let workshop = Workshop::new(ON);
+    workshop.put("crate.kasset", CRATE);
+    let found = workshop.says(&["inspect", "crate.kasset", "--pieces", "--json"]);
+    let [said] = hardly(&found)[..] else {
+        panic!("{found:#}");
+    };
+    assert_eq!(said["object"], "crate");
+    let message = said["message"].as_str().unwrap();
+    let share = message.strip_prefix("it breaks into 7 pieces, but one is ");
+    let share = share.and_then(|it| it.strip_suffix(THROUGH));
+    let share = share.and_then(|it| it.strip_suffix('%'));
+    let share: u32 = share
+        .unwrap_or_else(|| panic!("{message}"))
+        .parse()
+        .unwrap();
+    assert!((51..100).contains(&share), "{message}");
+    assert_eq!(part(&found, "crate")["pieces"]["count"], 7);
+
+    // The build says it as the part's own words.
+    let lost = workshop.builds("crate.kasset")["lost"].clone();
+    let wanted = format!("the part \"crate\" {}", &message["it ".len()..]);
+    let lost = sentences(&lost);
+    assert!(lost.iter().any(|it| it.ends_with(&wanted)), "{lost:?}");
+
+    assert!(!FindingKind::HardlyBreaks.is_error());
+    let several = "2 parts hardly break, as one of their pieces is most of each: make their shapes touch, or give each a part of its own";
+    assert_eq!(
+        FindingKind::HardlyBreaks.of_several(2).as_deref(),
+        Some(several)
+    );
+}
+
+/// The cure that the sentence gives: the boards stop at the battens, face against face, and break as they are.
+#[test]
+fn a_crate_whose_boards_touch_its_battens_is_not_said() {
+    let workshop = Workshop::new(ON);
+    let touching = r##"
+local pine = ka.material("pine", { tint = "#b08a5c" })
+return ka.model({ version = 1, make = function()
+	local t = {}
+	for j = -2, 2 do
+		for _, x in ipairs({ -0.2065, 0.2065 }) do
+			table.insert(t, ka.box(0.323, 0.174, 0.8):move(x, 0.5 + j * 0.186, 0):paint(pine))
+		end
+	end
+	for i = -1, 1 do table.insert(t, ka.box(0.09, 0.984, 0.844):move(i * 0.413, 0.5, 0):paint(pine)) end
+	return ka.part("crate", t, { matter = ka.matter("timber", { pieces = 0.1, into = "splinters" }) })
+end })
+"##;
+    workshop.put("crate.kasset", touching);
+    let found = workshop.says(&["inspect", "crate.kasset", "--pieces", "--json"]);
+    assert!(hardly(&found).is_empty(), "{found:#}");
+    assert!(in_several(&found).is_empty(), "{found:#}");
+    // Each of its 13 boards and battens in several splinters.
+    let count = part(&found, "crate")["pieces"]["count"].as_u64().unwrap();
+    assert!(count > 2 * 13, "{count}");
+}
+
+/// Four walls, each 1 mm into the next, around nothing: their envelopes are cut apart, and no piece is most of it.
+#[test]
+fn a_hollow_box_of_walls_1_mm_into_each_other_is_not_said() {
+    let workshop = Workshop::new(ON);
+    let hollow = "\
+return ka.model({ version = 1, make = function()
+	local front = ka.box(1, 0.5, 0.02):move(0, 0, 0.49)
+	local side = ka.box(0.02, 0.5, 0.962):move(0.489, 0, 0)
+	return ka.part('box', { front, front:mirror('z'), side, side:mirror('x') }, { matter = ka.matter('timber', { pieces = 0.2 }) })
+end })
+";
+    workshop.put("box.kasset", hollow);
+    let found = workshop.says(&["inspect", "box.kasset", "--pieces", "--json"]);
+    assert!(hardly(&found).is_empty(), "{found:#}");
+    assert!(part(&found, "box")["pieces"]["count"].as_u64().unwrap() > 4);
+}
+
+/// A beam 1 m long through a plate, in pieces of 0.5 m: the plate stays whole, and the upper half of the beam is one
+/// piece with it. `plate` is its width and its thickness.
+fn beam_through(plate: [f64; 2]) -> String {
+    let [width, thick] = plate;
+    format!(
+        "\
+return ka.model({{ version = 1, make = function()
+	return ka.part('sign', {{ ka.box(0.1, 1, 0.1), ka.box({width}, {thick}, {width}):move(0, 0.3, 0) }}, {{ matter = ka.matter('steel', {{ pieces = 0.5 }}) }})
+end }})
+"
+    )
+}
+
+/// Beam and plate together are most of it, and neither alone: made to touch, the plate would be a piece of its own.
+#[test]
+fn a_beam_through_a_plate_is_said() {
+    let workshop = Workshop::new(ON);
+    workshop.put("sign.kasset", beam_through([0.6, 0.02]));
+    let found = workshop.says(&["inspect", "sign.kasset", "--pieces", "--json"]);
+    let [said] = hardly(&found)[..] else {
+        panic!("{found:#}");
+    };
+    let message = said["message"].as_str().unwrap();
+    assert!(
+        message.starts_with("it breaks into 2 pieces, but one is "),
+        "{message}"
+    );
+    assert!(
+        message.contains(": 2 of its shapes go through each other. "),
+        "{message}"
+    );
+}
+
+/// The plate alone is most of it, as it stays whole: going through each other is not why, and nothing is said.
+#[test]
+fn a_beam_through_a_plate_that_is_most_of_it_is_not_said() {
+    let workshop = Workshop::new(ON);
+    workshop.put("sign.kasset", beam_through([0.7, 0.04]));
+    let found = workshop.says(&["inspect", "sign.kasset", "--pieces", "--json"]);
+    assert_eq!(part(&found, "sign")["pieces"]["count"], 2);
+    assert!(hardly(&found).is_empty(), "{found:#}");
 }

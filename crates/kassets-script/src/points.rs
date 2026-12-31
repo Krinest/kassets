@@ -281,8 +281,9 @@ impl Points {
         let said = quoted(written);
         match (self.script_at(written), all.map(Vec::as_slice)) {
             (Some(at), _) if self.under[at].draws => Ok(at),
-            (Some(_), _) => Err(format!(
-                "{who} holds {said}, which draws nothing itself: name a part that it holds"
+            (Some(at), _) => Err(format!(
+                "{who} holds {said}, which draws nothing itself: {}",
+                self.drawn_under(at)
             )),
             (None, Some(&[at])) => Ok(at),
             (None, Some(all)) => {
@@ -294,10 +295,11 @@ impl Points {
             }
             (None, None) => {
                 // A group, a point or a volume farther under it.
-                let mut own = self.under.iter().filter(|it| !it.is_added);
-                if own.any(|it| *it.step == *written) {
+                let mut own = self.under.iter();
+                if let Some(at) = own.position(|it| !it.is_added && *it.step == *written) {
                     return Err(format!(
-                        "{who} holds {said}, which draws nothing itself: name a part that it holds"
+                        "{who} holds {said}, which draws nothing itself: {}",
+                        self.drawn_under(at)
                     ));
                 }
                 let is_one = |it: &Under| it.draws && !it.is_added;
@@ -405,6 +407,37 @@ impl Points {
         } else {
             let names = names.iter().take(MOST_COMPARED);
             or_which(written, names.map(|it| &**it))
+        }
+    }
+
+    /// What to name in place of the part at `at`, which draws nothing itself: the parts under it that draw, by their
+    /// paths. A placed model may draw only in one of its parts.
+    fn drawn_under(&self, at: usize) -> String {
+        let is_under = |mut it: usize| {
+            while let Some(holder) = self.under[it].holder {
+                if holder == at {
+                    return true;
+                }
+                it = holder;
+            }
+            false
+        };
+        let all = (0..self.under.len()).filter(|&it| {
+            let under = &self.under[it];
+            under.draws && !under.is_added && is_under(it)
+        });
+        let all: Vec<usize> = all.collect();
+        let paths = all.iter().take(SHOWN);
+        let mut paths: Vec<String> = paths.map(|&it| quoted(&self.path_of(it))).collect();
+        match (all.len() - paths.len(), paths.pop()) {
+            (_, None) => "name a part that it holds".to_owned(),
+            (0, Some(last)) if paths.is_empty() => format!("name the part that it holds: {last}"),
+            (0, Some(last)) => format!("name a part that it holds: {} or {last}", paths.join(", ")),
+            (more, Some(last)) => format!(
+                "name a part that it holds: {}, {last} or {} more",
+                paths.join(", "),
+                grouped(more as u64)
+            ),
         }
     }
 

@@ -593,3 +593,25 @@ fn a_path_that_leads_out_or_that_is_no_text_is_refused() {
     fs::write(project.path("").join(odd), LAMP).unwrap();
     project.refused(&[OsStr::new(OLD_LAMP), odd], 3);
 }
+
+/// The lamp was renamed, and the new name alone is asked for: what the project keeps for each model that is gone is
+/// said, with the command that gives it. Nothing is written.
+#[test]
+fn the_new_name_alone_says_what_is_kept_for_models_that_are_gone() {
+    let project = Project::new();
+    let high = settings(&[("high", Given::Number(4.0))]);
+    project.blue(&tinted(Changes::default(), red()), &high);
+    project.tries(OLD_LAMP, &high);
+    let why = project.refused(&["lamp.kasset"], 2);
+    assert!(why.contains("nothing is tried on it"), "{why}");
+    let lines: Vec<&str> = why.lines().collect();
+    for wanted in [
+        "a trial is for lamp.luau, which is not there: ka variants give lamp.luau lamp.kasset",
+        "Blue and a trial are for old.kasset, which is not there: ka variants give old.kasset lamp.kasset",
+    ] {
+        assert!(lines.iter().any(|it| it.ends_with(wanted)), "{why}");
+    }
+    let first = lines.iter().position(|it| it.contains("lamp.luau, which"));
+    let second = lines.iter().position(|it| it.contains("old.kasset, which"));
+    assert!(first < second, "{why}");
+}

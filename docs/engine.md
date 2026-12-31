@@ -279,7 +279,7 @@ It passes over a field that it does not know: one that is added does not make an
 | `source` | What it was made from, to read. `script` is its path without its extension, or `null` for a file that `ka.file` places: its path is then in `file`, which only such a one has. `settings` are those that its script read |
 | `model` | Its FBX, from the folder of the build. `null` when it draws nothing itself |
 | `pieces` | [What is broken of it](pieces.md), only there when something is: `file`, from the folder of the build, and `content`, the SHA-256 of its bytes. So the `content` of the output changes with its pieces, and this one says that they did |
-| `not_broken` | The `id` of each part whose matter asks for pieces and that [has none](pieces.md#what-is-not-broken), the empty text for the root. One may be an `occurrence`, a file that is placed: its node has no `matter`, which is that of the node that holds it. Only there when there is one: a game then knows it, whatever the other parts have |
+| `not_broken` | The `id` of each part whose matter asks for pieces and that [has none](pieces.md#what-is-not-broken), the empty text for the root, in the order of the nodes. One may be an `occurrence`, a file that is placed: its node has no `matter`, which is that of the node that holds it. Only there when there is one: a game then knows it, whatever the other parts have |
 | `nodes` | Its root first, whose `id` is the empty text, then each one after the one that holds it |
 | `nodes[].id`, `parent` | [Its identity](assemblies.md#the-identity) in this output, and that of the node that holds it |
 | `nodes[].name`, `label` | The name and [the text to read](assemblies.md#the-label) that the script gives, or `null` for the second |
@@ -315,7 +315,7 @@ before. No file has a date, nor a path of the machine.
 It is said, a sentence each: the place of a root that is asked for by itself, the [layers](changes.md), the light that goes through a material, a strength of bumps or of
 occlusion that is not whole, a picture that is not repeated past its edges, [the one picture](one-picture.md) of a
 script and its numbers for the engine, the pieces of a part that [cannot be broken](pieces.md#what-is-not-broken), a part whose
-[shapes touch nowhere](broken.md#several-shapes), a
+[shapes touch nowhere](broken.md#several-shapes), or go through each other into a piece that is most of it, a
 [fixing](fixings.md#what-is-left-out) that is too far from its part, in the script or by a hand, or whose part is hidden or was taken away by hand, and all the pieces and the
 fixings of an output when `destruction` is `false`, but for those of its ropes. A fixing between two pieces is said too, and is there, and so is one that is
 [as near to two bits of a rope](ropes.md#what-a-rope-is-tied-to).
