@@ -36,7 +36,7 @@ namespace Kassets
             var parts = new StringBuilder();
             foreach (var node in output.Nodes.Where(n => n.MeshNode != null && n.Matter != null))
                 parts.Append(node.Id).Append('\n').Append(output.PathOf(node)).Append('\n').Append(node.Matter).Append('\n').Append(string.Join("\n", node.Materials)).Append("\n\n");
-            return "kassets pieces 1\n" + output.PiecesContent + "\n" + Hash(Encoding.UTF8.GetBytes(parts.ToString())) + FixingsMadeOf(output);
+            return "kassets pieces 2\n" + output.PiecesContent + "\n" + Hash(Encoding.UTF8.GetBytes(parts.ToString())) + FixingsMadeOf(output);
         }
 
         bool ArePieces(string path, Output output) => Fingerprint.Get(AssetImporter.GetAtPath(path)?.userData, MadeOf) == PiecesMadeOf(output);
@@ -76,7 +76,7 @@ namespace Kassets
                 else if (output.Pieces == null)
                     foreach (var part in before) found.Going.Add(Gone(output, part));
                 if (!output.IsForGame && bases.TryGetValue(output.Id, out var named) && AssetDatabase.LoadAssetAtPath<GameObject>(named).TryGetComponent<HasPieces>(out var has) && has.pieces == null)
-                    found.Going.Add(named + ": the pieces that it names, whose file is not there any more: the build has none for it");
+                    found.Going.Add(named + ": the file of its pieces or fixings, which is not there any more: the build has none for it");
                 if (output.Pieces == null) continue;
 
                 try
@@ -109,13 +109,12 @@ namespace Kassets
             if (path == null || !ArePieces(path, output))
             {
                 path ??= NewPath(PiecesFolder, name, ".asset");
-                // Without a fixing, the file is what it was before there were any.
-                var made = output.Fixings.Count == 0 ? ScriptableObject.CreateInstance<PiecesOfOutput>() : ScriptableObject.CreateInstance<PiecesAndFixings>();
+                var made = ScriptableObject.CreateInstance<PiecesOfOutput>();
                 try
                 {
                     made.name = Path.GetFileNameWithoutExtension(path);
                     made.parts = output.Pieces == null ? new PartInPieces[0] : PartsOf(output, path);
-                    if (made is PiecesAndFixings held) held.fixings = FixingsOf(output);
+                    made.fixings = FixingsOf(output);
                     disk.Whole(made, path, guid, !Attribute.IsDefined(typeof(PiecesOfOutput), typeof(PreferBinarySerialization)));
                 }
                 finally
@@ -271,7 +270,7 @@ namespace Kassets
                     + " is not there, or is of a version that this one does not know. For a game to have them, install the one that goes with this one: " + PiecesInstall);
             foreach (var pair in bases.OrderBy(p => p.Value, StringComparer.Ordinal))
                 if (File.ReadAllText(pair.Value).Contains("guid: " + Ids.Guid("pieces", pair.Key)))
-                    found.Stops.Add(pair.Value + ": it names the pieces of what breaks in \"" + pair.Key + "\", and the package that holds them, " + PiecesPackage + ", is not there any more, or is of a version that this one does not know. Install the one that goes with this one: "
+                    found.Stops.Add(pair.Value + ": it names the pieces or the fixings of \"" + pair.Key + "\", and the package that holds them, " + PiecesPackage + ", is not there any more, or is of a version that this one does not know. Install the one that goes with this one: "
                         + PiecesInstall + ". Or take that base away with its .meta: it is made again without them, with the same ids");
         }
 

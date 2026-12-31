@@ -513,7 +513,7 @@ namespace Kassets.Tests
             var going = Export.Check(folders).Going;
 
             Assert.That(going.Count, Is.EqualTo(1), string.Join("\n", going));
-            Assert.That(going[0], Does.Contain(Base("wall")).And.Contain("file is not there any more"));
+            Assert.That(going[0], Does.Contain(Base("wall")).And.Contain("the file of its pieces or fixings, which is not there any more"));
         }
 
         [Test]

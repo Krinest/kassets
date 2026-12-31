@@ -20,7 +20,7 @@ namespace Kassets.Tests
         {
             foreach (var has in FindObjectsByType<HasPieces>(FindObjectsSortMode.None))
             {
-                if (has.pieces is PiecesAndFixings held) Debug.Log(FixingsLine(has.name, held));
+                Debug.Log(FixingsLine(has.name, has.pieces));
                 foreach (var part in has.pieces.parts)
                 {
                     Debug.Log(Line(has.name, part));
@@ -88,8 +88,8 @@ namespace Kassets.Tests
             return mesh;
         }
 
-        // Each fixing, whole: the editor makes the same line from its own asset.
-        public static string FixingsLine(string name, PiecesAndFixings held)
+        // Each fixing, whole, or none: the editor makes the same line from its own asset.
+        public static string FixingsLine(string name, PiecesOfOutput held)
         {
             string Bits(params float[] all) => string.Join(" ", Array.ConvertAll(all, n => BitConverter.SingleToInt32Bits(n).ToString("x8")));
             string End(EndOfFixing e) => $"{string.Join(",", e.ids)} at {e.path}, {Bits(e.position.x, e.position.y, e.position.z, e.rotation.x, e.rotation.y, e.rotation.z, e.rotation.w)}, {e.piece} of {e.madeFrom}";

@@ -9,32 +9,24 @@ using UnityEngine;
 
 namespace Kassets.Tests
 {
-    // What the version of the package before the pieces wrote, then what the one before the fixings wrote of a build with
-    // pieces, kept in Data~/before: the SHA-256 of each file, a list for each version of Unity and pipeline, since both write
-    // otherwise. This file needs nothing of the other tests: put alone in the version before, and run with
-    // KASSETS_WRITE_BEFORE=1, it writes the list.
+    // What the version of the package before the pieces wrote, kept in Data~/before: the SHA-256 of each file, a list for
+    // each version of Unity and pipeline, since both write otherwise. This file needs nothing of the other tests: put
+    // alone in the version before, and run with KASSETS_WRITE_BEFORE=1, it writes the list.
     public sealed class BeforeTests
     {
         const string Root = "Assets/KassetsTests";
 
-        // The first of them twice: a first export, then one that changes what is there.
         [Test]
-        public void a_project_without_pieces_is_exported_as_before() => AsBefore("", new[] { "build", "second" }, new[] { Path.Combine("made", "build") });
-
-#if KASSETS_PIECES
-        [Test]
-        public void a_build_with_pieces_and_no_fixing_is_exported_as_before() => AsBefore(" pieces", new[] { Path.Combine("broken", "build") });
-#endif
-
-        static void AsBefore(string of, params string[][] all)
+        public void a_project_without_pieces_is_exported_as_before()
         {
             var data = Path.Combine(UnityEditor.PackageManager.PackageInfo.FindForAssembly(typeof(Export).Assembly).resolvedPath, "Tests", "Editor", "Data~");
-            var list = Path.Combine(data, "before", Application.unityVersion + (UnityEngine.Rendering.GraphicsSettings.currentRenderPipeline == null ? " built-in" : " urp") + of + ".txt");
+            var list = Path.Combine(data, "before", Application.unityVersion + (UnityEngine.Rendering.GraphicsSettings.currentRenderPipeline == null ? " built-in" : " urp") + ".txt");
             var writes = System.Environment.GetEnvironmentVariable("KASSETS_WRITE_BEFORE") == "1";
             Assume.That(writes || File.Exists(list), list + " is not there: KASSETS_WRITE_BEFORE=1, with the version before, writes it");
 
             var lines = new List<string>();
-            foreach (var builds in all)
+            // The first of them twice: a first export, then one that changes what is there.
+            foreach (var builds in new[] { new[] { "build", "second" }, new[] { Path.Combine("made", "build") } })
             {
                 var build = Path.Combine(Path.GetTempPath(), "kassets-build-" + System.Guid.NewGuid().ToString("N"));
                 AssetDatabase.DeleteAsset(Root);

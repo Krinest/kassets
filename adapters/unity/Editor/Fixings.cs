@@ -27,13 +27,21 @@ namespace Kassets
 
         void CheckFixings(Export.Findings found, Output output)
         {
-            foreach (var what in output.FixingsLeftOut.Values) found.Said.Add(output.File + ": " + what + ". The game does not have it");
-            var before = PiecesBefore(output) is PiecesAndFixings held && held != null ? held.fixings : new FixingOfOutput[0];
+            var asset = PiecesBefore(output);
             var kept = new HashSet<string>(output.Fixings.Select(f => f.Id));
-            foreach (var fixing in before.Where(f => !kept.Contains(f.id)))
-                found.Going.Add(Shown(output) + ": what is held by \"" + fixing.id + "\": "
-                    + (build.FixingsLeftOut.Contains(output.Id) ? "the project of Kassets has destruction = false"
-                        : output.FixingsLeftOut.TryGetValue(fixing.id, out var why) ? why : "its script does not say it any more"));
+            var going = (asset == null ? new FixingOfOutput[0] : asset.fixings).Select(f => f.id).Where(id => !kept.Contains(id)).ToList();
+            // They are asked in a dialog, which has no room for a line each.
+            var leftOut = going.Where(output.FixingsLeftOut.ContainsKey).ToList();
+            var gone = going.Where(id => !output.FixingsLeftOut.ContainsKey(id)).ToList();
+            if (gone.Count > 0)
+                found.Going.Add(Shown(output) + ": what is held by " + Counted(gone.Count, "fixing") + ", " + FewOf(gone.Select(id => "\"" + id + "\"").ToList()) + ": "
+                    + (build.FixingsLeftOut.Contains(output.Id) ? "the project of Kassets has destruction = false" : "its script does not say it any more"));
+            // Each of these has a reason of its own, which is told once: there, or with what is said.
+            var asked = leftOut.Take(3).ToList();
+            foreach (var id in asked) found.Going.Add(Shown(output) + ": what is held by \"" + id + "\": " + output.FixingsLeftOut[id]);
+            if (leftOut.Count > asked.Count)
+                found.Going.Add(Shown(output) + ": what is held by " + Counted(leftOut.Count - asked.Count, "other fixing") + " that the build leaves out: the Console says why, for each");
+            foreach (var pair in output.FixingsLeftOut.Where(p => !asked.Contains(p.Key))) found.Said.Add(output.File + ": " + pair.Value + ". The game does not have it");
             try
             {
                 build.CheckCarriers(output, BrokenInto);
@@ -45,10 +53,9 @@ namespace Kassets
             }
         }
 
-        // All that FixingsOf puts in the asset, empty for an output that has none: its asset is then as before there were any.
+        // All that FixingsOf puts in the asset.
         string FixingsMadeOf(Output output)
         {
-            if (output.Fixings.Count == 0) return "";
             var text = new StringBuilder();
             foreach (var fixing in output.Fixings)
             {

@@ -1,0 +1,15 @@
+--!strict
+-- SPDX-License-Identifier: MIT
+-- street.kasset: a yard, and a crate that stands beside it, tied to the one that the yard places. The crate is a file
+-- whose node is twice as wide as its mesh: it has a size.
+local yard = require("./yard.kasset")
+return ka.model({
+	version = 1,
+	make = function()
+		return ka.part("street", {
+			yard:make(),
+			ka.file("./parts/crate_wide.gltf"):make():move(2.9, 0.2, 0):named("crate_wide"),
+			ka.point("tie", { role = "rope" }):move(2.3, 0.5, 0.1):holds("yard/crate_red", "crate_wide"),
+		})
+	end,
+})

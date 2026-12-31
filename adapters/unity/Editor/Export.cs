@@ -391,7 +391,7 @@ namespace Kassets
             {
                 var path = Existing(Ids.Guid("pieces", output.Id));
                 if (path != null)
-                    found.Said.Add(path + ": nothing of the output \"" + output.Id + "\" is in pieces in this build. This file stays. Once nothing refers to it, take it away by hand, with its .meta");
+                    found.Said.Add(path + ": nothing of the output \"" + output.Id + "\" is in pieces nor held by a fixing in this build. This file stays. Once nothing refers to it, take it away by hand, with its .meta");
             }
             Fingerprints(found);
             CheckPieces(found);

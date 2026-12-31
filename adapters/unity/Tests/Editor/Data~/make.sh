@@ -12,6 +12,9 @@
 # Or writes again held/build, the description of the yard of broken whose parts are held, to compare with the one that was
 # written by hand; its other files are those of broken/build:
 #   KA=<kassets> make.sh held
+# Or writes again the files of joined/build, a street that places the yard of made, and in it what is held through two
+# occurrences, on a part that has a size, and on the second of two of one name; the others are those of made/build:
+#   KA=<kassets> make.sh joined
 set -euo pipefail
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 ka=$(realpath "${KA:?the kassets to use}")
@@ -58,6 +61,11 @@ fi
 if [ "${1:-}" = held ]; then
   whole "$tmp/held" "$here/broken/project" "$here/held/project"
   cp "$tmp/held/outputs/yard.json" "$here/held/build/outputs/yard.json"
+  exit
+fi
+if [ "${1:-}" = joined ]; then
+  whole "$tmp/joined" "$here/made/project" "$here/joined/project"
+  (cd "$here/joined/build" && find . -type f) | while read -r file; do cp "$tmp/joined/$file" "$here/joined/build/$file"; done
   exit
 fi
 python3 - "$here/source/textures" "$here/build/pictures" <<'PY'

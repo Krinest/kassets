@@ -1,0 +1,11 @@
+{
+  "version": 1,
+  "id": "parts/crate_wide.gltf",
+  "name": "crate_wide.gltf",
+  "source": {"script":null,"file":"parts/crate_wide.gltf","variant":null,"settings":{},"detail":"fine"},
+  "model": "models/parts-crate-wide-gltf-df4ba6bc9f.fbx",
+  "nodes": [
+    {"id":"","parent":null,"name":"crate","label":null,"kind":"part","position":[0,0,0],"rotation":[0,0,0,1],"scale":[1,1,1],"mesh":{"node":"crate","materials":["parts/crate_wide.gltf~~oak"],"bounds":[-0.3,0,-0.3,0.3,0.6,0.3]}}
+  ],
+  "movements": []
+}

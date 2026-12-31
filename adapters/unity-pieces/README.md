@@ -8,9 +8,9 @@ part gives way, and what falls, is for the game to say.
    `https://github.com/Krinest/kassets.git?path=adapters/unity-pieces`. Then **Tools › Kassets › Export the build**.
 2. On a prefab that has pieces, `GetComponent<HasPieces>().pieces.parts` has one entry for each part that breaks: `path` finds
    its object, and is empty for the root itself, `matter` says what it is made of.
-3. When a script says what holds its parts together, `pieces` is a `PiecesAndFixings`, whose `fixings` say which parts, where, and
-   which piece carries each end. The sample **Free a part** tells when nothing holds a part any more.
-4. What it holds is said in `Runtime/PiecesOfOutput.cs` and `Runtime/PiecesAndFixings.cs`. The sample **Break a part**, in the Package Manager, draws it.
+3. When a script says what holds its parts together, `pieces.fixings` says which parts, where, and which
+   piece carries each end. The sample **Free a part** tells when nothing holds a part any more.
+4. What it holds is said in `Runtime/PiecesOfOutput.cs`, `Runtime/FixingOfOutput.cs` and `Runtime/EndOfFixing.cs`. The sample **Break a part**, in the Package Manager, draws it.
 5. The files are in binary. When a `.gitattributes` says that `*.asset` is text, as a common one for Unity does, Git takes
    bytes out of them. Write this line after that one, with the path of the generated folder from that file:
 

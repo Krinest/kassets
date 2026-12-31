@@ -68,14 +68,16 @@ namespace Kassets.Tests
                 var said = File.ReadAllText(log);
                 foreach (var line in said.Split('\n').Where(l => l.StartsWith("measured "))) Debug.Log(line);
                 Assert.That(said, Does.Not.Contain("Exception"));
-                Assert.That(said, Does.Contain(ReadsThePieces.FixingsLine("yard", (PiecesAndFixings)Pieces("yard"))), "the same fixings as in the editor");
                 foreach (var name in names)
+                {
+                    Assert.That(said, Does.Contain(ReadsThePieces.FixingsLine(name, Pieces(name))), "the same fixings as in the editor, none for the walls");
                     foreach (var part in Pieces(name).parts)
                     {
                         Assert.That(said, Does.Contain(ReadsThePieces.Line(name, part)), "the same pieces and contacts as in the editor");
                         var runs = part.runs.Skip(part.pieces[0].runs.first).Take(part.pieces[0].runs.count).ToList();
                         Assert.That(said, Does.Contain(ReadsThePieces.MeshLine(name, part, runs.Sum(r => r.points.count), runs.Sum(r => r.triangles.count))), "the mesh of a piece");
                     }
+                }
                 Assert.That(said.Split('\n').Count(l => l.StartsWith("measured ")), Is.EqualTo(measured.Length));
             }
             finally
@@ -178,9 +180,11 @@ namespace Kassets.Tests
             ExportHeld();
             Type type = null;
             for (var compiling = Compile("Free a part", a => type = a.GetType("HeldPart")); compiling.MoveNext();) yield return null;
-            var takeOff = (Action<PiecesAndFixings, string, ICollection<int>, ICollection<string>>)Delegate.CreateDelegate(typeof(Action<PiecesAndFixings, string, ICollection<int>, ICollection<string>>), type.GetMethod("TakeOff"));
-            var isFree = (Func<PiecesAndFixings, string, ICollection<string>, bool>)Delegate.CreateDelegate(typeof(Func<PiecesAndFixings, string, ICollection<string>, bool>), type.GetMethod("IsFree"));
-            var held = (PiecesAndFixings)Pieces("yard");
+            T Method<T>(string name) where T : Delegate => (T)Delegate.CreateDelegate(typeof(T), type.GetMethod(name));
+            var takeOff = Method<Action<PiecesOfOutput, string, ICollection<int>, ICollection<string>>>("TakeOff");
+            var takeOffWhole = Method<Action<PiecesOfOutput, string, ICollection<string>>>("TakeOffWhole");
+            var isFree = Method<Func<PiecesOfOutput, string, ICollection<string>, bool>>("IsFree");
+            var held = Pieces("yard");
             var gone = new HashSet<string>();
 
             takeOff(held, "wall/body", new[] { 0, 1 }, gone);
@@ -192,6 +196,10 @@ namespace Kassets.Tests
             Assert.That(isFree(held, "floor", gone), Is.False, "the floor has two other bolts");
             takeOff(held, "post/column", new[] { 0 }, gone);
             Assert.That(isFree(held, "post/column", gone), Is.True, "its bolt and its anchor went with one piece");
+            Assert.That(isFree(held, "wall_mirrored/body", gone), Is.False, "the floor still holds the other wall");
+            takeOffWhole(held, "floor", gone);
+            Assert.That(gone, Is.EquivalentTo(new[] { "bolt_wall", "bolt_column", "post/foot", "bolt_mirrored" }), "each once");
+            Assert.That(isFree(held, "wall_mirrored/body", gone), Is.True, "the floor went whole, and has no piece");
         }
     }
 }

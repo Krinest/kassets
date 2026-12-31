@@ -13,24 +13,30 @@ namespace Kassets.Tests
         const string WallMadeFrom = "3fdc84cd9b82f86d4957dc748ff5e6df1f98d9341c99dfa2ee55411b40d41c8d";
 
         // What is done with a copy of that build, where one text of one file is another.
-        static void With(string file, string from, string to, Action<string> does)
+        static void With(string file, string from, string to, Action<string> does) => Over("broken", "held", folder =>
+        {
+            if (file != null)
+            {
+                var text = File.ReadAllText(Path.Combine(folder, file));
+                Check.That(text.Contains(from), file + " does not hold " + from);
+                File.WriteAllText(Path.Combine(folder, file), text.Replace(from, to));
+            }
+            does(folder);
+        });
+
+        // A copy of one build of Data~, with the files of another over it.
+        static void Over(string build, string over, Action<string> does)
         {
             var folder = Path.Combine(Path.GetTempPath(), "kassets-build-" + Guid.NewGuid().ToString("N"));
             try
             {
-                foreach (var data in new[] { BuildTests.Data(Path.Combine("broken", "build")), BuildTests.Data(Path.Combine("held", "build")) })
+                foreach (var data in new[] { BuildTests.Data(Path.Combine(build, "build")), BuildTests.Data(Path.Combine(over, "build")) })
                     foreach (var path in Directory.GetFiles(data, "*", SearchOption.AllDirectories))
                     {
                         var target = Path.Combine(folder, path.Substring(data.Length + 1));
                         Directory.CreateDirectory(Path.GetDirectoryName(target));
                         File.Copy(path, target, true);
                     }
-                if (file != null)
-                {
-                    var text = File.ReadAllText(Path.Combine(folder, file));
-                    Check.That(text.Contains(from), file + " does not hold " + from);
-                    File.WriteAllText(Path.Combine(folder, file), text.Replace(from, to));
-                }
                 does(folder);
             }
             finally
@@ -82,6 +88,21 @@ namespace Kassets.Tests
             Check.That(yard.FixingsLeftOut["hook"].Contains("0.4 m from the part \"floor\""), yard.FixingsLeftOut["hook"]);
             // The numbers of the pieces are held against the files that Kassets made.
             build.CheckCarriers(yard, build.BrokenInto);
+        });
+
+        // The street of Data~/joined, over the build that Kassets makes of Data~/made. A root has an empty id and no name, and the
+        // second leaf the name of its node in the FBX.
+        public static void a_path_goes_through_two_occurrences_to_a_root_and_to_a_second_name() => Over("made", "joined", folder =>
+        {
+            var build = Build.Read(folder);
+            string Lines(string id)
+            {
+                var output = build.Outputs.Single(o => o.Id == id);
+                return string.Join("\n", output.Fixings.SelectMany(f => f.Ends.Select(e => Line(build, output, f, e))));
+            }
+            Check.Equal("yard,crate_red, | parts/crate~red |  | yard/crate_red | 0.3 0.3 0.1 0 0 0 1 | -1 | -\n"
+                + "crate_wide, | parts/crate_wide.gltf |  | crate_wide | -0.3 0.3 0.1 0 0 0 1 | -1 | -", Lines("street"), "the tie");
+            Check.Equal("leaf#2 | gate | leaf#2 | leaf#2 | 0 1 0 0 0 0 1 | -1 | -", Lines("gate"), "the hinge");
         });
 
         public static void an_anchor_is_no_fixing_that_lost_an_end()

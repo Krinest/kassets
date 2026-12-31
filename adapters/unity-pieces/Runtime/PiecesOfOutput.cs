@@ -4,17 +4,20 @@ using UnityEngine;
 
 namespace Kassets
 {
-    // The pieces of what breaks in one output, written by the export (docs/unity.md). It is data alone, as a Mesh
+    // The pieces of what breaks in one output, and what holds its parts, written by the export (docs/unity.md). It is data alone, as a Mesh
     // takes it: metres, in the space of the object of the part, turned to the axes of Unity already. A game reads it
     // and never writes it.
     //
     // A file in binary is a quarter of the same one in text, that nobody would read. The export follows this
-    // attribute: without it, the file is in text, once something else has it written again. An output whose parts are held
-    // by fixings has a PiecesAndFixings.
+    // attribute: without it, the file is in text, once something else has it written again.
     [PreferBinarySerialization]
-    public class PiecesOfOutput : ScriptableObject
+    public sealed class PiecesOfOutput : ScriptableObject
     {
+        // Empty when nothing of it breaks.
         public PartInPieces[] parts;
+        // Empty when its script says nothing of what holds its parts, and never null: given here, a file that was written
+        // before there were any has it empty too.
+        public FixingOfOutput[] fixings = new FixingOfOutput[0];
     }
 
     // Every number of a piece, a run, a contact or a material is its rank in the arrays of this part.
