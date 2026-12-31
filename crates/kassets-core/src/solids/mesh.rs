@@ -709,39 +709,8 @@ impl Cutter {
     /// two sides of the shape that are almost one meet the plane almost at one point, and a triangle
     /// between those would have no area. Both pieces of one cut have the same points there.
     fn weld(&mut self) {
-        let cell = |at: DVec3| (at / NEAR).floor().as_i64vec3();
-        let mut grid: HashMap<I64Vec3, Vec<u32>> = HashMap::new();
-        let mut one: Vec<u32> = (0..self.points.len() as u32).collect();
-        let mut is_welded = false;
-        for (point, &at) in self.points.iter().enumerate() {
-            if self.sides[point] != 0.0 {
-                continue;
-            }
-            let near = cell(at);
-            let mut found = None;
-            for step in 0..27_i64 {
-                let by = I64Vec3::new(step % 3 - 1, step / 3 % 3 - 1, step / 9 - 1);
-                let Some(known) = grid.get(&(near + by)) else {
-                    continue;
-                };
-                let points = &self.points;
-                found = known
-                    .iter()
-                    .copied()
-                    .find(|&other| points[other as usize].distance(at) < NEAR);
-                if found.is_some() {
-                    break;
-                }
-            }
-            match found {
-                Some(other) => {
-                    one[point] = other;
-                    is_welded = true;
-                }
-                None => grid.entry(near).or_default().push(point as u32),
-            }
-        }
-        if !is_welded {
+        let one = welded(&self.points, |point| self.sides[point] == 0.0);
+        if (0_u32..).zip(&one).all(|(point, &one)| point == one) {
             return;
         }
         for face in &mut self.faces {
@@ -789,28 +758,7 @@ impl Cutter {
                 "where it is cut, all the outlines have {most} points at most, and here are {count}"
             )));
         }
-        edges.sort_unstable();
-        let mut used = vec![false; edges.len()];
-        let mut rings: Vec<Vec<u32>> = Vec::new();
-        for start in 0..edges.len() {
-            if used[start] {
-                continue;
-            }
-            used[start] = true;
-            let (first, mut at) = edges[start];
-            let mut ring = vec![first];
-            while at != first {
-                ring.push(at);
-                let from = edges.partition_point(|edge| edge.0 < at);
-                let next = (from..edges.len())
-                    .take_while(|&edge| edges[edge].0 == at)
-                    .find(|&edge| !used[edge]);
-                let next = next.ok_or_else(crossed)?;
-                used[next] = true;
-                at = edges[next].1;
-            }
-            rings.push(ring);
-        }
+        let rings = rings(&mut edges).ok_or_else(crossed)?;
 
         // Both pieces of one cut are closed by the same triangles, turned the other way: they are
         // found seen from the same side of the plane, whichever is kept, and turning anticlockwise
@@ -832,74 +780,9 @@ impl Cutter {
                 loops.push(found);
             }
         }
-        // Each hole is in the smallest outline around it.
-        let mut holes_of: Vec<Vec<usize>> = vec![Vec::new(); loops.len()];
-        for (index, hole) in loops.iter().enumerate() {
-            if hole.area > 0.0 {
-                continue;
-            }
-            let around = loops.iter().enumerate().filter(|(_, outline)| {
-                outline.area > 0.0 && is_inside(hole.flat[0], &outline.flat)
-            });
-            let smallest = around.min_by(|(_, a), (_, b)| a.area.total_cmp(&b.area));
-            let (outline, _) = smallest.ok_or_else(crossed)?;
-            holes_of[outline].push(index);
-        }
-        let first =
-            |one: &usize, other: &usize| leftmost(loops[*one].flat[0], loops[*other].flat[0]);
-        for holes in &mut holes_of {
-            holes.sort_by(first);
-        }
-        let mut outlines: Vec<usize> = (0..loops.len())
-            .filter(|&index| loops[index].area > 0.0)
-            .collect();
-        outlines.sort_by(first);
-        let mut closing: Vec<[u32; 3]> = Vec::new();
-        for index in outlines {
-            let group = || iter_group(&loops, index, &holes_of[index]);
-            let size: usize = group().map(|one| one.kept.len()).sum();
-            at_most_with_holes(size)
-                .map_err(|refusal| Refusal::new(format!("where it is cut, {}", refusal.what)))?;
-            let mut points = Vec::with_capacity(size);
-            let mut named = Vec::with_capacity(size);
-            let mut ends = Vec::new();
-            for one in group() {
-                points.extend_from_slice(&one.flat);
-                named.extend_from_slice(&one.kept);
-                ends.push(points.len());
-            }
-            let triangles = cut_holed(&points, &ends).ok_or_else(crossed)?;
-            let mut made: Vec<[u32; 3]> = triangles
-                .into_iter()
-                .map(|triangle| triangle.map(|corner| named[corner]))
-                .filter(|&[a, b, c]| a != b && b != c && c != a)
-                .collect();
-            // The points left out go back on the side they are on, fanned from the corner across it.
-            for one in group() {
-                for ((from, to), chain) in &one.between {
-                    let (from, to) = (*from, *to);
-                    let side = made.iter().enumerate().find_map(|(index, triangle)| {
-                        let corner =
-                            (0..3).find(|&at| triangle[at] == from && triangle[(at + 1) % 3] == to);
-                        corner.map(|corner| (index, corner))
-                    });
-                    let (index, corner) = side.ok_or_else(crossed)?;
-                    let apex = made[index][(corner + 2) % 3];
-                    let mut fan = Vec::with_capacity(chain.len() + 1);
-                    let mut previous = from;
-                    for &point in chain.iter().chain(std::iter::once(&to)) {
-                        fan.push([previous, point, apex]);
-                        previous = point;
-                    }
-                    made[index] = fan[0];
-                    made.extend_from_slice(&fan[1..]);
-                }
-            }
-            delaunay(&mut made, flat);
-            closing.extend(made);
-        }
+        let closing = filled(&loops, flat)?;
         let plane = Plane::facing(way);
-        for [a, b, c] in closing {
+        for [a, b, c] in closing.into_iter().flatten() {
             let points = if is_seen { [a, b, c] } else { [a, c, b] };
             let spots = points.map(|point| self.closing_vertex(point, &plane, cut));
             self.faces.push(Face {
@@ -937,9 +820,135 @@ impl Cutter {
     }
 }
 
+/// For each point that is looked at, the first of those that are nearer to it than [`NEAR`], and itself
+/// when there is none.
+pub(super) fn welded(points: &[DVec3], is_looked_at: impl Fn(usize) -> bool) -> Vec<u32> {
+    let cell = |at: DVec3| (at / NEAR).floor().as_i64vec3();
+    let mut grid: HashMap<I64Vec3, Vec<u32>> = HashMap::new();
+    let mut one: Vec<u32> = (0..points.len() as u32).collect();
+    for (point, &at) in points.iter().enumerate() {
+        if !is_looked_at(point) {
+            continue;
+        }
+        let near = cell(at);
+        let found = (0..27_i64).find_map(|step| {
+            let by = I64Vec3::new(step % 3 - 1, step / 3 % 3 - 1, step / 9 - 1);
+            let mut known = grid.get(&(near + by))?.iter().copied();
+            known.find(|&other| points[other as usize].distance(at) < NEAR)
+        });
+        match found {
+            Some(other) => one[point] = other,
+            None => grid.entry(near).or_default().push(point as u32),
+        }
+    }
+    one
+}
+
+/// The rings that sides make, each from a point to the next. None when one of them is not closed.
+pub(super) fn rings(edges: &mut [(u32, u32)]) -> Option<Vec<Vec<u32>>> {
+    edges.sort_unstable();
+    let mut used = vec![false; edges.len()];
+    let mut rings: Vec<Vec<u32>> = Vec::new();
+    for start in 0..edges.len() {
+        if used[start] {
+            continue;
+        }
+        used[start] = true;
+        let (first, mut at) = edges[start];
+        let mut ring = vec![first];
+        while at != first {
+            ring.push(at);
+            let from = edges.partition_point(|edge| edge.0 < at);
+            let next = (from..edges.len())
+                .take_while(|&edge| edges[edge].0 == at)
+                .find(|&edge| !used[edge])?;
+            used[next] = true;
+            at = edges[next].1;
+        }
+        rings.push(ring);
+    }
+    Some(rings)
+}
+
+/// The triangles that fill flat outlines with their holes, those of each outline together, from the
+/// leftmost one. They have all the points of the rings, those on a side too.
+pub(super) fn filled(
+    loops: &[Loop],
+    flat: impl Fn(u32) -> DVec2 + Copy,
+) -> Result<Vec<Vec<[u32; 3]>>, Refusal> {
+    let crossed = || Refusal::new("where it is cut, the shape crosses itself");
+    // Each hole is in the smallest outline around it.
+    let mut holes_of: Vec<Vec<usize>> = vec![Vec::new(); loops.len()];
+    for (index, hole) in loops.iter().enumerate() {
+        if hole.area > 0.0 {
+            continue;
+        }
+        let around = loops
+            .iter()
+            .enumerate()
+            .filter(|(_, outline)| outline.area > 0.0 && is_inside(hole.flat[0], &outline.flat));
+        let smallest = around.min_by(|(_, a), (_, b)| a.area.total_cmp(&b.area));
+        let (outline, _) = smallest.ok_or_else(crossed)?;
+        holes_of[outline].push(index);
+    }
+    let first = |one: &usize, other: &usize| leftmost(loops[*one].flat[0], loops[*other].flat[0]);
+    for holes in &mut holes_of {
+        holes.sort_by(first);
+    }
+    let mut outlines: Vec<usize> = (0..loops.len())
+        .filter(|&index| loops[index].area > 0.0)
+        .collect();
+    outlines.sort_by(first);
+    let mut closing = Vec::with_capacity(outlines.len());
+    for index in outlines {
+        let group = || iter_group(loops, index, &holes_of[index]);
+        let size: usize = group().map(|one| one.kept.len()).sum();
+        at_most_with_holes(size)
+            .map_err(|refusal| Refusal::new(format!("where it is cut, {}", refusal.what)))?;
+        let mut points = Vec::with_capacity(size);
+        let mut named = Vec::with_capacity(size);
+        let mut ends = Vec::new();
+        for one in group() {
+            points.extend_from_slice(&one.flat);
+            named.extend_from_slice(&one.kept);
+            ends.push(points.len());
+        }
+        let triangles = cut_holed(&points, &ends).ok_or_else(crossed)?;
+        let mut made: Vec<[u32; 3]> = triangles
+            .into_iter()
+            .map(|triangle| triangle.map(|corner| named[corner]))
+            .filter(|&[a, b, c]| a != b && b != c && c != a)
+            .collect();
+        // The points left out go back on the side they are on, fanned from the corner across it.
+        for one in group() {
+            for ((from, to), chain) in &one.between {
+                let (from, to) = (*from, *to);
+                let side = made.iter().enumerate().find_map(|(index, triangle)| {
+                    let corner =
+                        (0..3).find(|&at| triangle[at] == from && triangle[(at + 1) % 3] == to);
+                    corner.map(|corner| (index, corner))
+                });
+                let (index, corner) = side.ok_or_else(crossed)?;
+                let apex = made[index][(corner + 2) % 3];
+                let mut fan = Vec::with_capacity(chain.len() + 1);
+                let mut previous = from;
+                for &point in chain.iter().chain(std::iter::once(&to)) {
+                    fan.push([previous, point, apex]);
+                    previous = point;
+                }
+                made[index] = fan[0];
+                made.extend_from_slice(&fan[1..]);
+            }
+        }
+        delaunay(&mut made, flat);
+        closing.push(made);
+    }
+    Ok(closing)
+}
+
 /// The outline or the hole of a cut, without the points that are on the line between the corners
 /// around them.
-struct Loop {
+pub(super) struct Loop {
     kept: Vec<u32>,
     flat: Vec<DVec2>,
     /// Twice its area: more than 0 for an outline, less for a hole.
@@ -952,7 +961,7 @@ impl Loop {
     /// From its leftmost point, which is a corner, each side goes on as long as the points it passes
     /// stay on it: a point is left out only when it is near the side that is kept. None when nothing
     /// of it is left.
-    fn new(ring: &[u32], flat: impl Fn(u32) -> DVec2) -> Option<Self> {
+    pub fn new(ring: &[u32], flat: impl Fn(u32) -> DVec2) -> Option<Self> {
         let count = ring.len();
         let places: Vec<DVec2> = ring.iter().map(|&point| flat(point)).collect();
         let first = (0..count).min_by(|&a, &b| leftmost(places[a], places[b]))?;

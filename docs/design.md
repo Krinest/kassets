@@ -103,6 +103,8 @@ matched with a model by its path, and one that nobody told of is seen the next t
 
 Which objects of a model are the same piece: see [`same.md`](same.md).
 
+How a closed shape is broken into pieces that fit: see [`broken.md`](broken.md).
+
 How the models of a folder get a picture each: see [`thumbnails.md`](thumbnails.md).
 
 ## Words
