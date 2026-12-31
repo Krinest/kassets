@@ -1496,6 +1496,8 @@ impl Library {
             .track_focus(&self.strip)
             // A press, whatever the button, leaves the keyboard where it is.
             .capture_any_mouse_down(|_, window, _| window.prevent_default())
+            // What was just done on a tab is often done again on the next one, while it is said.
+            .child(toast::uncovered("tabs-uncovered"))
             .child(
                 tabs.on_choose(on(Self::go))
                     .on_close(on(Self::close))
