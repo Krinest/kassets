@@ -9,7 +9,7 @@ use gpui_design_system::{
 };
 use gpui_kit::{
     App, Context, Div, InteractiveElement, IntoElement, ParentElement, Role, SharedString,
-    Stateful, StatefulInteractiveElement, Styled, TestSupportExt, Window, div, px,
+    StatefulInteractiveElement, Styled, TestSupportExt, Window, div, px,
 };
 use kassets_core::by_hand::standing::Placer;
 use kassets_core::by_hand::writing::to_millimetre;
@@ -91,7 +91,7 @@ fn pieces(count: usize) -> String {
 }
 
 /// What is known of a piece, or of all of them, over what can be done.
-fn note(id: &'static str, words: impl Into<SharedString>, cx: &App) -> Stateful<Div> {
+fn note(id: &'static str, words: impl Into<SharedString>, cx: &App) -> impl IntoElement {
     let words = words.into();
     div()
         .id(id)
@@ -146,7 +146,7 @@ impl ModelView {
                 if is_by_hand && !is_added {
                     let script = self.script_name();
                     let what = format!("Only the piece moved: {script} does not follow.");
-                    body = body.child(note("place-alone", what, cx).pt(px(4.0)));
+                    body = body.child(div().pt(px(4.0)).child(note("place-alone", what, cx)));
                 }
                 let away = Button::secondary("place-away", "Take away")
                     .tooltip("It is not there any more (Delete)")
