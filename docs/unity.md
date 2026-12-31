@@ -411,7 +411,8 @@ beside the numbers of pieces that a game saves. All is in plain arrays, counted 
   intact part does not wear, the inside, which is then in `materials`.
 - **The meshes are made by the game**, once it knows what still holds together: a wall of 192 pieces has more groups than an
   export can make. The sample **Break a part**, in the Package Manager, has the mesh of some pieces, the object of those
-  that come off with its colliders, and the lines of the cracks. It decides nothing of what gives way.
+  that come off with its colliders, and the lines of the cracks. It decides nothing of what gives way. A test compiles it
+  from the package, as the Package Manager gives it, and breaks a wall with it.
 - **A convex form has 255 triangles at most**, all that Unity takes for a collider. One that had more is made simpler, with
   some of its points, so it is inside the one of before and goes into no neighbour: the Console says how many, and how far a
   piece goes out of it at most. By a count made outside of the package, 17 mm for a ball of 1 m, 0.025 mm for a column of
@@ -435,11 +436,33 @@ was lost, its variant is named. Without a window it stops, unless `-kassetsYes` 
 the base names them no more, and **their file stays**, said at each export until it is taken away by hand. When another part of
 the output still breaks, the file is written without the one that goes.
 
+### In a player
+
+A player reads the pieces as the editor does, to the bit, and makes their meshes: `a_player_reads_the_pieces` builds one,
+runs it without a window, and reads its log. Measured there, in 6000.7.1f1 with URP, a player for Linux with Mono, on a
+desktop processor of 8 cores of 2021, on the yard of the tests made again by Kassets with pieces of 10 cm:
+
+| | The yard | The wall |
+|---|---|---|
+| Pieces | 560 | 600 |
+| The file of the build | 2.5 MB | 2.1 MB |
+| What it adds to the player | The same, to 100 bytes | The same |
+| Read, `Resources.Load`, the file in the cache of the system | 2.4 ms | 1.2 ms |
+| Memory, all managed | 2.6 MB | 2.1 MB |
+| A mesh for each piece, as the sample makes it | 10.5 ms | 9 to 12 ms |
+
+The assembly of the package adds 6.5 KB, once.
+
+**IL2CPP was not run.** What it could break was looked for in what goes into a player, the two types and the sample: no
+reflection, no generic type made while the game runs, no `unsafe`, no `Marshal`, and no byte read by the package, since
+Unity reads the asset. One case is left: a game that has the pieces in asset bundles alone, with a stripping above
+`Minimal`, may have to keep `HasPieces` and `PiecesOfOutput` with a `link.xml`. That was not tried.
+
 ## Not there yet
 
 - The tangents of the pieces: the game has Unity compute them. Whether a normal map is then the same in a mirror has a
   test, which did not run yet.
-- [The pieces](#the-pieces-of-what-is-broken) in a player: their size, their time and IL2CPP were not measured.
+- [The pieces in a player](#in-a-player) with IL2CPP: it was not run.
 - Two sides in `Standard`, which draws one only.
 - A material that has no `orm` picture any more leaves the one that was made for it in the generated folder.
 - An object that goes from a part to an occurrence is made again: the check stops when something refers to it.
@@ -501,6 +524,7 @@ From the trials of the first package, in Unity 6000.5 and 6000.7, with the built
   system of the editor, Linux with Mono there, and the test is passed over without its build support. Those of
   #624, on the pieces, are on `Data~/broken`, which Kassets makes by `Data~/make.sh broken`, and want a project that has both
   packages; `pieces_without_their_package_are_said` and `a_player_holds_nothing_of_kassets` want one that has the first
-  alone. **They did not run yet.** The
+  alone. They ran in 6000.7.1f1, with the built-in pipeline for the project of the first package alone, and with URP 17.7
+  for the one that has both. The
   editor was killed by hand on Linux at four moments of a first export of 520 outputs, and at four of a second one: each
   time it started again, every file was as before, to the byte. Nothing was run on Windows or macOS, nor with a power cut.
