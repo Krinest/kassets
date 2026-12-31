@@ -880,8 +880,8 @@ moves once, and a part of one that is named goes with it.
 - **One that cannot be moved stops them all**: each one is said, on a line of its own, and nothing is written. So is one
   that was taken away, for `--at`, `--by` and `--turn`: alone, a gesture brings it back, or `--as-script`.
 - `--meant`, `--not-meant` and `--repeat` are for one piece: with several, they are refused, code 2.
-- With `--json`, the document has `parts` in place of `part`, `at`, `turn`, `given`, `model`, `carried`, `repeated`, `meant`
-  and `not_known`: a line for each piece that the gesture places, those that are named in their order, then what stands on
+- With `--json`, the document has `parts` in place of `part`, `at`, `turn`, `given`, `model`, `carried`, `repeated`, `meant`,
+  `not_known` and `not_paths`: a line for each piece that the gesture places, those that are named in their order, then what stands on
   them. Each has `part`, `at`, `turn`, `given` and `model` as above, and `carried_by`: the paths of what holds it up and went
   too, empty for one that is named. `action`, `gesture`, `file`, `script_line`, `pieces`, `others`, `over_nothing` and
   `is_load_unknown` are as for one.
