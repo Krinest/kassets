@@ -70,7 +70,7 @@ impl Scene {
     /// What is solid or cut out in the picture of this view, without the zones, and the numbers of all these
     /// pieces. A movement may have turned a piece over since they were put in order: it only makes more
     /// runs.
-    pub(crate) fn runs(&self, view: &Mat4) -> (Vec<Run<'_>>, Vec<u32>) {
+    pub(crate) fn at_once(&self, view: &Mat4) -> (Vec<Run<'_>>, Vec<u32>) {
         let mut runs: Vec<Run> = Vec::new();
         let mut numbers = Vec::new();
         let pieces = self.in_order().filter(|piece| {

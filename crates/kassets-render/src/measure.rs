@@ -658,7 +658,7 @@ fn calls(common: &Common, scene: &Scene, request: &Request) -> (Calls, Duration)
     let view = &view_projection(request, scene, None);
     let sorted = || scene.clear_in_sight(view, request.camera.axes()[2]);
     let start = Instant::now();
-    let (runs, _) = black_box(scene.runs(view));
+    let (runs, _) = black_box(scene.at_once(view));
     black_box(sorted());
     let choosing = start.elapsed();
     let runs_of = |kind: LookKind| {

@@ -636,7 +636,7 @@ impl Renderer {
             encoder.write_timestamp(&clock.set, 0);
         }
         let view = &view_projection;
-        let (runs, numbers) = scene.runs(view);
+        let (runs, numbers) = scene.at_once(view);
         common
             .queue
             .write_buffer(&scene.numbers_in_sight, 0, bytemuck::cast_slice(&numbers));
