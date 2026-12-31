@@ -1077,11 +1077,12 @@ impl Parts {
             });
             let places = self.tree.places();
             let now = |old: &usize| places.get(&before.tree.get(*old)?.target).copied();
-            // An occurrence stays chosen, whatever its settings make of it.
+            // An occurrence stays chosen, whatever its settings make of it. It comes first: what was its only
+            // material has the same place once it has a row under it.
             let chosen_now = |old: &usize| {
                 let is_piece = before.tree.piece_key(*old).is_some();
-                let gone = || self.tree.piece_of(&before.tree.get(*old)?.target);
-                now(old).or_else(|| is_piece.then(gone).flatten())
+                let piece = || self.tree.piece_of(&before.tree.get(*old)?.target);
+                is_piece.then(piece).flatten().or_else(|| now(old))
             };
             let mut seen = HashSet::new();
             let chosen = before.chosen.iter().filter_map(chosen_now);

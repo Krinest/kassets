@@ -1109,7 +1109,8 @@ fn a_variant_of_a_piece_goes_out_as_its_settings_do(cx: &mut TestAppContext) {
     let before = bench.tried();
     bench.keeps("part-keep", "Tall");
     bench.rests();
-    let tall = the_only(&file);
+    let tall = variants(&file).into_iter().find(|it| it.name == "Tall");
+    let tall = tall.expect("nothing is kept");
     assert_eq!(tall.changes, before.without_placed());
     assert_eq!(bench.variant_on_lamp(), worn());
     let said = bench.toasts().pop().unwrap_or_default();
