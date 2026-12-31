@@ -16,7 +16,8 @@ use crate::offscreen::{check_size, extent};
 use crate::packed::Packed;
 use crate::parts::Marks;
 use crate::pipelines::{
-    ByCull, COLOURS_FORMAT, Cull, LIGHT_FORMAT, Layouts, Lit, Pipelines, STUDIO_FORMAT, Zones,
+    Broken, ByCull, COLOURS_FORMAT, Cull, LIGHT_FORMAT, Layouts, Lit, Pipelines, STUDIO_FORMAT,
+    Zones,
 };
 use crate::prepared::{self, LookKind};
 use crate::scene::{OnCard, Piece, Samplers, Sent, Shape, bind};
@@ -87,6 +88,8 @@ pub(crate) struct Common {
     pub by_faces: OnceLock<Result<Arc<Lit>, String>>,
     /// The same for the first zone, then for the first one with such a layer.
     pub zones: [OnceLock<Result<Zones, String>>; 2],
+    /// Made for the first model in its pieces: see `broken.rs`.
+    pub broken: OnceLock<Arc<Broken>>,
     /// What an image may ask of the card for a light that moves.
     pub triangles_an_image: usize,
     /// The pictures of the models that are there.
@@ -214,7 +217,7 @@ pub(crate) struct FrameValues {
     transparent: u32,
     size: [f32; 2],
     inside: f32,
-    unused: f32,
+    apart: f32,
     beside: [f32; 4],
 }
 
@@ -318,6 +321,7 @@ impl Renderer {
                 kit: OnceLock::new(),
                 by_faces: OnceLock::new(),
                 zones: Default::default(),
+                broken: OnceLock::new(),
                 triangles_an_image: TRIANGLES_AN_IMAGE,
                 sent: Mutex::default(),
                 shapes: Mutex::default(),
@@ -478,6 +482,7 @@ impl Renderer {
             self.beside = Some(Companion::new(&self.common, &beside)?);
         }
         let common = &*self.common;
+        scene.break_up(request.breaking);
         scene.stand_on(common, request.ground);
         let (light, is_exact) = if is_bounded {
             scene.follow(common, request.light)
@@ -509,11 +514,12 @@ impl Renderer {
         let aspect = request.aspect();
         let other = companion.as_ref().map(|(_, other, _)| *other);
         let view_projection = view_projection(request, scene, other);
+        let breaking = scene.breaking();
         let frame = FrameValues {
             view_projection: view_projection.to_cols_array(),
             eye: camera.eye().extend(1.0).to_array(),
             right: (right * high * aspect).extend(0.0).to_array(),
-            up: (up * high).extend(0.0).to_array(),
+            up: (up * high).extend(breaking.colours).to_array(),
             // What is in the middle of a picture that is slid is beside where the camera looks.
             forward: (-back - right * high * 2.0 * request.aside)
                 .extend(0.0)
@@ -524,7 +530,7 @@ impl Renderer {
             transparent,
             size: [request.width as f32, request.height as f32],
             inside: request.inside,
-            unused: 0.0,
+            apart: breaking.apart,
             beside: companion.as_ref().map_or([0.0; 4], |(shown, other, _)| {
                 let reach = other.radius * GROUND_REACH / request.growth.by;
                 let center = request.growth.beside().transform_point3(other.center);
@@ -570,6 +576,7 @@ impl Renderer {
         };
         let by_kind = |kind| of_kind(kind, false);
         let cull = |piece| scene.cull(piece);
+        let pipelines = scene.pipelines(common);
         let within = |pass: &mut wgpu::RenderPass| {
             pass.set_scissor_rect(columns.start, 0, columns.len() as u32, request.height);
         };
@@ -586,7 +593,7 @@ impl Renderer {
         within(&mut pass);
         bind_frame(&mut pass, scene, frame_group);
         for piece in by_kind(LookKind::Opaque) {
-            pass.set_pipeline(common.pipelines.depth.get(cull(piece)));
+            pass.set_pipeline(pipelines.depth.get(cull(piece)));
             put(&mut pass, scene, piece);
         }
         drop(pass);
@@ -664,7 +671,7 @@ impl Renderer {
         }
         // The farthest first. The order of the model decides between two that are as far.
         let mut clear: Vec<_> = by_kind(LookKind::Clear).collect();
-        let nearness = |piece: &Piece| piece.center.dot(back);
+        let nearness = |piece: &Piece| scene.middle(piece).dot(back);
         clear.sort_by(|a, b| nearness(a).total_cmp(&nearness(b)));
         for piece in clear {
             // Of a hollow object, the inside is behind the outside.
@@ -689,6 +696,7 @@ impl Renderer {
             pass.set_vertex_buffer(1, scene.places.slice(..));
             pass.draw(0..*count, piece.index..piece.index + 1);
         }
+        scene.put_cracks(&mut pass);
         drop(pass);
 
         if let Some((marks, outlined)) = &outlined {
@@ -875,8 +883,9 @@ fn put_lit(
     step: fn(&Lit) -> &ByCull,
     cull: Cull,
 ) {
-    let Some(layered) = &piece.layered else {
-        pass.set_pipeline(step(&common.pipelines.lit).get(cull));
+    let layered = piece.layered.as_ref();
+    let Some(layered) = layered.filter(|_| scene.shows_layers(piece)) else {
+        pass.set_pipeline(step(&scene.pipelines(common).lit).get(cull));
         return put(pass, scene, piece);
     };
     pass.set_pipeline(step(&layered.lit).get(cull));
@@ -907,6 +916,9 @@ fn put_zone(
     let (Some(over), Some(layered)) = (&piece.over, &piece.layered) else {
         return;
     };
+    if !scene.shows_layers(piece) {
+        return;
+    }
     let made = common.zones[usize::from(layered.shape.is_some())].get();
     let Some(Ok(zones)) = made else {
         return;
@@ -935,6 +947,7 @@ pub(crate) fn put_some(
     pass.set_bind_group(1, scene.values(piece), &[]);
     pass.set_vertex_buffer(0, shape.vertices.slice(..));
     pass.set_vertex_buffer(1, scene.places.slice(..));
+    scene.put_corners(pass, piece);
     pass.set_index_buffer(shape.triangles.slice(..), wgpu::IndexFormat::Uint32);
     let corners = triangles.start as u32 * 3..triangles.end as u32 * 3;
     pass.draw_indexed(corners, 0, piece.index..piece.index + 1);

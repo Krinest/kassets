@@ -184,9 +184,9 @@ impl Renderer {
         let beside = beside.filter(|beside| self.has_beside(beside));
         let beside = beside.and(self.beside.as_ref()).map(|there| &there.scene);
         let to_pixel = around_pixel(at, size) * view_projection(request, scene, beside);
-        let pieces = scene
-            .pieces_shown()
-            .filter(|piece| scene.triangles(piece) > 0 && !is_away(&piece.corners, &to_pixel));
+        let pieces = scene.pieces_shown().filter(|piece| {
+            scene.triangles(piece) > 0 && !is_away(&scene.corners(piece), &to_pixel)
+        });
         let pieces: Vec<&Piece> = pieces.collect();
         if pieces.is_empty() {
             return Ok(question);
@@ -440,7 +440,7 @@ impl Marks {
             ..Default::default()
         });
         bind_frame(&mut pass, scene, frame);
-        let pipelines = &common.pipelines;
+        let pipelines = scene.pipelines(common);
         let (r, g, b, a) = (1.0, 1.0, 1.0, 1.0);
         let none = wgpu::Color::TRANSPARENT;
         for (pieces, pipelines, mark) in [
@@ -519,7 +519,7 @@ impl Scene {
         for corner in chosen
             .iter()
             .chain(&pointed)
-            .flat_map(|piece| piece.corners)
+            .flat_map(|piece| self.corners(piece))
         {
             let at = *view * corner.extend(1.0);
             for axis in 0..2 {

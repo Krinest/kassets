@@ -13,6 +13,9 @@
 //! [`Wardrobe`] does the same with their textures and their layers, which it makes ready in the
 //! background.
 //!
+//! [`Prepared::with_pieces`] gives a model whose parts are broken into the pieces of a shape. A
+//! [`Request`] says how far they are from each other.
+//!
 //! A window draws with [`Renderer::follow`], which also takes an [`Outline`], and asks what is under
 //! its pointer with [`Renderer::ask`]. With a [`Guest`], another model takes a side of the picture: a
 //! [`Company`] says how both are framed, and a [`Cut`] what each has of it.
@@ -25,6 +28,7 @@
 //! When the device is lost, the renderer and its scenes are dropped. A new renderer takes the same
 //! [`Prepared`] and gives the same pictures, decoded again when the card alone had them.
 
+mod broken;
 mod camera;
 mod company;
 mod decoded;
@@ -60,6 +64,7 @@ pub mod thumbnails;
 mod wardrobe;
 mod wearing;
 
+pub use broken::{Faces, InPieces};
 pub use camera::{Camera, FIELD_OF_VIEW, View};
 pub use company::{Company, Cut};
 pub use draft::Draft;
@@ -82,7 +87,7 @@ pub use posed::Posing;
 pub use prepared::Prepared;
 pub use reference::{Beside, Reference};
 pub use renderer::{Companion, Guest, Renderer, Uploader};
-pub use request::{Background, Growth, Light, Request};
+pub use request::{Background, Breaking, Growth, Light, Request};
 pub use scene::{Counted, Scene};
 pub use script::{Scripted, Scripts, ToWrite, Unread, Untrusted, With, sources_of};
 pub use shot::{LONGEST_SIDE, SIDE, Viewpoint};

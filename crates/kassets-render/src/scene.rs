@@ -10,6 +10,7 @@ use kassets_core::model::{Bounds, Wrap};
 use kassets_core::{Finding, FindingKind};
 use wgpu::util::DeviceExt;
 
+use crate::broken::Pieces;
 use crate::camera;
 use crate::draft::Draft;
 use crate::gpu::with_memory;
@@ -60,6 +61,8 @@ pub struct Scene {
     pub(crate) tree: Arc<Tree>,
     /// The box around the model as it is made.
     pub(crate) bounds: Option<Bounds>,
+    /// For a model in its pieces, what draws them and where they go: see [`Self::break_up`].
+    pub(crate) apart: Option<Pieces>,
     /// The moment of a movement it shows, if any: see [`Self::pose`].
     pub(crate) posed: Option<Posed>,
     /// The pieces whose shadows are drawn, in the order of the maps: see [`lighting::casters`].
@@ -388,6 +391,14 @@ impl Scene {
                 weights: filled(device, &mut steps, "zone", weights, vertex)?,
             }));
         }
+        let apart = match &prepared.apart {
+            Some(apart) => {
+                let pieces = Pieces::new(common, &mut steps, apart, &prepared.shapes)?;
+                memory += pieces.memory;
+                Some(pieces)
+            }
+            None => None,
+        };
         let colours = match colours(prepared, limits.max_texture_dimension_2d) {
             Ok(None) => None,
             Ok(Some((width, words))) => {
@@ -457,7 +468,8 @@ impl Scene {
             instead_of: piece.instead_of,
             is_hidden: false,
         });
-        let (center, radius, ground) = ball(prepared.bounds.as_ref());
+        // Of all that its pieces reach, so that the light does not move with them.
+        let (center, radius, ground) = ball(prepared.bounds_apart(1.0).as_ref());
         Ok(Self {
             id: prepared.id,
             pieces: pieces.collect(),
@@ -473,6 +485,7 @@ impl Scene {
             rest: prepared.places.clone(),
             tree: prepared.tree.clone(),
             bounds: prepared.bounds,
+            apart,
             posed: None,
             casters,
             casters_buffer,
@@ -531,7 +544,7 @@ impl Scene {
     }
 
     pub(crate) fn pieces_shown(&self) -> impl Iterator<Item = &Piece> {
-        self.pieces.iter().filter(|piece| !piece.is_hidden)
+        self.pieces.iter().filter(|piece| self.is_shown(piece))
     }
 
     /// The triangles of a piece.

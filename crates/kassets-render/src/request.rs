@@ -26,6 +26,8 @@ pub struct Request {
     /// Something of a known size, with its own shadow. The model is drawn as without it.
     pub beside: Option<Beside>,
     pub growth: Growth,
+    /// Only for a model [in its pieces](crate::Prepared::with_pieces).
+    pub breaking: Breaking,
     /// How far to the right the picture is slid, in shares of its height. The camera does not move:
     /// the same is seen from the same place.
     pub aside: f32,
@@ -47,6 +49,7 @@ impl Request {
             grid: false,
             beside: None,
             growth: Growth::default(),
+            breaking: Breaking::default(),
             aside: 0.0,
             width,
             height,
@@ -70,6 +73,17 @@ impl Request {
     pub(crate) fn aspect(&self) -> f32 {
         self.width as f32 / self.height as f32
     }
+}
+
+/// How the pieces of a model are drawn. At first they are the model, with its cracks.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Breaking {
+    /// How far they are from each other, from 0 to 1: at 1, the middle of each is twice as far from the
+    /// foot of the model. What is not broken goes away too, so that nothing goes through anything.
+    pub apart: f32,
+    /// How much of the colour of each piece there is in place of its material, from 0 to 1. What is not
+    /// broken is then grey.
+    pub colours: f32,
 }
 
 /// A model that is drawn in another size than its own, on its way from one to the other. The camera, and

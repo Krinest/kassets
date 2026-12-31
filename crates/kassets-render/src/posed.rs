@@ -261,7 +261,12 @@ impl Scene {
     ///
     /// The ball around the model and its lowest point are those of all that the movement reaches,
     /// from its first moment: the light and the ground do not move with each image.
+    ///
+    /// A model in its pieces does not move: the way they go is from where the model is made.
     pub fn pose(&mut self, noted: &Arc<Noted>, seconds: f32) {
+        if self.apart.is_some() {
+            return;
+        }
         if (self.posed.as_ref()).is_some_and(|posed| !Arc::ptr_eq(&posed.noted, noted)) {
             self.rest();
         }
