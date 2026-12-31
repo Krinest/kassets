@@ -425,8 +425,9 @@ deep, is said too, without changing the code.
 The [variants](variants.md) of the models that are checked are read too, and listed once for the whole
 folder. A part that a variant says and that the model does not have any more is a warning of the model,
 `part_gone`, with the name of the variant and, when one is likely, the part that may be it. It is what to
-run after a model was exported again. A variant whose model should be among those checked and is not
-there is said, and so is a file of variant that is not understood, whatever model it may be for: once
+run after a model was exported again. A `pattern` where no texture of a change is worn changes nothing, and is a
+warning too, `pattern_alone`, with the name of the variant and what to write. A variant whose model should be among
+those checked and is not there is said, and so is a file of variant that is not understood, whatever model it may be for: once
 each, and neither changes the code nor counts as a model. A model checked alone has its variants only.
 A key that is not known in a change, as one typed wrong, is a warning too, `unknown_key`, with its line: it is
 [kept, and changes nothing](changes.md#how-it-is-written).
@@ -1302,9 +1303,10 @@ part is its `object`, and a build for an engine leaves that out), which `inspect
 | `sources[].by` | The place in `sources` of the one that asked for it, which comes before it. `null` for the script itself |
 | `sources[].occurrences` | How many parts have it as their `source`. 0 for one whose part was given back as it is by the one that asked |
 | `sources[].other_settings` | Each other setting of its script, in its order, with the value the model was made with: `name`, `value`, `is_read` (`false` when the script did not ask for it) and `from`: `variant` (the one it was given) or `script` (as it writes it). What a script says of a setting, its kind and its limits, is in `settings` of that script. Empty for a file |
-| `variants` | By name: `name`, `file` (as `--variant` takes it), `settings` (how many settings of a script), `changes` (how many places), `lost` and `has_trial`. Empty without any |
+| `variants` | By name: `name`, `file` (as `--variant` takes it), `settings` (how many settings of a script), `changes` (how many places), `lost`, `patterns_alone` and `has_trial`. Empty without any |
 | `variants[].lost` | The parts it says and that the model does not have: `object` (a `path`, or `null`), `material` (a key, or `null`), and `likely`, the part that may be it in the same two fields, or `null` |
 | `variants[].lost[].zone` | The name of a [zone](zones.md) of that object. Only there for one |
+| `variants[].patterns_alone` | The places that it gives a [`pattern`](changes.md#the-length-of-a-pattern) and where no texture of a change is worn, which changes nothing: `object`, `material` and `zone`, as in `lost` |
 | `unread_variants` | The files of variants that are not understood, for any model: `file` (from the root of the project) and `message` |
 
 ### `validate`
@@ -1326,7 +1328,8 @@ part is its `object`, and a build for an engine leaves that out), which `inspect
 | `helpers` | The `.luau` files of the folder, which were not checked, as a helper gives no model, but for those of `misnamed`: by path, from the opened folder. Empty for a model alone. `complete` does not count them |
 
 The `findings` of a model include `part_gone`: a variant says a part that the model does not have. The
-message names the variant, and `place` is the part, also in `object` and `material`. They also include `unknown_key`, whose
+message names the variant, and `place` is the part, also in `object` and `material`. `pattern_alone` has the same
+fields: a variant gives a pattern to a place where no texture of a change is worn. They also include `unknown_key`, whose
 `place` is the line of the variant, `kassets/variants/blue.toml:7`. Those of a script also include `same_name`,
 which `inspect` says too, `setting_unmet`, `not_tried`, `side_not_sure` and `wrong_kind`, whose `place` is the line
 of the script, `chair.kasset:14`: [see above](#validate), and `motion_refused` and

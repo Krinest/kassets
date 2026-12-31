@@ -404,6 +404,9 @@ pub fn check(
             let known = Known::default();
             let gone = variants::gone(&reading.model, &places, &known, &variant.changes);
             findings.extend(gone.into_iter().map(|gone| tries::gone_in(&name, gone)));
+            let alone = variants::patterns_alone(&reading.model, &places, &variant.changes);
+            let alone = alone.into_iter();
+            findings.extend(alone.map(|part| tries::pattern_alone_in(&name, part)));
         }
     }
     Ok(Found {
@@ -757,15 +760,16 @@ fn line_of_helpers(helpers: &[String]) -> Option<String> {
 }
 
 /// The findings that are said one by one, and how many of those of parts are left out, with the word for
-/// the worst of them: the variants of a model may have lost thousands, a script may give thousands of
-/// one name, a tool may have turned all of them over or stretched their pictures, each may share a
-/// plane with the next, and a thousand may touch nothing.
+/// the worst of them: the variants of a model may have lost thousands, or give each a pattern alone, a
+/// script may give thousands of one name, a tool may have turned all of them over or stretched their
+/// pictures, each may share a plane with the next, and a thousand may touch nothing.
 fn listed(findings: &[Finding]) -> (Vec<&Finding>, usize, &'static str) {
     let mut parts = 0;
     let mut of_which = "warning";
     let said = findings.iter().filter(|finding| {
         let of_part = [
             FindingKind::PartGone,
+            FindingKind::PatternAlone,
             FindingKind::SameName,
             FindingKind::InsideOut,
             FindingKind::FacesInConflict,

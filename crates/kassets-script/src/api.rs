@@ -1456,7 +1456,7 @@ pub const FUNCTIONS: &[Function] = &[
                 "at",
                 Kind::Way,
                 Without::Says("where the shape starts it"),
-                "Where the pattern starts, on the shape: a corner, for the faces that share it to start there whatever the lengths are",
+                "Where the pattern starts: a corner, for the faces that share it to start there whatever the lengths are. Out of the shape, a flat face goes on to it",
             ),
             or(
                 "turn",

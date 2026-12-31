@@ -74,7 +74,7 @@ All can be left out: what is absent is left to a wider place, and then to the mo
 | Setting | Value |
 |---|---|
 | `texture` | Pictures that take the place of those of the material, but for its opacity and what it emits: see [below](#a-texture) |
-| `pattern` | How long the pattern of the texture is, in metres, from 0.001 to 1000, to the millimetre: see [below](#the-length-of-a-pattern). It is said apart from the texture, and stays when another one is put in its place |
+| `pattern` | How long the pattern of the texture is, in metres, from 0.001 to 1000, to the millimetre: see [below](#the-length-of-a-pattern). It is said apart from the texture, and stays when another one is put in its place. **Without a `texture` of a change on the part, from this place or another, it changes nothing**: the pictures of the model keep their length. `ka validate` and `ka inspect` say it |
 | `tint` | A colour as it is seen, `#rrggbb` in sRGB. It takes the place of the colour of the material, and keeps the pattern of its picture: see [below](#a-tint) |
 | `roughness`, `metallic` | From 0 to 1, to the thousandth. It takes the place of the number of the material and of its picture: the whole of the material has this one |
 | `hidden` | `true`. `false` says nothing |
@@ -172,6 +172,9 @@ What is drawn of it:
   and the file is said.
 
 ### The length of a pattern
+
+It is that of the `texture` of a change. The pictures of the model itself are not laid again: to change their length,
+give the same picture as a `texture` beside the `pattern`, or change the model.
 
 **With a `pattern`, the picture is that long on the part**, whatever tool made the model:
 

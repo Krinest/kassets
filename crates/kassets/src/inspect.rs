@@ -912,7 +912,8 @@ fn made_of(lines: &mut Vec<String>, sources: &[SourceFacts]) {
     lines.extend(left_out(sources.len()));
 }
 
-/// Each variant, and under it the parts it lost. Nothing for a model without any.
+/// Each variant, and under it the parts it lost and the patterns that change nothing. Nothing for a
+/// model without any.
 fn variants_of(lines: &mut Vec<String>, variants: &[Entry]) {
     if variants.is_empty() {
         return;
@@ -926,6 +927,15 @@ fn variants_of(lines: &mut Vec<String>, variants: &[Entry]) {
         let gone = variant.lost.iter().take(MOST_ROWS);
         lines.extend(gone.map(|gone| format!("    {}", variants::line(gone))));
         let left = variant.lost.len().saturating_sub(MOST_ROWS);
+        if left > 0 {
+            lines.push(format!("    … {left} more, all listed with --json"));
+        }
+        let alone = variant.patterns_alone.iter().take(MOST_ROWS);
+        lines.extend(alone.map(|part| {
+            let place = shown(&part.words());
+            format!("    {place}: {}", variants::PATTERN_ALONE)
+        }));
+        let left = variant.patterns_alone.len().saturating_sub(MOST_ROWS);
         if left > 0 {
             lines.push(format!("    … {left} more, all listed with --json"));
         }

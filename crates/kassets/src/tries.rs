@@ -152,6 +152,9 @@ pub fn check(
         let gone = variants::gone(model, &places, &known, &variant.changes);
         let gone = gone.into_iter().map(|gone| gone_in(&name, gone));
         tries.tried.findings.extend(gone);
+        let alone = variants::patterns_alone(model, &places, &variant.changes);
+        let alone = alone.into_iter().map(|part| pattern_alone_in(&name, part));
+        tries.tried.findings.extend(alone);
     }
 
     for (setting, value) in others(&made.settings) {
@@ -353,6 +356,13 @@ pub fn gone_in(variant: &str, gone: variants::Gone) -> Finding {
     let what = shown(&finding.what);
     finding.what = format!("in the variant {variant}, {what}");
     finding
+}
+
+/// A place that a variant gives a pattern, and where nothing changes by it.
+pub fn pattern_alone_in(variant: &str, part: variants::Part) -> Finding {
+    let what = format!("in the variant {variant}, {}", variants::PATTERN_ALONE);
+    let place = shown(&part.words());
+    Finding::new(FindingKind::PatternAlone, place, what).about(part.object, part.material)
 }
 
 /// What the model takes on a card: in its one picture when it is laid, as its export holds it.
