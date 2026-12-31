@@ -1408,6 +1408,26 @@ namespace Kassets.Tests
         }
 
         [Test]
+        public void what_is_added_under_a_shape_that_moves_is_said()
+        {
+            Made();
+            Export.Run(folders);
+            void Add(GameObject v, string under, string name) => new GameObject(name).transform.SetParent(v.transform.Find(under), false);
+            OnVariant("lamp", v => { Add(v, "post", "Grip"); Add(v, "head", "Glow"); });
+            OnVariant("yard", v => Add(v, "lamp_west/post", "Sign"));
+            Assert.That(Export.Check(folders).Said, Is.Empty, "the script changed nothing");
+            // The shape of the post goes elsewhere in its part, whose place stays. The head and its place move together.
+            Edit("outputs/parts.lamp.json", t => Regex.Replace(t, "(\"node\":\"lamp/post\".*\"bounds\":\\[)[^,]+,", "$1-0.5,").Replace("[0.3,3.1,0]", "[0.3,3.4,0]"));
+
+            var found = Export.Check(folders);
+
+            Assert.That(found.Stops, Is.Empty);
+            Assert.That(found.Said.Count, Is.EqualTo(2), string.Join("\n", found.Said));
+            Assert.That(found.Said, Has.One.Match("^" + Regex.Escape(Variant("lamp")) + ": Grip was added by hand under post,.*" + Regex.Escape(Base("lamp"))));
+            Assert.That(found.Said, Has.One.Match("^" + Regex.Escape(Variant("yard")) + ": Sign was added by hand under post,"));
+        }
+
+        [Test]
         public void a_piece_whose_output_changed_says_what_does_not_follow()
         {
             Export.Run(folders);

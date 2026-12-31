@@ -98,6 +98,8 @@ namespace Kassets
             // Again when the build still has it, and makes it another: what the project says of it is lost then,
             // that something of it was taken away too.
             public bool Goes, Again;
+            // Its place in what holds it changes; its shape goes elsewhere in the piece, or has another size.
+            public bool Moves, Shifts;
             // Of a part that has other materials now: the properties of its renderer that change, as a variant names them.
             public HashSet<string> Materials;
         }
@@ -136,7 +138,9 @@ namespace Kassets
                     }
                     else
                     {
-                        if (!isRoot && Moves(pair.Value.transform, node)) pieces.Add(new Piece { Base = path, Path = piece.Path, Object = pair.Value });
+                        var moves = !isRoot && Moves(pair.Value.transform, node);
+                        var shifts = Shifts(pair.Value, node);
+                        if (moves || shifts) pieces.Add(new Piece { Base = path, Path = piece.Path, Object = pair.Value, Moves = moves, Shifts = shifts });
                         // A part that has no mesh any more loses the components that drew it, and only those.
                         var drawing = new Component[] { pair.Value.GetComponent<MeshFilter>(), pair.Value.GetComponent<MeshRenderer>() }.Where(c => c != null).ToArray();
                         if (node.Kind != "occurrence" && node.MeshNode == null && drawing.Length > 0)
@@ -174,7 +178,11 @@ namespace Kassets
             foreach (var hit in hits.Where(h => h.Piece.Goes))
                 found.Stops.Add(hit.File + ": " + hit.What + " " + hit.Piece.Told + ", which the build takes away from " + hit.Piece.Base
                     + ". Take that away there, or keep the piece in the script, then export again");
-            var places = hits.Where(h => !h.Piece.Goes && h.Property != null && h.Property.StartsWith("m_Local", StringComparison.Ordinal) && !h.Property.StartsWith("m_LocalEulerAnglesHint", StringComparison.Ordinal));
+            // What is under a piece follows its place, and nothing makes it follow a shape that goes elsewhere in it.
+            foreach (var group in hits.Where(h => h.Piece.Shifts && h.What == AddedOn).GroupBy(h => (h.File, h.Piece)))
+                found.Said.Add(group.Key.File + ": " + Under(group.Key.File, group.Key.Piece.Object) + " added by hand under " + group.Key.Piece.Path
+                    + ", and the script moves or resizes the shape of " + group.Key.Piece.Path + " in " + group.Key.Piece.Base + ": what was added stays where it is. Look at it");
+            var places = hits.Where(h => h.Piece.Moves && h.Property != null && h.Property.StartsWith("m_Local", StringComparison.Ordinal) && !h.Property.StartsWith("m_LocalEulerAnglesHint", StringComparison.Ordinal));
             foreach (var group in places.GroupBy(h => (h.File, h.Piece)))
                 found.Said.Add(group.Key.File + ": " + group.Key.Piece.Path + " has a place of its own there (" + string.Join(", ", group.Select(h => h.Property).Distinct())
                     + "), and the script moves it in " + group.Key.Piece.Base + ": that move is not seen there. Look at it");
@@ -236,6 +244,35 @@ namespace Kassets
         static bool Moves(Transform t, Node node) =>
             (t.localPosition - PositionOf(node)).sqrMagnitude > 1e-10f || Quaternion.Angle(t.localRotation, RotationOf(node).normalized) > 1e-3f
             || (t.localScale - ScaleOf(node)).sqrMagnitude > 1e-10f;
+
+        // A shape that is elsewhere in its part, or of another size, by a millimetre: X goes the other way in Unity.
+        static bool Shifts(GameObject part, Node node)
+        {
+            if (node.Bounds == null || !part.TryGetComponent<MeshFilter>(out var filter) || filter.sharedMesh == null) return false;
+            var bounds = node.Bounds.Select(n => (float)n).ToArray();
+            var (min, max) = (new Vector3(-bounds[3], bounds[1], bounds[2]), new Vector3(-bounds[0], bounds[4], bounds[5]));
+            var before = filter.sharedMesh.bounds;
+            // Far from the middle, a number has fewer digits after the point.
+            var within = 1e-3f + 1e-6f * Mathf.Max(min.magnitude, max.magnitude);
+            bool Far(Vector3 a, Vector3 b) => Mathf.Abs(a.x - b.x) > within || Mathf.Abs(a.y - b.y) > within || Mathf.Abs(a.z - b.z) > within;
+            return Far(before.min, min) || Far(before.max, max);
+        }
+
+        // What a prefab adds under a piece, by its names. A scene is not opened to be read.
+        static string Under(string file, GameObject piece)
+        {
+            var root = AssetDatabase.LoadAssetAtPath<GameObject>(file);
+            var names = root == null ? new List<string>() : PrefabUtility.GetAddedGameObjects(root).Select(a => a.instanceGameObject)
+                .Where(o => o != null && o.transform.parent != null && Comes(o.transform.parent.gameObject, piece)).Select(o => o.name).Distinct().ToList();
+            return names.Count == 0 ? "something was" : string.Join(", ", names) + (names.Count == 1 ? " was" : " were");
+        }
+
+        static bool Comes(GameObject from, GameObject piece)
+        {
+            for (var source = from; source != null; source = PrefabUtility.GetCorrespondingObjectFromSource(source))
+                if (source == piece) return true;
+            return false;
+        }
 
         // The model of an output, when the build gives it other bytes, or none any more.
         string Changing(Output output)
@@ -386,6 +423,8 @@ namespace Kassets
             return string.Join("/", steps);
         }
 
+        const string AddedOn = "something is added there on";
+
         sealed class Hit
         {
             public string File, What, Property;
@@ -403,7 +442,8 @@ namespace Kassets
         // package are not looked at for what they refer to: they place variants, never pieces.
         List<Hit> Search(List<Piece> pieces)
         {
-            // Each object of a piece that goes, with what it holds; the place only of one that moves.
+            // Each object of a piece that goes, with what it holds; the place only of one that moves, which what is
+            // added under it refers to as well.
             var of = new Dictionary<UnityEngine.Object, Piece>();
             foreach (var piece in pieces.Where(p => p.Goes && p.Only == null).OrderBy(p => p.Path.Count(c => c == '/')))
                 foreach (var t in piece.Object.GetComponentsInChildren<Transform>(true))
@@ -476,7 +516,7 @@ namespace Kassets
                         File = file,
                         Piece = of[o],
                         Property = property,
-                        What = key == "targetCorrespondingSourceObject" ? "something is added there on" : property != null ? "a value is changed there (" + property + ") on"
+                        What = key == "targetCorrespondingSourceObject" ? AddedOn : property != null ? "a value is changed there (" + property + ") on"
                             : isTaken ? "something is taken away there from" : "it refers to",
                     };
                     // What is added says most, then a change. A place is said for each value.

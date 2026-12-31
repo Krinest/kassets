@@ -137,6 +137,8 @@ pub(super) struct MeshLine<'a> {
     pub node: &'a str,
     /// In the order of that file.
     pub materials: Vec<&'a str>,
+    /// The box around it, in the space of the node: its least corner, then its greatest one.
+    pub bounds: Option<[Number; 6]>,
 }
 
 #[derive(Serialize)]

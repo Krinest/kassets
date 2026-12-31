@@ -296,7 +296,8 @@ fn what_an_assembly_places_is_written_once_for_the_project() {
     assert_eq!(left["scale"], json!([1, 1, 1]));
     let back = node(&yard, "corner/lamp_back");
     assert_eq!(back["output"], "parts/lamp~mirrored");
-    let slab = json!({ "node": "yard/slab", "materials": ["oak"] });
+    let slab =
+        json!({ "node": "yard/slab", "materials": ["oak"], "bounds": [-4, 0, -2, 4, 0.2, 2] });
     assert_eq!(node(&yard, "slab")["mesh"], slab);
     let model = workshop.model(&workshop.at(BUILD).join(yard["model"].as_str().unwrap()));
     assert_eq!(model.held_meshes().count(), 1);
