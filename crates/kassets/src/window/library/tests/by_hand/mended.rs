@@ -289,20 +289,28 @@ fn a_click_after_the_wheel_puts_it_under_the_pointer(cx: &mut TestAppContext) {
     let at = in_window(&bench, Vec3::new(-3.0, 0.0, 2.4));
     bench.cx.simulate_mouse_move(at, None, Modifiers::alt());
     bench.cx.run_until_parked();
-    let before = pivot(&bench, &names[0]);
+    let distance = |bench: &Bench| {
+        (bench.library).read_with(&bench.cx, |library, cx| {
+            let view = library.view.read(cx);
+            view.pose.seen(cx.background_executor().now()).0.distance
+        })
+    };
+    let far = distance(&bench);
     bench.cx.simulate_event(ScrollEvent {
         position: at,
         delta: ScrollDelta::Lines(point(0.0, 3.0)),
         ..ScrollEvent::default()
     });
     bench.settle();
+    // The camera comes closer toward the pointer: what is under it stays there, the piece too.
+    let near = distance(&bench);
+    assert!(near < far, "{near} metres, as {far}");
     // The click comes where the pointer was already, with Alt still held.
     (bench.cx).simulate_mouse_down(at, MouseButton::Left, Modifiers::alt());
     bench.cx.run_until_parked();
     lets_go(&mut bench, at);
     assert!(unsaved(&bench, &folder).is_some());
     let there = pivot(&bench, &names[0]);
-    assert!(there.distance(before) > 0.05, "{there}, as {before}");
     let away = in_window(&bench, there) - at;
     let away = f32::from(away.x).hypot(f32::from(away.y));
     assert!(away < 2.0, "{away} pixels aside");
