@@ -25,6 +25,7 @@ use crate::inspect::{counted, not_misnamed};
 use crate::named::{ENDING, Named};
 use crate::output::{self, Code, Failure, shown};
 use crate::picture::{self, Beside, Runs};
+use crate::planned;
 use crate::script::Script;
 use crate::trust;
 use crate::validate::listable;
@@ -57,20 +58,27 @@ pub struct Options {
     // A model that is given makes clap forget that `--all` is required.
     #[arg(long, requires = "all", conflicts_with = "models")]
     check: bool,
+    /// With `--all`, only say what an engine would get, why, and what is new or changed: the scripts of
+    /// what it always gets are run, and nothing is written
+    #[arg(long, requires = "all", conflicts_with_all = ["check", "models"])]
+    plan: bool,
     /// With `--all`, run the scripts this time, whether the project is trusted or not
     #[arg(long, requires = "all", conflicts_with_all = ["check", "models"])]
     trust: bool,
     /// Write what an engine needs of the scripts, as their files write them, and of all that they
-    /// place: in the folder that `[engine]` names in `kassets.toml` [default: `kassets/build`]
-    #[arg(
-        long,
-        requires = "models",
-        conflicts_with_all = ["all", "check", "trust", "to", "settings", "detail", "variant"]
-    )]
+    /// place: in the folder that `[engine]` names in `kassets.toml` [default: `kassets/build`]. With
+    /// `--all`, of all that `ka engine set` says that an engine always gets
+    #[arg(long, conflicts_with_all = ["check", "to", "settings", "detail", "variant"])]
     engine: bool,
 }
 
 pub fn run(options: &Options, json: bool) -> Result<Code, Failure> {
+    if options.plan {
+        return planned::run(options.folder.as_deref(), options.trust, json);
+    }
+    if options.engine && options.all {
+        return engine::run_all(options.folder.as_deref(), options.trust, json);
+    }
     if options.engine {
         return engine::run(&options.models, options.folder.as_deref(), json);
     }

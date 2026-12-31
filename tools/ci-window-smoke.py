@@ -40,7 +40,8 @@ and the panel of what they place, and in a narrow list, in both themes. Reads wh
 several parts from one line and to the line of a script, in both themes. Types a limit of the project,
 saves it, reads which model goes over it, and looks at the page of a category and at a file that is not
 understood, in both themes. Checks a project, stops it, goes on, and goes to what it found, with
-scripts that are not run and with nothing wrong, in both themes. Compares a model with another one
+scripts that are not run and with nothing wrong, in both themes. Asks for a model for an engine, reads
+what is made with it and writes the build, in both themes. Compares a model with another one
 beside it, then under a curtain that is dragged, with one of its variants and with itself as it is now, in
 both themes. Pastes a picture of
 reference beside a model, lays it over, moves it by the key that is held, keeps it with its camera,
@@ -867,6 +868,17 @@ def checks_light(binary, folder, home, environment, mouse):
 
 
 @scene
+def engine_dark(binary, folder, home, environment, mouse):
+    engine(binary, folder, home, environment, mouse)
+
+
+@scene
+def engine_light(binary, folder, home, environment, mouse):
+    with light(home):
+        engine(binary, folder, home, environment, mouse, "-light")
+
+
+@scene
 def limits_dark(binary, folder, home, environment, mouse):
     limits(binary, folder, home, environment, mouse)
 
@@ -1252,7 +1264,8 @@ def named(window, mouse, folder):
     words = ["wtype", "-s", "4000", "Boxes", "-s", "4000", "-k", "Return", "-s", "3000"]
     keyboard = subprocess.Popen(words, env=window.environment)
     time.sleep(1)
-    carry(mouse, (CATEGORIES + 80, 170), (80, 271), 1100, 700)
+    # Under the last row of the column, what an engine gets.
+    carry(mouse, (CATEGORIES + 80, 170), (80, 311), 1100, 700)
     mouse.left(0)
     time.sleep(3.5)
     window.glance("naming-light-1100")
@@ -4937,6 +4950,87 @@ def checks(binary, folder, home, environment, mouse, theme=""):
     away()
 
 
+YARD_LAMP = """\
+return ka.model({ version = 1, make = function()
+	return ka.part("lamp", { ka.box(0.2, 3, 0.2):move(0, 1.5, 0) })
+end })
+"""
+YARD = """\
+local lamp = require("./parts/lamp.kasset")
+return ka.model({ version = 1, make = function()
+	return ka.part("yard", {
+		ka.part("slab", { ka.box(8, 0.2, 4):move(0, 0.1, 0) }),
+		lamp:make():move(-3, 0.2, 0):named("lamp_west"),
+		lamp:make():move(3, 0.2, 0):named("lamp_east"),
+	})
+end })
+"""
+
+
+def engine(binary, folder, home, environment, mouse, theme=""):
+    """What a project gives an engine: nobody asks for a model, then the yard is, with what it places, and
+    the build is written."""
+    opened = pathlib.Path(home, "works")
+    (opened / "parts").mkdir(parents=True)
+    (opened / "yard.kasset").write_text(YARD)
+    (opened / "parts/lamp.kasset").write_text(YARD_LAMP)
+    subprocess.check_call([binary, "trust", opened], env=environment, stdout=subprocess.DEVNULL)
+    rules = opened / "kassets.toml"
+    index = opened / "kassets/build/index.json"
+
+    def away():
+        mouse.move(WIDTH - 1, HEIGHT - 1)
+
+    away()
+    with Kassets(binary, folder, environment, opened, has_panel=True) as window:
+        window.model(f"engine-opened{theme}")
+        # The pictures of the list, and with them what the scripts place: the yard is offered then.
+        time.sleep(5)
+        # The keys are in the column after a click there. The page is its last row.
+        click(mouse, 80, TABS + HEAD + 14)
+        away()
+        window.key("End")
+        time.sleep(3)
+        nobody = window.shot(f"engine-nobody{theme}")
+        window.is_idle()
+        if rules.exists() or index.exists():
+            fail("the plan writes something")
+        # The button that is offered is in the middle of the page, under what it says.
+        for y in range(400, 600, 12):
+            click(mouse, CATEGORIES + (WIDTH - CATEGORIES) // 2, y)
+            time.sleep(0.5)
+            if rules.exists():
+                break
+        else:
+            fail("no button asks for the yard")
+        away()
+        time.sleep(3)
+        plan = window.shot(f"engine-plan{theme}")
+        changed = difference(nobody, plan, CATEGORIES + 1)
+        print(f"the plan: {changed:.1%} of the page changed")
+        if changed < 0.01:
+            fail("the page does not follow what is asked for")
+        window.is_idle()
+        if index.exists():
+            fail("the build is written before it is asked for")
+        # The first line, under the head of the page and the heading of its group.
+        click(mouse, CATEGORIES + 150, TABS + 66 + 46 + 23)
+        away()
+        window.shot(f"engine-chosen{theme}")
+        # The end of the head of the page.
+        click(mouse, WIDTH - 50, TABS + 33)
+        until("the build", 60, index.exists)
+        away()
+        window.shot(f"engine-written{theme}")
+        # The narrowest one that the page of the mockup is drawn for.
+        screen(environment, 1100, 700, 1)
+        time.sleep(1)
+        window.shot(f"engine-small{theme}")
+        screen(environment, WIDTH, HEIGHT, 1)
+        window.shot(f"engine-wide{theme}")
+    away()
+
+
 def sizes_at_once(binary, folder, home, environment, mouse, theme=""):
     """Corrects a folder from the row of the bar, is refused a length for it, gives two models one, and
     lists what is corrected."""
@@ -5729,6 +5823,7 @@ GROUPS = {
         alone_dark,
         findings_dark,
         checks_dark,
+        engine_dark,
         limits_dark,
         lost_text_dark,
         script_side_light,
@@ -5745,6 +5840,7 @@ GROUPS = {
         alone_light,
         findings_light,
         checks_light,
+        engine_light,
         limits_light,
         lost_text_light,
         zone_dark,

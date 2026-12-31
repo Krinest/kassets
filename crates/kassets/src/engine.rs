@@ -1,24 +1,29 @@
 //! `ka export --engine`: what a project gives an engine, in one folder that an adapter reads. The build
 //! is made by [`kassets_core::engine`], and its format is in `docs/engine.md`.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
-use kassets_core::engine::{Building, EngineError, Moves, Moving, Output, Place, Ran, Written};
+use kassets_core::engine::plan::{Choices, Plan};
+use kassets_core::engine::{
+    Build, Building, EngineError, Moves, Moving, Output, Place, Ran, Written,
+};
 use kassets_core::facts::{self, Facts};
 use kassets_core::made_of::Source;
 use kassets_core::scripts::is_script;
 use kassets_core::trust::Trusted;
-use kassets_core::{Folder, refusal};
+use kassets_core::{Folder, project, refusal};
 use serde::Serialize;
 
-use crate::asked::{Asked, Making};
+use crate::asked::{self, Asked};
 use crate::clips::{Unwritten, noted_of};
 use crate::export::{line_of, say};
 use crate::inspect::not_misnamed;
 use crate::output::{self, Code, Failure, shown};
 use crate::picture;
 use crate::script::Script;
+use crate::validate::listable;
+use crate::{trust, wanted};
 
 #[derive(Serialize)]
 struct Report<'a> {
@@ -85,15 +90,43 @@ pub fn run(models: &[PathBuf], folder: Option<&Path>, json: bool) -> Result<Code
         return Err(Failure::usage_of(other.given(), what));
     }
     let place = Place::of(project).map_err(|error| refused(None, &error))?;
-
-    let mut building = Building::new(place.root(), |source| moves(project, source));
-    let mut lost = Vec::new();
+    let mut making = Making::new(project, &place);
     for script in &scripts {
+        making.add(script, None)?;
+    }
+    let (build, lost) = making.end()?;
+    let written = place.write(&build);
+    let written = written.map_err(|error| refused(None, &error))?;
+    Ok(said(&place, (&build, &written), &lost, json))
+}
+
+/// A build while its models are run.
+struct Making<'a> {
+    project: &'a Folder,
+    building: Building<'a>,
+    /// What it does not say of the scripts, a sentence each.
+    lost: Vec<String>,
+    /// The same, to say each once.
+    said: BTreeSet<String>,
+}
+
+impl<'a> Making<'a> {
+    fn new(project: &'a Folder, place: &Place) -> Self {
+        Self {
+            project,
+            building: Building::new(place.root(), move |source| moves(project, source)),
+            lost: Vec::new(),
+            said: BTreeSet::new(),
+        }
+    }
+
+    /// Runs a script as its file writes it, or with one of its variants, and adds all that it places.
+    fn add(&mut self, script: &Script, variant: Option<&str>) -> Result<(), Failure> {
         let model = script.given();
-        let making = Making::of_build();
+        let making = asked::Making::of_build(variant);
         let asked = Asked {
             model,
-            folder,
+            folder: None,
             making: &making,
             variant: None,
             trial: false,
@@ -111,7 +144,7 @@ pub fn run(models: &[PathBuf], folder: Option<&Path>, json: bool) -> Result<Code
             signs: &opened.signs,
             line_of: &|part| line_of(&opened, part),
         };
-        let added = building.add(&ran);
+        let added = self.building.add(&ran);
         added.map_err(|error| refused(Some(model), &error))?;
         for (is_there, what) in [
             (
@@ -127,19 +160,29 @@ pub fn run(models: &[PathBuf], folder: Option<&Path>, json: bool) -> Result<Code
                 picture::NO_ALPHA,
             ),
         ] {
-            if is_there {
-                let file = facts::relative(project, script.path());
-                lost.push(format!("{file}: {what}"));
+            let what = format!("{}: {what}", facts::relative(self.project, script.path()));
+            // A script is run once more for each of its variants.
+            if is_there && self.said.insert(what.clone()) {
+                self.lost.push(what);
             }
         }
+        Ok(())
     }
-    let build = building.end(env!("CARGO_PKG_VERSION"));
-    let build = build.map_err(|error| refused(None, &error))?;
-    let written = place.write(&build);
-    let Written { written, removed } = written.map_err(|error| refused(None, &error))?;
 
-    lost.extend(build.lost);
-    for what in &lost {
+    /// The build, and all that it does not say as the models do.
+    fn end(self) -> Result<(Build, Vec<String>), Failure> {
+        let build = self.building.end(env!("CARGO_PKG_VERSION"));
+        let build = build.map_err(|error| refused(None, &error))?;
+        let mut lost = self.lost;
+        lost.extend(build.lost.iter().cloned());
+        Ok((build, lost))
+    }
+}
+
+/// Says what a build wrote.
+fn said(place: &Place, (build, written): (&Build, &Written), lost: &[String], json: bool) -> Code {
+    let Written { written, removed } = written;
+    for what in lost {
         output::message_line("warning", None, None, what);
     }
     if json {
@@ -147,16 +190,12 @@ pub fn run(models: &[PathBuf], folder: Option<&Path>, json: bool) -> Result<Code
             folder: place.said(),
             project: place.root().display().to_string(),
             outputs: build.outputs.iter().map(OutputFacts::of).collect(),
-            written: &written,
-            removed: &removed,
-            lost: &lost,
+            written,
+            removed,
+            lost,
         };
-        return Ok(output::print_document(&report, Code::Done));
+        return output::print_document(&report, Code::Done);
     }
-    let count = |count: usize, what: &str| match count {
-        1 => format!("1 {what}"),
-        count => format!("{count} {what}s"),
-    };
     let mut line = format!(
         "{}: {}, ",
         shown(place.said()),
@@ -171,7 +210,102 @@ pub fn run(models: &[PathBuf], folder: Option<&Path>, json: bool) -> Result<Code
         line.push_str(&format!(", {} removed", removed.len()));
     }
     line.push('\n');
-    Ok(output::print(&line, Code::Done))
+    output::print(&line, Code::Done)
+}
+
+fn count(count: usize, what: &str) -> String {
+    match count {
+        1 => format!("1 {what}"),
+        count => format!("{count} {what}s"),
+    }
+}
+
+/// All that a project asks for, made and not written.
+struct Made {
+    place: Place,
+    build: Build,
+    plan: Plan,
+}
+
+impl Made {
+    /// Runs the scripts of what is always made, when the project is trusted or `for_this_run` is given.
+    fn of(project: &Folder, for_this_run: bool) -> Result<Self, Failure> {
+        let project = project::open(project)
+            .map_err(|error| Failure::unreadable(project.root(), error.to_string()))?;
+        let project = &project;
+        let choices = Choices::of(project);
+        let choices = choices.map_err(|error| wanted::not_planned(project.root(), &error))?;
+        let place = Place::of(project).map_err(|error| refused(None, &error))?;
+        let mut making = Making::new(project, &place);
+        let asked: Vec<_> = choices.asked().collect();
+        if !asked.is_empty() {
+            let trusted = trust::of_folder(project, for_this_run).map_err(|why| {
+                let scripts: BTreeSet<&str> = asked.iter().map(|(model, _)| *model).collect();
+                let words = format!("not run: {}", why.words(scripts.len()));
+                Failure::of_kind(Code::ModelErrors, "not_trusted", None, words)
+            })?;
+            for (model, variant) in asked {
+                let whole = place.root().join(model);
+                let given = wanted::from_here(&whole);
+                let script = trusted.script(&whole);
+                let script =
+                    script.map_err(|error| Failure::unreadable(&given, error.to_string()))?;
+                making.add(&Script::of(script, &given), variant)?;
+            }
+        }
+        let (build, lost) = making.end()?;
+        let plan = Plan::of(&place, &build, &choices);
+        let plan = Plan {
+            lost,
+            ..plan.map_err(|error| refused(None, &error))?
+        };
+        Ok(Self { place, build, plan })
+    }
+
+    /// Puts it in its folder. Nothing is written when something is never made and is needed, nor when
+    /// nothing is asked for: the build of before would be lost for a line that is not written yet.
+    fn write(&self) -> Result<Written, Failure> {
+        let root = self.place.root();
+        if !self.plan.stopped.is_empty() {
+            let why = self.plan.stopped.iter().map(|it| wanted::stopped(root, it));
+            let why = why.collect::<Vec<_>>().join(". ");
+            return Err(Failure::of_kind(Code::ModelErrors, "never_made", None, why));
+        }
+        if self.plan.is_unasked() {
+            return Err(Failure::usage(wanted::nothing_asked(root, &self.plan)));
+        }
+        let written = self.place.write(&self.build);
+        written.map_err(|error| refused(None, &error))
+    }
+}
+
+/// What a build of the project would hold: its scripts are run, and nothing is written.
+pub fn plan(project: &Folder) -> Result<Plan, Failure> {
+    Ok(Made::of(project, false)?.plan)
+}
+
+/// The same, whether the project is trusted or not: `--trust`.
+pub fn plan_this_time(project: &Folder) -> Result<Plan, Failure> {
+    Ok(Made::of(project, true)?.plan)
+}
+
+/// Writes it, with what was planned just before.
+pub fn build(project: &Folder) -> Result<(Plan, Written), Failure> {
+    let made = Made::of(project, false)?;
+    let written = made.write()?;
+    Ok((made.plan, written))
+}
+
+/// `ka export --all --engine`.
+pub fn run_all(folder: Option<&Path>, trust: bool, json: bool) -> Result<Code, Failure> {
+    let made = Made::of(&listable(folder)?, trust)?;
+    let written = made.write()?;
+    Ok(said(
+        &made.place,
+        (&made.build, &written),
+        &made.plan.lost,
+        json,
+    ))
 }
 
 /// The movements of a model, noted from its script alone, with the settings that it was made with. None

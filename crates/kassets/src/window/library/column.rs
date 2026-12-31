@@ -1,8 +1,9 @@
 //! The column at the left of the list: the objects, every model, the favourites, those whose size is
 //! corrected, the variants, the checks, the categories with their counts, then the files that are no
-//! models and those that have no shape. One of them is chosen, and the list is about it. The categories are
-//! changed here: they take the models that are dropped on them, go one into another, and are renamed in
-//! place. What they are is said by [`Shelf`](super::shelf::Shelf), and every change goes through `filing`.
+//! models and those that have no shape, and last what an engine gets. One of them is chosen, and the list is
+//! about it. The categories are changed here: they take the models that are dropped on them, go one into
+//! another, and are renamed in place. What they are is said by [`Shelf`](super::shelf::Shelf), and every
+//! change goes through `filing`.
 
 use std::cell::Cell;
 use std::collections::HashMap;
@@ -45,6 +46,7 @@ const ANIMATIONS: &str = "Animations";
 const VARIANTS: &str = "Variants";
 const CHECKS: &str = "Checks";
 const CORRECTED: &str = "Corrected";
+const ENGINE: &str = "For the engine";
 
 /// What can be chosen in the column. Those that are no categories have their own.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
@@ -66,11 +68,13 @@ pub enum Entry {
     Files,
     /// The files without a shape. The same.
     Animations,
+    /// What the project gives an engine: a page in the place of the list and of the picture.
+    Engine,
 }
 
 impl Entry {
-    /// Those that are no category, by the word that is kept of each. The checks are not: they are done
-    /// when they are asked for.
+    /// Those that are no category, by the word that is kept of each. The checks and what an engine gets
+    /// are not: they are done when they are asked for.
     const WORDS: [(Self, &'static str); 7] = [
         (Self::Objects, "objects"),
         (Self::All, "all"),
@@ -178,7 +182,8 @@ impl Library {
             | Entry::Variants
             | Entry::Checks
             | Entry::Files
-            | Entry::Animations => self.column.awaited.as_deref(),
+            | Entry::Animations
+            | Entry::Engine => self.column.awaited.as_deref(),
         }
     }
 
@@ -235,7 +240,7 @@ impl Library {
             Entry::Variants => self.rows.has_variant(),
             Entry::Files => self.rows.files().next().is_some(),
             Entry::Animations => self.rows.counts().shapeless > 0,
-            Entry::All | Entry::Category(_) | Entry::Checks => true,
+            Entry::All | Entry::Category(_) | Entry::Checks | Entry::Engine => true,
         };
         if is_there && self.is_untouched() {
             self.look_in_as_left(entry, cx);
@@ -272,6 +277,7 @@ impl Library {
             Entry::Checks => Some(CHECKS),
             Entry::Files => Some(FILES),
             Entry::Animations => Some(ANIMATIONS),
+            Entry::Engine => Some(ENGINE),
             _ => self.chosen_category(),
         }
     }
@@ -311,7 +317,7 @@ impl Library {
     fn part(&self) -> Part {
         match self.column.chosen {
             Entry::Objects => Part::Objects,
-            Entry::All | Entry::Checks => Part::Models,
+            Entry::All | Entry::Checks | Entry::Engine => Part::Models,
             Entry::Favourites => Part::Favourites,
             Entry::Corrected => Part::Corrected,
             Entry::Variants => Part::Variants,
@@ -373,7 +379,8 @@ impl Library {
             | Entry::Corrected
             | Entry::Variants
             | Entry::Checks
-            | Entry::Animations => false,
+            | Entry::Animations
+            | Entry::Engine => false,
         };
         if is_empty {
             let to = if is_on_a_file {
@@ -594,7 +601,8 @@ impl Library {
             | Entry::Variants
             | Entry::Checks
             | Entry::Files
-            | Entry::Animations => return,
+            | Entry::Animations
+            | Entry::Engine => return,
         };
         menu.update(cx, |menu, cx| menu.open_at(Some(at), window, cx));
         self.column.menu = Some(menu);
@@ -699,6 +707,8 @@ impl Library {
             let animations = line(Entry::Animations, ANIMATIONS, counts.shapeless);
             lines.push(("animations".to_owned(), animations));
         }
+        lines.push(gap("before-engine"));
+        lines.push(("engine".to_owned(), line(Entry::Engine, ENGINE, 0)));
         lines
     }
 
@@ -833,10 +843,13 @@ impl Library {
                 "column-animations".to_owned(),
                 Some(Icon::Lucide("clapperboard")),
             ),
+            Entry::Engine => ("column-engine".to_owned(), Some(Icon::Lucide("upload"))),
         };
         let count = match entry {
             // Nothing is known before the first check.
             Entry::Checks if self.checks.count().is_none() => SharedString::default(),
+            // What waits, and not how many there are.
+            Entry::Engine => self.engine.count(),
             _ => line.count.to_string().into(),
         };
         let counted = changed(&ElementId::from(format!("{id}-count")), &count, window, cx);
@@ -862,7 +875,8 @@ impl Library {
             | Entry::Variants
             | Entry::Checks
             | Entry::Files
-            | Entry::Animations => {
+            | Entry::Animations
+            | Entry::Engine => {
                 return row.into_any_element();
             }
             Entry::Favourites => {

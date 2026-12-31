@@ -1,7 +1,8 @@
 //! The folder of a build. It is made again from the project, so nothing in it is kept: but it is only
 //! taken when it is one, and only what a build wrote there is taken away.
 
-use std::collections::BTreeSet;
+use std::collections::hash_map::Entry;
+use std::collections::{BTreeSet, HashMap};
 use std::fs::{self, File};
 use std::io;
 use std::path::{Component, Path, PathBuf};
@@ -25,7 +26,7 @@ pub(super) const PICTURES: &str = "pictures";
 const INDEX: &str = "index.json";
 /// What the index of a build that is being written has more: no reader takes it.
 const UNFINISHED: &str = "unfinished";
-const IGNORED: &str = ".gitignore";
+pub(super) const IGNORED: &str = ".gitignore";
 
 /// The first line of the `.gitignore` of a build, which says that the folder is one.
 const SIGN: &str = "# A build of Kassets: this folder is made again from the project.";
@@ -52,6 +53,29 @@ pub struct Written {
     pub written: Vec<String>,
     /// What the build of before had, and this one has not.
     pub removed: Vec<String>,
+}
+
+/// What the index of the last build says. Nothing, when there is none that is understood.
+#[derive(Default)]
+pub(super) struct Before {
+    /// Whether that build was not stopped: the files are then those that it says.
+    pub is_whole: bool,
+    /// The identities of its outputs, in its order.
+    pub ids: Vec<String>,
+    /// By their identities.
+    pub outputs: HashMap<String, WasMade>,
+    /// Its materials and its pictures: see [`looks_of`].
+    pub looks: LooksOf,
+}
+
+/// The materials and the pictures of an index, by their list and their identity.
+pub(super) type LooksOf = HashMap<(&'static str, String), Value>;
+
+/// An output of the last build.
+pub(super) struct WasMade {
+    pub content: String,
+    /// Its description, from the folder of the build.
+    pub file: String,
 }
 
 /// What an index says of the files beside it.
@@ -94,6 +118,39 @@ impl Place {
         &self.said
     }
 
+    /// What the last build said. Nothing is written, and no error is given: without it, all is new.
+    pub(super) fn before(&self) -> Before {
+        let Some((_, said)) = self.index() else {
+            return Before::default();
+        };
+        let mut before = Before {
+            is_whole: said.get(UNFINISHED) != Some(&Value::Bool(true)),
+            looks: looks_of(&said),
+            ..Before::default()
+        };
+        let outputs = said.get("outputs").and_then(Value::as_array);
+        for output in outputs.into_iter().flatten() {
+            let text = |key: &str| output[key].as_str().map(str::to_owned);
+            // One that a stopped build added has a file alone.
+            let (Some(id), Some(content), Some(file)) = (text("id"), text("content"), text("file"))
+            else {
+                continue;
+            };
+            if let Entry::Vacant(vacant) = before.outputs.entry(id) {
+                before.ids.push(vacant.key().clone());
+                vacant.insert(WasMade { content, file });
+            }
+        }
+        before
+    }
+
+    /// The description of an output of the last build, by the file that its index names.
+    pub(super) fn description(&self, file: &str) -> Option<Value> {
+        self.is_own(OUTPUTS).ok()?;
+        let bytes = own_bytes(&self.whole.join(own_name(file)?), MOST_TEXT as u64)?;
+        serde_json::from_slice(&bytes).ok()
+    }
+
     /// Puts a build there, in the place of the one of before. What is the same already is not written,
     /// and nothing is when all is.
     pub fn write(&self, build: &Build) -> Result<Written, EngineError> {
@@ -118,17 +175,62 @@ impl Place {
         done
     }
 
-    /// Makes the folder when it is not there. No link leads to it.
-    fn take(&self) -> Result<(), EngineError> {
+    /// Refuses a folder that this build may not take: one that is not a build and holds something, or one
+    /// that a link leads to, or that has a link where the build writes. It only reads: a plan is refused
+    /// where its build is.
+    pub(super) fn check(&self, build: &Build) -> Result<(), EngineError> {
+        self.may_be_there()?;
+        if fs::symlink_metadata(&self.whole).is_err() {
+            return Ok(());
+        }
+        // In that order: a plan has no lock, and the first file of a build that begins meanwhile says so.
+        if self.index().is_none() && !self.is_empty()? && !is_build(&self.whole) {
+            return Err(EngineError::Foreign(self.said.clone()));
+        }
+        let files = build.files.keys().map(String::as_str);
+        let mut own = [OUTPUTS, MODELS, PICTURES, INDEX].into_iter().chain(files);
+        own.try_for_each(|name| self.is_own(name))
+    }
+
+    /// Whether the index that is there is the one of this build, to the byte.
+    pub(super) fn has_index_of(&self, build: &Build) -> Result<bool, EngineError> {
+        self.holds(INDEX, &build.index)
+    }
+
+    /// Whether a `.gitignore` is there. One that somebody wrote or changed is theirs: the index says then
+    /// that the folder is a build.
+    pub(super) fn has_ignored(&self) -> bool {
+        fs::symlink_metadata(self.whole.join(IGNORED)).is_ok()
+    }
+
+    /// Whether a file of this build is there, with its size. It is not read: a build has thousands of files,
+    /// and a plan is made each time a script is saved.
+    pub(super) fn has_size_of(&self, build: &Build, name: &str) -> bool {
+        let there = fs::symlink_metadata(self.whole.join(name));
+        let size = there.ok().filter(|it| it.is_file()).map(|it| it.len());
+        size.is_some() && size == build.files.get(name).map(|bytes| bytes.len() as u64)
+    }
+
+    /// Refuses a folder that cannot be made, or that a link leads to.
+    fn may_be_there(&self) -> Result<(), EngineError> {
+        let refused = |error| EngineError::Io(self.whole.clone(), error);
         let mut above = self.whole.ancestors();
         if let Some(there) = above.find(|it| fs::symlink_metadata(it).is_ok()) {
             is_no_link(there)?;
+            if !there.is_dir() {
+                return Err(refused(io::ErrorKind::NotADirectory.into()));
+            }
         }
-        let refused = |error| EngineError::Io(self.whole.clone(), error);
         // A disk that is away leaves its place: what would be made there is taken for the project.
         fs::metadata(&self.root).map_err(refused)?;
-        fs::create_dir_all(&self.whole).map_err(refused)?;
-        is_no_link(&self.whole)
+        Ok(())
+    }
+
+    /// Makes the folder when it is not there.
+    fn take(&self) -> Result<(), EngineError> {
+        self.may_be_there()?;
+        let made = fs::create_dir_all(&self.whole);
+        made.map_err(|error| EngineError::Io(self.whole.clone(), error))
     }
 
     fn put_all(
@@ -136,16 +238,9 @@ impl Place {
         build: &Build,
         mut meanwhile: impl FnMut(&str) -> io::Result<()>,
     ) -> Result<Written, EngineError> {
+        self.check(build)?;
         let before = self.index();
-        if before.is_none() && !is_build(&self.whole) && !self.is_empty()? {
-            return Err(EngineError::Foreign(self.said.clone()));
-        }
-        for folder in [OUTPUTS, MODELS, PICTURES] {
-            self.is_own(folder)?;
-        }
         self.sweep()?;
-        // One that somebody wrote or changed is theirs. The index says then that the folder is a build.
-        let has_ignored = fs::symlink_metadata(self.whole.join(IGNORED)).is_ok();
         let mut changed: Vec<(&str, &[u8])> = Vec::new();
         for (name, bytes) in &build.files {
             if !self.holds(name, bytes)? {
@@ -153,8 +248,7 @@ impl Place {
             }
         }
         let removed = self.gone(before.as_ref().map(|(index, _)| index), build);
-        let is_same =
-            changed.is_empty() && removed.is_empty() && self.holds(INDEX, &build.index)?;
+        let is_same = changed.is_empty() && removed.is_empty() && self.has_index_of(build)?;
 
         let mut written = Vec::new();
         let mut put = |name: &str, bytes: &[u8]| -> Result<(), EngineError> {
@@ -164,7 +258,7 @@ impl Place {
             written.push(name.to_owned());
             Ok(())
         };
-        if !has_ignored {
+        if !self.has_ignored() {
             let ignored = format!("{SIGN}\n# Git keeps nothing of it.\n*\n");
             put(IGNORED, ignored.as_bytes())?;
         }
@@ -329,6 +423,20 @@ fn unfinished(before: Option<Map<String, Value>>, build: &Build) -> Vec<u8> {
         }
     }
     Value::Object(index).to_string().into_bytes()
+}
+
+/// Those that an index says.
+pub(super) fn looks_of(index: &Map<String, Value>) -> LooksOf {
+    let mut looks = HashMap::new();
+    for list in ["materials", "pictures"] {
+        let all = index.get(list).and_then(Value::as_array);
+        for look in all.into_iter().flatten() {
+            if let Some(id) = look["id"].as_str() {
+                looks.insert((list, id.to_owned()), look.clone());
+            }
+        }
+    }
+    looks
 }
 
 /// Whether a folder says that it is a build of Kassets: what is in it is no model of the project.

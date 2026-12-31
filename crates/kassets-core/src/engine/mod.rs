@@ -7,6 +7,7 @@
 
 mod cut;
 mod disk;
+pub mod plan;
 mod same;
 mod text;
 mod worn;
@@ -39,6 +40,7 @@ use crate::model::{Material, Mesh, Part, Volume, Volumes};
 use crate::motions::{Clip, Noted, Place as Placed, Track};
 use crate::own_file::refusal;
 use crate::report::quoted;
+use crate::scripts::is_script;
 use crate::{Limits, Model, fbx};
 
 /// What the identity of a configuration ends with when its shapes are those of a mirror. No other key has
@@ -142,6 +144,16 @@ pub struct Output {
     pub is_asked: bool,
     /// Those that place it.
     pub needed_by: Vec<String>,
+    /// The model that it was made from, from the root of the project: a script, or the file it is.
+    pub source: String,
+    /// The variant that it was made with, by the name of its file without `.toml`.
+    pub variant: Option<String>,
+    /// Whether it is the model of that file, and not one that stays in a script, or that a helper gives.
+    pub is_whole: bool,
+    /// For each of its nodes that places another one, their identities.
+    pub places: Vec<(String, String)>,
+    /// What tells it from what it was, as the index says it.
+    pub content: String,
 }
 
 impl Output {
@@ -173,6 +185,11 @@ struct Made {
     fbx: Option<Vec<u8>>,
     /// Those that it places, each once.
     places: Vec<String>,
+    /// The same, for each node that places one.
+    nodes: Vec<(String, String)>,
+    /// The model it was made from, and whether it is all that this one gives.
+    source: (String, bool),
+    variant: Option<String>,
     /// What tells it from another one that has its identity.
     number: String,
     /// Whether it is its own mirror.
@@ -392,7 +409,12 @@ impl<'a> Building<'a> {
         // An assembly may place thousands of them.
         let mut places: Vec<String> = Vec::new();
         let mut seen: BTreeSet<String> = BTreeSet::new();
-        for one in placed.into_iter().flatten() {
+        let mut nodes: Vec<(String, String)> = Vec::new();
+        for (part, one) in placed.into_iter().enumerate() {
+            let Some(one) = one else {
+                continue;
+            };
+            nodes.push((cutting.identities[shown.whole[part]].clone(), one.clone()));
             if seen.insert(one.clone()) {
                 places.push(one);
             }
@@ -402,6 +424,9 @@ impl<'a> Building<'a> {
             text,
             fbx,
             places,
+            nodes,
+            source: self.path_of(source),
+            variant: source.variant.clone(),
             number: own_number,
             is_symmetric,
             is_folded,
@@ -412,6 +437,17 @@ impl<'a> Building<'a> {
             cutting.known.insert(number, id.clone());
         }
         Ok(id)
+    }
+
+    /// The path of what a source was made from, and whether it is what that file gives back.
+    fn path_of(&self, source: &Source) -> (String, bool) {
+        match &source.file {
+            Some(file) => (path_from(&self.root, file), true),
+            None => {
+                let is_whole = source.line.is_none() && is_script(&source.script);
+                (path_from(&self.root, &source.script), is_whole)
+            }
+        }
     }
 
     /// Says what is lost, once.
@@ -829,20 +865,27 @@ impl<'a> Building<'a> {
             let mut number = content::Number::default();
             number.add(made.text.as_bytes());
             number.add(made.fbx.as_deref().unwrap_or_default());
+            let content = number.digits();
             let mut needed_by = needed_by.remove(&id).unwrap_or_default();
             needed_by.sort();
+            let (source, is_whole) = made.source;
             let output = Output {
                 name: made.name,
                 file: output_file(&id),
                 model: made.fbx.is_some().then(|| model_file(&id)),
                 is_asked: self.asked.contains(&id),
                 needed_by,
+                source,
+                variant: made.variant,
+                is_whole,
+                places: made.nodes,
+                content,
                 id,
             };
             output_lines.push(line(&text::OutputLine {
                 id: &output.id,
                 file: &output.file,
-                content: &number.digits(),
+                content: &output.content,
                 asked: output.asked(),
                 needed_by: &output.needed_by,
             })?);

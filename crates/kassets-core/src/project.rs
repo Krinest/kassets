@@ -22,6 +22,7 @@ use toml_edit::{Document, Item, Value};
 
 use crate::Folder;
 use crate::categories::{Change, Rules};
+use crate::engine::plan::Wanted;
 use crate::exports::EXPORTS;
 use crate::folder::FolderError;
 use crate::limits::{Allowed, Kind, ProjectLimits};
@@ -245,6 +246,26 @@ pub(crate) fn engine_folder(folder: &Folder) -> Result<Option<String>, ProjectEr
     let project = Project::of(folder)?;
     let text = Found::read(&project.folder)?.map(|found| found.text);
     engine::folder(text.as_deref().unwrap_or_default())
+}
+
+/// What the project the opened folder is in says that an engine gets of its models, by their paths from
+/// its root. Those that no line names are made on demand.
+pub(crate) fn engine_models(folder: &Folder) -> Result<BTreeMap<String, Wanted>, ProjectError> {
+    let project = Project::of(folder)?;
+    let text = Found::read(&project.folder)?.map(|found| found.text);
+    engine::models(text.as_deref().unwrap_or_default())
+}
+
+/// Has the project say what an engine gets of a model, by its path from the root. The rest of the file
+/// stays as it is written.
+pub(crate) fn want_model(
+    folder: &Folder,
+    model: &str,
+    wanted: Wanted,
+) -> Result<Done, ProjectError> {
+    let change = |_: &Project, text: &str| engine::changed(text, model, wanted);
+    let (_, (), done) = rewrite_text(folder, change, || {})?;
+    Ok(done)
 }
 
 /// Sets limits of the project, or of one of its categories, or takes them back. The values are those

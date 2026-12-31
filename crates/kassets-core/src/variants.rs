@@ -22,7 +22,7 @@ use crate::changes::text::{self, TextError, Unknown, VERSION, VERSION_KEY, Wrong
 use crate::folder::FolderError;
 use crate::kept::{self, Files, HEAD, KeptError};
 use crate::own_file::refusal;
-use crate::{Folder, content, project, trials};
+use crate::{Folder, content, project, toml_text, trials};
 
 pub use crate::kept::{Deleted, LONGEST_NAME, folded, name_of};
 pub use copies::{Copied, TEXTURES};
@@ -43,11 +43,13 @@ const CONTENT: &str = "content";
 /// The bytes of the file of its model then. It tells without reading them the models that are not
 /// this one.
 const SIZE: &str = "size";
+/// Whether an engine gets it: see [`crate::engine::plan`]. A hand writes it, and no change of the variant.
+const ENGINE: &str = "engine";
 
 /// Where a variant and what it wears are written.
 const FOLDERS: [&str; 2] = [VARIANTS, TEXTURES];
 
-const OWN: [&str; 4] = [NAME, MODEL, CONTENT, SIZE];
+const OWN: [&str; 5] = [NAME, MODEL, CONTENT, SIZE, ENGINE];
 
 /// The variants of the project the opened folder is in.
 #[derive(Clone, Debug)]
@@ -71,6 +73,8 @@ pub struct Variant {
     pub content: Option<String>,
     /// The bytes of its file then.
     pub size: Option<u64>,
+    /// What it says of an engine, as it is written: empty when it is no text. None without the line.
+    pub engine: Option<String>,
     /// The pictures go from the opened folder.
     pub changes: Changes,
     /// What is left out of the changes, and of the file once they are kept over.
@@ -136,6 +140,8 @@ pub struct Summary {
     pub model: PathBuf,
     pub content: Option<String>,
     pub size: Option<u64>,
+    /// As [`Variant::engine`].
+    pub engine: Option<String>,
     /// Whether the model is at this path.
     pub is_there: bool,
     /// Another variant of this model has the same name: they came from two branches.
@@ -228,6 +234,7 @@ struct Heading {
     model: PathBuf,
     content: Option<String>,
     size: Option<u64>,
+    engine: Option<String>,
 }
 
 /// The number of the content of a model, and the bytes of its file.
@@ -398,6 +405,17 @@ impl Variants {
         self.replace(variant, text, || {})
     }
 
+    /// Has the file say this word of an engine, or nothing. No other line changes.
+    pub(crate) fn want(
+        &self,
+        variant: &Variant,
+        word: Option<&str>,
+    ) -> Result<Variant, VariantError> {
+        self.is_as_read(variant)?;
+        let text = with_engine(variant, word)?;
+        self.replace(variant, text, || {})
+    }
+
     /// The same variant under another name, in a new file, with all that was read in it. The name is
     /// one that no variant of the model has.
     pub fn duplicate(&self, variant: &Variant, name: &str) -> Result<Variant, VariantError> {
@@ -555,6 +573,7 @@ impl Variants {
             model: own.model,
             content: own.content,
             size: own.size,
+            engine: own.engine,
             changes: read.changes.rebased(&self.root, &self.opened),
             wrong: read.wrong,
             copied: Vec::new(),
@@ -570,6 +589,7 @@ impl Variants {
         let [name, model, content] =
             [NAME, MODEL, CONTENT].map(|key| Some(item(key)?.as_str()?.to_owned()));
         let size = item(SIZE).and_then(Item::as_integer);
+        let engine = item(ENGINE).map(|it| it.as_str().unwrap_or_default().to_owned());
         let wrong = |what: &str| TextError::NotUnderstood(what.to_owned());
         let name = name.and_then(|name| name_of(&name));
         let name = name.ok_or_else(|| wrong("`name` is not a name on one line"))?;
@@ -580,6 +600,7 @@ impl Variants {
             model: self.root().join(model),
             content,
             size: size.and_then(|size| u64::try_from(size).ok()),
+            engine,
         })
     }
 
@@ -604,6 +625,7 @@ impl Variants {
             model: own.model,
             content: own.content,
             size: own.size,
+            engine: own.engine,
             is_there: false,
             has_twin: false,
         })
@@ -635,6 +657,49 @@ fn with_values(variant: &Variant, own: &[(&str, Value)]) -> Result<String, TextE
     let text = str::from_utf8(&variant.bytes);
     let text = text.map_err(|_| TextError::NotUnderstood("it is not UTF-8".to_owned()))?;
     text::with_values(text, own)
+}
+
+/// The text of a variant once it says this word of an engine, on a line after those that say what it is,
+/// or once that line is gone.
+fn with_engine(variant: &Variant, word: Option<&str>) -> Result<String, TextError> {
+    let not_understood = |what: &str| TextError::NotUnderstood(what.to_owned());
+    let said = str::from_utf8(&variant.bytes);
+    let mut said = said
+        .map_err(|_| not_understood("it is not UTF-8"))?
+        .to_owned();
+    let (at, last) = {
+        let document = toml_text::parse(&said).map_err(|_| TextError::NoThread)?;
+        let place = |key: &str| document.get(key)?.as_value()?.span();
+        let at = place(ENGINE);
+        if at.is_none() && document.get(ENGINE).is_some() {
+            return Err(not_understood("`engine` is a table"));
+        }
+        let last = OWN.into_iter().filter_map(place).map(|it| it.end).max();
+        (at, last.unwrap_or_default())
+    };
+    let end = if said.contains("\r\n") { "\r\n" } else { "\n" };
+    let line_end = |said: &str, at: usize| {
+        let end = said[at..].find('\n');
+        end.map_or(said.len(), |end| at + end + 1)
+    };
+    match (at, word) {
+        (Some(at), Some(word)) => said.replace_range(at, &format!("\"{word}\"")),
+        (Some(at), None) => {
+            let start = said[..at.start].rfind('\n').map_or(0, |end| end + 1);
+            let stop = line_end(&said, at.end);
+            said.replace_range(start..stop, "");
+        }
+        (None, Some(word)) => {
+            let at = line_end(&said, last);
+            let line = match said[..at].ends_with('\n') {
+                true => format!("{ENGINE} = \"{word}\"{end}"),
+                false => format!("{end}{ENGINE} = \"{word}\""),
+            };
+            said.insert_str(at, &line);
+        }
+        (None, None) => {}
+    }
+    Ok(said)
 }
 
 /// What is written of the content of a model.

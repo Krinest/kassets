@@ -42,6 +42,9 @@ pub struct Making {
     /// It is for a build for an engine, whose models are those that their keys say.
     #[arg(skip)]
     on_grid: bool,
+    /// The variant that such a model is made with, as when a script places it.
+    #[arg(skip)]
+    placed_with: Option<String>,
 }
 
 #[derive(Clone, Copy, ValueEnum)]
@@ -73,13 +76,15 @@ impl Making {
             given,
             is_other: false,
             on_grid: false,
+            placed_with: None,
         }
     }
 
-    /// A model as its script writes it, for a build for an engine.
-    pub fn of_build() -> Self {
+    /// A model as its script writes it, or with one of its variants, for a build for an engine.
+    pub fn of_build(variant: Option<&str>) -> Self {
         Self {
             on_grid: true,
+            placed_with: variant.map(str::to_owned),
             ..Self::default()
         }
     }
@@ -93,6 +98,7 @@ impl Making {
             given: Choices::default(),
             is_other: true,
             on_grid: false,
+            placed_with: None,
         }
     }
 
@@ -301,6 +307,7 @@ impl Asked<'_> {
             typed: self.making.typed(),
             detail: self.making.detail(),
             on_grid: self.making.on_grid,
+            placed_with: self.making.placed_with.clone(),
         };
         let made = script.run(&asked);
         let (made, files) = made.map_err(|error| script.failure(error))?;
