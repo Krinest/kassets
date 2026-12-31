@@ -489,6 +489,7 @@ fn a_script_that_calls_each_function() {
             }
             if s.foot then table.insert(things, ka.point('foot'):anchors()) end
             table.insert(things, ka.volume('reach', 0.3, s.high, 0.3):move(0, s.high / 2, 0))
+            table.insert(things, ka.part('cord', { ka.rope({ { 0, s.high, 0 }, { 0.1, s.high, 0 } }, { width = 0.005, length = 0.12 }) }))
             local iron = ka.matter('iron', { pieces = 0.2, inside = ka.material('raw'), seed = 3 })
             return ka.part(s.form, things, { matter = iron })
         end,
@@ -520,8 +521,8 @@ fn a_script_that_calls_each_function() {
         .unwrap_or_else(|error| panic!("{error}"))
         .reading
         .model;
-    // Each leg holds its foot and its reach, a bolt is beside them, and the stool has a seat and four legs.
-    assert_eq!(model.parts.len(), 14 + 6);
+    // Each leg holds its foot, its reach and its cord, a bolt is beside them, and the stool has a seat and four legs.
+    assert_eq!(model.parts.len(), 18 + 6);
 }
 
 #[test]

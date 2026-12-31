@@ -163,6 +163,15 @@ pub(super) fn number_of(whole: &Model, made_of: &MadeOf, at: usize) -> String {
         let holds = holds.and_then(|it| it.moved(|part| part.checked_sub(at)));
         let holds = holds.map(|it| it.ends);
         let made = (part.mesh, volume, ranks, text(&made_of.made_as), matter);
+        // Its tube does not say its metres to the last bit.
+        let rope = made_of.ropes.get(index).cloned().flatten();
+        let rope = rope.map(|rope| {
+            rope.line
+                .iter()
+                .map(|it| it[3].to_bits())
+                .collect::<Vec<_>>()
+        });
+        let made = (made, rope);
         let said = if index == at {
             format!("{made:?} {}", made_of.is_in_a_mirror(index))
         } else {

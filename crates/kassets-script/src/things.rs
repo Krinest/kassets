@@ -12,7 +12,7 @@ use kassets_core::made_of::ModelKind;
 use kassets_core::matters::{Breakable, Matter, NotBroken};
 use kassets_core::model::Volume;
 use kassets_core::motions::Motion;
-use kassets_core::solids::{Detail, Place, Solid};
+use kassets_core::solids::{Detail, Place, Rope, Solid};
 use kassets_core::{Model as FileShapes, Role};
 use mlua::{
     AnyUserData, Function, Lua, MetaMethod, Result, Table, UserData, UserDataFields,
@@ -128,6 +128,8 @@ pub struct Noted {
     pub given_by: GivenBy,
     /// Its shapes are those of a mirror.
     pub mirrored: bool,
+    /// The line of the rope that it draws, in its space, as its mesh.
+    pub rope: Option<Arc<Rope>>,
 }
 
 /// The calls to `:make` that gave a part, shared by its copies: the last one first, then those whose
@@ -214,7 +216,8 @@ pub enum Carried {
     /// A box, or what a file that is placed gives.
     Given(Volume),
     /// A shape of the script, made with the meshes, or the convex form around it.
-    Shape { shape: Shape, is_convex: bool },
+    // Boxed: a shape is far larger than a box.
+    Shape { shape: Box<Shape>, is_convex: bool },
 }
 
 pub enum Held {

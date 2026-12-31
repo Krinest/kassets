@@ -208,6 +208,12 @@ impl<F: FnMut(&Asked) -> Result<Made, ScriptError>> Noting<'_, F> {
             _ => Unnoted::Run { with, error },
         })?;
         self.spent += made.took.script + made.took.shapes;
+        if let Some(path) = pulled_rope(self.rest, &made) {
+            let (name, with) = (&self.motion.name, self.with(value));
+            return Err(Unnoted::Refused(format!(
+                "the movement {name} pulls the rope {path} at {with}: a movement that changes a rope is not noted yet. Hold the rope to parts that it does not move"
+            )));
+        }
         if let Some(what) = differs(self.rest, &made) {
             return Err(self.refused(&what, value));
         }
@@ -497,6 +503,14 @@ fn axis_of(track: &Track) -> Option<(Vec3, f64)> {
     };
     let is_axis = far > within && (0..track.rotations.len()).all(is_still);
     is_axis.then(|| (own.as_vec3(), far))
+}
+
+/// The first rope whose line a run changes, by its path: only the line at rest is written.
+fn pulled_rope(rest: &Made, made: &Made) -> Option<String> {
+    let (were, are) = (&rest.made_of.ropes, &made.made_of.ropes);
+    let mut both = were.iter().zip(are).enumerate();
+    let (part, _) = both.find(|(_, (was, is))| was.is_some() && was != is)?;
+    Some(rest.reading.model.part_path(part))
 }
 
 /// What a run changes of the model at rest, other than places, in a few words. None when it changes

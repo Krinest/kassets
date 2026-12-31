@@ -29,7 +29,11 @@ struct One<'a> {
 type OfPart = Option<(Near, String)>;
 
 /// Those of an output, in the order of their points.
-fn of_output<'c>(cutting: &Cutting<'c>, cut: &Cut, at: usize) -> impl Iterator<Item = &'c Fixing> {
+pub(super) fn of_output<'c>(
+    cutting: &Cutting<'c>,
+    cut: &Cut,
+    at: usize,
+) -> impl Iterator<Item = &'c Fixing> {
     let all = &cutting.ran.made_of.fixings;
     let first = all.partition_point(|it| it.point < at);
     let all = all[first..].iter();

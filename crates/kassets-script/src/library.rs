@@ -215,6 +215,30 @@ pub fn swept(lua: &Lua, desk: &Desk, call: Call) -> Answer {
     })
 }
 
+pub fn rope(lua: &Lua, desk: &Desk, call: Call) -> Answer {
+    let points = call.points("points").iter();
+    let points: Vec<_> = points.map(|&[x, y, z, _]| [x, y, z]).collect();
+    let asked = solids::RopeAsked {
+        points: &points,
+        width: call.number("width"),
+        lengths: call.numbers("length"),
+    };
+    shape(lua, desk, &call, |budget, detail| {
+        solids::rope(&asked, detail, budget)
+    })
+}
+
+/// A rope is its line: what changes its skin, and not that line, is refused on it.
+fn not_on_a_rope(call: &Call, shape: &Shape) -> std::result::Result<(), Said> {
+    if !shape.solid.is_rope() {
+        return Ok(());
+    }
+    let called = call.of.called();
+    Err(Said::failed(format!(
+        "{called} is not for a rope, whose shape is that of its line: give its points and its length to ka.rope"
+    )))
+}
+
 pub fn extruded(lua: &Lua, desk: &Desk, call: Call) -> Answer {
     let ring = call.points("ring").iter();
     let ring: Vec<_> = ring.map(|&[x, y, z, _]| [x, y, z]).collect();
@@ -287,6 +311,7 @@ pub fn warp(lua: &Lua, desk: &Desk, call: Call) -> Answer {
     let Some(shape) = held::<Shape>(&call.this) else {
         return Err(lost());
     };
+    not_on_a_rope(&call, &shape)?;
     let Value::Function(function) = call.value("function") else {
         return Err(lost());
     };
@@ -313,6 +338,7 @@ pub fn cut(lua: &Lua, desk: &Desk, call: Call) -> Answer {
     let Some(shape) = held::<Shape>(&call.this) else {
         return Err(lost());
     };
+    not_on_a_rope(&call, &shape)?;
     let [point, way] = ["point", "way"].map(|name| {
         let numbers = call.numbers(name);
         [numbers[0], numbers[1], numbers[2]]
@@ -451,6 +477,7 @@ pub fn divided(lua: &Lua, desk: &Desk, call: Call) -> Answer {
     let Some(shape) = held::<Shape>(&call.this) else {
         return Err(lost());
     };
+    not_on_a_rope(&call, &shape)?;
     let length = call.number("length");
     let solid = desk.bench.shape(|budget, _| {
         let made = shape.solid.divided(length, budget);
@@ -529,6 +556,22 @@ pub fn mirror(lua: &Lua, _: &Desk, call: Call) -> Answer {
 
 // The parts.
 
+/// A part that holds a rope draws nothing else: its node is the rope, for an engine.
+fn rope_alone(name: &str, things: &[Held]) -> std::result::Result<(), Said> {
+    let shapes = things.iter().filter_map(|thing| match thing {
+        Held::Shape(shape) => Some(shape),
+        Held::Part(_) | Held::Mesh(_) => None,
+    });
+    let shapes: Vec<&Shape> = shapes.collect();
+    if shapes.len() < 2 || !shapes.iter().any(|shape| shape.solid.is_rope()) {
+        return Ok(());
+    }
+    Err(Said::failed(format!(
+        "the part {} holds a rope and another shape: give each its own part",
+        quoted(name)
+    )))
+}
+
 pub fn part(lua: &Lua, desk: &Desk, call: Call) -> Answer {
     let name = call.text("name").unwrap_or_default();
     let Value::Table(things) = call.value("things") else {
@@ -548,6 +591,7 @@ pub fn part(lua: &Lua, desk: &Desk, call: Call) -> Answer {
     })?;
     one_identity_each(name, &things)?;
     one_name_each(name, &things)?;
+    rope_alone(name, &things)?;
     let made = part_of(
         lua,
         desk,
@@ -606,7 +650,10 @@ pub fn volume(lua: &Lua, desk: &Desk, call: Call) -> Answer {
             }
             let shape = held::<Shape>(&call.value("shape")).ok_or_else(lost)?;
             let is_convex = call.value("convex").as_boolean() == Some(true);
-            Carried::Shape { shape, is_convex }
+            Carried::Shape {
+                shape: Box::new(shape),
+                is_convex,
+            }
         }
     };
     let named = (name, false, call.text("role"));

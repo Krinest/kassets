@@ -16,7 +16,7 @@ use kassets_core::model::{
     Part as ModelPart, Ranks, Surface, Texture, TextureSource, Transparency, Volume, VolumeShape,
     Wrap, convex,
 };
-use kassets_core::solids::{Axis, Budget, Place, Solid, sign_of};
+use kassets_core::solids::{Axis, Budget, Place, Rope, Solid, sign_of};
 
 use crate::check::Bench;
 use crate::error::{Said, ScriptErrorKind};
@@ -73,6 +73,7 @@ pub fn model(root: &Part, bench: &Bench, breaks: bool) -> Result<Assembled, Said
         insides: Vec::new(),
         to_break: breaks.then(Vec::new),
         fixings: Vec::new(),
+        ropes: HashMap::new(),
     };
     assembly.add(root, None, false)?;
     assembly.weigh_variants()?;
@@ -195,6 +196,8 @@ struct Assembly<'a> {
     /// The parts that are broken, each with what it holds and whether it is mirrored. None when nobody asks.
     to_break: Option<Vec<(usize, Rc<Content>, bool)>>,
     fixings: Vec<Fixed>,
+    /// The lines of the ropes, as the meshes are kept: the copies of a part share one.
+    ropes: HashMap<(*const Content, bool), Option<Arc<Rope>>>,
 }
 
 impl Assembly<'_> {
@@ -249,6 +252,7 @@ impl Assembly<'_> {
             shapes: self.shaped(&part.content),
         };
         self.leads.push(lead);
+        let rope = self.rope(&part.content, mirrored)?;
         let matter = self.matter(part, parent);
         let not_broken = self.not_broken(part, parent, matter);
         let is_broken = mesh.is_some()
@@ -269,6 +273,7 @@ impl Assembly<'_> {
             breakable: None,
             given_by: part.given_by.clone(),
             mirrored,
+            rope,
         });
         self.dress(part, index)?;
         let mut holds = Holds {
@@ -408,6 +413,7 @@ impl Assembly<'_> {
         let shapes: Vec<&Shape> = shapes.collect();
         match shapes[..] {
             [] => None,
+            [shape] if shape.solid.is_rope() => Some(NotBroken::Rope),
             [shape] if shape.solid.is_open() => Some(NotBroken::Open),
             [shape] => {
                 let size = matter.and_then(|at| self.matters[at].pieces)?;
@@ -570,6 +576,25 @@ impl Assembly<'_> {
             self.file_meshes.insert(of_file, index);
         }
         Ok(Some(index))
+    }
+
+    /// The line of the rope that a part draws, in the mirror when its shapes are.
+    fn rope(&mut self, content: &Rc<Content>, mirrored: bool) -> Result<Option<Arc<Rope>>, Said> {
+        let key = (Rc::as_ptr(content), mirrored);
+        if let Some(known) = self.ropes.get(&key) {
+            return Ok(known.clone());
+        }
+        let shape = content.things.iter().find_map(|thing| match thing {
+            Held::Shape(shape) if shape.solid.is_rope() => Some(shape),
+            Held::Shape(_) | Held::Part(_) | Held::Mesh(_) => None,
+        });
+        let rope = shape.and_then(|shape| placed(shape, mirrored).rope());
+        if let Some(rope) = &rope {
+            self.bench.keep(rope.line.len().saturating_mul(32))?;
+        }
+        let rope = rope.map(Arc::new);
+        self.ropes.insert(key, rope.clone());
+        Ok(rope)
     }
 
     /// What a point carries. A shape is made as those of a mesh are, from what may be made, and a

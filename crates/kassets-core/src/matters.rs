@@ -100,6 +100,8 @@ pub enum NotBroken {
     /// It is larger than the pieces that its matter asks for, and all that would come off it is too small to be
     /// one. Known once it is broken.
     Joined(f64),
+    /// It is a rope, which a game cuts where it chooses: nothing is said of it.
+    Rope,
 }
 
 impl fmt::Display for NotBroken {
@@ -129,6 +131,7 @@ impl fmt::Display for NotBroken {
                 "in pieces of {size} m, what would come off is too small to be a piece, and it stays in one. Write \
                  a smaller size"
             ),
+            Self::Rope => f.write_str("it is a rope, which a game cuts where it chooses"),
         }
     }
 }
@@ -210,6 +213,9 @@ fn cannot_be_broken(made_of: &MadeOf, parts: &[PartFacts]) -> Vec<Finding> {
         let Some(why) = *why else {
             continue;
         };
+        if why == NotBroken::Rope {
+            continue;
+        }
         if let NotBroken::Whole(size) = why {
             let next = findings.len();
             let at = *whole.entry(size.to_bits()).or_insert(next);
