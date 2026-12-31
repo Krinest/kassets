@@ -1,8 +1,7 @@
 # Assemblies
 
 An assembly is an object made of other objects: a shelf with its books, a table with its chairs, a street with its
-lamps. This page says how it is made, [what works today](#what-works-today), and what [does not exist
-yet](#in-which-order).
+lamps. This page says how it is made, [placed by hand](#places-given-by-hand), and written in a file.
 
 **One to open**: [`corner.kasset`](../assets/demo/corner/corner.kasset), a corner to read in, made of the demo chair, a
 bookcase that is made of books, a table and a lamp. `ka assets/demo` shows it with its parts, which are models too.
@@ -24,7 +23,7 @@ bookcase that is made of books, a table and a lamp. `ka assets/demo` shows it wi
 Out of it: placing the occurrences in an engine, collisions, physics, what a part does once it is off. Kassets
 never owns nor rewrites the scene of a game.
 
-## What works today
+## How it is written
 
 A script asks for another with `require`, makes its part, names it and places it. **What is kept in a name of
 Luau is made once**, and its copies share their meshes, in the window and in both formats:
@@ -84,8 +83,7 @@ coordinates and triangles, same materials, same mirror. They are compared when t
 - **A mirrored occurrence is a second mesh**, one for all those that are mirrored. No part is written with a
   mirror: [many tools turn it inside out](scripts.md#in-the-code).
 - **An occurrence that is changed** has a mesh of its own in a file, when a texture, a tint or a pattern is
-  put on it: in glTF the material is on the mesh. Its points are then written twice. In a GLB two meshes can
-  share their points, which is [a later issue](#in-which-order).
+  put on it: in glTF the material is on the mesh. Its points are then written twice.
 
 ## The occurrence
 
@@ -208,7 +206,7 @@ Nobody writes one until something is renamed: the old name is then one line that
 - That of a material of a file that a script places is the path of the file from the root of the project, `~~`, and its
   key in that file: `parts/bench.glb~~wood`. Its [name in the model](#with-settings-a-variant-or-a-file) goes by what
   else is placed there. No `id` nor name can write it.
-- **Nothing that is kept holds on to it yet.** The changes, the variants, the looks and the zones go by the paths of
+- **It is for an engine alone.** The changes, the variants, the looks and the zones go by the paths of
   the names, and no byte of a GLB or an FBX changes. `ka inspect --json` says it, as `id` beside `path`, with the
   `kind` of each part: `part`, `point`, `volume` or `occurrence`. A point is told from an empty group.
 - An export says [the parts that are gone](cli.md#export) by their paths: a `peg` that goes from `right` while the one
@@ -308,7 +306,7 @@ most of it, and the window [chooses them together](#in-the-window).
 
 ## Places given by hand
 
-**New in this version, and not frozen**: what the file says may still change before a version says that it will not.
+**Not frozen**: what the file says may still change.
 
 A loop places twelve crates, and one of them is to be 40 cm further. The script asks for a text beside it, in one line:
 
@@ -412,7 +410,8 @@ several times, that is the most that one of them had.
 | `` `meant` is not a list of paths, as ["yard/slab"], so it changes nothing `` | So it is for an empty list, and for `meant` with `gone`. The rest of the table is put on |
 | `` `variant` goes with `model`: on a piece that the script places, it changes nothing `` | So it is for `settings`, `label` and `id`. The rest of the table is put on |
 
-**It is an error**, as with `require`, when the file is not there or is not TOML, when a model or a variant that it puts
+**It is an error**, as with `require`, when the file is not there or is not TOML (Git may have it; without the line `placed`,
+each piece is where the script puts it), when a model or a variant that it puts
 down is not there, when a model would hold itself, when two parts would have one [identity](#the-identity), and when one more
 piece has the key of a part of the script, with every setting as it writes it:
 `yard.placed.toml:14: "yard/crate_2" is given at yard.kasset:9 too: one of them needs another key`.
@@ -535,7 +534,7 @@ kind.
 
 ## With settings, a variant, or a file
 
-**Settings** are those of `:make`, as today. Each other set of them is another mesh: 40 lamps of 40 heights
+**Settings** are those of `:make`. Each other set of them is another mesh: 40 lamps of 40 heights
 share nothing. The budget shows it.
 
 **A variant** is a second argument, as a setting may already be called `variant`:
@@ -719,7 +718,7 @@ needs few faces around it, and an engine that asks for a convex shape refuses th
 - **Without the line, as before**: a box is a point with its sides, which only Kassets reads, and another shape is a
   point with its name alone. It is said once, as what is lost is: `a volume that is not a box is written as its name
   alone`. Nothing more is drawn by another tool. With the line, a box is a mesh of its twelve triangles too.
-- **What is lost is said as today**, a sentence each. `ka export`, and `ka inspect --variant` before it, say
+- **What is lost is said**, a sentence each. `ka export`, and `ka inspect --variant` before it, say
   `the labels are not written: the parts go by their names`: once for a model, and only when a part that is written has
   one. The window says it too, before an export and after it. The source and the settings are not said.
 - **Names are not made unique.** `lamp_1` is there twice in the street. Writing the path as the name would
@@ -739,16 +738,9 @@ Kassets today, then refuses the file.
 | Godot | The extension [is asked for](https://github.com/godotengine/godot-proposals/issues/8787): still open in December 2026 |
 | Unreal, and every reader of FBX | No document was found that says it: to be measured |
 
-**To be measured, once, before the first issue**: `street.glb` and `street.fbx`, with one lamp tinted, opened
-in each program. How many meshes there are in memory; the names of the two `lamp_1`; whether the points are
-there; how many draws for the 10 lamps; then, with one lamp moved and one less, whether what was attached to
-`south/lamp_4` still is.
-
-If an engine does not join the draws of such nodes, the extension can come back as an option of the export.
-
 ## Two budgets
 
-- **Drawn**: each mesh as many times as it is shown. It is `triangles`, as today.
+- **Drawn**: each mesh as many times as it is shown. It is `triangles`.
 - **Unique**: each mesh once, as the file and the memory hold it. It is `unique_triangles`, with `meshes`,
   their number. `memory_bytes` already counts so.
 
@@ -871,22 +863,3 @@ What is done is said in [`window.md`](window.md#the-occurrences-of-an-assembly):
 - **The list of the library** has the whole [objects](window.md#the-objects-and-their-pieces), each with what it places
   folded under it, and says it under a script too, `wheel · handle · +2`; `Used by`, in the panel, the models that
   place the one shown. It is read with the thumbnail: see [`window.md`](window.md#the-models-that-place-others).
-
-## What stays as it is
-
-- Every script runs, and gives the same tree, names and picture. `version` stays 1.
-- Changes, variants, trials and records keep their form. The JSON only gains fields.
-- **Exports are out of date once**: a file with fewer meshes is another file: `MADE_BY` was raised for all.
-  `ka export --all` mends it.
-
-## In which order
-
-| | Issue | Tests |
-|---|---|---|
-| 9 | A GLB writes once the points of an occurrence that is changed | `a_tinted_occurrence_shares_its_points` |
-
-The first eight, and the tenth to the twelfth, are done: [one mesh for one source](#one-mesh-for-one-source), what is
-unique, counted and [limited](#two-budgets), [more shown than made](#made-and-shown), [the sources](#what-it-is-made-of),
-[`ka.random`](#repeating-with-a-chance), [the window](#in-the-window), [the label](#the-label), [the variant that is
-placed](#with-settings-a-variant-or-a-file), [the file that is placed](#with-settings-a-variant-or-a-file), and the points,
-pivots and [volumes](#points-pivots-what-comes-off-volumes). 9 waits for a file that is too large.

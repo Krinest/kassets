@@ -57,8 +57,8 @@ return ka.model({
 
 ## The order that works
 
-1. **The frame of the thing**: where the ground is (`y = 0`), its width, height and depth in real metres. An object that
-   stands is centred on the ground, its front towards +Z.
+1. **The frame of the thing**: its width, height and depth in real metres, centred on the ground (`y = 0`), its front
+   towards +Z.
 2. **The large shapes**, one for each part, in the right place. Draw it. Wrong proportions are never saved by details.
 3. **What holds what.** Each part touches or goes into another one. Nothing floats, nothing ends in the air.
 4. **The edges, then the small things**: seams, feet, screws, handles.
@@ -69,7 +69,7 @@ return ka.model({
 - **Nothing has no thickness.** A lamp shade, a box, a shelf have an inside.
 - **Shapes go into each other by 1 or 2 mm** where they meet. Two faces in the same plane flicker, and a gap is seen.
 - **Real sizes.** A seat is at 0.45 m, a table at 0.74, a door is 2.04 high, a board is 18 to 22 mm thick, a tube 20 to
-  30. When you do not know one, say so.
+  30.
 - **A material has the name of a real one**: `oak`, not `brown`. Use those of the project when they
   exist, written in the same words: two materials of one name that say other things are an error.
 - **A picture on a surface is in metres**: `pattern` is how long it is in reality.
@@ -79,23 +79,11 @@ return ka.model({
 ## Parts and names
 
 - **A part is what somebody would point at**: a seat, a leg, a door, a drawer. What is never alone is a shape in it.
-- **What a part is made of is its matter**, whatever it is painted with, when a game asks for it:
-  `ka.matter("concrete", { pieces = 0.25, inside = raw })`, given as `{ matter = concrete }` to `ka.part`. What the part
-  holds has it too, but for a model that is placed, whose own script says its own. One name is one matter for the game, and
-  each call says how it breaks: with `seed` or `pieces` a setting, two walls break in two ways. A wall that is to be broken is one closed
-  shape in one part, and its coping another part. The project turns it on, with `destruction = true` under `[modules]` in
-  `kassets.toml`: ask before writing that line. `ka api matter` has a wall. Once it is on, `ka inspect chest.kasset --pieces`
-  says how many pieces each part gives, or why it is not broken, and `ka render` draws them
-  away from each other with `--broken 0.3`. The window draws them apart by hand, under `Pieces`.
+- **What it is made of, and breaks into, is not its paint**: that is `ka.matter`, [for a game](engine.md#what-breaks).
 - **Names last.** A tint that is put on a part, and what a game attaches to it, are found by its name. Do not rename a
   part of a script that is used, and never give a name that was used to something else.
-- A number in a name is that of a place, not a count of what is left: with one less, the others keep theirs.
-- **What moves is a part made around what it turns on**, then put in its place: a door around its hinge.
-- `ka.point("light")` is a place without a shape, where a game will attach something. The window shows it with
-  Shift P; no picture of `ka render` does. `ka.volume("reach", 0.6, 1.2, 0.5)` is the same with a box around it, for
-  whatever the game makes of it: it is never drawn, and counts in no budget of triangles, textures or size; it is a
-  part among the `parts` of `[limits]`, as a point is. Given a shape, it carries that shape, or with
-  `{ convex = true }` the convex form around it, of 255 corners at most, for an engine that asks for one.
+- `ka.point("light")` is a place without a shape, where a game will attach something, and `ka.volume("reach", 0.6, 1.2, 0.5)`
+  the same with a box around it, or a shape. No picture of `ka render` has them. The window does, with Shift P.
 
 ## Settings
 
@@ -107,8 +95,7 @@ return ka.model({
 ## Movements
 
 A movement is said, never guessed: one setting goes evenly from a value to another in so many seconds, and only parts
-move. It is `ka.motion(name, setting, from, to, { seconds })`, in `motions` of `ka.model`. `ka api motion` has its
-mistakes.
+move.
 
 ```lua
 --!strict
@@ -137,43 +124,31 @@ return ka.model({
 })
 ```
 
-- **What moves is a part, turned or moved by the setting.** A shape that changes with it, a material, a part that
-  comes or goes is refused, with the first value where it is seen.
-- An easing, or a leaf that starts later, is written from the setting: `math.max(s.open * 2 - 1, 0) * 90` starts at
-  the half. An assembly does not copy the movements of what it places: it declares its own.
-- `ka inspect chest.kasset --motions` lists them with the parts each one moves, and `ka validate` says why one is
-  refused. `ka render chest.kasset --motion open --at 0.7 --output /tmp/chest.png --force` draws the moment 0.7 s after
-  its start: look at it as at any picture.
-- **What an export holds is theirs to choose.** `clips = "file"` in `ka.model` writes the movements in the GLB or the
-  FBX, each under its name. Without it the file is the same as without movements, and the window and `ka render` play
-  them all the same: an engine often moves the object by its own code, so ask before writing it.
+- **What moves is a part, made around what it turns on, then turned or moved by the setting.** A shape that changes with
+  it, a material, a part that comes or goes is refused, with the first value where it is seen.
+- An easing is written from the setting: `math.max(s.open * 2 - 1, 0) * 90` starts at the half. An assembly does not copy
+  the movements of what it places: it declares its own.
+- `ka inspect chest.kasset --motions` lists the parts each one moves, and `ka validate` says why one is refused.
+  `ka render chest.kasset --motion open --at 0.7 --output /tmp/chest.png --force` draws the moment 0.7 s after its start.
+- **What a file holds is theirs to choose.** `clips = "file"` in `ka.model` writes the movements in the GLB or the FBX of
+  `ka export`, each under its name. Without it the file has none: ask before writing it.
 
 ## A question to settle
 
-Some settings are there for a review: three densities, two handles, and one of them to choose. They are not what the
-person will want to change later.
+Two handles, three densities: a setting that is there for a review goes in a group that says so, `group = "To settle"`.
 
-1. Write it in a group that says so, `group = "To settle"`. When several scripts share the answer, write it in the
-   module they share, and say which scripts those are.
-2. The person tries them in the window. Read what they chose: `ka inspect bench.kasset --trial --json` has the values, and
-   `ka render bench.kasset --trial --output /tmp/bench-trial.png --force` the picture.
-3. Ask which one it is: what is being tried may not be an answer yet.
-4. Write the answer in the script or the module, and take the setting away with what the others needed. `ka validate`
-   each script that uses it. Draw one again.
-5. What was tried, or kept in a variant, still names the setting: the window says so, and the person takes it away with
-   `Forget it`.
+1. The person tries it in the window. `ka inspect bench.kasset --trial --json` has what they chose, and `ka render` takes
+   `--trial` too.
+2. Ask which one it is: what is being tried may not be an answer yet.
+3. Write the answer in the script, take the setting away with what the others needed, and `ka validate` each script that
+   uses it.
 
 ## What costs
 
 `ka inspect bench.kasset` says the triangles of each part.
 
 - What is round costs most: a long tube with a small radius, a skin with many rings. `s.detail` is `"light"` when few
-  triangles are wanted: leave out then what is only seen from close. `--detail light` shows it:
-
-```sh
-ka render bench.kasset --detail light --output /tmp/bench-light.png --force
-```
-
-- **What is there ten times is a part that is made once**, kept in a name, then copied with `:move` and `:named`: the file
-  holds it once. Copies of a shape are not shared: they are joined in the part that holds them.
+  triangles are wanted: leave out then what is only seen from close. `--detail light` draws it.
+- **What is there ten times is a part that is made once**, then copied with `:move` and `:named`: the file holds it once.
+  Copies of a shape are joined in the part that holds them.
 - `round = 0` on what nobody sees.

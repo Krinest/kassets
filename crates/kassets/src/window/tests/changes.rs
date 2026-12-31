@@ -946,3 +946,26 @@ fn a_change_on_the_single_root_is_still_drawn(cx: &mut TestAppContext) {
     trials.turn(&[tree.get(row).unwrap().target.clone()], &right);
     assert_eq!(trials.hidden_count(), 2);
 }
+
+/// Two tabs may have the same parts: what was found for one is not said of the other.
+#[test]
+fn another_file_with_the_same_parts_has_its_own_looks() {
+    let (mut trials, _) = tried(false);
+    let targets = || vec![Target::Material("Wood".into())];
+    let setting = Setting::Roughness(half());
+    trials.change(Change::Done(LayerChange::Setting(setting)), None, targets);
+    let count = trials.unkept().count;
+    assert!(count > 0);
+
+    let (opened, tree) = read(["Wood", "Metal"], None, false);
+    trials.show(&"other.glb".into(), &opened, &tree);
+    assert_eq!(&*trials.worn().unwrap().file, "other.glb");
+    assert_eq!(trials.unkept().count, 0);
+    let looks = trials.looks().unwrap();
+    assert!(Arc::ptr_eq(looks, trials.as_opened().unwrap()));
+
+    trials.show(&"boxes.glb".into(), &opened, &tree);
+    assert_eq!(trials.unkept().count, count);
+    let looks = trials.looks().unwrap();
+    assert!(!Arc::ptr_eq(looks, trials.as_opened().unwrap()));
+}

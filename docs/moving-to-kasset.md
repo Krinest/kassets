@@ -79,10 +79,11 @@ that is committed.
 ## 4. The check
 
 ```sh
-ka validate .
+ka validate . --trust
 ```
 
-It says what is left:
+`--trust` runs the scripts for this time: without it, those of a project that is not [trusted](cli.md#trust) are not run,
+and what is wrong inside them is not said. It says what is left:
 
 - a `.luau` file that makes a model: `warning: seats/stool.luau makes a model, and a model is a .kasset file: rename
   it to seats/stool.kasset`;

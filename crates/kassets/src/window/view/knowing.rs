@@ -25,6 +25,7 @@ use kassets_render::{Judged, PieceKey};
 
 use super::{Model, ModelView, OnLimits, moment};
 use crate::window::known::{Known, LimitOf, Line, Spot, Words};
+use crate::window::parts::Tree;
 
 /// The height of the line that says how many there are.
 const LINE: f32 = 36.0;
@@ -41,6 +42,8 @@ pub struct Knowing {
     is_open: bool,
     /// None until it is found.
     known: Option<Arc<Known>>,
+    /// The parts that it was found for: its rows are of no other.
+    of: Option<Arc<Tree>>,
     /// A model that comes takes the place of this one.
     _finding: Option<Task<()>>,
     /// What is put right by what is tried or worn.
@@ -102,6 +105,7 @@ impl Knowing {
         Self {
             is_open: false,
             known: None,
+            of: None,
             _finding: None,
             mended: HashSet::new(),
             lines: Rc::default(),
@@ -132,6 +136,7 @@ impl Knowing {
     /// Another model is there, or none.
     pub fn leave(&mut self) {
         self.known = None;
+        self.of = None;
         self._finding = None;
         self.judge_no_more();
         self.mended.clear();
@@ -229,6 +234,7 @@ impl ModelView {
         let ready = shown.ready.clone();
         let (file, measures) = (shown.file.clone(), shown.measures.clone());
         let rules = self.limiting.saved();
+        let of = parts.clone();
         let found = cx.background_spawn(async move {
             let mut found = (*ready).as_ref().findings.clone();
             let mut most = BTreeMap::new();
@@ -258,6 +264,7 @@ impl ModelView {
                 if view.shown.as_ref().map(Model::id) == Some(id) {
                     view.knowing.mended = view.mended_in(&known);
                     view.knowing.known = Some(known);
+                    view.knowing.of = Some(of);
                     view.knowing.over = Rc::new(most.collect());
                     view.sign_parts();
                     cx.notify();
@@ -342,7 +349,8 @@ impl ModelView {
             None => return,
             Some(Sought::Finding(file, _)) => {
                 let shown = self.shown.as_ref();
-                shown.is_some_and(|shown| shown.file == *file) && self.knowing.known.is_some()
+                let is_known = self.knowing.known.is_some() && !self.knowing.awaits;
+                is_known && shown.is_some_and(|shown| shown.file == *file)
             }
             Some(Sought::Line { of, .. }) => self.scripting.is_of(of),
         };
@@ -631,7 +639,12 @@ impl ModelView {
         let (Some(known), Some(line)) = (knowing.known.clone(), line) else {
             return;
         };
-        let rows = known.rows(line, &knowing.mended);
+        // The model may be another one since, whose parts are not judged yet.
+        let is_of_it = (knowing.of.as_ref()).is_some_and(|of| of.has_rows_of(self.parts.tree()));
+        let rows = match is_of_it {
+            true => known.rows(line, &knowing.mended),
+            false => Vec::new(),
+        };
         if !rows.is_empty() {
             self.parts.choose_all(&rows);
             self.chose_by_hand(cx);

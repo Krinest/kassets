@@ -15,7 +15,14 @@ use common::{demo, document, run, text};
 /// In the order they are read: a command may need what one before it wrote.
 fn pages() -> Vec<String> {
     let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../skills/kassets");
-    let names = ["SKILL.md", "writing.md", "looking.md", "assemblies.md"];
+    let names = [
+        "SKILL.md",
+        "writing.md",
+        "looking.md",
+        "assemblies.md",
+        "placing.md",
+        "engine.md",
+    ];
     let there = fs::read_dir(&folder).unwrap().count();
     assert_eq!(there, names.len(), "a page that no test reads");
     let pages = names.map(|name| fs::read_to_string(folder.join(name)).unwrap());

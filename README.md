@@ -70,24 +70,9 @@ desktop: xkbcommon and its X11 part, xcb, fontconfig, freetype, and the C++ libr
 
 `tools/packages.sh build` installs what it takes to compile on Ubuntu.
 
-- [What Kassets is and the decisions behind it](docs/design.md)
-- [The window: the mouse and the keys](docs/window.md)
-- [The command line: commands, exit codes, JSON](docs/cli.md)
-- [The models made by a script](docs/scripts.md), and [moving a project of before to `.kasset`](docs/moving-to-kasset.md)
-- [Assemblies: an object made of others](docs/assemblies.md)
-- [One picture: a model and its settings in one picture and one material](docs/one-picture.md)
-- [What an engine reads: the build of a project, and its format](docs/engine.md)
-- [A shape broken into pieces](docs/broken.md), and [the file that an engine reads them from](docs/pieces.md)
-- [Movements: what a script declares moves, and the places noted along it](docs/movements.md)
-- [Unity: a base that follows and a variant that is the project's, a trial](docs/unity.md)
-- [How textures are found](docs/textures.md)
-- [Zones: choosing a piece the file does not tell apart, and where it fails](docs/zones.md)
-- [Broken and hostile files: the limits, the fuzzing](docs/hostile-files.md)
-- [Scripts: how one is closed in, and what is not bounded](docs/closed-scripts.md)
+- [The documents](docs/README.md): where to begin, and what each one is for
 - [The skill for the agents that write models](skills/kassets/SKILL.md): a folder to copy where your agent looks for its skills
 - [How to work in this repository](AGENTS.md)
-- [Versions and betas](docs/releases.md)
-- [Licences: Kassets, what you make with it, the adapters](docs/licence.md)
 
 ## Licence
 

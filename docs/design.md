@@ -10,9 +10,9 @@ result at the distance it will be seen from, and find that configuration again l
 line gives the same results, so that a script or an agent can do it too.
 
 **A model is made by a script**, whose settings are changed in the window and which exports a GLB or an
-FBX: see [`scripts.md`](scripts.md). The window shows such a model with its text beside it, changes its settings
-and exports it, and the commands inspect, draw, check and export it, as a GLB; its text is only read in the
-window yet. A file that has no script is read and changed as this page says.
+FBX: see [`scripts.md`](scripts.md). The window shows such a model with its text beside it, where it is written, changes
+its settings and exports it, and the commands inspect, draw, check and
+export it. A file that has no script is read and changed as this page says.
 
 Kassets is generic. It knows models, parts, materials, textures and layers. It knows no game, no
 engine and no naming scheme of a given project. "Wear", "rust" or "snow" are names a user gives to
@@ -240,7 +240,7 @@ hollows, computed once for a model, and two formulas. See [`masks.md`](masks.md)
 
 ## Not now
 
-Anchors and scenes: nothing is prepared for them in the code. The first engine adapter, for Unity, is a trial:
+Scenes: nothing is prepared for them in the code. The first engine adapter, for Unity, is a trial:
 [`unity.md`](unity.md). What is decided for the engine adapters:
 
 - **They are optional, and apart.** An adapter reads the files that Kassets exports, and holds no code of the crates.
