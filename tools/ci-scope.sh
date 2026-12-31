@@ -3,6 +3,7 @@
 #   tools/ci-scope.sh <base> <head>
 # Only what is known to be harmless is left out: a path that no line below names builds everything.
 set -euo pipefail
+shopt -s extglob
 
 # An unknown base (a new branch, a rewritten history) builds everything.
 if ! git cat-file -e "$1^{commit}" 2>/dev/null; then echo all; exit; fi
@@ -14,8 +15,8 @@ while IFS= read -r path; do
   case "$path" in
     '') ;;
     crates/*) echo all; exit ;;
-    # A test of the crates makes the build of that project again.
-    'adapters/unity/Tests/Editor/Data~/made/'*) echo all; exit ;;
+    # A test of the crates makes the builds of these projects again.
+    'adapters/unity/Tests/Editor/Data~/'@(made|broken)/*) echo all; exit ;;
     # The adapters for engines are built apart, without the crates.
     adapters/*) scope=adapters ;;
     # The tests run them.

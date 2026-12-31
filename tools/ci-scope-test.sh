@@ -35,6 +35,7 @@ change skills/kassets/SKILL.md;                     expect all  'the skill, whic
 change adapters/unity/package.json;                expect adapters 'a file of an adapter'
 change adapters/unity/README.md docs/unity.md;     expect adapters 'an adapter and a document'
 change 'adapters/unity/Tests/Editor/Data~/made/build/index.json'; expect all 'the build that a test of the crates makes again'
+change 'adapters/unity/Tests/Editor/Data~/broken/build/index.json'; expect all 'the build that a test of the crates makes again'
 change adapters/unity/a.cs crates/kassets/a.rs;    expect all  'an adapter and a crate'
 change adapters/unity/a.cs something/new.txt;      expect all  'an adapter and a path nobody thought of'
 change docs/scripts.md;                            expect none 'the document of the scripts'
