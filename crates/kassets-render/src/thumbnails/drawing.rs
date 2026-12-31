@@ -173,7 +173,7 @@ impl Maker for Drawing {
         let Given {
             mut reading,
             textures: files,
-            made_of,
+            script,
             kind,
             standalone,
             signs,
@@ -214,7 +214,7 @@ impl Maker for Drawing {
                 return Made::Right(Thumbnail::unshown(Reason::Unreadable, &what), None, sources);
             }
         };
-        sources.placed = made_of.placed(&reading.model, folder.root());
+        sources.placed = script.made_of.placed(&reading.model, folder.root());
         sources.kind = kind;
         sources.standalone = standalone;
         if !go_on() {
@@ -283,7 +283,7 @@ impl Maker for Drawing {
         let read = self.read(folder, path, &mut Sources::default(), go_on)?;
         Some(read.ok().map(|given| Measures {
             size: size(&given.reading),
-            placed: given.made_of.placed(&given.reading.model, folder.root()),
+            placed: (given.script.made_of).placed(&given.reading.model, folder.root()),
             kind: given.kind,
             standalone: given.standalone,
         }))

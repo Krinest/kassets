@@ -786,7 +786,7 @@ impl ModelView {
     /// What is done with a piece that leaves what stands on it where it is: the picture then says it.
     fn gesture_alone(&mut self, key: &str, gesture: Gesture, cx: &mut Context<Self>) {
         let left = self.load_of(key).and_then(|load| left_over(&load));
-        let is_moved = gesture == Gesture::TakesAway || self.is_elsewhere(key);
+        let is_moved = gesture == Gesture::TakesAway || self.would_leave(key);
         self.write_gestures(&[(key.to_owned(), gesture)], None, false, cx);
         if let Some(left) = left.filter(|_| is_moved) {
             self.say_by_hand(left, None, cx);
@@ -795,7 +795,7 @@ impl ModelView {
 
     /// Whether a piece would leave its place if nothing was said of it any more. One that a hand put down
     /// would.
-    fn is_elsewhere(&mut self, key: &str) -> bool {
+    fn would_leave(&mut self, key: &str) -> bool {
         let (Some(placer), Some(there)) = (self.placer(), self.by_hand.there.clone()) else {
             return false;
         };

@@ -184,7 +184,7 @@ impl ModelView {
         let way = placer.way_back(part).ok_or(COMING)? * way;
         let assembly = Assembly {
             model: &read.model,
-            made_of: read.made_of(),
+            made_of: &read.script.made_of,
             placer: &placer,
             text,
             from: &from,

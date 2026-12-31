@@ -611,7 +611,6 @@ fn read(
         mut reading,
         textures,
         script,
-        made_of,
         signs,
         picture,
         ..
@@ -637,8 +636,8 @@ fn read(
     // for the hand to rest.
     let waits = is_held && is_script(path);
     let facts = match (is_script(path), waits) {
-        (true, true) => Facts::counted_of_script(path, &reading.model, folder, &made_of),
-        (true, false) => Facts::of_script(path, &reading, folder, &made_of),
+        (true, true) => Facts::counted_of_script(path, &reading.model, folder, &script.made_of),
+        (true, false) => Facts::of_script(path, &reading, folder, &script.made_of),
         (false, _) => Facts::of(path, &reading, folder),
     };
     let mut spent = Spent {
@@ -1081,8 +1080,7 @@ impl Loaded {
         held.expect("only taken when it is dropped")
     }
 
-    /// What the parts of the model of a script came from.
-    pub fn made_of(&self) -> &MadeOf {
+    fn made_of(&self) -> &MadeOf {
         &self.held().1
     }
 

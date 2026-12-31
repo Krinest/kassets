@@ -185,6 +185,8 @@ pub struct Scripted {
     pub by_hand: Option<PlacesText>,
     /// What it says the model is. None when it does not say.
     pub kind: Option<ModelKind>,
+    /// What its parts came from.
+    pub made_of: Arc<MadeOf>,
     pub took: Took,
 }
 
@@ -205,8 +207,6 @@ pub(crate) struct Given {
     /// opened one.
     pub textures: Folder,
     pub script: Scripted,
-    /// What the parts of a script came from.
-    pub made_of: MadeOf,
     /// What the script says the model is.
     pub kind: Option<ModelKind>,
     /// Whether the script says that the model is of use alone.
@@ -324,7 +324,6 @@ impl Scripts {
                 reading,
                 textures: folder.clone(),
                 script: Scripted::default(),
-                made_of: MadeOf::default(),
                 kind: None,
                 standalone: false,
                 signs: Signs::new(),
@@ -360,9 +359,9 @@ impl Scripts {
                 stands: made.stands,
                 by_hand: made.by_hand,
                 kind: made.kind,
+                made_of: Arc::new(made.made_of),
                 took: made.took,
             },
-            made_of: made.made_of,
             kind: made.kind,
             standalone: made.standalone,
             signs: made.signs,
