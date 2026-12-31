@@ -188,12 +188,13 @@ namespace Kassets
                     }
                     var mesh = filter.sharedMesh;
                     var worn = renderer.sharedMaterials;
+                    var place = renderer.transform.localToWorldMatrix;
                     for (var i = 0; i < worn.Length; i++)
                     {
-                        var flat = Flat(worn[i]);
+                        var flat = Flat(worn[i], place.determinant < 0);
                         flats.Add(flat);
                         // Unity draws the last part of a mesh again for each material that is one too many.
-                        commands.DrawMesh(mesh, renderer.transform.localToWorldMatrix, flat, Math.Min(i, mesh.subMeshCount - 1), 0);
+                        commands.DrawMesh(mesh, place, flat, Math.Min(i, mesh.subMeshCount - 1), 0);
                     }
                 }
                 Graphics.ExecuteCommandBuffer(commands);
@@ -228,13 +229,16 @@ namespace Kassets
 
         // The flat colour where a material draws: all of it when it is opaque, what its opacity leaves when it is cut out, and
         // wherever it is not wholly clear when it is seen through, as in the opacity of a picture of Kassets.
-        static Material Flat(Material worn)
+        static Material Flat(Material worn, bool isMirrored)
         {
             var flat = new Material(Shader.Find("Hidden/Kassets/Outline")) { hideFlags = HideFlags.HideAndDontSave };
+            // Standard has no such value, and draws one side.
+            var hidden = worn != null && worn.HasProperty("_Cull") ? (CullMode)worn.GetFloat("_Cull") : CullMode.Back;
+            // A mirror turns the triangles over. In a scene Unity takes the other side for the front: a buffer of commands does not.
+            if (isMirrored && hidden != CullMode.Off) hidden = hidden == CullMode.Back ? CullMode.Front : CullMode.Back;
+            flat.SetFloat("_Cull", (float)hidden);
             // Unity draws a part without its material whole.
             if (worn == null) return flat;
-            // Standard has no such value, and draws one side.
-            if (worn.HasProperty("_Cull")) flat.SetFloat("_Cull", worn.GetFloat("_Cull"));
             var isCut = worn.IsKeywordEnabled("_ALPHATEST_ON") && worn.HasProperty("_Cutoff");
             if (!isCut && worn.renderQueue <= (int)RenderQueue.GeometryLast) return flat;
             // Under half a step of a picture of 8 bits, Kassets writes 0.

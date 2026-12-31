@@ -485,8 +485,8 @@ written. With `-kassetsMost 0.5`, it is 1 when more than 0.5 % differs.
 
 ## Not there yet
 
-- The tangents of the pieces: the game has Unity compute them. Whether a normal map is then the same in a mirror has a
-  test, which did not run yet.
+- The tangents of the pieces: the game has Unity compute them. A test compares them with those of the intact mesh, in a
+  mirror too.
 - [The pieces](#the-pieces-of-what-is-broken) in a player: their size, their time and IL2CPP were not measured.
 - Two sides in `Standard`, which draws one only.
 - A material that has no `orm` picture any more leaves the one that was made for it in the generated folder.
@@ -549,8 +549,8 @@ From the trials of the first package, in Unity 6000.5 and 6000.7, with the built
   system of the editor, Linux with Mono there, and the test is passed over without its build support. Those of
   #624, on the pieces, are on `Data~/broken`, which Kassets makes by `Data~/make.sh broken`, and want a project that has both
   packages; `pieces_without_their_package_are_said` and `a_player_holds_nothing_of_kassets` want one that has the first
-  alone. **They did not run yet.** Those of
+  alone. The first ones ran with URP, these two with the built-in pipeline. Those of
   #397, on the outline, want a graphics card; the one that is on two pictures of Kassets wants `Data~/outline`, which
-  `Data~/make.sh outline` makes. **They did not run yet either.** The
+  `Data~/make.sh outline` makes. They ran in both, on Linux with OpenGL and with Vulkan. The
   editor was killed by hand on Linux at four moments of a first export of 520 outputs, and at four of a second one: each
   time it started again, every file was as before, to the byte. Nothing was run on Windows or macOS, nor with a power cut.
