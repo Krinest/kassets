@@ -4988,10 +4988,19 @@ def met(binary, folder, home, environment, mouse, theme=""):
             fail("the crate or the shed is not seen")
         metre = (shed[0] - crate[0]) / 2.4
 
+        def alt():
+            """Alt, held for a few seconds: the crate lines up with nothing, and goes where it is let go."""
+            held = subprocess.Popen(["wtype", "-M", "alt", "-s", "8000", "-m", "alt"], env=window.environment)
+            time.sleep(1)
+            return held
+
+        # Lined up, its side would stop at the side of the shed.
+        held = alt()
         carry(mouse, crate, (round(crate[0] + 1.6 * metre), crate[1]))
         if middle(window.now(f"met-held{theme}"), 2) is None:
             fail("the crate has another colour while it is held")
         mouse.left(0)
+        held.wait()
         mouse.move(WIDTH - 1, HEIGHT - 1)
 
         def is_red():
@@ -5002,8 +5011,10 @@ def met(binary, folder, home, environment, mouse, theme=""):
         red = middle(window.shot(f"met-through{theme}"), 0)
 
         beside = (round(crate[0] - 1.9 * metre), crate[1])
+        held = alt()
         carry(mouse, red, beside)
         mouse.left(0)
+        held.wait()
         mouse.move(WIDTH - 1, HEIGHT - 1)
 
         def is_amber():
