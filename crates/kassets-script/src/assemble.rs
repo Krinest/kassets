@@ -503,6 +503,7 @@ impl Assembly<'_> {
                 pattern: pattern_on(shape, 0).map(f64::to_bits),
             });
         }
+        shapes.shrink_to_fit();
         (!shapes.is_empty()).then(|| MeshKey {
             name: content.name.to_string(),
             mirrored,

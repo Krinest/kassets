@@ -469,6 +469,7 @@ fn a_part_is_laid_again_for_each_thing_that_it_is_laid_from() {
     const PART: &str = "ka.part('crate', {
         ka.box(1, 2, 3):move(0, 1, 0):paint(wood),
         ka.box(1, 1, 1):move(0, 3, 0):paint(wood),
+        ka.box(1, 1, 1):move(0, 5, 0):paint(iron),
     })";
     // What is changed, in place of what, and by what.
     let cases = [
@@ -491,6 +492,18 @@ fn a_part_is_laid_again_for_each_thing_that_it_is_laid_from() {
             2,
         ),
         ("no material", "(0, 3, 0):paint(wood)", "(0, 3, 0)", 2),
+        // Neither has a picture, so nothing but the place of the material tells them.
+        ("no plain material", "(0, 5, 0):paint(iron)", "(0, 5, 0)", 2),
+        ("a place along X", "(0, 5, 0)", "(0.5, 5, 0)", 2),
+        ("a place along Z", "(0, 5, 0)", "(0, 5, 0.5)", 2),
+        (
+            "the order",
+            "ka.box(1, 2, 3):move(0, 1, 0):paint(wood),
+        ka.box(1, 1, 1):move(0, 3, 0):paint(wood),",
+            "ka.box(1, 1, 1):move(0, 3, 0):paint(wood),
+        ka.box(1, 2, 3):move(0, 1, 0):paint(wood),",
+            2,
+        ),
         ("the pattern", "pattern = 0.3", "pattern = 0.4", 2),
         // The mesh holds the place of its material in the model, and not what it is.
         ("the roughness", "roughness = 0.8", "roughness = 0.6", 1),

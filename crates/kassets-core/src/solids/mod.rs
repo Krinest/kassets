@@ -651,6 +651,8 @@ impl Solid {
         let laid = self.made.laid.as_ref();
         let sets = 1 + usize::from(frame.is_some());
         let mut surface = Surface {
+            positions: Vec::with_capacity(vertices.len()),
+            normals: Vec::with_capacity(vertices.len()),
             uv_sets: vec![Vec::with_capacity(vertices.len()); sets],
             ..Surface::default()
         };
