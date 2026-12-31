@@ -779,7 +779,9 @@ fn put_casters(
     };
     pass.set_bind_group(1, scene.values(piece), &[]);
     pass.set_vertex_buffer(0, shape.vertices.slice(..));
-    scene.put_corners(pass, piece);
+    if let Some(third) = scene.third(piece) {
+        pass.set_vertex_buffer(2, third.slice(..));
+    }
     pass.set_index_buffer(shape.triangles.slice(..), wgpu::IndexFormat::Uint32);
     let corners = triangles.start as u32 * 3..triangles.end as u32 * 3;
     pass.draw_indexed(corners, 0, casters.start as u32..casters.end as u32);

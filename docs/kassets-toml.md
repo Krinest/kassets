@@ -383,7 +383,7 @@ ask for. The table is written by hand: no command writes it.
 
 | `destruction` | |
 |---|---|
-| `true` | On. [The build for an engine](engine.md#what-is-broken) has the pieces, the window [shows them](window.md#what-a-model-breaks-into), and `ka validate` says [which parts cannot be broken](cli.md#validate) |
+| `true` | On. [The build for an engine](engine.md#what-is-broken) has the pieces, the window [shows them](window.md#what-a-model-breaks-into), and `ka validate` says [which parts cannot be broken](cli.md#validate), but for too many pieces: `ka inspect --pieces` says that |
 | `false` | Off: the matters are read, and nothing is made of them. `ka inspect` says that it is off, and `ka validate` says nothing: it was chosen. A build is made, and says what it leaves out |
 | No line | The same as off, and `ka inspect` and `ka validate` say once, for a model that asks for pieces, the line to write. A build stops there: nobody chose |
 

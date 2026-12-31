@@ -285,7 +285,7 @@ enum Want {
     Asked(Ask),
     /// Which file it is, and whether it was seen, is being looked for.
     Looking,
-    ToRead(Ask, Key),
+    ToRead(Box<(Ask, Key)>),
     Reading(u64),
 }
 
@@ -773,7 +773,7 @@ impl Shared {
             } else if let Some(number) = reading {
                 state.want = Want::Reading(number);
             } else {
-                state.want = Want::ToRead(ask, key);
+                state.want = Want::ToRead(Box::new((ask, key)));
                 self.changed.notify_all();
             }
         }
@@ -981,7 +981,8 @@ impl State {
 
     fn next_to_read(&mut self) -> Option<(Ask, Key, u64)> {
         match mem::take(&mut self.want) {
-            Want::ToRead(ask, key) => {
+            Want::ToRead(asked) => {
+                let (ask, key) = *asked;
                 self.begun += 1;
                 self.want = Want::Reading(self.begun);
                 self.running.push((self.begun, key.clone()));

@@ -691,7 +691,12 @@ impl Prepared {
                 piece.coordinates = measured(of, &uvs, world);
                 pieces.push(piece);
                 let way = world.w_axis.truncate() - foot;
-                apart.ways.push(Way::Broken { way, is_inside });
+                let is_said = is_inside && given.is_inside_said;
+                apart.ways.push(Way::Broken {
+                    way,
+                    is_inside,
+                    is_said,
+                });
             }
         }
         Ok(Self {

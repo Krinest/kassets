@@ -7,11 +7,12 @@ use std::fs;
 use std::sync::OnceLock;
 use std::time::Duration;
 
-use kassets_core::Folder;
-use kassets_core::engine::breaks::INSIDE;
+use kassets_core::changes::{Changes, Places};
+use kassets_core::engine::breaks::{Breaks, Together, Unbroken};
 use kassets_core::made_of::MadeOf;
 use kassets_core::solids::Budget;
 use kassets_core::trust::Runnable;
+use kassets_core::{Folder, Model};
 use kassets_script::{Asked, Files, Limits, Stop, model, run};
 use tempfile::TempDir;
 
@@ -45,7 +46,7 @@ libfuzzer_sys::fuzz_target!(|bytes: &[u8]| {
     };
     let made = model(&script, &asked, &limits, &stop, &mut files);
     if let Ok(made) = &made {
-        break_all(&made.made_of, limits.shapes.clone());
+        break_all(folder, &made.reading.model, &made.made_of, &limits.shapes);
     }
     let errors = [made.err(), run(&script, &limits, &stop).err()];
     for error in errors.into_iter().flatten() {
@@ -53,17 +54,18 @@ libfuzzer_sys::fuzz_target!(|bytes: &[u8]| {
     }
 });
 
-/// Breaks the shapes that a run kept for it, whatever they are: in pieces, or with a sentence.
-fn break_all(made_of: &MadeOf, mut budget: Budget) {
-    for (part, breakable) in made_of.breakable.iter().enumerate() {
-        let size = made_of.matter(part).and_then(|matter| matter.pieces);
-        let (Some(breakable), Some(size)) = (breakable, size) else {
-            continue;
-        };
-        match breakable.shape.broken(size, 1, INSIDE, &mut budget) {
+/// Breaks the parts of a model as a command does, whatever they are: in pieces, or with a sentence.
+fn break_all(folder: &Folder, model: &Model, made_of: &MadeOf, budget: &Budget) {
+    let looks = Places::of(model).looks(&Changes::default());
+    let Ok(all) = Breaks::of(model, made_of, &looks, folder) else {
+        return;
+    };
+    let mut together = Together::new(budget.clone());
+    for own in &all.breaks {
+        match together.pieces(own, &|| true) {
             Ok(broken) => assert!(broken.pieces.iter().all(|piece| piece.volume > 0.0)),
-            Err(refusal) if refusal.over_budget => break,
-            Err(refusal) => assert!(!refusal.what.is_empty()),
+            Err(Unbroken::Alone(refusal)) => assert!(!refusal.what.is_empty()),
+            Err(Unbroken::Together(_) | Unbroken::Stopped) => break,
         }
     }
 }

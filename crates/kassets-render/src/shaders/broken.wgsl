@@ -67,6 +67,25 @@ fn broken(
     );
 }
 
+// As `pointed`, where the piece is.
+@vertex
+fn broken_pointed(
+    in: Vertex,
+    place: Place,
+    corner: Broken,
+    @builtin(instance_index) index: u32,
+) -> Pointed {
+    let point = vec4(in.position, 1.0);
+    let still = vec3(dot(place.x, point), dot(place.y, point), dot(place.z, point));
+    let world = still + gone(place, corner.middle);
+    return Pointed(
+        frame.view_projection * vec4(world, 1.0),
+        in.uvs,
+        index,
+        lacking(corner_colours, index, in.index),
+    );
+}
+
 fn broken_surface(in: Point, colour: vec4<f32>, front: bool) -> Surface {
     let seen = seen_at(in, front);
     var skin = own_skin(in, seen);

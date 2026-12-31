@@ -12,13 +12,14 @@
 //! movement are. A mirror and a size are right by themselves.
 
 use std::cell::Cell;
+use std::collections::HashMap;
 use std::sync::Arc;
 
 use bytemuck::{Pod, Zeroable, cast_slice};
 use kassets_core::changes::Tint;
-use kassets_core::engine::breaks::{Break, Breaks, INSIDE};
+use kassets_core::engine::breaks::{Break, Breaks, INSIDE, Together, Unbroken};
 use kassets_core::glam::Vec3;
-use kassets_core::matters::{Faces, cover};
+use kassets_core::matters::{Breakable, Faces, cover};
 use kassets_core::model::{Bounds, Surface};
 use kassets_core::solids::{self, Budget, Refusal};
 
@@ -63,38 +64,99 @@ pub struct InPieces {
     pub inside: u32,
     /// What the faces of each mark show, those inside too. A mark that is not there is neutral.
     pub faces: Vec<Faces>,
+    /// Whether a matter says what the faces inside show: no change of the model is then on them. Without it,
+    /// they are as the shape, and change with it.
+    pub is_inside_said: bool,
 }
 
 /// The parts of a model that are broken, for [`Prepared::with_pieces`](crate::Prepared::with_pieces).
 #[derive(Clone, Debug, Default)]
 pub struct Shattered {
-    /// By their indices. Those that share a break share their pieces.
+    /// By their indices. Those that share a break and wear the same share their pieces.
     pub parts: Vec<(usize, Arc<InPieces>)>,
     /// Those that were to be, and why they are not.
     pub whole: Vec<(usize, String)>,
 }
 
+/// Why the parts of a model are not given in their pieces.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Unshattered {
+    /// They are too much, all together, at this part: those after it were not looked at.
+    TooMuch { part: usize, why: Refusal },
+    /// Whoever asked for them stopped it.
+    Stopped,
+}
+
+/// What the faces of a shape wear, to the last bit.
+pub(crate) type Worn = (
+    Vec<(u32, Option<usize>, Option<u64>, Option<u32>)>,
+    Option<usize>,
+    Option<usize>,
+);
+
+pub(crate) fn worn(own: &Breakable) -> Worn {
+    let faces = own.faces.iter().map(|it| {
+        let (pattern, cover) = (it.pattern.map(f64::to_bits), it.cover.map(f32::to_bits));
+        (it.mark, it.material, pattern, cover)
+    });
+    (faces.collect(), own.paint, own.inside)
+}
+
 impl Shattered {
-    /// Breaks all of them, each break once: it may take seconds.
-    pub fn of(all: &Breaks) -> Self {
-        let made = all.breaks.iter().map(|own| InPieces::of(own).map(Arc::new));
-        let made: Vec<Result<Arc<InPieces>, Refusal>> = made.collect();
+    /// Breaks all of them, each break once: it may take seconds. All of them have one limit, for what is made and
+    /// for what is shown, and nothing more is broken past it. `go_on` is asked all along, inside a break too:
+    /// false stops it, and stays false from then on.
+    pub fn of(all: &Breaks, go_on: &dyn Fn() -> bool) -> Result<Self, Unshattered> {
+        let mut together = Together::default();
         let mut shattered = Self::default();
+        // Of each break, the pieces of the first part that has them, or why there are none.
+        let mut firsts: Vec<Option<Result<Arc<InPieces>, String>>> = vec![None; all.breaks.len()];
+        let mut known: HashMap<(usize, Worn), Arc<InPieces>> = HashMap::new();
+        let mut shown = 0;
         for (part, own) in all.parts.iter().enumerate() {
-            let why = match own {
+            let own = match own {
                 None => continue,
-                Some(Err(why)) => why.clone(),
-                Some(Ok(at)) => match &made[*at] {
-                    Ok(pieces) => {
-                        shattered.parts.push((part, Arc::clone(pieces)));
-                        continue;
-                    }
-                    Err(refusal) => refusal.to_string(),
-                },
+                Some(Err(why)) => {
+                    shattered.whole.push((part, why.clone()));
+                    continue;
+                }
+                Some(Ok(own)) => own,
             };
-            shattered.whole.push((part, why));
+            let first = match &firsts[own.at] {
+                Some(first) => first.clone(),
+                None => {
+                    let made = match together.pieces(&all.breaks[own.at], go_on) {
+                        Ok(broken) => Ok(Arc::new(InPieces::worn(broken, &own.breakable))),
+                        Err(Unbroken::Alone(why)) => Err(why.to_string()),
+                        Err(Unbroken::Together(why)) => {
+                            return Err(Unshattered::TooMuch { part, why });
+                        }
+                        Err(Unbroken::Stopped) => return Err(Unshattered::Stopped),
+                    };
+                    if let Ok(first) = &made {
+                        known.insert((own.at, worn(&own.breakable)), Arc::clone(first));
+                    }
+                    firsts[own.at] = Some(made.clone());
+                    made
+                }
+            };
+            let first = match first {
+                Ok(first) => first,
+                Err(why) => {
+                    shattered.whole.push((part, why));
+                    continue;
+                }
+            };
+            shown += first.triangles();
+            fits(shown).map_err(|why| Unshattered::TooMuch { part, why })?;
+            // Painted otherwise, they break alike, and are not drawn alike.
+            let key = (own.at, worn(&own.breakable));
+            let own = known
+                .entry(key)
+                .or_insert_with(|| Arc::new(InPieces::worn(first.broken.clone(), &own.breakable)));
+            shattered.parts.push((part, Arc::clone(own)));
         }
-        shattered
+        Ok(shattered)
     }
 }
 
@@ -128,20 +190,18 @@ impl Corner {
 
 /// Refuses what would show too many triangles, before anything is laid out.
 pub(crate) fn check(parts: &[(usize, Arc<InPieces>)]) -> Result<(), Refusal> {
-    let of_one = |given: &InPieces| -> u64 {
-        let pieces = given.broken.pieces.iter();
-        pieces
-            .map(|piece| piece.shape.triangle_count() as u64)
-            .sum()
-    };
-    let count: u64 = parts.iter().map(|(_, given)| of_one(given)).sum();
+    fits(parts.iter().map(|(_, given)| given.triangles()).sum())
+}
+
+/// Refuses to show so many triangles, or more.
+fn fits(count: u64) -> Result<(), Refusal> {
     if count <= MOST {
         return Ok(());
     }
     let (count, most) = (solids::grouped(count), solids::grouped(MOST));
     Err(Refusal {
         what: format!(
-            "in its pieces, the model would show {count} triangles, and {most} are shown at most: a larger size makes fewer pieces"
+            "in its pieces, the model would show {count} triangles or more, and {most} are shown at most"
         ),
         over_budget: true,
     })
@@ -153,20 +213,47 @@ pub(crate) fn foot(bounds: &Bounds) -> Vec3 {
 }
 
 impl InPieces {
-    /// Breaks the shape of a part, which may take seconds. Its faces wear what those of a build do.
+    /// Breaks the shape of a part alone, which may take seconds. Its faces wear what those of a build do. For
+    /// all those of a model, [`Shattered::of`] has one limit.
     pub fn of(made: &Break) -> Result<Self, Refusal> {
-        let worn = &made.breakable;
+        Ok(Self::worn(made.pieces()?, &made.breakable))
+    }
+
+    /// The pieces of a part that wears this.
+    pub(crate) fn worn(broken: solids::Broken, worn: &Breakable) -> Self {
+        Self {
+            broken,
+            inside: INSIDE,
+            faces: Self::faces_of(worn),
+            is_inside_said: worn.inside.is_some(),
+        }
+    }
+
+    /// What its faces show, those inside last.
+    fn faces_of(worn: &Breakable) -> Vec<Faces> {
         let inside = Faces {
             mark: INSIDE,
             material: worn.inside.or(worn.paint),
             pattern: None,
             cover: None,
         };
-        Ok(Self {
-            broken: made.pieces()?,
-            inside: INSIDE,
-            faces: worn.faces.iter().copied().chain([inside]).collect(),
-        })
+        worn.faces.iter().copied().chain([inside]).collect()
+    }
+
+    /// The same pieces for a part that wears this. None when it is what they wear.
+    pub(crate) fn dressed(&self, worn: &Breakable) -> Option<Self> {
+        let seen = |it: &Faces| (it.mark, it.material, it.pattern, it.cover);
+        let faces = Self::faces_of(worn);
+        let is_same = self.is_inside_said == worn.inside.is_some()
+            && faces.iter().map(seen).eq(self.faces.iter().map(seen));
+        (!is_same).then(|| Self::worn(self.broken.clone(), worn))
+    }
+
+    fn triangles(&self) -> u64 {
+        let pieces = self.broken.pieces.iter();
+        pieces
+            .map(|piece| piece.shape.triangle_count() as u64)
+            .sum()
     }
 
     fn of_mark(&self, mark: u32) -> Option<&Faces> {
@@ -309,6 +396,8 @@ pub(crate) enum Way {
         way: Vec3,
         /// Whether these are the faces between the pieces.
         is_inside: bool,
+        /// Whether no change is on them: see [`InPieces::is_inside_said`].
+        is_said: bool,
     },
 }
 
@@ -443,6 +532,11 @@ impl Pieces {
     fn way(&self, piece: &Piece) -> Way {
         self.ways[piece.index as usize]
     }
+
+    /// Whether no change of the model is on a piece: see [`InPieces::is_inside_said`].
+    pub fn is_said(&self, piece: &Piece) -> bool {
+        matches!(self.way(piece), Way::Broken { is_said: true, .. })
+    }
 }
 
 impl Scene {
@@ -529,12 +623,11 @@ impl Scene {
         piece.center + self.gone(piece, piece.center)
     }
 
-    /// Gives the pipelines of [`Self::pipelines`] what the corners of a piece have of the broken ones.
-    pub(crate) fn put_corners(&self, pass: &mut wgpu::RenderPass, piece: &Piece) {
-        let Some(own) = &self.apart else { return };
-        if let Some(corners) = own.corners[piece.shape].as_ref().or(own.whole.as_ref()) {
-            pass.set_vertex_buffer(2, corners.slice(..));
-        }
+    /// What the pipelines of [`Self::pipelines`] read in their third buffer: what the corners of a piece have of
+    /// the broken ones. None for a model that is whole, whose pipelines have two.
+    pub(crate) fn third(&self, piece: &Piece) -> Option<&wgpu::Buffer> {
+        let own = self.apart.as_ref()?;
+        own.corners[piece.shape].as_ref().or(own.whole.as_ref())
     }
 
     /// Draws the cracks over what is there.

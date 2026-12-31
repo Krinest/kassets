@@ -180,6 +180,8 @@ impl Renderer {
         if (0..2).any(|axis| !(0.0..size[axis]).contains(&at[axis])) {
             return Ok(question);
         }
+        // As in the picture that is asked about.
+        scene.break_up(request.breaking);
         let beside = request.beside.filter(|beside| beside.shown > 0.0);
         let beside = beside.filter(|beside| self.has_beside(beside));
         let beside = beside.and(self.beside.as_ref()).map(|there| &there.scene);
@@ -217,7 +219,7 @@ impl Common {
     ) -> Reading {
         let device = &self.device;
         // Its own: the one of the scene is for the pictures.
-        let frame = FrameValues::of_pieces(to_pixel, request);
+        let frame = FrameValues::of_pieces(to_pixel, request, scene.breaking().apart);
         let frame = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some("frame of a point"),
             contents: bytes_of(&frame),
@@ -270,8 +272,9 @@ impl Common {
         });
         bind_frame(&mut pass, scene, &frame);
         let is_solid = |piece: &Piece| scene.materials[piece.material].kind == LookKind::Opaque;
+        let pipelines = scene.pipelines(self);
         let number = |pass: &mut wgpu::RenderPass, piece: &Piece| {
-            pass.set_pipeline(self.pipelines.number.get(scene.cull(piece)));
+            pass.set_pipeline(pipelines.number.get(scene.cull(piece)));
             put(pass, scene, piece);
         };
         // The first that is drawn is kept where two are as near: in the picture it is the last of

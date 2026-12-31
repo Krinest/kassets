@@ -3,8 +3,9 @@
 
 use std::io::{self, Write};
 
+use kassets_core::changes::Look;
+use kassets_core::engine::breaks::OfPart;
 use kassets_core::glam::{Mat4, Vec3};
-use kassets_core::matters::Breakable;
 use kassets_core::model::{Material, Mesh, Part};
 use kassets_core::solids::{Detail, Solid, cuboid};
 use kassets_core::{Folder, Limits, Model};
@@ -12,8 +13,8 @@ use kassets_core::{Folder, Limits, Model};
 use super::*;
 use crate::renderer::view_projection;
 use crate::{
-    Background, COLOR_FORMAT, Camera, Driver, FIELD_OF_VIEW, Gpu, Picture, Prepared, Renderer,
-    Request, View,
+    Background, COLOR_FORMAT, Camera, Driver, FIELD_OF_VIEW, Gpu, Picture, PieceKey, Prepared,
+    Renderer, Request, View,
 };
 
 const PAINT: usize = 0;
@@ -49,6 +50,7 @@ fn pieces() -> InPieces {
         broken: broken(&wall(), 0.5, 1),
         inside: INSIDE,
         faces: [(0, PAINT), (INSIDE, CONCRETE)].map(faces).to_vec(),
+        is_inside_said: true,
     }
 }
 
@@ -149,16 +151,26 @@ fn at(request: &Request, apart: f32, colours: f32) -> Request {
     }
 }
 
-/// The pixel where a point of the model is seen.
-fn pixel(picture: &Picture, scene: &Scene, request: &Request, point: Vec3) -> [u8; 4] {
+/// Where a point of the model is seen in a picture.
+fn seen_at(scene: &Scene, request: &Request, point: Vec3) -> [f32; 2] {
     let seen = view_projection(request, scene, None).project_point3(point);
-    let x = (seen.x + 1.0) / 2.0 * picture.width as f32;
-    let y = (1.0 - seen.y) / 2.0 * picture.height as f32;
+    let x = (seen.x + 1.0) / 2.0 * request.width as f32;
+    let y = (1.0 - seen.y) / 2.0 * request.height as f32;
+    [x, y]
+}
+
+/// The pixel that is there.
+fn pixel(picture: &Picture, scene: &Scene, request: &Request, point: Vec3) -> [u8; 4] {
+    let [x, y] = seen_at(scene, request, point);
     picture.rgba.as_chunks::<4>().0[(y as u32 * picture.width + x as u32) as usize]
 }
 
 fn is_green([r, g, _, a]: [u8; 4]) -> bool {
     a == 255 && g > r.saturating_add(30)
+}
+
+fn is_red([r, g, _, a]: [u8; 4]) -> bool {
+    a == 255 && r > g.saturating_add(60)
 }
 
 fn count(picture: &Picture, is_one: impl Fn([u8; 4]) -> bool) -> usize {
@@ -256,7 +268,6 @@ fn the_pieces_go_from_each_other_and_show_what_is_inside() {
     assert!(all >= 8 && touch == all && open * 2 > all, "{open} {all}");
 
     // The faces between them have their own material, and are not there before.
-    let is_red = |[r, g, _, a]: [u8; 4]| a == 255 && r > g.saturating_add(60);
     let mut beside = request;
     beside.camera = Camera::named(View::ThreeQuarters, &whole.bounds.unwrap(), 4.0 / 3.0);
     let [none, red] = [0.0, 0.3].map(|apart| {
@@ -414,48 +425,189 @@ fn too_many_pieces_for_the_card_are_refused_in_a_sentence() {
     let refused = prepare(&model).with_pieces(&model, &parts);
     let refusal = refused.err().expect("it is too much");
     assert!(refusal.over_budget);
-    let said = "and 10,000,000 are shown at most: a larger size makes fewer pieces";
+    let said = "and 10,000,000 are shown at most";
     assert!(refusal.what.ends_with(said), "{refusal}");
 }
 
-#[test]
-fn parts_that_share_a_break_share_their_pieces() {
-    let to_break = |size| Break {
-        breakable: Arc::new(Breakable {
-            shape: wall(),
-            faces: vec![Faces {
-                mark: 0,
-                material: Some(PAINT),
-                pattern: None,
-                cover: None,
-            }],
-            paint: Some(PAINT),
-            inside: Some(CONCRETE),
-        }),
+/// What a wall of this material wears, concrete inside.
+fn wearing(paint: usize) -> Arc<Breakable> {
+    Arc::new(Breakable {
+        shape: wall(),
+        faces: vec![Faces {
+            mark: 0,
+            material: Some(paint),
+            pattern: None,
+            cover: None,
+        }],
+        paint: Some(paint),
+        inside: Some(CONCRETE),
+    })
+}
+
+fn to_break(size: f64) -> Break {
+    Break {
+        breakable: wearing(PAINT),
         shape: wall(),
         size,
         seed: 1,
         from: [0; 32],
-    };
+    }
+}
+
+/// A part that has this break.
+fn of_part(at: usize, paint: usize) -> Option<Result<OfPart, String>> {
+    Some(Ok(OfPart {
+        at,
+        breakable: wearing(paint),
+    }))
+}
+
+#[test]
+fn parts_that_share_a_break_share_their_pieces() {
     let all = Breaks {
         parts: vec![
-            Some(Ok(0)),
+            of_part(0, PAINT),
             None,
             Some(Err("it is open".to_owned())),
-            Some(Ok(1)),
-            Some(Ok(0)),
+            of_part(1, PAINT),
+            of_part(0, PAINT),
+            of_part(0, IRON),
         ],
         // The second has far too many pieces.
         breaks: vec![to_break(0.5), to_break(0.002)],
     };
-    let shattered = Shattered::of(&all);
-    let [(0, one), (4, other)] = &shattered.parts[..] else {
+    let shattered = Shattered::of(&all, &|| true).unwrap();
+    let [(0, one), (4, other), (5, iron)] = &shattered.parts[..] else {
         panic!("{:?}", shattered.whole);
     };
     assert!(Arc::ptr_eq(one, other));
     let inside = one.of_mark(one.inside).unwrap();
     assert_eq!(inside.material, Some(CONCRETE));
+    // Another one breaks alike, and keeps its own material.
+    let volumes = |own: &InPieces| {
+        let pieces = own.broken.pieces.iter();
+        pieces.map(|piece| piece.volume).collect::<Vec<_>>()
+    };
+    assert_eq!(volumes(one), volumes(iron));
+    let outside = [one, iron].map(|own| own.of_mark(0).unwrap().material);
+    assert_eq!(outside, [Some(PAINT), Some(IRON)]);
     let whole: Vec<usize> = shattered.whole.iter().map(|(part, _)| *part).collect();
     assert_eq!(whole, [2, 3]);
     assert_eq!(shattered.whole[0].1, "it is open");
+}
+
+#[test]
+fn what_is_shown_has_one_limit_and_can_be_stopped() {
+    let of_one = InPieces::of(&to_break(0.5)).unwrap().triangles();
+    let enough = (MOST / of_one) as usize;
+    let mut parts = vec![of_part(0, PAINT); enough + 1];
+    // Nothing looks for this one, which has no break.
+    parts.push(of_part(1, PAINT));
+    let all = Breaks {
+        parts,
+        breaks: vec![to_break(0.5)],
+    };
+    let refused = Shattered::of(&all, &|| true).unwrap_err();
+    let Unshattered::TooMuch { part, why } = refused else {
+        panic!("nobody stopped it");
+    };
+    assert_eq!(part, enough);
+    assert!(why.over_budget && why.what.contains("are shown at most"));
+
+    // Inside a break too.
+    let calls = Cell::new(0);
+    let stopped = Shattered::of(&all, &|| {
+        calls.set(calls.get() + 1);
+        calls.get() < 5
+    });
+    assert_eq!(stopped.unwrap_err(), Unshattered::Stopped);
+}
+
+#[test]
+fn no_change_is_on_the_inside_that_a_matter_says() {
+    let mut renderer = renderer();
+    let model = yard();
+    let whole = prepare(&model);
+    let mut request = at(&in_front(), 0.3, 0.0);
+    request.camera = Camera::named(View::ThreeQuarters, &whole.bounds.unwrap(), 4.0 / 3.0);
+    let mut reds = |is_inside_said: bool, look: &dyn Fn(PieceKey) -> Look| {
+        let given = InPieces {
+            is_inside_said,
+            ..without_cracks()
+        };
+        let prepared = whole.with_pieces(&model, &[(0, Arc::new(given))]).unwrap();
+        let mut scene = renderer.upload(&prepared).unwrap();
+        scene.wear_each(look);
+        count(&renderer.picture(&scene, &request).unwrap(), is_red)
+    };
+    let blue = |_| Look {
+        tint: Some(Tint([0, 0, 170])),
+        ..Look::default()
+    };
+    let without = |key: PieceKey| Look {
+        hidden: key.material == Some(CONCRETE),
+        ..Look::default()
+    };
+    let nothing = |_| Look {
+        hidden: true,
+        ..Look::default()
+    };
+    let plain = reds(true, &|_| Look::default());
+    assert!(plain > 500, "{plain}");
+    // But for the edges, which have some of the outside.
+    let under_blue = reds(true, &blue);
+    assert!(under_blue * 10 > plain * 9, "{under_blue} of {plain}");
+    assert_eq!(reds(true, &without), plain);
+    // It goes with its part all the same.
+    assert_eq!(reds(true, &nothing), 0);
+    // That of the shape changes as the shape does.
+    assert_eq!(reds(false, &blue), 0);
+}
+
+#[test]
+fn what_is_under_the_pointer_is_the_piece_that_is_seen_there() {
+    let mut renderer = renderer();
+    let model = yard();
+    let given = Arc::new(without_cracks());
+    let prepared = prepare(&model).with_pieces(&model, &[(0, given.clone())]);
+    let prepared = prepared.unwrap();
+    let scene = renderer.upload(&prepared).unwrap();
+    let mut request = at(&in_front(), 0.5, 0.0);
+    let bounds = prepared.bounds_apart(0.5).unwrap();
+    request.camera = Camera::named(View::Front, &bounds, 4.0 / 3.0);
+    let foot = foot(&prepared.bounds.unwrap());
+    let asked = |point: Vec3| {
+        let question = renderer.ask(&scene, &request, seen_at(&scene, &request, point));
+        let question = question.unwrap();
+        loop {
+            match question.answer() {
+                Some(answer) => break answer.unwrap().piece,
+                None => std::thread::yield_now(),
+            }
+        }
+    };
+    // Before any picture: what is asked is where the picture would show it.
+    let fronts = given.broken.pieces.iter().map(|piece| {
+        let middle = middle(piece) + Vec3::Y * 0.75;
+        middle.with_z(0.1) + (middle - foot) * 0.5
+    });
+    let fronts: Vec<Vec3> = fronts.collect();
+    let answers: Vec<_> = fronts.iter().map(|point| asked(*point)).collect();
+    let lamp = asked(LAMP + (LAMP.with_y(0.0) - foot) * 0.5);
+    let picture = renderer.picture(&scene, &request).unwrap();
+    let of = |part, material| {
+        Some(PieceKey {
+            part,
+            material: Some(material),
+        })
+    };
+    let mut seen = 0;
+    for (point, answer) in fronts.iter().zip(answers) {
+        if pixel(&picture, &scene, &request, *point)[3] == 255 {
+            assert_eq!(answer, of(0, PAINT), "{point}");
+            seen += 1;
+        }
+    }
+    assert!(seen >= 8, "{seen}");
+    assert_eq!(lamp, of(1, IRON));
 }

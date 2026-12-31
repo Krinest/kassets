@@ -251,6 +251,9 @@ Parts that have the same pieces, as those of a wall that is placed ten times, ar
 with `×10`, and the others say `the same`. The mean size is the side of a cube of the mean volume: a wall that is thinner than
 its pieces has a smaller one than its script asks for. A part that cannot be broken is no error of the command.
 
+All the parts have [one limit](pieces.md#what-is-not-broken) together. Past it, the line of the pieces says how many were
+counted, and from which part on they are not. Those that were not say `not counted`. The code is 0 all the same.
+
 Two parts of one name in one place are [a warning](#validate), as for `validate`.
 
 | Option | |
@@ -477,7 +480,8 @@ error: chair.kasset
   part that is drawn, or the first model that is placed, and how many they are. The code is 1.
 - A part that [its matter](scripts.md#what-a-part-is-made-of) breaks into pieces, and that cannot be, is a warning,
   `cannot_break`, in a project that turns [`destruction`](kassets-toml.md#modules) on. It says why and what to do: the
-  part holds more than one shape, its shape is open, or a file gives it. In a project that has no line for it, a script
+  part holds more than one shape, its shape is open, or a file gives it. Nothing is broken for it: a size that gives too
+  many pieces is said by [`inspect --pieces`](#inspect). In a project that has no line for it, a script
   that asks for pieces has one warning, `module_not_said`, with the line to write. With `false`, nothing is said.
 - Each [movement](movements.md) of the script as written is noted. One that cannot be, as one that changes the
   shape of a part on its way, is an error, `motion_refused`, that says the first part and the value. The code is 1.
@@ -918,9 +922,14 @@ ka render yard.kasset --broken 0 --piece-colours
   break them may take seconds. Without `--broken`, nothing is broken.
 - **The camera** of a side frames the pieces at their furthest: the frame is the same for every value, and wider than that of
   the whole model. `--view eye-level`, a view of the project, `--camera` and `--reference` stay where they are without it.
-- `--piece-colours` gives a colour to each piece, another one than those it touches as far as eight colours allow.
+- `--piece-colours` gives a colour to each piece, another one than those it touches as far as eight colours allow. What is
+  whole is grey, without its layers nor its zones: a warning says of which parts.
 - `--set`, `--variant` and `--trial` are as without it. What they hide is not there, and a part of which they hide some faces,
-  or that they put a texture on, is not broken.
+  or that they put a texture on, is not broken. They change nothing of the faces inside when the matter says their material.
+- All the parts have [one limit](pieces.md#what-is-not-broken) together, and what is shown has another one, 10,000,000 triangles.
+  Past either, it is the error `too_large`, with the part, and nothing is drawn.
+- **Pieces that are seen through are not sorted between themselves.** Those of one part and of one material are drawn at once:
+  of two pieces of glass one behind the other, the near one does not dim the light of the far one as another part would.
 - A part that cannot be broken is drawn whole, and a warning says why, `cannot_break`. When none can be, it is an error of
   that name, and the code is 1.
 - **The layers and the zones of a part are not drawn on its pieces.** One warning says of which parts.
@@ -1301,6 +1310,7 @@ not UTF-8 in a file name is replaced by `U+FFFD`.
 | `variant` | The one that the model is said with: `name` and `file`. `null` without `--variant` |
 | `trial` | `true` with `--trial` |
 | `destruction` | Whether the project turns on [the module](kassets-toml.md#modules) that breaks its parts into pieces: `false` with a line that says so, and without one. `null` when no part asks for pieces |
+| `pieces_stopped` | With `--pieces`, when all the parts together are more than [the limit](pieces.md#what-is-not-broken): `at` (the `path` of the part where it stopped) and `why`. The counts are then not all there. `null` otherwise |
 | `size_m` | The corrected one: `width`, `depth` and `height` in metres, to the micrometre; `null` when nothing is shown |
 | `triangles` | Those that are shown: a mesh counts for each part that shows it |
 | `unique_triangles` | The same with each mesh once, as the file holds it. With `--variant`, the file that would be written |
@@ -1308,7 +1318,7 @@ not UTF-8 in a file name is replaced by `U+FFFD`.
 | `memory_bytes` | What the model takes on a graphics card, in bytes: `shapes`, and `textures` with their smaller copies |
 | `same` | [The parts that are the same](#the-objects-that-are-the-same): `groups`, each a list of two parts or more, with their `path` and `mirrored` (from the first of the group, which never is), and `complete` (`false` when a limit was reached: others may be the same). A part that is alone is in no group |
 | `parts` | `path` (identifies the part, after another export too), `id` ([what an engine holds it by](assemblies.md#the-identity), the empty text for the root), `kind` (`part`, `point`, `volume`, or `occurrence` for one that `:make` gave; a part of a file is a `part` or a `volume`), `role` (the word that a script gives a [point or a volume](assemblies.md#points-pivots-what-comes-off-volumes) with `role`, or `null`), `matter` (the `name` of [what it is made of](scripts.md#what-a-part-is-made-of), its own or that of what holds it, or `null`), `name`, `label` (the text that a script gives [to read beside the name](assemblies.md#the-label), or `null`), `parent` (a `path`), `triangles` (its own), `same_corners` (how many of those have [the same corners](#the-same-corners) as one before them, 0 when none has, `null` for a mesh of more than 4 million triangles), `materials` (keys), `source` (the place in `sources` of the model that gave it, or `null` for a part that `:make` did not give) |
-| `parts[].pieces` | With `--pieces`, for a part that is to be broken: `count`, `mean` (the side of a cube of the mean volume of its pieces, in metres, to the micrometre), `same_as` (the `path` of the first part that has the same pieces, or `null`) and `why` (why it is not broken, or `null`: `count` and `mean` are `null` with it). `null` without `--pieces`, for any other part, and where `destruction` is off |
+| `parts[].pieces` | With `--pieces`, for a part that is to be broken: `count`, `mean` (the side of a cube of the mean volume of its pieces, in metres, to the micrometre), `same_as` (the `path` of the first part that has the same pieces, or `null`) and `why` (why it is not broken, or `null`: `count` and `mean` are `null` with it). All four are `null` for a part that was not counted: see `pieces_stopped`. `null` without `--pieces`, for any other part, and where `destruction` is off |
 | `parts[].box` | The box around its own triangles, in its own coordinates and unit: `min` and `max`, each `[x, y, z]`. `null` without any |
 | `parts[].volume` | The [volume](assemblies.md#points-pivots-what-comes-off-volumes) that it carries: `[width, height, depth]` in metres, to the micrometre, once its size is corrected and with that of what holds it, those of the box around another shape. `null` without one |
 | `parts[].volume_triangles` | Those of a volume that is not a box, which no other count holds. `null` for a box, and without a volume |
@@ -1560,7 +1570,7 @@ After `give`, `variant` and `file` are not there, and these are:
 | `textures` | How the pixels of a texture look from close: `filter` (`smooth` or `sharp`), and `from`, what said it: `option` (`--textures`), `project` ([`kassets.toml`](kassets-toml.md#render)) or `default` |
 | `adapter` | What drew: `name`, `driver` (`card` or `software`), `version` (of the driver, as it says) |
 | `findings` | Those of the model, as for `inspect` |
-| `drawing_findings` | What could not be drawn as the model says, in the same form. `part_gone`: the variant says a part that the model does not have. `cannot_break`: with `--broken`, a part that is drawn whole, its `object`. `not_read`, at `pieces`: the parts whose layers and zones are not drawn |
+| `drawing_findings` | What could not be drawn as the model says, in the same form. `part_gone`: the variant says a part that the model does not have. `cannot_break`: with `--broken`, a part that is drawn whole, its `object`. `not_read`, at `pieces`: the parts whose layers and zones are not drawn, those that are broken, and with `--piece-colours` those that are whole |
 
 ### `export`
 

@@ -27,7 +27,7 @@ use glam::{Mat4, Quat, Vec3};
 pub(crate) use self::disk::is_build;
 pub use self::disk::{BUILD, Place, Written};
 
-use self::breaks::{broken_as, is_changed, is_symmetric};
+use self::breaks::{Together, Unbroken, broken_as, is_changed, is_gone, is_symmetric};
 use self::cut::{Cut, cut, end_of, flipped, is_occurrence, with_textures};
 use self::pieces::{Breaking, Pieces};
 use self::same::{Worn, number_of};
@@ -908,7 +908,8 @@ impl<'a> Building<'a> {
 
     /// Breaks the parts of an output. Gives the file of their pieces, or None when there are none. One that is
     /// refused is said, is added to those that are not broken, and leaves no other out. What all of them take
-    /// has a limit, and the one that goes past it stops the build: nothing says which of them to leave out.
+    /// has a limit, and the one that goes past it with the others stops the build: nothing says which of them
+    /// to leave out.
     fn pieces(
         &mut self,
         ran: &Ran,
@@ -916,10 +917,26 @@ impl<'a> Building<'a> {
         (shown, refused): (&mut Shown, &mut Vec<String>),
         from: &str,
     ) -> Result<Option<Vec<u8>>, EngineError> {
-        let mut pieces = Pieces::default();
+        let (mut pieces, mut together) = (Pieces::default(), Together::default());
         // Those that the output has inside alone: no variant changes them.
         let mut alone: BTreeMap<Option<usize>, pieces::Worn> = BTreeMap::new();
         for part in breaking {
+            // First: what is only inside one that is refused is not in the build.
+            let (broken, drawn) = match together.drawn(&part.made, ran.go_on) {
+                Ok(made) => made,
+                Err(Unbroken::Stopped) => return Err(EngineError::Stopped),
+                Err(Unbroken::Together(why)) => {
+                    let path = quoted(&part.path);
+                    return Err(EngineError::Model(format!(
+                        "{from}: its parts are broken into too many pieces, all together. At the part {path}, {why}. A larger size makes fewer pieces, and a part that is a model of its own is counted alone"
+                    )));
+                }
+                Err(Unbroken::Alone(why)) => {
+                    shown.lost.push(not_broken(&part.path, &why));
+                    refused.push(part.id.clone());
+                    continue;
+                }
+            };
             let breakable = &part.made.breakable;
             let materials = breakable.faces.iter().map(|it| it.material);
             let inside = breakable.inside.or(breakable.paint);
@@ -942,20 +959,7 @@ impl<'a> Building<'a> {
             let Some((inside, faces)) = worn.split_last() else {
                 continue;
             };
-            let Err(why) = pieces.add(part, faces, inside, ran.go_on) else {
-                continue;
-            };
-            if !(ran.go_on)() {
-                return Err(EngineError::Stopped);
-            }
-            if why.over_budget {
-                let path = quoted(&part.path);
-                return Err(EngineError::Model(format!(
-                    "{from}: its parts are broken into too many pieces, all together. At the part {path}, {why}. A larger size makes fewer pieces, and a part that is a model of its own is counted alone"
-                )));
-            }
-            shown.lost.push(not_broken(&part.path, &why));
-            refused.push(part.id.clone());
+            pieces.add(part, (&broken, drawn), faces, inside);
         }
         Ok((!pieces.is_empty()).then(|| pieces.bytes()))
     }
@@ -1445,6 +1449,10 @@ fn to_break<'a>(
         let before = before.into_iter().flatten();
         let before = before.filter(|surface| !surface.triangles.is_empty());
         let before: Vec<Option<usize>> = before.map(|surface| surface.material).collect();
+        // One that holds others is still there.
+        if is_gone(looks, own, before.iter().copied()) {
+            continue;
+        }
         let is_changed = is_changed(looks, own, before.iter().copied());
         let made = match broken_as(made_of, whole, &id, is_changed, || is_folded) {
             None => continue,

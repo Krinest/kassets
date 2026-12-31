@@ -635,6 +635,8 @@ return ka.part("wall", { body, sign }, { matter = concrete })
   of [`ka.random`](#a-number-of-chance), gives other pieces: without it, it is 0, so they are always the same. Without
   `pieces`, a matter is a name only, and `inside` or `seed` is then an error: it would do nothing.
 - **What a part holds has its matter**, unless it says its own. A point and a volume have none.
+- **Nothing says that a part has none.** To keep one whole in a part that is broken, give it a matter without `pieces`, as
+  `ka.matter("solid concrete")`: it has a name and an identity of its own, so it is another matter for the game too.
 - **It stops at a model that is placed**, a file too: that model is one output for an engine, the same wherever it is
   placed, so what places it cannot change what it is made of. Say it in the script of that model. `matter` given to
   `:make` is an error that says so.
@@ -646,7 +648,7 @@ return ka.part("wall", { body, sign }, { matter = concrete })
 - `ka inspect` says the matter of each part.
 
 **The pieces are for a project that turns `destruction` on**, in [`kassets.toml`](kassets-toml.md#modules). A script is
-understood either way. Where it is on, [the build for an engine](engine.md#what-is-broken) has them, and `ka validate` says which parts cannot be broken: a part that is broken is one closed
+understood either way. Where it is on, [the build for an engine](engine.md#what-is-broken) has them, and `ka validate` says which parts cannot be broken, but for too many pieces: `ka inspect --pieces` says that. A part that is broken is one closed
 shape that a script makes. Two boxes in one part are two shapes: give each its own part. A [sign](#a-sign) is no shape
 more, as it is cut in the faces of the one it lies on.
 

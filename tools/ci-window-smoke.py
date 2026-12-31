@@ -2772,7 +2772,7 @@ def movements(binary, folder, home, environment, mouse, theme=""):
 
 
 # A wall that is red inside, its coping, and a lamp that nothing breaks.
-YARD = """\
+BREAKABLE = """\
 local raw = ka.material('raw', { tint = '#a03c28', roughness = 1 })
 local plaster = ka.material('plaster', { tint = '#c2b8a6' })
 local slate = ka.material('slate', { tint = '#5b6168' })
@@ -2793,7 +2793,7 @@ def pieces(binary, folder, home, environment, mouse, theme=""):
     brings them back together, and has the whole model again with the key."""
     opened = pathlib.Path(home, "pieces")
     opened.mkdir()
-    (opened / "yard.kasset").write_text(YARD)
+    (opened / "yard.kasset").write_text(BREAKABLE)
     (opened / "kassets.toml").write_text("[modules]\ndestruction = true\n")
     before = {path.name: path.read_bytes() for path in opened.iterdir()}
     subprocess.check_call([binary, "trust", opened], env=environment, stdout=subprocess.DEVNULL)

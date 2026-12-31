@@ -9,11 +9,12 @@ use std::sync::{Arc, Mutex};
 
 use kassets_core::Sources;
 use kassets_core::changes::{Changes, Places};
-use kassets_core::engine::breaks::{Break, Breaks, INSIDE};
-use kassets_core::matters::Faces;
+use kassets_core::engine::breaks::{Break, Breaks, OfPart, Together, Unbroken};
+use kassets_core::matters::Breakable;
 use kassets_core::zones::{self, Worked};
 
 use super::{Asked, Loaded, Loader, Shared, lock, panicked, spawn};
+use crate::broken::{Worn, worn};
 use crate::script::Who;
 use crate::{InPieces, Prepared};
 
@@ -45,7 +46,8 @@ struct Made {
 /// How far the pieces of a model are.
 #[derive(Clone, Default)]
 pub struct Told {
-    /// As those of [`Breaks`]. Empty until its script ran.
+    /// For each part, the place of its own among the breaks, or why it is not broken: see [`Breaks::parts`].
+    /// Empty until its script ran.
     pub parts: Arc<[Option<Result<usize, String>>]>,
     /// Each break, in their order. None as long as it is not made.
     pub breaks: Vec<Option<Broken>>,
@@ -141,7 +143,7 @@ impl Shared {
         }
     }
 
-    /// None once it is not wanted. It is asked between two breaks.
+    /// None once it is not wanted.
     fn in_pieces(
         &self,
         asked: &ToBreak,
@@ -194,11 +196,21 @@ impl Shared {
         };
         {
             let mut made = lock(&shards.0.made);
-            made.parts = all.parts.as_slice().into();
+            let parts = all.parts.iter();
+            let place = |own: &Option<Result<OfPart, String>>| {
+                Some(
+                    own.as_ref()?
+                        .as_ref()
+                        .map(|own| own.at)
+                        .map_err(Clone::clone),
+                )
+            };
+            made.parts = parts.map(place).collect();
             made.breaks = all.breaks.iter().map(Break::key).collect();
         }
         (self.wake)();
 
+        let mut together = Together::default();
         let mut broken = Vec::with_capacity(all.breaks.len());
         for own in &all.breaks {
             if !go_on() {
@@ -206,14 +218,19 @@ impl Shared {
             }
             let known = lock(&shards.0.made).known.get(&own.key()).cloned();
             let made = match known {
-                Some(Ok(pieces)) => match dressed_as(&pieces, own) {
-                    Some(pieces) => Ok(Arc::new(pieces)),
-                    None => Ok(pieces),
+                // What wears them may be another material, or have another place in another model.
+                Some(made) => made.map(|pieces| as_worn(&pieces, &own.breakable)),
+                None => match together.pieces(own, go_on) {
+                    Ok(made) => Ok(Arc::new(InPieces::worn(made, &own.breakable))),
+                    Err(Unbroken::Alone(why)) => Err(why.to_string()),
+                    Err(Unbroken::Together(why)) => {
+                        let what = format!(
+                            "its parts are broken into too many pieces, all together: {why}"
+                        );
+                        return Some(Err(what));
+                    }
+                    Err(Unbroken::Stopped) => return None,
                 },
-                Some(Err(why)) => Err(why),
-                None => InPieces::of(own)
-                    .map(Arc::new)
-                    .map_err(|refusal| refusal.to_string()),
             };
             lock(&shards.0.made).known.insert(own.key(), made.clone());
             broken.push(made);
@@ -222,10 +239,15 @@ impl Shared {
         if !go_on() {
             return None;
         }
+        // Painted otherwise, two parts break alike and are not drawn alike.
+        let mut dressed: HashMap<(usize, Worn), Arc<InPieces>> = HashMap::new();
         let parts = all.parts.iter().enumerate();
         let parts = parts.filter_map(|(part, own)| {
-            let at = own.as_ref()?.as_ref().ok()?;
-            Some((part, broken[*at].clone().ok()?))
+            let own = own.as_ref()?.as_ref().ok()?;
+            let pieces = broken[own.at].as_ref().ok()?;
+            let its = dressed.entry((own.at, worn(&own.breakable)));
+            let its = its.or_insert_with(|| as_worn(pieces, &own.breakable));
+            Some((part, its.clone()))
         });
         let parts: Vec<(usize, Arc<InPieces>)> = parts.collect();
         if parts.is_empty() {
@@ -236,23 +258,9 @@ impl Shared {
     }
 }
 
-/// The pieces of another break of the same [key](Break::key), without breaking it: what wears them may be
-/// another material, or have another place in another model. None when they are these.
-fn dressed_as(pieces: &InPieces, made: &Break) -> Option<InPieces> {
-    let worn = &made.breakable;
-    // As `InPieces::of`.
-    let inside = Faces {
-        mark: INSIDE,
-        material: worn.inside.or(worn.paint),
-        pattern: None,
-        cover: None,
-    };
-    let faces: Vec<Faces> = worn.faces.iter().copied().chain([inside]).collect();
-    let seen = |it: &Faces| (it.mark, it.material, it.pattern, it.cover);
-    let is_same = faces.iter().map(seen).eq(pieces.faces.iter().map(seen));
-    (!is_same).then(|| InPieces {
-        broken: pieces.broken.clone(),
-        inside: INSIDE,
-        faces,
-    })
+/// The same pieces for a part that wears this.
+fn as_worn(pieces: &Arc<InPieces>, worn: &Breakable) -> Arc<InPieces> {
+    pieces
+        .dressed(worn)
+        .map_or_else(|| pieces.clone(), Arc::new)
 }

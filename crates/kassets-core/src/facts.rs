@@ -118,7 +118,8 @@ pub struct PartFacts {
     pub apart: Option<f64>,
 }
 
-/// What a part breaks into: see `docs/broken.md`.
+/// What a part breaks into: see `docs/broken.md`. All None for one that was not counted, as those before it took
+/// all that there is.
 #[derive(Clone, Debug, Default, Serialize)]
 pub struct PiecesFacts {
     /// None when it is not broken.
