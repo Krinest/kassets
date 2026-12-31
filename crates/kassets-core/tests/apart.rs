@@ -564,7 +564,7 @@ fn a_model_that_places_nothing_is_judged_as_before() {
         .into_iter()
         .map(|it| it.what)
         .collect();
-    assert_eq!(file, [what, what]);
+    assert_eq!(file, what);
 }
 
 /// A car: a body of a metre, and a wheel that holds a rim, `gap` metres from the body. The parts say how
