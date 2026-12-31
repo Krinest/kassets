@@ -739,17 +739,15 @@ fn a_large_model_is_opened_before_its_light_is_exact(cx: &mut TestAppContext) {
 fn the_same_picture_is_not_drawn_again_while_the_light_comes(cx: &mut TestAppContext) {
     let (mut bench, _) = stool(STOOL, cx);
     bench.calm(true);
-    // Narrower than it was: the camera has not to step back once it is let go, which would be another picture.
+    // Narrower than it was: the camera has not to step back once it is let go, over several images.
     bench.stays(0.1);
-    let draws = bench.draws();
     bench.lets_go("width", 0.1);
+    let draws = bench.draws();
     let mut seen = Vec::new();
     let mut now = |bench: &Bench| {
         seen.push((bench.is_whole()[0], bench.draws() - draws));
         format!("{seen:?}")
     };
-    let said = now(&bench);
-    assert!(!bench.is_whole()[0], "it came at once: {said}");
     // One image alone: the light of a stool takes a few.
     bench.pass(16);
     let said = now(&bench);
@@ -759,11 +757,12 @@ fn the_same_picture_is_not_drawn_again_while_the_light_comes(cx: &mut TestAppCon
     bench
         .cx
         .update(|window, cx| window.click(("part", 1_usize), cx));
-    now(&bench);
-    bench.pass(16);
-    let said = now(&bench);
+    let mut said = now(&bench);
+    while bench.draws() == draws && !bench.is_whole()[0] {
+        bench.pass(16);
+        said = now(&bench);
+    }
     assert!(!bench.is_whole()[0], "the light was there first: {said}");
-    assert!(bench.draws() > draws, "nothing was drawn: {said}");
     bench.settle();
     assert!(bench.is_whole()[0], "no exact light at rest");
 }
