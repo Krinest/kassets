@@ -13,7 +13,7 @@ use crate::changes::Given;
 use crate::declared::{Setting, SettingKind};
 use crate::matters::{Breakable, Matter, NotBroken};
 use crate::model::key;
-use crate::solids::{Detail, Place, Rope};
+use crate::solids::{Detail, Place, Rope, grouped};
 
 /// A model of a script, with the settings that it was given.
 #[derive(Clone, Debug)]
@@ -499,7 +499,7 @@ impl MadeOf {
                 let path = model.part_path(first);
                 let parts = match count {
                     1 => format!("1 part itself, {path:?}"),
-                    count => format!("{count} parts itself, {path:?} first"),
+                    count => format!("{} parts itself, {path:?} first", grouped(count as u64)),
                 };
                 let what = format!(
                     "the model is said to be an assembly, and draws {parts}: an assembly places models and draws nothing"
@@ -511,7 +511,7 @@ impl MadeOf {
                 let (_, name) = named(self.sources.get(source)?, root);
                 let models = match placing.len() {
                     1 => format!("1 model, {name}"),
-                    count => format!("{count} models, {name} first"),
+                    count => format!("{} models, {name} first", grouped(count as u64)),
                 };
                 let what = format!(
                     "the model is said to be an asset, and places {models}: an asset draws, and places no other model"

@@ -220,7 +220,7 @@ fn a_script_is_read_without_being_run(cx: &mut TestAppContext) {
     // Why one is not shown is said in its place.
     bench.click("script-tabs-large.luau");
     let why = bench.unread().unwrap();
-    assert!(why.contains("more than the 1048576 allowed"), "{why}");
+    assert!(why.contains("more than the 1,048,576 allowed"), "{why}");
     assert!(bench.sees("script-unread"));
     bench.click("script-tabs-wide.luau");
     assert_eq!(bench.script().as_deref(), Some("return 1"));

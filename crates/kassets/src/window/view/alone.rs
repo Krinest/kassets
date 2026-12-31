@@ -11,6 +11,7 @@ use gpui_kit::{
     StatefulInteractiveElement, Styled, TestSupportExt, Window, div, px,
 };
 use kassets_core::changes::{Looks, Target};
+use kassets_core::solids::grouped;
 use kassets_render::PieceKey;
 
 use super::{ModelView, moment};
@@ -102,7 +103,7 @@ impl ModelView {
             [one] => tree.get(*one).map(|part| part.name.clone()),
             _ => None,
         };
-        let name = name.unwrap_or_else(|| format!("{} parts", rows.len()).into());
+        let name = name.unwrap_or_else(|| format!("{} parts", grouped(rows.len() as u64)).into());
         self.lonely.alone = Some(Alone {
             targets,
             rows,

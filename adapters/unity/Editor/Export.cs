@@ -234,8 +234,8 @@ namespace Kassets
                 Protection.Open--;
             }
             var result = new Result { Written = disk.Written, Outputs = build.Outputs.Count };
-            Debug.Log(Trial + ": " + result.Outputs + " outputs read in " + folders.Build + ". "
-                + (result.Written.Count == 0 ? "Nothing to write." : result.Written.Count + " files written:\n" + string.Join("\n", result.Written)));
+            Debug.Log(Trial + ": " + result.Outputs + (result.Outputs == 1 ? " output" : " outputs") + " read in " + folders.Build + ". "
+                + (result.Written.Count == 0 ? "Nothing to write." : result.Written.Count + (result.Written.Count == 1 ? " file" : " files") + " written:\n" + string.Join("\n", result.Written)));
             var unknown = build.RolesAlone.Where(n => !Exporter.Shaped(n))
                 .GroupBy(n => n.Role).OrderBy(g => g.Key, StringComparer.Ordinal).ToList();
             if (unknown.Count > 0)

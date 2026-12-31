@@ -22,6 +22,7 @@ use gpui_kit::{
 };
 use kassets_core::changes::{Changes, Looks};
 use kassets_core::references::ReferenceError;
+use kassets_core::solids::grouped;
 use kassets_core::variants::{
     LONGEST_NAME, VARIANTS, Variant, VariantError, Variants, folded, name_of, next_name,
 };
@@ -239,8 +240,8 @@ impl Leaving {
                 let count = all.iter().filter(|trial| !is_own(trial)).count();
                 let s = if count == 1 { "" } else { "s" };
                 let on = match all.iter().any(is_own) {
-                    true => format!("the model and on {count} variant{s}"),
-                    false => format!("{count} variant{s}"),
+                    true => format!("the model and on {} variant{s}", grouped(count as u64)),
+                    false => format!("{} variant{s}", grouped(count as u64)),
                 };
                 said.push(format!("What is tried on {on} is not kept."));
             }
@@ -1125,7 +1126,7 @@ impl Library {
                 path_said(&one.kept).into(),
             )),
             all => Some((
-                format!("{} variants kept", all.len()),
+                format!("{} variants kept", grouped(all.len() as u64)),
                 format!("{VARIANTS}/").into(),
             )),
         };

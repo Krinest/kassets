@@ -151,7 +151,7 @@ fn a_piece_that_a_text_cannot_say_is_not_repeated() {
     );
     assert_eq!(
         said(&made, "yard/crate", MOST_PIECES),
-        "the text of the places would have 10001 pieces: 10000 at most"
+        "the text of the places would have 10,001 pieces: 10,000 at most"
     );
     // The run that read the text did not make it.
     let gone = format!("{TEXT}\n[[placed]]\nkey = \"yard/crate_9\"\ngone = true\n");
@@ -209,5 +209,5 @@ fn a_group_is_repeated_as_a_whole() {
     let group = ["yard/crate", "yard/slab"].map(|key| (key.to_owned(), way));
     assert!(repeated_all(&assembly, &group, 1).is_err());
     let why = repeated_all(&assembly, &group[..1], MOST_PIECES).unwrap_err();
-    assert!(why.ends_with("10000 at most"), "{why}");
+    assert!(why.ends_with("10,000 at most"), "{why}");
 }

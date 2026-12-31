@@ -88,8 +88,9 @@ pub(super) fn close(ring: &[DVec3]) -> Result<End, Refusal> {
     }
     if flat.len() > MOST {
         return Err(Refusal::new(format!(
-            "an outline that turns in on itself has {MOST} points at most, and here are {}",
-            flat.len()
+            "an outline that turns in on itself has {} points at most, and here are {}",
+            grouped(MOST as u64),
+            grouped(flat.len() as u64)
         )));
     }
     let Some(triangles) = cut(&flat, (0..flat.len()).collect()) else {

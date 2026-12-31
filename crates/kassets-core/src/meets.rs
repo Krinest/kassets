@@ -356,7 +356,10 @@ fn said(
     }
     if without_effect > MOST_SAID {
         let more = without_effect - MOST_SAID;
-        let what = format!("and {more} more of what is `meant` changes nothing");
+        let what = format!(
+            "and {} more of what is `meant` changes nothing",
+            grouped(more as u64)
+        );
         findings.push(Finding::new(FindingKind::NotRead, "", what));
     }
     if let Some(&(movement, part)) = dropped.first() {

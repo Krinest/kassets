@@ -27,7 +27,7 @@ use gpui_kit::{
 use kassets_core::Folder;
 use kassets_core::exports::{ExportError, Undo};
 use kassets_core::scripts::is_script;
-use kassets_core::solids::Detail;
+use kassets_core::solids::{Detail, grouped};
 use kassets_core::variants::Variant;
 
 use super::Library;
@@ -315,7 +315,7 @@ fn briefly(all: &[String]) -> Option<String> {
     let (first, more) = all.split_first()?;
     Some(match more.len() {
         0 => sentence(first),
-        more => format!("{} And {more} more.", sentence(first)),
+        more => format!("{} And {} more.", sentence(first), grouped(more as u64)),
     })
 }
 
@@ -853,7 +853,11 @@ impl Library {
             (_, Some(why)) => {
                 let title = match total {
                     1 => "It was not exported".to_owned(),
-                    _ => format!("{count} of {total} files were not exported"),
+                    _ => format!(
+                        "{} of {} files were not exported",
+                        grouped(count as u64),
+                        grouped(total as u64)
+                    ),
                 };
                 Toast::failure(title).detail(why).keyed(REFUSED)
             }
@@ -874,12 +878,17 @@ impl Library {
             _ if made < total => {
                 let title = match made {
                     0 => "Nothing was exported".to_owned(),
-                    _ => format!("{made} of {total} files exported"),
+                    _ => format!(
+                        "{} of {} files exported",
+                        grouped(made as u64),
+                        grouped(total as u64)
+                    ),
                 };
                 Toast::notice(title).detail("It was stopped.").keyed(DONE)
             }
             _ => {
-                let said = Toast::success(format!("{total} files exported")).keyed(DONE);
+                let said =
+                    Toast::success(format!("{} files exported", grouped(total as u64))).keyed(DONE);
                 match briefly(&lost) {
                     Some(lost) => said.detail(lost),
                     None => said,
@@ -935,7 +944,9 @@ impl Library {
                     Ok(()) => {
                         let title = match &last.files[..] {
                             [file] => format!("{} is taken back", shown(name_of(file))),
-                            files => format!("{} exports are taken back", files.len()),
+                            files => {
+                                format!("{} exports are taken back", grouped(files.len() as u64))
+                            }
                         };
                         toast(Toast::notice(title).keyed(DONE), cx);
                     }
@@ -991,7 +1002,7 @@ impl Library {
             None => "Export".into(),
         };
         let said = match late {
-            Some(late) => format!("{word}, {late} out of date"),
+            Some(late) => format!("{word}, {} out of date", grouped(late as u64)),
             None => word.to_string(),
         };
         let has_word = self.line_width(window) >= WORD;
@@ -1228,7 +1239,12 @@ impl Library {
                 let said: SharedString = match work.total {
                     _ if is_stopped => "Stopping".into(),
                     1 => "Exporting".into(),
-                    total => format!("Exporting {} of {total}", work.done + 1).into(),
+                    total => format!(
+                        "Exporting {} of {}",
+                        grouped(work.done as u64 + 1),
+                        grouped(total as u64)
+                    )
+                    .into(),
                 };
                 let said = div()
                     .id("export-progress")
@@ -1246,7 +1262,7 @@ impl Library {
                 line.child(said).child(stop)
             }
             None => line.children(late.map(|late| {
-                Button::secondary(ALL, format!("Export the {late}"))
+                Button::secondary(ALL, format!("Export the {}", grouped(late as u64)))
                     .track_focus(&self.exporting.stops[ALL])
                     .on_click(cx.listener(|library, _, _, cx| library.export_again(|_| true, cx)))
             })),

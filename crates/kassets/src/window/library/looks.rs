@@ -13,6 +13,7 @@ use kassets_core::changes::{Appearance, Changes};
 use kassets_core::looks::{
     Deleted, KeptError, KeptLook, KeptLooks, Listed, LookError, Pictures, Taken,
 };
+use kassets_core::solids::grouped;
 use kassets_render::Scripts;
 
 use super::Library;
@@ -172,7 +173,7 @@ impl Library {
         if let Some((path, why)) = new.first() {
             let title = match new.len() {
                 1 => "1 look cannot be read".to_owned(),
-                many => format!("{many} looks cannot be read"),
+                many => format!("{} looks cannot be read", grouped(many as u64)),
             };
             let file = path.file_name().unwrap_or_default().to_string_lossy();
             let detail = format!("{}: {}", shown(&file), sentence(&why.to_string()));

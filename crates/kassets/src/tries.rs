@@ -18,6 +18,7 @@ use kassets_core::matters;
 use kassets_core::meets::{self, Moved, Put};
 use kassets_core::motions::{Motion, Noted};
 use kassets_core::project::{self, Modules};
+use kassets_core::solids::grouped;
 use kassets_core::{Finding, FindingKind, Limits, Model};
 use kassets_render::{memory, memory_in_picture};
 use kassets_script::motions::{self, Unnoted, note};
@@ -194,7 +195,10 @@ pub fn check(
     if let Some(why) = tries.over.filter(|_| left > 0) {
         let what = match left {
             1 => "1 value of the settings was not tried".to_owned(),
-            count => format!("{count} values of the settings were not tried"),
+            count => format!(
+                "{} values of the settings were not tried",
+                grouped(count as u64)
+            ),
         };
         let what = format!("{what}: {why}");
         tried
@@ -457,7 +461,10 @@ impl OfPlacedModels {
         if let Some(first) = left.first() {
             let which = match left.len() {
                 1 => format!("the movements of {first:?} are"),
-                count => format!("the movements of {count} models, the first {first:?}, are"),
+                count => format!(
+                    "the movements of {} models, the first {first:?}, are",
+                    grouped(count as u64)
+                ),
             };
             let what = format!(
                 "{which} not looked at: those of the models that are placed take more than {} s",
@@ -593,9 +600,10 @@ pub fn far_pivot(motion: &Motion, model: &Model, noted: &Noted) -> Option<Findin
     let path = model.part_path(pivot.part);
     let (name, count, far) = (&motion.name, noted.times.len(), length(pivot.far));
     let what = format!(
-        "the movement {name} takes {count} moments: {path} turns around an axis {far} away from its \
+        "the movement {name} takes {} moments: {path} turns around an axis {far} away from its \
          origin, which goes along a circle, and a clip only knows straight lines. What mends it is a \
-         part around it, whose origin is on the axis, that turns in its place"
+         part around it, whose origin is on the axis, that turns in its place",
+        grouped(count as u64)
     );
     Some(Finding::new(FindingKind::FarPivot, "", what).about(Some(path), None))
 }
@@ -626,7 +634,7 @@ pub fn left_out(script: &Script, motion: &Motion, made: &Made, noted: &Noted) ->
     let (name, path) = (&motion.name, model.part_path(first));
     let more = match moved.len() - 1 {
         0 => String::new(),
-        more => format!(" and {more} more"),
+        more => format!(" and {} more", grouped(more as u64)),
     };
     let what = format!(
         "the movement {name} moves {path}{more}, in a model that is placed: a build for an engine leaves \
@@ -644,7 +652,7 @@ impl Tries<'_> {
             } else if took >= self.longest {
                 self.over = Some(format!("they took {} s already", self.longest.as_secs()));
             } else if self.tried.count == MOST_TRIES {
-                self.over = Some(format!("no more than {MOST_TRIES} are"));
+                self.over = Some(format!("no more than {} are", grouped(MOST_TRIES as u64)));
             }
         }
         self.over.is_some()

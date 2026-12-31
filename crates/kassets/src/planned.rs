@@ -5,6 +5,7 @@ use std::path::Path;
 use kassets_core::engine::parts::PartsOf;
 use kassets_core::engine::plan::{Needer, Plan, Shared, State, Wanted, Why};
 use kassets_core::project;
+use kassets_core::solids::grouped;
 use serde::Serialize;
 
 use crate::engine;
@@ -311,7 +312,9 @@ fn text(root: &Path, plan: &Plan) -> String {
         (gone, "not asked for any more"),
     ];
     let counts = counts.iter().filter(|(count, _)| *count > 0);
-    let counts: Vec<String> = counts.map(|(count, of)| format!("{count} {of}")).collect();
+    let counts: Vec<String> = counts
+        .map(|(count, of)| format!("{} {of}", grouped(*count as u64)))
+        .collect();
     let counts = match plan.is_unasked() {
         true => "nothing is written".to_owned(),
         false => counts.join(", "),

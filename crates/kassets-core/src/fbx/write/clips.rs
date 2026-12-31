@@ -12,6 +12,7 @@ use super::{CENTIMETRES, WriteError, link, named_as, properties};
 use crate::Model;
 use crate::motions::{Clip, Track};
 use crate::report::quoted;
+use crate::solids::grouped;
 
 /// Ticks of an FBX in a second.
 const KTIME: f64 = 46_186_158_000.0;
@@ -122,7 +123,8 @@ pub(super) fn animations(
         }
         let keys = keys(model, &noted.tracks, &written, &rests, &noted.times).ok_or_else(|| {
             wrong(&format!(
-                "turns in a way that takes more than {MOST_KEYS} keys"
+                "turns in a way that takes more than {} keys",
+                grouped(MOST_KEYS as u64)
             ))
         })?;
         let times: Vec<i64> = keys

@@ -5,6 +5,7 @@ use std::path::{Path, PathBuf};
 
 use clap::Args;
 use kassets_core::Folder;
+use kassets_core::solids::grouped;
 use kassets_core::trust::{Answer, Question, Trust, TrustError, Trusted};
 use serde::Serialize;
 
@@ -154,7 +155,7 @@ impl NotTrusted {
     pub fn words(&self, scripts: usize) -> String {
         let (scripts, them) = match scripts {
             1 => ("1 script".to_owned(), "it"),
-            count => (format!("{count} scripts"), "them"),
+            count => (format!("{} scripts", grouped(count as u64)), "them"),
         };
         let root = self.root.display().to_string();
         let mut words = format!("{scripts}, as the project {root} is not trusted");

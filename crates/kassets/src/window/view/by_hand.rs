@@ -45,6 +45,7 @@ pub use over::Ring;
 use over::{Grip, Told};
 pub use said::FindMoves;
 use said::Met;
+pub(super) use said::{by_key, is_another};
 pub use swept::Sweep;
 
 /// A text, and the pieces that it says.
@@ -626,6 +627,8 @@ impl ModelView {
             window.request_animation_frame();
         }
         self.settle_met(window, cx);
+        let pieces = self.pieces_now().cloned();
+        self.follow_hand(pieces);
         self.settle_repeated(cx);
         self.settle_grip(window, cx);
         self.settle_guides(window, cx);

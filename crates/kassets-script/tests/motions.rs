@@ -308,7 +308,7 @@ fn a_wheel_keeps_its_turns() {
 fn a_wheel_too_fast_is_refused() {
     let project = Project::new(&[("cart.kasset", CART)]);
     let said = refused(&project, "cart.kasset", "fast");
-    let wanted = "the movement fast moves cart/wheel too fast to be noted: more than 1000 moments at turns = ";
+    let wanted = "the movement fast moves cart/wheel too fast to be noted: more than 1,000 moments at turns = ";
     assert!(said.starts_with(wanted), "{said}");
 }
 

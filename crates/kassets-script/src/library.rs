@@ -18,7 +18,7 @@ use kassets_core::matters::Matter;
 use kassets_core::model::Volume;
 use kassets_core::motions::Motion;
 use kassets_core::report::FindingKind;
-use kassets_core::solids::{self, Axis, Bar, Detail, Form, Open, Outline, Place};
+use kassets_core::solids::{self, Axis, Bar, Detail, Form, Open, Outline, Place, grouped};
 use kassets_core::{Folder, Role, is_texture, pictures, unsaved};
 use mlua::{Lua, Result, Table, Value};
 
@@ -394,7 +394,7 @@ pub fn sign(lua: &Lua, desk: &Desk, call: Call) -> Answer {
     };
     let laid = desk.bench.signs.get() + 1;
     if laid > MOST_SIGNS {
-        let what = format!("a run lays {MOST_SIGNS} signs at most");
+        let what = format!("a run lays {} signs at most", grouped(MOST_SIGNS as u64));
         return Err(call.failed(Said::failed(what)));
     }
     let shown = match held::<Paint>(&call.value("image")) {
@@ -477,7 +477,10 @@ fn image(desk: &Desk, from: &Path, written: &str) -> std::result::Result<Image, 
     if width.max(height) > layout::LONGEST {
         let longest = layout::LONGEST;
         return Err(Said::failed(format!(
-            "the image {named} has {width} x {height} pixels: {longest} on a side at most, as one picture"
+            "the image {named} has {} x {} pixels: {} on a side at most, as one picture",
+            grouped(width.into()),
+            grouped(height.into()),
+            grouped(longest.into())
         )));
     }
     Ok(Image {
@@ -830,9 +833,17 @@ pub(crate) fn weighed(
     }
     let most = bench.most_shown;
     let over = if parts > MOST_PARTS {
-        format!("the part {name_said} holds {parts} parts: {MOST_PARTS} at most")
+        format!(
+            "the part {name_said} holds {} parts: {} at most",
+            grouped(parts),
+            grouped(MOST_PARTS)
+        )
     } else if triangles > most {
-        format!("the part {name_said} shows {triangles} triangles: {most} at most")
+        format!(
+            "the part {name_said} shows {} triangles: {} at most",
+            grouped(triangles),
+            grouped(most)
+        )
     } else {
         return Ok((parts, triangles, deep));
     };
@@ -1476,7 +1487,7 @@ pub fn model(lua: &Lua, desk: &Desk, call: Call) -> Answer {
     let made = desk.models.get() + 1;
     desk.models.set(made);
     if made > MOST_MODELS {
-        let what = format!("more than {MOST_MODELS} models are made");
+        let what = format!("more than {} models are made", grouped(MOST_MODELS as u64));
         return Err(Said::failed(what));
     }
     let mut settings: Vec<Rc<Setting>> = Vec::new();
@@ -1702,7 +1713,7 @@ pub(crate) fn filed(
     let made = desk.models.get() + 1;
     desk.models.set(made);
     if made > MOST_MODELS {
-        let what = format!("more than {MOST_MODELS} models are made");
+        let what = format!("more than {} models are made", grouped(MOST_MODELS as u64));
         return Err(Said::failed(what));
     }
     let home = Home {

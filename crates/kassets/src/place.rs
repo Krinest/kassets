@@ -27,6 +27,7 @@ use kassets_core::model::Bounds;
 use kassets_core::project;
 use kassets_core::scripts::asking::asking;
 use kassets_core::scripts::{self, is_script};
+use kassets_core::solids::grouped;
 use kassets_core::typed::{self, Typed};
 use kassets_core::zones::Shape;
 use kassets_core::{Finding, FindingKind, Folder, Limits, Model};
@@ -287,7 +288,7 @@ pub fn run(options: &Options, json: bool) -> Result<Code, Failure> {
     let means = !options.meant.is_empty() || !options.not_meant.is_empty();
     if options.model.is_none() && !(moves || means || options.away || options.as_script) {
         let what = "nothing to do: --at, --by, --turn, --meant, --not-meant, --away or --as-script is \
-                    asked for";
+                    asked for, or --model for one more piece";
         return Err(Failure::usage(what));
     }
     if let Some(word) = options
@@ -348,7 +349,11 @@ pub fn run(options: &Options, json: bool) -> Result<Code, Failure> {
     let after = after.map_err(|why| not_understood(&assembly.name(), why))?;
     let (bytes, most) = (after.len(), by_hand::MOST_BYTES);
     if bytes as u64 > most {
-        let what = format!("the text of the places would have {bytes} bytes: {most} at most");
+        let what = format!(
+            "the text of the places would have {} bytes: {} at most",
+            grouped(bytes as u64),
+            grouped(most)
+        );
         return Err(assembly.refused(what));
     }
     // Several that go back where they are change nothing, and the script asks for nothing more. To take a word
@@ -521,7 +526,10 @@ pub fn run(options: &Options, json: bool) -> Result<Code, Failure> {
     if others > 0 {
         let what = match others {
             1 => "another place was in it already, and is put on too".to_owned(),
-            _ => format!("{others} other places were in it already, and are put on too"),
+            _ => format!(
+                "{} other places were in it already, and are put on too",
+                grouped(others as u64)
+            ),
         };
         said.push_str(&format!("{name}: {what}\n"));
     }
@@ -1303,7 +1311,7 @@ impl<'a> Assembly<'a> {
             key: key.to_owned(),
             words: match count {
                 1 => "repeated once".to_owned(),
-                _ => format!("repeated {count} times"),
+                _ => format!("repeated {} times", grouped(count as u64)),
             },
             at: Some(now),
             turn: self.put(key).map_or(0.0, |it| it.turn),

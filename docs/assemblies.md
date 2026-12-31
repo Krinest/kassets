@@ -832,7 +832,7 @@ at 50.
 
 **A run makes 2,000,000 triangles at most, and its model shows 10,000,000 at most**, which is 280 demo chairs. The two are
 counted apart, and the error says which one it is: `it would make 4,608 triangles, and 1,200 may still be made`,
-`the part "street" shows 12000000 triangles: 10000000 at most`.
+`the part "street" shows 12,000,000 triangles: 10,000,000 at most`.
 
 - **A shape in another part is made again there**, as is a mirrored part, or one that is warped: each is a mesh of its
   own. Only a part that is copied is shown again for nothing.

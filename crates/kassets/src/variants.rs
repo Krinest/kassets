@@ -14,6 +14,7 @@ use kassets_core::folder::FolderError;
 use kassets_core::project;
 use kassets_core::references::{REFERENCES, References};
 use kassets_core::scripts::{SCRIPT, is_helper, is_luau};
+use kassets_core::solids::grouped;
 use kassets_core::trials::{self, Trials};
 use kassets_core::variants::{Summary, VARIANTS, Variant, VariantError, Variants};
 use kassets_core::zones::{self, Unfound};
@@ -24,7 +25,7 @@ use serde::Serialize;
 use crate::categories::by_folder;
 use crate::giving::{self, Give};
 use crate::inspect::table;
-use crate::named::{ENDING, is_file, matching, some_of, word};
+use crate::named::{ENDING, is_file, leads_to, listing, matching, some_of, typed, word};
 use crate::output::{self, Code, Failure, shown};
 use crate::validate::listable;
 
@@ -531,7 +532,15 @@ pub fn named(
             let what = format!("the variant {}{ENDING}: {why}", one.file);
             not_understood(model, what)
         }),
-        [] => Err(none_of_it(model, given, &listed.variants, &listed.unread)),
+        [] => {
+            let says = inspecting(folder, model, real);
+            Err(none_of_it(
+                model,
+                given,
+                &listed.variants,
+                (&listed.unread[..], says.as_str()),
+            ))
+        }
         _ => {
             let each = found.iter();
             let each: Vec<_> = each
@@ -539,7 +548,7 @@ pub fn named(
                 .collect();
             let what = format!(
                 "{} variants of this model are `{given}`: give one by its file, {}",
-                found.len(),
+                grouped(found.len() as u64),
                 each.join(" or ")
             );
             Err(Failure::usage_of(model, what))
@@ -547,11 +556,22 @@ pub fn named(
     }
 }
 
+/// The command that says what is wrong with the files of a model, as it is typed from the current folder.
+fn inspecting(folder: &Folder, model: &Path, real: &Path) -> String {
+    let root = project::root_of(folder);
+    let mut said = format!("ka inspect {}", typed(&model.to_string_lossy()));
+    if !real.parent().is_some_and(|beside| leads_to(beside, root)) {
+        said.push_str(&format!(" --folder {}", typed(&root.to_string_lossy())));
+    }
+    said
+}
+
+/// `says` is the command that says what is wrong with those that are `unread`.
 fn none_of_it(
     model: &Path,
     given: &str,
     all: &[Summary],
-    unread: &[(PathBuf, VariantError)],
+    (unread, says): (&[(PathBuf, VariantError)], &str),
 ) -> Failure {
     // A file that is asked for and is not understood is not one that is missing.
     if let Some((path, why)) = unread.iter().find(|(path, _)| is_file(path, given)) {
@@ -568,8 +588,11 @@ fn none_of_it(
     if !unread.is_empty() {
         let count = unread.len();
         let files = match count {
-            1 => "1 file of a variant is not understood: `ka inspect` says it".to_owned(),
-            _ => format!("{count} files of variants are not understood: `ka inspect` says them"),
+            1 => format!("1 file of a variant is not understood: `{says}` says it"),
+            _ => format!(
+                "{} files of variants are not understood: `{says}` says them",
+                grouped(count as u64)
+            ),
         };
         what.push_str(&format!(". {files}"));
     }
@@ -587,22 +610,25 @@ pub fn lines(variants: &[Entry]) -> Vec<Vec<String>> {
         match variant.settings {
             0 => {}
             1 => has.push("1 setting".to_owned()),
-            count => has.push(format!("{count} settings")),
+            count => has.push(format!("{} settings", grouped(count as u64))),
         }
         match variant.changes {
             0 if !has.is_empty() => {}
             1 => has.push("1 change".to_owned()),
-            count => has.push(format!("{count} changes")),
+            count => has.push(format!("{} changes", grouped(count as u64))),
         }
         match variant.lost.len() {
             0 => {}
             1 => has.push("1 part gone".to_owned()),
-            count => has.push(format!("{count} parts gone")),
+            count => has.push(format!("{} parts gone", grouped(count as u64))),
         }
         match variant.patterns_alone.len() {
             0 => {}
             1 => has.push("1 pattern that changes nothing".to_owned()),
-            count => has.push(format!("{count} patterns that change nothing")),
+            count => has.push(format!(
+                "{} patterns that change nothing",
+                grouped(count as u64)
+            )),
         }
         if variant.has_trial {
             has.push("a trial".to_owned());
@@ -776,11 +802,11 @@ impl Project<'_> {
                 let some: Vec<String> = each.by_ref().take(MOST_TOLD).collect();
                 let more = match each.len() {
                     0 => String::new(),
-                    more => format!(" or {more} more"),
+                    more => format!(" or {} more", grouped(more as u64)),
                 };
                 let what = format!(
                     "{} variants are `{given}`: give one by its file, {}{more}",
-                    found.len(),
+                    grouped(found.len() as u64),
                     some.join(" or ")
                 );
                 return Err(Failure::usage(what));
@@ -802,7 +828,9 @@ impl Project<'_> {
         if !listed.unread.is_empty() {
             let count = listed.unread.len();
             what.push_str(&format!(
-                ". Files that are not understood: {count}, and `ka variants` says them"
+                ". Files that are not understood: {}, and {} says them",
+                grouped(count as u64),
+                listing("variants", self.variants.root())
             ));
         }
         Err(Failure::usage(what))

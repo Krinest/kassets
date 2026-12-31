@@ -305,7 +305,7 @@ broken for it:
 | A part of a file that has none | Error, `holds_nothing` | `the fixing "hinge_top" holds the part "leaf", which has no triangle` |
 | A hand took a part away | Warning, `fixing_left_out` | `the fixing "strap" is left out: a hand took "crate_7" away` |
 | [Too much to look at](hostile-files.md#what-bounds-a-reading) | Warning, `not_read` | `its 5,000 fixings are not looked at, as that takes too long, and a build that has them is refused: hold parts of fewer triangles, or say fewer fixings on them. The heaviest is "wall", of 1,000,000 triangles` |
-| The same, for all the models together | Warning, `not_read` | `the fixings are not looked at, as those of all that is placed take too long together, and a build may be refused: check the models one by one, or run ka export --all --plan` |
+| The same, for all the models together | Warning, `not_read` | `the fixings are not looked at, as those of all that is placed take too long together, and a build may be refused: check the models one by one, or run ka export --all --plan in their project` |
 
 The first three are errors, as a script that [is not what it says](assemblies.md#what-a-script-says-it-is): the author wrote that it
 holds. They do not stop a build, which [leaves the fixing out](#what-is-left-out) and says it. Without a line for the

@@ -612,6 +612,8 @@ They are drawn in place of the model: with its cracks, then away from each other
   many times it is there, its pieces and their mean size. A part that is hidden is not counted, nor broken. After them
   comes what cannot be broken, with why, then, folded, what nothing asks to break. For a part it says its own, its
   matter and what it has inside, or why it is not broken.
+- **A part whose pieces are in several groups that touch nowhere is said**, with what to do, once they are there: on its
+  line, and for the part, in the words of [`ka inspect --pieces`](broken.md#several-shapes).
 - **A click on a piece chooses its part, and the piece in it.** The piece has a thick line around it, and those that
   touch it a thin one, over the picture and seen through the model; no colour changes. The section of the part says its
   number, [as a build has it](pieces.md), from 0, its size along the axes of the part, its volume and how many pieces it
@@ -632,7 +634,8 @@ They are drawn in place of the model: with its cracks, then away from each other
   gone along by hand, puts the model together first, and lets go of the pieces.
 - **A script that is saved with its pieces apart is seen whole at once**, without a fade: two models are not held for it.
   The new pieces then go away from each other as the first ones did.
-- **The layers and the zones of a part are not drawn on its pieces**, and the section says of which parts.
+- **The layers and the zones of a part are not drawn on its pieces**, and the section says of which parts: the first ones,
+  or how many when it is all of them.
 - **It is looked at, and never kept**: no trial, no dot on the tab, no history, nothing written. Nothing falls: what
   a wall resists is known by the game alone. Another model, or another tab, lets go of it.
 - **Without a line for `destruction`** in `kassets.toml`, the section only has the lines to write, and a button that copies
@@ -667,6 +670,10 @@ those that it is in, and for a point its own.
   apart.
 - **Once [the parts are broken](#what-a-model-breaks-into), the piece that carries each end is lit** in the place of its
   part, and the line has its number, as `ka inspect --pieces` says it. Until the pieces are made, it has the parts alone.
+- **What a hand moves or takes away is said there before the script runs again**, as soon as it is over the picture, in the
+  words of the run to come: a part is now too far, or is not there any more. One that was too far and is not says nothing
+  more, and one whose point went, or all that it held, is not listed. It goes with the gesture that is taken back. The
+  pieces that carry the ends, and what is tied to a rope, are those of the last run.
 - **With `destruction = false`, they are listed all the same**, with those that hold nothing, of which `ka validate` then
   says nothing, and one line says that a build leaves them out. Where `kassets.toml` says nothing of it, the lines to
   write are there, as for the pieces. Those that hold [a rope](#what-only-pulls) do not wait for it: they are listed, and

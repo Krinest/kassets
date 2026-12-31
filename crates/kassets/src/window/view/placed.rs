@@ -20,6 +20,7 @@ use gpui_kit::{
 use kassets_core::changes::{Given, TriedVariant};
 use kassets_core::declared::Setting;
 use kassets_core::made_of::{MadeWith, ValueFrom};
+use kassets_core::solids::grouped;
 
 use super::ModelView;
 use super::changing::{colour_of, ink};
@@ -326,7 +327,10 @@ impl ModelView {
             menu.child(self.deciding.piece.menu.clone())
                 .into_any_element()
         });
-        let changed = SharedString::from(format!("{} changed", self.deciding.piece.count));
+        let changed = SharedString::from(format!(
+            "{} changed",
+            grouped(self.deciding.piece.count as u64)
+        ));
         let of = match section {
             Section::PlacedVariant => format!("Variant of {}", placed.source),
             _ => format!("Settings of {}", placed.source),
@@ -684,7 +688,10 @@ impl ModelView {
         let name = last_step(key);
         let detail = match &line.place {
             Some((script, line)) if count > 1 => {
-                format!("{script}:{line} places {count} of them: give {name} its own.")
+                format!(
+                    "{script}:{line} places {} of them: give {name} its own.",
+                    grouped(count as u64)
+                )
             }
             Some((script, line)) => format!("It goes in {script}, line {line}."),
             None => format!("It goes where the script places {name}."),
@@ -977,7 +984,7 @@ fn note_of(placed: &Placed) -> String {
     if placed.count > 1 && values.iter().any(|value| !value.is_alike) {
         return format!(
             "Of {}. Where they differ, both ends are shown.",
-            placed.count
+            grouped(placed.count as u64)
         );
     }
     let count = |from| values.iter().filter(|it| it.from == Some(from)).count();

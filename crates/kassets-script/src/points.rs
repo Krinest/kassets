@@ -5,7 +5,7 @@ use std::collections::HashMap;
 use std::rc::Rc;
 
 use kassets_core::model::{Ranks, key};
-use kassets_core::solids::Place;
+use kassets_core::solids::{Place, grouped};
 
 use crate::check::Bench;
 use crate::error::Said;
@@ -288,7 +288,8 @@ impl Points {
             (None, Some(all)) => {
                 let (count, paths) = (all.len(), self.paths_of(all));
                 Err(format!(
-                    "{who} holds {said}, and the part {around} has {count} parts {said}: the path tells which, as {paths}"
+                    "{who} holds {said}, and the part {around} has {} parts {said}: the path tells which, as {paths}",
+                    grouped(count as u64)
                 ))
             }
             (None, None) => {
@@ -377,7 +378,8 @@ impl Points {
         let count = all.filter(|&&it| self.under[it].holder == *holder).count();
         let (name, written) = (quoted(&part.name), quoted(written));
         Err(Said::failed(format!(
-            "the part {name} has {count} points {written}: only their order tells them apart, give each a name of its own"
+            "the part {name} has {} points {written}: only their order tells them apart, give each a name of its own",
+            grouped(count as u64)
         )))
     }
 
@@ -423,7 +425,8 @@ impl Points {
         let (name, written) = (quoted(&part.name), quoted(written));
         let (count, paths) = (all.len(), self.paths_of(all));
         Said::failed(format!(
-            "the part {name} has {count} points {written}: the path tells which, as {paths}"
+            "the part {name} has {} points {written}: the path tells which, as {paths}",
+            grouped(count as u64)
         ))
     }
 }

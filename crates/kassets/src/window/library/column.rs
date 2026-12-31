@@ -23,6 +23,7 @@ use gpui_kit::{
     WeakEntity, Window, canvas, div, point, px,
 };
 use kassets_core::Folder;
+use kassets_core::solids::grouped;
 
 use super::filing::What;
 use super::scaling::{Of, size_entry};
@@ -853,7 +854,7 @@ impl Library {
             Entry::Checks if self.checks.count().is_none() => SharedString::default(),
             // What waits, and not how many there are.
             Entry::Engine => self.engine.count(),
-            _ => line.count.to_string().into(),
+            _ => grouped(line.count as u64).into(),
         };
         let counted = changed(&ElementId::from(format!("{id}-count")), &count, window, cx);
         let row = TreeRow::new(id.clone(), line.name.clone())

@@ -1,6 +1,7 @@
 //! What a hand undoes of what holds a piece, said over the picture once it let go.
 
 use super::*;
+use crate::window::said::sentence;
 
 /// The second crate is strapped to the slab under its middle.
 const STRAP: &str =
@@ -65,4 +66,38 @@ fn fixings_that_take_too_long_are_said_once_the_piece_is_let_go(cx: &mut TestApp
     let why = "its 4,000 fixings are not looked at, as that takes too long";
     assert!(said.starts_with(why), "{said}");
     assert!(bench.label("met").starts_with(&**said));
+}
+
+#[gpui_kit::test]
+fn the_fixings_follow_a_hand_before_the_next_run(cx: &mut TestAppContext) {
+    let (mut bench, _) = yard_that_holds(STRAP, cx);
+    let before = reading(&bench);
+    let line = "fixing-yard/strap";
+    let holds = "strap, crate_2, slab";
+    assert_eq!(bench.label(line), holds);
+    assert_eq!(bench.label("fixings"), "Fixings, 1");
+
+    // Its line says what is over the picture. What the loader has is not taken yet: nothing ran again.
+    drags_second(&mut bench, SECOND - Vec3::Z * 1.5);
+    let all = of_view(&bench, ModelView::met_by_hand);
+    let [said] = &all[..] else { panic!("{all:?}") };
+    let far = format!("{holds}, {}", sentence(said));
+    assert_eq!(bench.label(line), far);
+    assert_eq!(bench.label("fixings"), "Fixings, 1, 1 holds nothing");
+    bench.press("ctrl-z");
+    assert_eq!(bench.label(line), holds);
+    assert_eq!(bench.label("fixings"), "Fixings, 1");
+
+    // Neither what is over the picture nor the last run has a word of this one.
+    bench.press("delete");
+    let why = "The fixing \"strap\" is left out: a hand took \"crate_2\" away.";
+    assert_eq!(bench.label(line), format!("{holds}, {why}"));
+    assert_eq!(bench.label("fixings"), "Fixings, 1, 1 left out");
+    // Out of the mode too: the piece is still away.
+    bench.press("g");
+    assert_eq!(bench.label("fixings"), "Fixings, 1, 1 left out");
+    bench.press("g");
+    bench.press("ctrl-z");
+    assert_eq!(bench.label(line), holds);
+    assert_eq!(reading(&bench), before);
 }

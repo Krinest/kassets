@@ -10,6 +10,7 @@ use std::sync::Arc;
 use gpui_design_system::{Toast, toast};
 use gpui_kit::{App, AppContext, Context, SharedString};
 use kassets_core::Folder;
+use kassets_core::solids::grouped;
 use kassets_core::variants::folded;
 use kassets_core::views::{Deleted, KeptError, VIEWS, View, ViewError, Views};
 
@@ -235,7 +236,7 @@ impl Library {
         if let Some((path, why)) = new.first() {
             let title = match new.len() {
                 1 => "1 view cannot be read".to_owned(),
-                many => format!("{many} views cannot be read"),
+                many => format!("{} views cannot be read", grouped(many as u64)),
             };
             let file = path.file_name().unwrap_or_default().to_string_lossy();
             let detail = format!("{}: {}", shown(&file), sentence(&why.to_string()));

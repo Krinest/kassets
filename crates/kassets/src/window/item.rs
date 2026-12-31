@@ -22,6 +22,7 @@ use gpui_kit::{
 };
 use kassets_core::made_of::Placed;
 use kassets_core::search::Query;
+use kassets_core::solids::grouped;
 use kassets_render::thumbnails::Reason;
 
 use super::pictures::Shown;
@@ -209,7 +210,7 @@ impl Item<'_> {
         if let Some(Branch::Piece { times, .. }) = self.branch
             && times > 1
         {
-            said.push_str(&format!(", {times} times"));
+            said.push_str(&format!(", {} times", grouped(times.into())));
         }
         if let Some(within) = &self.within {
             said.push_str(", ");
@@ -372,10 +373,10 @@ impl Item<'_> {
         let many = self.row.variants.max(1);
         let said = match many {
             1 => "1 variant".to_owned(),
-            many => format!("{many} variants"),
+            many => format!("{} variants", grouped(many as u64)),
         };
         let id = SharedString::from(format!("{id}-count"));
-        let many = SharedString::from(many.to_string());
+        let many = SharedString::from(grouped(many as u64));
         let read = changed(&ElementId::from(id.clone()), &many, window, cx);
         let count = div()
             .id(id)
@@ -457,9 +458,13 @@ impl Item<'_> {
         let others = placed.len().saturating_sub(NAMED);
         let line = match others {
             0 => names.to_string(),
-            others => format!("{names} · +{others}"),
+            others => format!("{names} · +{}", grouped(others as u64)),
         };
-        let others = (others > 0).then(|| div().flex_none().child(format!("· +{others}")));
+        let others = (others > 0).then(|| {
+            div()
+                .flex_none()
+                .child(format!("· +{}", grouped(others as u64)))
+        });
         let names = div()
             .id(SharedString::from(format!("{id}-placed-names")))
             .role(Role::Label)
@@ -560,7 +565,7 @@ impl Item<'_> {
         };
         let times = match self.branch {
             Some(Branch::Piece { times, .. }) if times > 1 => {
-                Some(meta(format!("\u{d7}{times}"), cx).into_any_element())
+                Some(meta(format!("\u{d7}{}", grouped(times.into())), cx).into_any_element())
             }
             _ => None,
         };
@@ -710,7 +715,8 @@ impl Item<'_> {
         let within = match self.branch {
             // In its band, a piece says how many times it is placed, then where else it is.
             Some(Branch::Piece { times, .. }) => {
-                let times = (times > 1).then(|| SharedString::from(format!("\u{d7}{times}")));
+                let times = (times > 1)
+                    .then(|| SharedString::from(format!("\u{d7}{}", grouped(times.into()))));
                 let place = self.within.clone().or_else(|| self.row.folder.clone());
                 let said: Vec<_> = times.into_iter().chain(place).collect();
                 (!said.is_empty()).then(|| SharedString::from(said.join(" · ")))
@@ -981,7 +987,7 @@ fn turn(id: &str, is_unfolded: bool, window: &mut Window, cx: &mut App) -> Trans
 fn times(placed: &[Placed]) -> String {
     let each = placed.iter().map(|one| match one.times {
         1 => shown(&one.name),
-        times => format!("{} ×{times}", shown(&one.name)),
+        times => format!("{} ×{}", shown(&one.name), grouped(times.into())),
     });
     each.collect::<Vec<_>>().join(", ")
 }

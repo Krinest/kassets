@@ -937,7 +937,7 @@ fn a_text_that_is_typed_stands_for_the_one_of_the_disk() {
     // It is not to be larger than one that is read.
     let error = model(&none, &" ".repeat(MOST_BYTES as usize + 1)).unwrap_err();
     assert!(
-        error.what.contains("more than the 1048576 allowed"),
+        error.what.contains("more than the 1,048,576 allowed"),
         "{error}"
     );
 }

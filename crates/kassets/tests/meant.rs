@@ -417,3 +417,66 @@ fn a_piece_that_is_taken_away_is_nowhere() {
     assert_eq!(found["at"], Value::Null);
     assert_eq!(found["given"], json!([6.0, 0.0, 0.0]));
 }
+
+/// The command that a message proposes, run from this folder as it is said.
+#[track_caller]
+fn pasted(from: &TempDir, message: &str, (start, end): (&str, &str)) -> (Option<i32>, String) {
+    let (_, command) = message.split_once(start).expect(message);
+    let (command, _) = command.split_once(end).unwrap_or((command, ""));
+    let args: Vec<&str> = command.split(' ').collect();
+    let output = run(from.path(), &args);
+    let said = text(&output.stdout) + &text(&output.stderr);
+    (output.status.code(), said)
+}
+
+#[test]
+fn a_proposed_command_works_from_another_folder() {
+    // A yard that nothing says to be of a project, and that asks for a crate beside its own folder.
+    let project = project();
+    let away = TempDir::new().unwrap();
+    fs::create_dir(project.path().join("yards")).unwrap();
+    let yard = asking(YARD).replace("./crate.kasset", "../crate.kasset");
+    write(&project, "yards/yard.kasset", &yard);
+    write(&project, "yards/yard.placed.toml", SUNK);
+    let root = fs::canonicalize(project.path()).unwrap();
+    let root = root.to_str().unwrap();
+    let warned = || -> Vec<String> {
+        let output = run(away.path(), &["validate", root, "--trust", "--json"]);
+        assert_eq!(output.status.code(), Some(0), "{}", text(&output.stderr));
+        let found = document(&output);
+        let models = found["models"].as_array().unwrap().iter();
+        let findings = models.flat_map(|it| it["findings"].as_array().unwrap());
+        let said = findings.map(|it| it["message"].as_str().unwrap().to_owned());
+        said.filter(|it| it.contains("If it is right so")).collect()
+    };
+    let before = warned();
+    let [said] = &before[..] else {
+        panic!("{before:?}");
+    };
+    assert!(said.ends_with(&format!(" --folder {root}")), "{said}");
+    let (code, done) = pasted(&away, said, ("If it is right so: ka ", "\n"));
+    assert_eq!(code, Some(0), "{done}");
+    assert_eq!(warned(), NONE);
+
+    // A project is found from its script alone: it is not said.
+    write(&project, "kassets.toml", "");
+    write(&project, "yards/yard.placed.toml", SUNK);
+    let before = warned();
+    let [said] = &before[..] else {
+        panic!("{before:?}");
+    };
+    assert!(!said.contains("--folder"), "{said}");
+    let (code, done) = pasted(&away, said, ("If it is right so: ka ", "\n"));
+    assert_eq!(code, Some(0), "{done}");
+
+    // What lists the files of a project is told which one.
+    fs::create_dir_all(project.path().join("kassets/views")).unwrap();
+    write(&project, "kassets/views/bad.toml", "version = ");
+    let asked = ["views", "delete", "none", "--folder", root];
+    let said = text(&run(away.path(), &asked).stderr);
+    let (_, listed) = pasted(&away, &said, ("`ka ", "`"));
+    assert!(listed.contains("bad.toml"), "{said}{listed}");
+    // Beside them, it is as short as it was.
+    let said = text(&run(project.path(), &["views", "delete", "none"]).stderr);
+    assert!(said.contains("and `ka views` says them"), "{said}");
+}

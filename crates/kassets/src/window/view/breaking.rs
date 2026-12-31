@@ -25,6 +25,7 @@ use gpui_kit::{
     Transformation, Window, div, point, px, radians, rgb, white,
 };
 use kassets_core::changes::{Changes, Looks};
+use kassets_core::engine::breaks::in_several;
 use kassets_core::glam::{Mat4, Vec2, Vec3};
 use kassets_core::made_of::MadeOf;
 use kassets_core::matters::NotBroken;
@@ -38,6 +39,7 @@ use super::changing::control_line;
 use super::sections::{Drawn, Section};
 use super::{Model, ModelView, moment};
 use crate::output::shown;
+use crate::unbroken::which;
 use crate::window::card::As;
 use crate::window::choice::How;
 use crate::window::said::sentence;
@@ -97,8 +99,18 @@ struct Wanted {
     parts: Vec<(usize, bool, bool)>,
 }
 
-/// How many pieces a break gives, and their mean size, or why it gives none.
-type Count = Result<(usize, f64), SharedString>;
+/// What a break gives.
+#[derive(Clone)]
+struct Counted {
+    pieces: usize,
+    /// Their mean size.
+    mean: f64,
+    /// That they are in several that touch nowhere, in a sentence.
+    several: Option<SharedString>,
+}
+
+/// The same, or why it gives nothing.
+type Count = Result<Counted, SharedString>;
 
 /// What is known of the pieces so far.
 #[derive(Default)]
@@ -114,7 +126,11 @@ struct Known {
 impl Known {
     fn of(told: Told, from: Option<Wanted>) -> Self {
         let count = |made: Option<Result<Arc<InPieces>, String>>| -> Option<Count> {
-            let count = made?.map(|it| (it.broken.pieces.len(), it.broken.mean_size()));
+            let count = made?.map(|it| Counted {
+                pieces: it.broken.pieces.len(),
+                mean: it.broken.mean_size(),
+                several: in_several(&it.broken).map(|it| sentence(&format!("it is {it}")).into()),
+            });
             Some(count.map_err(SharedString::from))
         };
         Self {
@@ -155,7 +171,7 @@ struct Line {
 #[derive(Clone)]
 enum Said {
     /// None until it is known.
-    Count(Option<(usize, f64)>),
+    Count(Option<Counted>),
     /// In a few words, then whole.
     Why(SharedString, SharedString),
     Only(SharedString),
@@ -1224,11 +1240,14 @@ impl ModelView {
                 1 => Some("1 part to break".to_owned()),
                 count => Some(format!("{} parts to break", grouped(count as u64))),
             },
-            (false, true) => Some(format!("{} of {}", known.made(), known.counts.len())),
+            (false, true) => {
+                let [made, all] = [known.made(), known.counts.len()].map(|it| grouped(it as u64));
+                Some(format!("{made} of {all}"))
+            }
             (false, false) => {
                 let own = known.parts.iter().flatten().flatten();
                 let counts = own.filter_map(|at| known.counts.get(*at)?.as_ref()?.as_ref().ok());
-                let all: usize = counts.map(|(count, _)| count).sum();
+                let all: usize = counts.map(|count| count.pieces).sum();
                 Some(format!("{} in all", grouped(all as u64)))
             }
         };
@@ -1250,7 +1269,7 @@ impl ModelView {
             let fold = div()
                 .id("pieces-whole-fold")
                 .role(Role::Button)
-                .aria_label(format!("Not to be broken, {count}"))
+                .aria_label(format!("Not to be broken, {}", grouped(count as u64)))
                 .aria_expanded(has_whole)
                 .tab_index(0)
                 .flex()
@@ -1272,7 +1291,7 @@ impl ModelView {
                     div()
                         .flex_none()
                         .text_size(px(11.5))
-                        .child(count.to_string()),
+                        .child(grouped(count as u64)),
                 );
             hoverable(fold, move |line, hover| {
                 line.bg(colors.hover.opacity(hover))
@@ -1298,14 +1317,15 @@ impl ModelView {
         } else if let Some((_, why)) = &breaking.refused {
             said.push(wrong("pieces-wrong", why, cx));
         }
-        let bare = breaking.changed.as_ref().map(|it| it.bare.as_slice());
-        let bare = bare.filter(|bare| !bare.is_empty() && breaking.is_on);
-        if let (Some(bare), Some(model)) = (bare, &self.shown) {
-            let paths = bare.iter().filter_map(|part| model.facts.parts.get(*part));
-            let paths: Vec<String> = paths.map(|part| format!("{:?}", part.path)).collect();
+        let changed = breaking.changed.as_ref();
+        let changed = changed.filter(|it| !it.bare.is_empty() && breaking.is_on);
+        if let (Some(changed), Some(model)) = (changed, &self.shown) {
+            let paths = changed.bare.iter();
+            let paths = paths.filter_map(|part| model.facts.parts.get(*part));
+            let paths: Vec<String> = paths.map(|part| part.path.clone()).collect();
             let what = format!(
                 "the layers and the zones of a part are not drawn on its pieces: {}",
-                paths.join(", ")
+                which(&paths, changed.parts.len())
             );
             said.push(says("pieces-bare", &what, cx));
         }
@@ -1346,7 +1366,7 @@ impl ModelView {
                 Some(Ok(at)) => match known.counts.get(*at).and_then(Option::as_ref) {
                     Some(Err(why)) => ("refused", sentence(why)),
                     count => {
-                        let count = count.and_then(|count| count.as_ref().ok()).copied();
+                        let count = count.and_then(|count| count.as_ref().ok()).cloned();
                         let line = Line {
                             said: Said::Count(count),
                             ..line.clone()
@@ -1461,10 +1481,19 @@ impl ModelView {
         };
         let (label, whole, said) = match &line.said {
             Said::Count(None) => (String::new(), None, Vec::new()),
-            Said::Count(Some((count, mean))) => {
-                let (count, mean) = (grouped(*count as u64), format!("{mean:.2} m"));
-                let label = format!("{count} pieces, {mean} on average");
-                (label, None, vec![number(count), number(mean)])
+            Said::Count(Some(Counted {
+                pieces,
+                mean,
+                several,
+            })) => {
+                let (count, mean) = (grouped(*pieces as u64), format!("{mean:.2} m"));
+                let mut label = format!("{count} pieces, {mean} on average");
+                let mut said = vec![number(count), number(mean)];
+                if let Some(several) = several {
+                    label = format!("{label}, {several}");
+                    said.insert(0, words("in several".into(), colors.wait));
+                }
+                (label, several.clone(), said)
             }
             Said::Why(short, whole) => {
                 let said = vec![words(short.clone(), colors.wait)];
@@ -1476,7 +1505,7 @@ impl ModelView {
                 vec![words(text.clone(), colors.faint)],
             ),
         };
-        let times = (line.times > 1).then(|| format!("×{}", line.times));
+        let times = (line.times > 1).then(|| format!("×{}", grouped(line.times as u64)));
         let name = line.name.clone();
         let all = [Some(name.to_string()), times.clone(), Some(label)];
         let all: Vec<String> = all
@@ -1566,12 +1595,14 @@ impl ModelView {
         let one = presence(
             "piece-line-there",
             count.is_some() && self.breaking.is_on,
-            self.one_piece(count.map_or(0, |(count, _)| *count), cx),
+            self.one_piece(count.map_or(0, |count| count.pieces), cx),
         );
-        let note = count.map(|(count, mean)| {
-            let count = grouped(*count as u64);
+        let note = count.map(|Counted { pieces, mean, .. }| {
+            let count = grouped(*pieces as u64);
             SharedString::from(format!("{count}, {mean:.2} m on average"))
         });
+        let several = count.and_then(|count| count.several.as_ref());
+        let several = several.map(|several| says("pieces-several", several, cx));
         let inside = match &matter.inside {
             Some(inside) => shown(inside),
             None => "As outside".to_owned(),
@@ -1582,6 +1613,7 @@ impl ModelView {
             .flex_col()
             .child(self.pieces_controls(cx))
             .children(self.wrong_lines(cx))
+            .children(several)
             .child(one)
             .child(pair("pieces-matter", "Matter", asked, cx))
             .child(pair("pieces-inside", "Inside", inside, cx));
@@ -1641,7 +1673,7 @@ impl ModelView {
         let said = self.breaking.piece.as_ref().map(|piece| {
             let [width, height, depth] = piece.size.to_array();
             let size = format!("{width:.2} × {height:.2} × {depth:.2} m");
-            let touching = piece.neighbours.to_string();
+            let touching = grouped(piece.neighbours as u64);
             div()
                 .child(pair("piece-size", "Size", size, cx))
                 .child(pair("piece-volume", "Volume", cubic(piece.volume), cx))

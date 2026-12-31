@@ -16,7 +16,7 @@ use gpui_kit::{
     TestSupportExt, Window, div, px,
 };
 use kassets_core::changes::{Choices, MOST_PLACED, TriedVariant};
-use kassets_core::solids::Detail;
+use kassets_core::solids::{Detail, grouped};
 use kassets_render::With;
 use kassets_script::{Given, Setting};
 
@@ -287,7 +287,10 @@ impl ModelView {
         let has_room = self.trials.has_room_for(key);
         if !has_room && is_done {
             let full = Toast::notice(format!("Nothing is tried on {}", last_step(key)));
-            let why = format!("{MOST_PLACED} pieces are tried already. Let one go first.");
+            let why = format!(
+                "{} pieces are tried already. Let one go first.",
+                grouped(MOST_PLACED as u64)
+            );
             toast(full.detail(why).keyed("pieces-full"), cx);
         }
         has_room
@@ -316,9 +319,12 @@ impl ModelView {
         let title = match (all.len() - variants, variants) {
             (0, 0) => return None,
             (1, 0) => "1 setting the script does not take".to_owned(),
-            (many, 0) => format!("{many} settings the script does not take"),
+            (many, 0) => format!("{} settings the script does not take", grouped(many as u64)),
             (0, 1) => "1 variant that is tried is not worn".to_owned(),
-            (0, many) => format!("{many} variants that are tried are not worn"),
+            (0, many) => format!(
+                "{} variants that are tried are not worn",
+                grouped(many as u64)
+            ),
             (settings, variants) => {
                 format!("{} things are not as they are tried", settings + variants)
             }
@@ -361,7 +367,7 @@ impl ModelView {
         });
         let lines: Vec<Div> = lines.collect();
         let more = all.len().saturating_sub(MOST_LINES);
-        let more = (more > 0).then(|| line().child(format!("And {more} more.")));
+        let more = (more > 0).then(|| line().child(format!("And {} more.", grouped(more as u64))));
         let body = div()
             .id("unmet-lines")
             .flex()
@@ -431,7 +437,8 @@ impl ModelView {
         let there = fade("settings-changed-there", count > 0, HOVER, window, cx);
         let is_unkept = !drawn.unkept.settings.is_empty();
         let dot = fade("settings-dot-there", is_unkept, HOVER, window, cx);
-        let changed = SharedString::from(format!("{} changed", self.deciding.changed));
+        let changed =
+            SharedString::from(format!("{} changed", grouped(self.deciding.changed as u64)));
         let label = (count > 0).then(|| SharedString::from(format!("Settings, {changed}")));
         let beside = (there > 0.0).then(|| {
             let menu = div().flex_none().opacity(there);

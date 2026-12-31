@@ -126,7 +126,7 @@ fn a_thousand_findings_are_listed_without_a_wait(cx: &mut TestAppContext) {
     let (_, view, mut cx) = open_these(shown_as("many", &reading), cx);
     open_the_panel(&view, &mut cx);
     assert!(has("findings", &mut cx), "nothing is said of a thousand");
-    assert_eq!(label("findings", &mut cx), "1000 things to know");
+    assert_eq!(label("findings", &mut cx), "1,000 things to know");
     click("findings", &mut cx);
     click(TURNED, &mut cx);
     assert_eq!(chosen(&view, &cx).len(), 1_000);

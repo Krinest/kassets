@@ -2,8 +2,10 @@
 
 use std::path::Path;
 
+use kassets_core::solids::grouped;
 use kassets_core::variants::Variant;
 pub use kassets_core::variants::matching;
+use kassets_core::{Folder, project};
 use serde::Serialize;
 
 /// The ending of the files.
@@ -45,7 +47,7 @@ pub fn some_of<'a>(names: impl ExactSizeIterator<Item = &'a str>) -> String {
         .collect();
     let mut some = names.join(", ");
     if more > 0 {
-        some.push_str(&format!(" and {more} more"));
+        some.push_str(&format!(" and {} more", grouped(more as u64)));
     }
     some
 }
@@ -53,6 +55,19 @@ pub fn some_of<'a>(names: impl ExactSizeIterator<Item = &'a str>) -> String {
 /// A file as it is typed in a shell, from its name without `.toml`.
 pub fn word(file: &str) -> String {
     typed(&format!("{file}{ENDING}"))
+}
+
+/// Whether a command that is given nothing else than what is in `folder` finds the project of this root.
+pub fn leads_to(folder: &Path, root: &Path) -> bool {
+    Folder::open(folder).is_ok_and(|folder| project::root_of(&folder) == root)
+}
+
+/// A command that says what the project of this root keeps, as it is typed from the current folder.
+pub fn listing(command: &str, root: &Path) -> String {
+    match leads_to(Path::new("."), root) {
+        true => format!("`ka {command}`"),
+        false => format!("`ka {command} --folder {}`", typed(&root.to_string_lossy())),
+    }
 }
 
 /// A text as it is typed in a shell.

@@ -15,7 +15,7 @@ use gpui_kit::{
     ParentElement, Role, SharedString, StatefulInteractiveElement, Styled, TestSupportExt, Window,
     div, px,
 };
-use kassets_core::solids::Detail;
+use kassets_core::solids::{Detail, grouped};
 
 use super::{Library, text};
 use crate::window::rows::Row;
@@ -64,7 +64,7 @@ impl Library {
         let row = row.as_ref();
         let title = row.map(|row| match models.len() {
             0 | 1 => row.name.clone(),
-            many => format!("{many} models").into(),
+            many => format!("{} models", grouped(many as u64)).into(),
         });
         let title = title.unwrap_or_default();
         let one = row.filter(|_| models.len() < 2);
@@ -122,7 +122,7 @@ impl Library {
         let label = match to_know {
             0 => "Show the panel".to_owned(),
             1 => "Show the panel, 1 thing to know".to_owned(),
-            many => format!("Show the panel, {many} things to know"),
+            many => format!("Show the panel, {} things to know", grouped(many as u64)),
         };
         // Right over the corner of the panel: the hand that closed it finds it again.
         let panel = Button::choice("panel-button", label, has_panel)

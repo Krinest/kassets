@@ -775,7 +775,7 @@ fn a_repeat_that_cannot_be_writes_nothing() {
     let inside = "error: yard.kasset: lid is in crate.kasset: open it to move it there\n";
     assert_eq!(said, inside);
     let said = repeat("yard/crate_2", "0,0,1", "10001");
-    let too_many = "the text of the places would have 10001 pieces: 10000 at most";
+    let too_many = "the text of the places would have 10,001 pieces: 10,000 at most";
     assert_eq!(said, format!("error: yard.kasset: {too_many}\n"));
     // The first of them could be there.
     let said = repeat("yard/crate_2", "600000,0,0", "2");
@@ -828,8 +828,10 @@ fn a_repeat_whose_text_would_be_too_large_is_refused_before_the_run() {
     let said = refused(&project, 2, &gesture);
     let before = "error: yard.kasset: the text of the places would have ";
     let bytes = said.strip_prefix(before);
-    let bytes = bytes.and_then(|it| it.strip_suffix(" bytes: 1048576 at most\n"));
-    let bytes: usize = bytes.and_then(|it| it.parse().ok()).expect(&said);
+    let bytes = bytes.and_then(|it| it.strip_suffix(" bytes: 1,048,576 at most\n"));
+    let bytes: usize = bytes
+        .and_then(|it| it.replace(',', "").parse().ok())
+        .expect(&said);
     assert!(bytes > most, "{said}");
 }
 
@@ -1290,4 +1292,23 @@ yard.placed.toml: yard/plank stood on them, and now hangs over nothing
 nothing is written
 ";
     assert_eq!(said, expected);
+}
+
+#[test]
+fn nothing_to_place_names_every_way() {
+    let said = refused(&project(), 2, &["yard/crate_3"]);
+    let ways = [
+        "--at",
+        "--by",
+        "--turn",
+        "--meant",
+        "--not-meant",
+        "--away",
+        "--as-script",
+        "--model",
+    ];
+    for way in ways {
+        let mut words = said.split([' ', ',', '\n']);
+        assert!(words.any(|word| word == way), "{way}: {said}");
+    }
 }

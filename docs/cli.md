@@ -548,8 +548,8 @@ error: chair.kasset
   with the moment: [what a piece meets](assemblies.md#what-a-piece-put-by-hand-meets). They are said of the script as it is
   written, on the line of the piece, unless its table says that it is `meant`. Each ends with the command that says it is
   right so: `. If it is right so: ka place yard.kasset yard/crate_7 --meant yard/shed`, with `--folder` when it was
-  given. The models that are placed are run alone for their movements, and one whose movements cannot be noted so is
-  said, `not_tried`.
+  given, or when the folder that is checked is not found from the script alone. The models that are placed are run alone
+  for their movements, and one whose movements cannot be noted so is said, `not_tried`.
 - A script that [says what it is](assemblies.md#what-a-script-says-it-is) and is not has an error, `wrong_kind`,
   on the line of its `ka.model`: an assembly that draws, an asset that places another model. It names the first
   part that is drawn, or the first model that is placed, and how many they are. The code is 1.
@@ -1176,7 +1176,8 @@ ka render yard.kasset --broken 0 --piece-colours
   warning: yard.kasset: 5 parts cannot be broken into pieces, and are drawn as they are: "yard/steps_1", "yard/steps_2", "yard/steps_3" and 2 more. For each: one of its 2 to 3 shapes is open, and has no inside. Close it, as ka.skin does without "open", or give it its own part
   ```
 
-- **The layers and the zones of a part are not drawn on its pieces.** One warning says of which parts.
+- **The layers and the zones of a part are not drawn on its pieces.** One warning says of which parts: `all 12 parts`, or
+  the first three and how many more.
 - A file, a script that asks for no piece and a project that says `destruction = false` are a wrong command. Without a line for
   it, it is the error `module_not_said`, with the line to write, and the code is 1.
 - Not with `--motion`. With `--beside` or `--curtain`, the first model alone is in its pieces: the same one may be whole

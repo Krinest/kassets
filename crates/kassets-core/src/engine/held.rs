@@ -12,6 +12,7 @@ use crate::fixings::{
 };
 use crate::made_of::{End, Ends, Fixing};
 use crate::report::quoted;
+use crate::solids::grouped;
 
 /// The fixings of an output, before its parts are broken.
 #[derive(Default)]
@@ -36,7 +37,10 @@ type OfPart = Option<(Near, String)>;
 /// megabytes, and a thousand fixings on a part under it. `whose` begins the sentence of an error.
 pub(super) fn take(left: &mut usize, bytes: usize, whose: &str) -> Result<(), EngineError> {
     *left = left.checked_sub(bytes).ok_or_else(|| {
-        let what = format!("{whose}its description takes more than {MOST_TEXT} bytes");
+        let what = format!(
+            "{whose}its description takes more than {} bytes",
+            grouped(MOST_TEXT as u64)
+        );
         EngineError::Model(what)
     })?;
     Ok(())

@@ -2127,6 +2127,41 @@ fn layers_that_pieces_do_not_show_are_said() {
     assert_eq!(said[1], wanted);
 }
 
+#[test]
+fn layers_on_pieces_are_said_once() {
+    let workshop = Workshop::with_yard(
+        "\
+local concrete = ka.matter('concrete', { pieces = 0.5 })
+return ka.model({ version = 1, make = function()
+	local walls = {}
+	for at = 1, 6 do
+		walls[at] = ka.part('wall_' .. at, { ka.box(1, 1, 0.2):move(0, 0.5, at) }, { matter = concrete })
+	end
+	return ka.part('yard', walls)
+end })
+",
+    );
+    let said = |variant: &str| {
+        workshop.put("kassets/variants/dusty-9f8e.toml", variant);
+        let said = workshop.draws(&["--broken", "0.5", "--variant", "Dusty"]).1;
+        let found = drawn_findings(&said, "not_read").into_iter();
+        let found = found.map(|it| it["message"].as_str().unwrap().to_owned());
+        found.collect::<Vec<_>>()
+    };
+    let what = "the layers and the zones of a part are not drawn on its pieces";
+    assert_eq!(said(DUSTY), [format!("{what}: all 6 parts")]);
+
+    // Of some of them, the first are named.
+    let (head, change) = DUSTY.split_once("[[change]]").unwrap();
+    let changes = (1..=5).map(|at| {
+        let on = format!("on = {{ object = \"yard/wall_{at}\" }}");
+        format!("[[change]]{}\n", change.replace("on = \"model\"", &on))
+    });
+    let some = format!("{head}{}", changes.collect::<String>());
+    let named = "\"yard/wall_1\", \"yard/wall_2\", \"yard/wall_3\" and 2 more";
+    assert_eq!(said(&some), [format!("{what}: {named}")]);
+}
+
 /// A wall in one colour, then in another one: they are one shape.
 const PAINTED: &str = "\
 local raw = ka.material('raw', { tint = '#c01010', roughness = 1 })

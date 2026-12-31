@@ -15,7 +15,7 @@ use kassets_core::by_hand::carrying::around;
 use kassets_core::by_hand::standing::Placer;
 use kassets_core::by_hand::writing::to_millimetre;
 use kassets_core::by_hand::{Does, Piece};
-use kassets_core::solids::FARTHEST;
+use kassets_core::solids::{FARTHEST, grouped};
 
 use super::super::ModelView;
 use super::super::script::{NOT_SAVED, Save};
@@ -92,7 +92,7 @@ fn differing(one: &[Piece], other: &[Piece]) -> usize {
 fn pieces(count: usize) -> String {
     match count {
         1 => "1 piece".to_owned(),
-        many => format!("{many} pieces"),
+        many => format!("{} pieces", grouped(many as u64)),
     }
 }
 
@@ -140,7 +140,11 @@ impl ModelView {
         let origin = match chosen.pieces.len() {
             0 | 1 => self.said_of(part, is_added),
             2 => format!("{} and 1 other.", last_step(&key)),
-            many => format!("{} and {} others.", last_step(&key), many - 1),
+            many => format!(
+                "{} and {} others.",
+                last_step(&key),
+                grouped(many as u64 - 1)
+            ),
         };
         let mut body = div()
             .track_focus(&self.by_hand.focuses[0])
@@ -233,7 +237,10 @@ impl ModelView {
         let place = format!("{script}:{}", line.line);
         match shown.parts.placed_by(line, &shown.lines) {
             0 | 1 => format!("Placed by {place}."),
-            many => format!("One of {many} that {place} places. The others stay."),
+            many => format!(
+                "One of {} that {place} places. The others stay.",
+                grouped(many as u64)
+            ),
         }
     }
 

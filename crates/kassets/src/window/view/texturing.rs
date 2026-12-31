@@ -33,6 +33,7 @@ use kassets_core::changes::{Appearance, LayerChange, Said, Setting, Worn};
 use kassets_core::looks::KeptLook;
 use kassets_core::search::{Index, Query};
 use kassets_core::sisters::{Entry, Set, Textures};
+use kassets_core::solids::grouped;
 use kassets_render::Wrong;
 
 use super::ModelView;
@@ -866,9 +867,15 @@ impl ModelView {
             // What is mixed says how: so many textures, and some places without.
             _ if wearing.kinds > 1 && wearing.has_none => match wearing.kinds - 1 {
                 1 => ("1 texture, some without".into(), None),
-                many => (format!("{many} textures, some without").into(), None),
+                many => (
+                    format!("{} textures, some without", grouped(many as u64)).into(),
+                    None,
+                ),
             },
-            _ if wearing.kinds > 1 => (format!("{} textures", wearing.kinds).into(), None),
+            _ if wearing.kinds > 1 => (
+                format!("{} textures", grouped(wearing.kinds as u64)).into(),
+                None,
+            ),
             Some(texture) => (texture.name(), Some(texture.words())),
             None => (SharedString::from("No texture"), None),
         };

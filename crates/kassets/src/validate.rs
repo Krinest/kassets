@@ -16,12 +16,13 @@ use kassets_core::limits::{Kind, ModelLimits, ProjectLimits};
 use kassets_core::project::{self, Modules, ProjectError};
 use kassets_core::scripts::is_script;
 use kassets_core::sizes::Sizes;
+use kassets_core::solids::grouped;
 use kassets_core::{Finding, FindingKind, Folder, Limits, Sources, read_with_sources};
 use kassets_render::memory;
 use serde::Serialize;
 
 use crate::inspect::{counted, open, triangles};
-use crate::named::typed;
+use crate::named::{leads_to, typed};
 use crate::output::{self, Code, Failure, shown};
 use crate::script::Script;
 use crate::tries::{self, Broken, Tried};
@@ -167,7 +168,7 @@ impl From<Tried> for Found {
 }
 
 /// What a piece put by hand meets ends with the command that says it is right so. The window has a button
-/// for it instead. `folder` is the one that was given, without which the script may not run.
+/// for it instead. `folder` is the one to give it, without which the script may not run.
 fn with_commands(mut found: Found, given: &Path, folder: Option<&Path>) -> Found {
     let script = typed(&given.to_string_lossy());
     let folder = folder.map(|it| format!(" --folder {}", typed(&it.to_string_lossy())));
@@ -315,6 +316,7 @@ fn all(path: &Path, is_trusted: bool, json: bool) -> Result<(Report, Rest), Fail
     let limits = report.limits(&folder, &found.files);
     report.left_out(&folder);
     let modules = report.modules(&folder);
+    let root = project::root_of(&folder);
     let mut of_folder = OfFolder::list(&folder);
     for (at, file) in found.files.iter().enumerate() {
         let name = facts::relative(&folder, file);
@@ -337,6 +339,9 @@ fn all(path: &Path, is_trusted: bool, json: bool) -> Result<(Report, Rest), Fail
             not_run.push(name);
             continue;
         };
+        // From the script alone, its project may be another one.
+        let is_found = given.parent().is_some_and(|beside| leads_to(beside, root));
+        report.folder = (!is_found).then(|| path.to_owned());
         report.add(name, &given, checked);
     }
     let not_run = trusted.and_then(Result::err).map(|why| (not_run, why));
@@ -491,7 +496,7 @@ impl Judges {
 /// and those of the warnings wait for the end. JSON is one document, written at the end.
 struct Report {
     json: bool,
-    /// The one of `--folder`.
+    /// The one of `--folder`, for a command that has to be given it.
     folder: Option<PathBuf>,
     out: output::Stream,
     models: Vec<Checked>,
@@ -681,7 +686,10 @@ impl Report {
                 output::message_line("warning", Some(file), None, what);
             }
             if left > 0 {
-                let what = format!("{left} more files of variants, all in the JSON");
+                let what = format!(
+                    "{} more files of variants, all in the JSON",
+                    grouped(left as u64)
+                );
                 output::message_line("warning", None, None, &what);
             }
             return output::print_document(&self.validation(rest), code);
@@ -697,7 +705,8 @@ impl Report {
             0 => {}
             1 => end.push_str("warning: 1 model holds an animation and no mesh\n"),
             n => end.push_str(&format!(
-                "warning: {n} models hold an animation and no mesh\n"
+                "warning: {} models hold an animation and no mesh\n",
+                grouped(n as u64)
             )),
         }
         for (file, what) in &of_variants {
@@ -705,7 +714,8 @@ impl Report {
         }
         if left > 0 {
             end.push_str(&format!(
-                "  … {left} more files of variants, all listed with --json\n"
+                "  … {} more files of variants, all listed with --json\n",
+                grouped(left as u64)
             ));
         }
         for what in unseen {
@@ -733,7 +743,11 @@ impl Report {
             _ => {
                 let noun = if models == 1 { "model" } else { "models" };
                 format!(
-                    "{models} {noun}: {errors} with errors, {warnings} with warnings, {right} right\n"
+                    "{} {noun}: {} with errors, {} with warnings, {} right\n",
+                    grouped(models as u64),
+                    grouped(errors as u64),
+                    grouped(warnings as u64),
+                    grouped(right as u64)
                 )
             }
         });
@@ -754,7 +768,7 @@ pub fn said_of_misnamed(misnamed: &[Misnamed]) -> String {
         let names = Vec::from_iter(misnamed.iter().map(|it| it.file.clone()));
         return format!(
             "{} files make a model, and a model is a .kasset file: rename them to .kasset: {}",
-            misnamed.len(),
+            grouped(misnamed.len() as u64),
             some_names(&names, MOST_MISNAMED, "")
         );
     };
@@ -770,7 +784,7 @@ fn some_names(names: &[String], most: usize, after: &str) -> String {
     let named: Vec<String> = names.iter().take(most).map(|it| shown(it)).collect();
     let more = match names.len().saturating_sub(most) {
         0 => String::new(),
-        more => format!(" and {more} more{after}"),
+        more => format!(" and {} more{after}", grouped(more as u64)),
     };
     format!("{}{more}", named.join(", "))
 }
@@ -780,7 +794,7 @@ fn line_of_helpers(helpers: &[String]) -> Option<String> {
     let are = match helpers.len() {
         0 => return None,
         1 => "1 is".to_owned(),
-        count => format!("{count} are"),
+        count => format!("{} are", grouped(count as u64)),
     };
     Some(format!(
         "helpers: {are} not checked, as a helper gives no model: {}\n",
@@ -832,7 +846,10 @@ fn said_of<'a>(broken: &[Broken], findings: &'a [Finding], json: bool) -> Vec<Sa
     }));
     if first < broken.len() {
         let left = broken.len() - first;
-        said.push(more("error", format!("{left} more settings give no model")));
+        said.push(more(
+            "error",
+            format!("{} more settings give no model", grouped(left as u64)),
+        ));
     }
     for kind in kinds {
         let level = match kind[0].kind.is_error() {
@@ -881,7 +898,7 @@ fn more_of(finding: &Finding, left: usize) -> String {
     // Each of them says something else: they share the word that the JSON has for them.
     let word = serde_json::to_value(finding.kind).unwrap_or_default();
     let word = word.as_str().unwrap_or_default();
-    format!("{left} more of the kind {word}")
+    format!("{} more of the kind {word}", grouped(left as u64))
 }
 
 /// Whether all there is to say is that the file is an animation.

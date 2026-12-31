@@ -8,6 +8,7 @@ use std::sync::Arc;
 use gpui_design_system::{Toast, toast};
 use gpui_kit::{App, AppContext, Context, SharedString, Window};
 use kassets_core::scripts::texts;
+use kassets_core::solids::grouped;
 use kassets_core::typed::shown as as_shown;
 use kassets_core::{Folder, project};
 use kassets_render::{Scripts, With};
@@ -143,7 +144,7 @@ impl Library {
                 return toast(said.detail(left.unwrap_or_default()), cx);
             }
             1 => format!("1 setting written in {name}"),
-            many => format!("{many} settings written in {name}"),
+            many => format!("{} settings written in {name}", grouped(many as u64)),
         };
         self.view
             .update(cx, |view, cx| view.inscribe(done, window, cx));

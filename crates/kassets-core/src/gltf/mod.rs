@@ -30,6 +30,7 @@ use crate::model::{
 use crate::report::{
     About, FindingKind, Findings, Naming, Problem, ReadErrorKind, quoted, shortened,
 };
+use crate::solids::grouped;
 use crate::textures::{Bare, Draft, Lost, file_name};
 use crate::{Limits, Sources};
 
@@ -153,7 +154,11 @@ fn chunks(bytes: &[u8]) -> Result<(&[u8], Option<&[u8]>), Problem> {
     }
     let length = number(8).ok_or_else(|| cut("header"))? as usize;
     if length > bytes.len() {
-        let what = format!("the file is cut: it has {} bytes of {length}", bytes.len());
+        let what = format!(
+            "the file is cut: it has {} bytes of {}",
+            grouped(bytes.len() as u64),
+            grouped(length as u64)
+        );
         return Err(Problem::damaged("header", what));
     }
     let chunk = |at: usize| {
@@ -176,7 +181,7 @@ fn chunks(bytes: &[u8]) -> Result<(&[u8], Option<&[u8]>), Problem> {
 
 fn parse(text: &[u8]) -> Result<Root, Problem> {
     if values(text) > MOST_VALUES {
-        let what = format!("it holds more than {MOST_VALUES} values");
+        let what = format!("it holds more than {} values", grouped(MOST_VALUES as u64));
         return Err(Problem::new(ReadErrorKind::TooLarge, "JSON", what));
     }
     let root: Root = serde_json::from_slice(text).map_err(|error| {
@@ -295,7 +300,11 @@ fn buffers<'a>(
         };
         if bytes.len() < buffer.byte_length {
             let (found, wanted) = (bytes.len(), buffer.byte_length);
-            let what = format!("its data is cut: it has {found} bytes of {wanted}");
+            let what = format!(
+                "its data is cut: it has {} bytes of {}",
+                grouped(found as u64),
+                grouped(wanted as u64)
+            );
             return Err(Problem::damaged(place, what));
         }
         buffers.push(Some(bytes));
@@ -695,7 +704,7 @@ impl Reader<'_> {
     fn check_triangles(&self, count: u64, place: &str) -> Result<(), Problem> {
         let most = self.limits.triangles;
         if count > most {
-            let what = format!("the model has more than {most} triangles");
+            let what = format!("the model has more than {} triangles", grouped(most));
             return Err(Problem::new(ReadErrorKind::TooLarge, place, what));
         }
         Ok(())
@@ -777,13 +786,16 @@ impl Reader<'_> {
         {
             let what = format!(
                 "vertex {wrong} does not exist: there are {}",
-                positions.len()
+                grouped(positions.len() as u64)
             );
             return Err(Problem::damaged(at, what).into());
         }
         let shown = match mode {
             4 if !count.is_multiple_of(3) => {
-                let what = format!("{count} corners do not make whole triangles");
+                let what = format!(
+                    "{} corners do not make whole triangles",
+                    grouped(count as u64)
+                );
                 return Err(Problem::damaged(at, what).into());
             }
             4 => count / 3,
@@ -942,7 +954,11 @@ fn vectors<T: From<[f32; N]>, const N: usize>(values: Vec<[f32; N]>) -> Vec<T> {
 fn same_length<T>(values: &[T], surface: &Surface, place: &str) -> Result<(), Problem> {
     let (found, wanted) = (values.len(), surface.positions.len());
     if found != wanted {
-        let what = format!("it has {found} values for {wanted} vertices");
+        let what = format!(
+            "it has {} values for {} vertices",
+            grouped(found as u64),
+            grouped(wanted as u64)
+        );
         return Err(Problem::damaged(place, what));
     }
     Ok(())

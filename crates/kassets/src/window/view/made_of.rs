@@ -57,11 +57,14 @@ impl ModelView {
                 .tooltip(what)
                 .on_click(cx.listener(|view, _, window, cx| view.open_source(window, cx)));
             let all = (it.count > 1).then(|| {
-                Button::quiet("part-source-all", format!("All {} of them", it.count))
-                    .tooltip("Those of the same source, with the same settings")
-                    .on_click(cx.listener(|view, _, window, cx| {
-                        view.choose_source(window, cx);
-                    }))
+                Button::quiet(
+                    "part-source-all",
+                    format!("All {} of them", grouped(it.count as u64)),
+                )
+                .tooltip("Those of the same source, with the same settings")
+                .on_click(cx.listener(|view, _, window, cx| {
+                    view.choose_source(window, cx);
+                }))
             });
             let placed = it.can_be_placed.then(|| {
                 Button::quiet("part-source-placed", "Open as placed")
@@ -190,7 +193,10 @@ impl ModelView {
         let more = more.map(|more| {
             let triangles: usize = more.iter().map(|source| source.in_all).sum();
             let triangles = grouped(triangles as u64);
-            let said = format!("And {} more, {triangles} triangles in all", more.len());
+            let said = format!(
+                "And {} more, {triangles} triangles in all",
+                grouped(more.len() as u64)
+            );
             div()
                 .id("made-of-more")
                 .role(Role::Label)
@@ -270,7 +276,7 @@ impl ModelView {
         let unknown = (*unknown > 0).then(|| {
             let said = match unknown {
                 1 => "1 model is not read yet".to_owned(),
-                many => format!("{many} models are not read yet"),
+                many => format!("{} models are not read yet", grouped(*many as u64)),
             };
             div()
                 .id("used-by-unknown")
@@ -304,7 +310,7 @@ fn line_of(at: usize, source: &Source, cx: &App) -> impl IntoElement + use<> {
     let colors = palette(cx);
     let times = match source.times {
         1 => "once".to_owned(),
-        times => format!("{times} times"),
+        times => format!("{} times", grouped(times.into())),
     };
     let (once, in_all) = (grouped(source.once as u64), grouped(source.in_all as u64));
     let triangles = match (&source.given_by, source.times) {

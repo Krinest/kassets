@@ -8,6 +8,7 @@ use kassets_core::exports::{ExportError, Exports, Inputs, Origin};
 use kassets_core::facts;
 use kassets_core::made_of::{MadeOf, Source};
 use kassets_core::motions::{Clip, Motion, Noted};
+use kassets_core::solids::grouped;
 use kassets_core::trust::{Runnable, Trusted};
 use kassets_core::{Folder, refusal};
 use kassets_script::motions::{Unnoted, note};
@@ -218,7 +219,8 @@ pub fn left_out(made_of: &MadeOf, folder: &Folder) -> Vec<String> {
             "movements are"
         };
         format!(
-            "{count} {are} left out, of {model}: a model does not write those of what it places"
+            "{} {are} left out, of {model}: a model does not write those of what it places",
+            grouped(count as u64)
         )
     });
     lines.collect()

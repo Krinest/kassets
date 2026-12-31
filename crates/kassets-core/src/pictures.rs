@@ -7,6 +7,8 @@ use std::panic::AssertUnwindSafe;
 use image::metadata::Orientation;
 use image::{DynamicImage, ImageDecoder, ImageError, ImageFormat, ImageReader};
 
+use crate::solids::grouped;
+
 /// The longest side of a picture, twice what a graphics card takes. A picture of a pixel by a hundred
 /// million would need far more memory than its pixels to be made smaller.
 const LONGEST: u32 = 65_536;
@@ -90,7 +92,10 @@ fn header_of(from: impl BufRead + Seek, format: ImageFormat) -> Result<Header, S
     }
     if width.max(height) > LONGEST {
         return Err(format!(
-            "its {width} x {height} pixels are more than {LONGEST} on a side"
+            "its {} x {} pixels are more than {} on a side",
+            grouped(width.into()),
+            grouped(height.into()),
+            grouped(LONGEST.into())
         ));
     }
     Ok(Header {

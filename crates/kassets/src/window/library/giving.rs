@@ -16,6 +16,7 @@ use gpui_kit::{App, AppContext, Context, SharedString, Task};
 use kassets_core::Folder;
 use kassets_core::changes::{Giving, Places, Target};
 use kassets_core::exports::Numbers;
+use kassets_core::solids::grouped;
 use kassets_core::trials::{self, Trials};
 use kassets_core::variants::{GiveError, Given, Holder, Listed, Summary, VariantError, Variants};
 
@@ -601,7 +602,7 @@ fn said_of(given: &Given) -> String {
     let mut said = match kept {
         0 => "In what is tried and not kept".to_owned(),
         1 => "In 1 variant".to_owned(),
-        many => format!("In {many} variants"),
+        many => format!("In {} variants", grouped(many as u64)),
     };
     if kept > 0 && is_tried {
         said.push_str(", and in what is tried");
@@ -613,7 +614,10 @@ fn said_of(given: &Given) -> String {
     match given.unread.len() {
         0 => {}
         1 => said.push_str(" 1 file that is not understood is left."),
-        many => said.push_str(&format!(" {many} files that are not understood are left.")),
+        many => said.push_str(&format!(
+            " {} files that are not understood are left.",
+            grouped(many as u64)
+        )),
     }
     said
 }

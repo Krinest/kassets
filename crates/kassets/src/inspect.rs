@@ -961,7 +961,7 @@ pub(crate) fn open(
 pub(crate) fn counted(finding: &Finding) -> String {
     match finding.count {
         1 => finding.what.clone(),
-        count => format!("{} (in {count} places)", finding.what),
+        count => format!("{} (in {} places)", finding.what, grouped(count as u64)),
     }
 }
 
@@ -1162,7 +1162,7 @@ fn islands_of(lines: &mut Vec<String>, picture: &PictureFacts) {
         let [width, height] = island.size;
         let count = match island.islands {
             1 => "1 island".to_owned(),
-            count => format!("{count} islands"),
+            count => format!("{} islands", grouped(count as u64)),
         };
         vec![
             shown(&island.material),
@@ -1191,7 +1191,7 @@ fn signs_listed(lines: &mut Vec<String>, signs: &[SignFacts]) {
             shown(&sign.part),
             shown(&sign.image),
             format!("{} × {}", length(across), length(down)),
-            format!("{wide} × {high} texels"),
+            format!("{} × {} texels", grouped(wide.into()), grouped(high.into())),
         ]
     });
     section(lines, "signs", signs.len(), table(rows.collect()));
@@ -1246,7 +1246,7 @@ fn motions_said(lines: &mut Vec<String>, motions: &[MotionFacts]) {
             None => {
                 let parts = match noted.parts.len() {
                     1 => "1 part".to_owned(),
-                    count => format!("{count} parts"),
+                    count => format!("{} parts", grouped(count as u64)),
                 };
                 format!("{parts} in {} moments", noted.moments)
             }
@@ -1340,14 +1340,17 @@ fn variants_of(lines: &mut Vec<String>, variants: &[Entry]) {
     let mut rows = variants::lines(variants);
     let more = cut(&mut rows);
     lines.push(String::new());
-    lines.push(format!("variants ({})", variants.len()));
+    lines.push(format!("variants ({})", grouped(variants.len() as u64)));
     for (row, variant) in table(rows).into_iter().zip(variants) {
         lines.push(row);
         let gone = variant.lost.iter().take(MOST_ROWS);
         lines.extend(gone.map(|gone| format!("    {}", variants::line(gone))));
         let left = variant.lost.len().saturating_sub(MOST_ROWS);
         if left > 0 {
-            lines.push(format!("    … {left} more, all listed with --json"));
+            lines.push(format!(
+                "    … {} more, all listed with --json",
+                grouped(left as u64)
+            ));
         }
         let alone = variant.patterns_alone.iter().take(MOST_ROWS);
         lines.extend(alone.map(|part| {
@@ -1356,7 +1359,10 @@ fn variants_of(lines: &mut Vec<String>, variants: &[Entry]) {
         }));
         let left = variant.patterns_alone.len().saturating_sub(MOST_ROWS);
         if left > 0 {
-            lines.push(format!("    … {left} more, all listed with --json"));
+            lines.push(format!(
+                "    … {} more, all listed with --json",
+                grouped(left as u64)
+            ));
         }
     }
     lines.extend(more);
@@ -1375,12 +1381,12 @@ fn cut<T>(rows: &mut Vec<T>) -> Option<String> {
 /// The line that says how much of a list of so many rows is left out.
 fn left_out(count: usize) -> Option<String> {
     let left = count.saturating_sub(MOST_ROWS);
-    (left > 0).then(|| format!("  … {left} more, all listed with --json"))
+    (left > 0).then(|| format!("  … {} more, all listed with --json", grouped(left as u64)))
 }
 
 fn section(lines: &mut Vec<String>, title: &str, count: usize, rows: Vec<String>) {
     lines.push(String::new());
-    lines.push(format!("{title} ({count})"));
+    lines.push(format!("{title} ({})", grouped(count as u64)));
     lines.extend(rows);
 }
 
@@ -1559,7 +1565,7 @@ fn tree(parts: &[PartFacts], same: &Groups) -> Vec<String> {
         if some_have_the_same {
             let same = match part.same_corners {
                 Some(0) => String::new(),
-                Some(count) => count.to_string(),
+                Some(count) => grouped(count as u64),
                 None => "not counted".to_owned(),
             };
             row.insert(2, same);
@@ -1679,7 +1685,7 @@ fn pieces<'a>(
     };
     let said = format!("{}, {mean:.2} m", grouped(count as u64));
     match times.get(part.path.as_str()) {
-        Some(&times) if times > 1 => format!("{said}, ×{times}"),
+        Some(&times) if times > 1 => format!("{said}, ×{}", grouped(times as u64)),
         _ => said,
     }
 }
@@ -1710,9 +1716,9 @@ fn others(parts: &[PartFacts], twins: &[Twin], at: usize, is_inside: &[bool]) ->
     names.extend(more.map(|more| more.trim_start().to_owned()));
     let count = twins.len();
     if names.is_empty() {
-        return format!("×{count}");
+        return format!("×{}", grouped(count as u64));
     }
-    format!("×{count}: {}", names.join(", "))
+    format!("×{}: {}", grouped(count as u64), names.join(", "))
 }
 
 /// Its width, height and depth, as a script gives them: those of the box around another shape, which
@@ -1724,12 +1730,12 @@ fn volume(part: &PartFacts) -> String {
     let sides = sides.map(length).join(" × ");
     let triangles = match part.volume_triangles {
         Some(1) => format!("{sides}, 1 triangle"),
-        Some(count) => format!("{sides}, {count} triangles"),
+        Some(count) => format!("{sides}, {} triangles", grouped(count as u64)),
         None => sides,
     };
     match part.volume_corners {
         Some(1) => format!("{triangles}, 1 corner"),
-        Some(count) => format!("{triangles}, {count} corners"),
+        Some(count) => format!("{triangles}, {} corners", grouped(count as u64)),
         None => triangles,
     }
 }
@@ -1814,8 +1820,9 @@ fn textures(lines: &mut Vec<String>, textures: &[TextureFacts]) {
     let missing = of("missing").count();
     lines.push(String::new());
     lines.push(format!(
-        "textures: {} found, {missing} missing",
-        textures.len() - missing
+        "textures: {} found, {} missing",
+        grouped((textures.len() - missing) as u64),
+        grouped(missing as u64)
     ));
 
     let lost = of("missing").map(|texture| {

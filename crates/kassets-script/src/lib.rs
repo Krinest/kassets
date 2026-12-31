@@ -44,7 +44,7 @@ use kassets_core::layout;
 use kassets_core::made_of::{Fixing, MadeOf, ModelKind};
 use kassets_core::motions::Motion;
 use kassets_core::report::{Finding, FindingKind};
-use kassets_core::solids::{Budget, Detail};
+use kassets_core::solids::{Budget, Detail, grouped};
 use kassets_core::trust::Runnable;
 use kassets_core::typed::Typed;
 use kassets_core::{Folder, Reading};
@@ -574,9 +574,12 @@ fn fits_one_picture(signs: &layout::Signs) -> Result<(), String> {
         if width.max(height) > most {
             let name = signed.image.file_name().unwrap_or_default();
             return Err(format!(
-                "the image {} has {width} x {height} pixels: {most} on a side at most in one \
+                "the image {} has {} x {} pixels: {} on a side at most in one \
                  picture, which lays {margin} texels around it",
-                quoted(&name.to_string_lossy())
+                quoted(&name.to_string_lossy()),
+                grouped(width.into()),
+                grouped(height.into()),
+                grouped(most.into())
             ));
         }
     }

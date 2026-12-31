@@ -10,6 +10,7 @@ use kassets_core::Limits;
 use kassets_core::changes::{Giving, Places, Target};
 use kassets_core::exports::Numbers;
 use kassets_core::scripts::is_script;
+use kassets_core::solids::grouped;
 use kassets_core::trials::Trials;
 use kassets_core::variants::{GiveError, Given, Holder};
 use kassets_script::Sleeping;
@@ -156,7 +157,7 @@ impl Give {
                 let some = found.into_iter().take(MOST_TOLD);
                 let some: Vec<String> = some.map(|path| project.by_folder(path)).collect();
                 let some = some.join(" or ");
-                format!("{many} models are the same: give the one that takes its variants, {some}")
+                format!("{} models are the same: give the one that takes its variants, {some}", grouped(many as u64))
             }
         };
         Err(Failure::usage_of(&self.model, what))
@@ -261,7 +262,7 @@ fn text(done: &Done) -> String {
     let count = |count: usize, what: &str| match count {
         0 => None,
         1 => Some(format!("1 {what}")),
-        many => Some(format!("{many} {what}s")),
+        many => Some(format!("{} {what}s", grouped(many as u64))),
     };
     let counts = [
         count(done.files.len(), "variant"),

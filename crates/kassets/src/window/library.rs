@@ -66,6 +66,7 @@ use kassets_core::Folder;
 use kassets_core::exports::Filed;
 use kassets_core::folder::Models;
 use kassets_core::pixels::Filter;
+use kassets_core::solids::grouped;
 use kassets_core::state::FolderState;
 use kassets_core::trials::Listed;
 use kassets_core::unsaved::Listed as Typed;
@@ -773,9 +774,9 @@ impl Library {
     fn say_count(&self, cx: &mut Context<Self>) {
         let is_whole = matches!(&self.page, Page::Open(open) if open.is_whole);
         let said = match self.rows.total() {
-            _ if is_whole => self.rows.tops().len().to_string(),
+            _ if is_whole => grouped(self.rows.tops().len() as u64),
             0 => "Reading".to_owned(),
-            total => format!("Reading {total}"),
+            total => format!("Reading {}", grouped(total as u64)),
         };
         self.count.update(cx, |count, cx| {
             count.set_text(said, cx);
@@ -1203,7 +1204,7 @@ impl Library {
         let unread = match self.unread.len() {
             0 => None,
             1 => Some("1 folder cannot be read.".to_owned()),
-            many => Some(format!("{many} folders cannot be read.")),
+            many => Some(format!("{} folders cannot be read.", grouped(many as u64))),
         };
         let cut = self
             .is_cut
@@ -1351,7 +1352,13 @@ impl Library {
             _ if self.pictures.is_none() => None,
             0 => None,
             1 => Some("1 model not read yet: in the list until it is".into()),
-            many => Some(format!("{many} models not read yet: in the list until they are").into()),
+            many => Some(
+                format!(
+                    "{} models not read yet: in the list until they are",
+                    grouped(many as u64)
+                )
+                .into(),
+            ),
         };
         presence_of("awaited-there", said, move |words: SharedString| {
             let line = div().id("awaited").role(Role::Label);

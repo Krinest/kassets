@@ -7,6 +7,7 @@ use std::sync::Arc;
 
 use kassets_core::changes::TextureFile;
 use kassets_core::folder::FolderError;
+use kassets_core::solids::grouped;
 use kassets_core::{Folder, Limits, Sources, is_texture};
 
 use super::{Made, Maker, Reason, TEXTURE, Thumbnail};
@@ -43,7 +44,9 @@ impl Maker for Reducing {
         if header.memory() > self.limits.memory {
             let (width, height) = (header.width, header.height);
             return unreadable(&format!(
-                "its {width} x {height} pixels take too much memory"
+                "its {} x {} pixels take too much memory",
+                grouped(width.into()),
+                grouped(height.into())
             ));
         }
         if !go_on() {

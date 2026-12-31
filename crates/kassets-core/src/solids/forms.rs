@@ -381,7 +381,9 @@ fn skin_of(rings: &[Vec<[f64; 3]>], open: Open, budget: &mut Budget) -> Result<S
     if let Some(index) = rings.iter().position(|ring| ring.len() != sides) {
         let (n, other) = (index + 1, rings[index].len());
         return Err(Refusal::new(format!(
-            "the rings have as many points as each other: the first has {sides}, and ring {n} has {other}"
+            "the rings have as many points as each other: the first has {}, and ring {n} has {}",
+            grouped(sides as u64),
+            grouped(other as u64)
         )));
     }
     budget.take_skin(rings.len(), sides)?;

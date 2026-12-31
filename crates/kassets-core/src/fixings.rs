@@ -47,7 +47,7 @@ const MOST_NAMES: usize = 16 << 20;
 const MOST_LOOKS: usize = 2_000_000_000;
 
 /// Why nothing is said of any model, whichever is met first.
-const TOGETHER: &str = "the fixings are not looked at, as those of all that is placed take too long together, and a build may be refused: check the models one by one, or run ka export --all --plan";
+const TOGETHER: &str = "the fixings are not looked at, as those of all that is placed take too long together, and a build may be refused: check the models one by one, or run ka export --all --plan in their project";
 
 /// What mends fixings that take too long to look at.
 const HOLD_LESS: &str = "hold parts of fewer triangles, or say fewer fixings on them";
@@ -819,7 +819,7 @@ pub fn turned_off(first: &Fixing, id: &str, count: usize) -> String {
     let id = quoted(id);
     let who = match count {
         1 => format!("the {} {id} is", first.what()),
-        many => format!("{many} fixings, {id} first, are"),
+        many => format!("{} fixings, {id} first, are", grouped(many as u64)),
     };
     let file = project::FILE;
     format!("{who} left out, as {file} says destruction = false")
@@ -859,11 +859,15 @@ fn said_of(model: &Model, made_of: &MadeOf, fixings: &[&Fixing]) -> Vec<Finding>
     if fixings.is_empty() {
         return Vec::new();
     }
-    // What a variant that is placed hides.
-    let is_dressed = !model.dressed.is_empty();
-    let looks = is_dressed.then(|| Places::of(model).looks(&Changes::default()));
+    let looks = dressed(model);
     let found = hold_nothing((model, made_of), looks.as_ref(), fixings);
     found.unwrap_or_else(|why| vec![not_looked_at(&why)])
+}
+
+/// What a variant that is placed hides.
+fn dressed(model: &Model) -> Option<Looks> {
+    let is_dressed = !model.dressed.is_empty();
+    is_dressed.then(|| Places::of(model).looks(&Changes::default()))
 }
 
 /// The fixings that go from one of these pieces to something out of it, each with that piece: what a hand that moves
@@ -925,6 +929,133 @@ fn too_far(mut found: Vec<Finding>) -> Vec<Finding> {
     found
 }
 
+/// What `puts` change in a model, for its fixings.
+struct OnModel<'a> {
+    model: &'a Model,
+    moved: HashMap<usize, Mat4>,
+    gone: HashSet<usize>,
+}
+
+impl<'a> OnModel<'a> {
+    fn of(model: &'a Model, puts: &Puts) -> Self {
+        Self {
+            model,
+            moved: puts.moved.iter().map(|put| (put.part, put.world)).collect(),
+            gone: puts.gone.iter().copied().collect(),
+        }
+    }
+
+    fn is_gone(&self, part: usize) -> bool {
+        self.gone.contains(&part)
+    }
+
+    /// As the last run has it when nothing of it moved, to the last bit. None when something of it is gone.
+    fn put(&self, fixing: &Fixing) -> Option<Fixing> {
+        let world = |part: usize| self.moved.get(&part).copied();
+        let ends = fixing.ends.all();
+        if self.is_gone(fixing.point) || ends.iter().any(|end| self.is_gone(end.part)) {
+            return None;
+        }
+        let mut parts = ends.iter().map(|end| end.part).chain([fixing.point]);
+        if parts.all(|part| world(part).is_none()) {
+            return Some(fixing.clone());
+        }
+        let place =
+            |part: usize| Place::of_matrix(world(part).unwrap_or(self.model.parts[part].world));
+        let point = place(fixing.point)?;
+        let ends = fixing.ends.put(|end| {
+            let place = point.within(&place(end.part)?)?.as_point()?;
+            Some(End {
+                place,
+                ..end.clone()
+            })
+        });
+        Some(Fixing {
+            ends: ends?,
+            ..fixing.clone()
+        })
+    }
+
+    /// One whose part is gone, as a run gives it: with the path of the piece that went, from the part that the point is
+    /// in. None when both are there.
+    fn undone(&self, made_of: &MadeOf, fixing: &Fixing) -> Option<Fixing> {
+        let Ends::Between([one, other]) = &fixing.ends else {
+            return None;
+        };
+        let (left, gone) = match (self.is_gone(one.part), self.is_gone(other.part)) {
+            (true, _) => (other, one),
+            (false, true) => (one, other),
+            (false, false) => return None,
+        };
+        let mut taken = gone.part;
+        while let Some(holder) = self.model.parts[taken].parent
+            && self.is_gone(holder)
+        {
+            taken = holder;
+        }
+        let path = self.model.part_path(taken);
+        let around = self.model.parts[fixing.point].parent;
+        let around = around.map(|around| self.model.part_path(around) + "/");
+        let under = around.and_then(|around| path.strip_prefix(around.as_str()));
+        Some(Fixing {
+            ends: Ends::Undone {
+                end: left.clone(),
+                gone: under.unwrap_or(&path).into(),
+                was_rope: made_of.is_rope(gone.part),
+            },
+            ..fixing.clone()
+        })
+    }
+}
+
+/// What a hand makes of a fixing before a run says it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum OncePut {
+    Holds,
+    LeftOut(LeftOut),
+    /// Its point is gone, or all that it held: the next run gives none.
+    Gone,
+}
+
+/// What the next run says of the fixings that go out of these pieces, and of those that are gone, by their points: the
+/// model has `puts` since the last one. Nothing is said of those that take too long to look at.
+pub fn held_once_put(
+    model: &Model,
+    made_of: &MadeOf,
+    puts: &Puts,
+    pieces: &[usize],
+) -> HashMap<usize, OncePut> {
+    let on_model = OnModel::of(model, puts);
+    let mut known = HashMap::new();
+    for fixing in &made_of.fixings {
+        let mut ends = fixing.ends.all().iter();
+        if on_model.is_gone(fixing.point) || ends.all(|end| on_model.is_gone(end.part)) {
+            known.insert(fixing.point, OncePut::Gone);
+        }
+    }
+    let there = across((model, made_of), pieces, true).into_iter();
+    let there = there.map(|(fixing, _)| fixing);
+    let there = there.filter(|fixing| !known.contains_key(&fixing.point));
+    let there = there.filter_map(|it| on_model.undone(made_of, it).or_else(|| on_model.put(it)));
+    let there: Vec<Fixing> = there.collect();
+    if there.is_empty() {
+        return known;
+    }
+    let (looks, identities) = (dressed(model), identities_of(model, made_of));
+    let of = (model, made_of);
+    let mut judge = Judge::new(of, looks.as_ref(), &identities, there.iter());
+    let judged = there.iter().map(|fixing| judge.known(fixing));
+    let Ok(judged) = judged.collect::<Result<Vec<Judged>, String>>() else {
+        return known;
+    };
+    let judged = there.iter().zip(judged);
+    for (fixing, judged) in judged.filter(|(fixing, _)| !judge.is_refused(fixing)) {
+        let now = judged.left_out.map_or(OncePut::Holds, OncePut::LeftOut);
+        known.insert(fixing.point, now);
+    }
+    known
+}
+
 /// The fixings of these pieces that are too far from a part once `puts` are on the model, which no run knows of yet:
 /// each is said of its piece. What is not looked at is said too.
 pub fn too_far_once_put(
@@ -938,37 +1069,9 @@ pub fn too_far_once_put(
     if fixings.is_empty() {
         return Vec::new();
     }
-    let moved = puts.moved.iter().map(|put| (put.part, put.world));
-    let moved: HashMap<usize, Mat4> = moved.collect();
-    let gone: HashSet<usize> = puts.gone.iter().copied().collect();
-    let is_there = |part: usize| !gone.contains(&part);
-    // As the last run has it when nothing of it moved, to the last bit.
-    let put = |fixing: &Fixing| -> Option<Fixing> {
-        let world = |part: usize| moved.get(&part).copied();
-        let ends = fixing.ends.all();
-        if !is_there(fixing.point) || !ends.iter().all(|end| is_there(end.part)) {
-            return None;
-        }
-        let mut parts = ends.iter().map(|end| end.part).chain([fixing.point]);
-        if parts.all(|part| world(part).is_none()) {
-            return Some(fixing.clone());
-        }
-        let place = |part: usize| Place::of_matrix(world(part).unwrap_or(model.parts[part].world));
-        let point = place(fixing.point)?;
-        let ends = fixing.ends.put(|end| {
-            let place = point.within(&place(end.part)?)?.as_point()?;
-            Some(End {
-                place,
-                ..end.clone()
-            })
-        });
-        Some(Fixing {
-            ends: ends?,
-            ..fixing.clone()
-        })
-    };
+    let on_model = OnModel::of(model, puts);
     let there = fixings.iter();
-    let there = there.filter_map(|(fixing, piece)| Some((put(fixing)?, *piece)));
+    let there = there.filter_map(|(fixing, piece)| Some((on_model.put(fixing)?, *piece)));
     let there: Vec<(Fixing, usize)> = there.collect();
     let now: Vec<&Fixing> = there.iter().map(|(fixing, _)| fixing).collect();
     let mut found = too_far(said_of(model, made_of, &now));

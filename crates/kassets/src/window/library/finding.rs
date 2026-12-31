@@ -12,6 +12,7 @@ use gpui_kit::{
     InteractiveElement, IntoElement, KeyDownEvent, Modifiers, ParentElement, Role, SharedString,
     StatefulInteractiveElement, Styled, Subscription, TestSupportExt, Window, actions, div, px,
 };
+use kassets_core::solids::grouped;
 
 use super::column::Entry;
 use super::scaling::Of;
@@ -328,7 +329,7 @@ impl Library {
         let words = words.enumerate().map(|(rank, ((word, count), focus))| {
             let id = SharedString::from(format!("alone-{rank}"));
             let word = word.clone();
-            Button::secondary(id, format!("{}  {count}", cut(&word)))
+            Button::secondary(id, format!("{}  {}", cut(&word), grouped(*count as u64)))
                 .track_focus(focus)
                 .on_click(cx.listener(move |this, _, window, cx| {
                     this.look_for(&word, window, cx);
@@ -337,15 +338,18 @@ impl Library {
         });
         // It is found, but not here: no word is offered then.
         let everywhere = (models > 0).then(|| {
-            Button::secondary("everywhere", format!("Everywhere  {models}"))
-                .track_focus(&self.finding.offers[0])
-                .on_click(cx.listener(|this, _, window, cx| {
-                    this.choose_category(None, cx);
-                    this.finding.take_keys(window, cx);
-                }))
+            Button::secondary(
+                "everywhere",
+                format!("Everywhere  {}", grouped(models as u64)),
+            )
+            .track_focus(&self.finding.offers[0])
+            .on_click(cx.listener(|this, _, window, cx| {
+                this.choose_category(None, cx);
+                this.finding.take_keys(window, cx);
+            }))
         });
         let in_files = (files > 0).then(|| {
-            Button::secondary("in-files", format!("Files  {files}"))
+            Button::secondary("in-files", format!("Files  {}", grouped(files as u64)))
                 .track_focus(&self.finding.offers[1])
                 .on_click(cx.listener(|this, _, window, cx| {
                     this.look_in(Entry::Files, cx);

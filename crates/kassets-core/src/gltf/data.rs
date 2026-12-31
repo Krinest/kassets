@@ -10,6 +10,7 @@ use percent_encoding::percent_decode_str;
 use super::json::{Accessor, Root};
 use crate::memory::Memory;
 use crate::report::{Problem, quoted};
+use crate::solids::grouped;
 
 /// Why something of the file is not there.
 pub enum Fail {
@@ -113,7 +114,11 @@ impl Data<'_> {
             let count = sparse.count;
             // The format says so. Without it, a short list could be written over without end.
             if count > items.len() {
-                let what = format!("it has {count} sparse values for {} items", items.len());
+                let what = format!(
+                    "it has {} sparse values for {} items",
+                    grouped(count as u64),
+                    grouped(items.len() as u64)
+                );
                 return Err(wrong(what).into());
             }
             let past = |view: usize| {

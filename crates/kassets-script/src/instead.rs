@@ -12,7 +12,7 @@ use kassets_core::Model;
 use kassets_core::changes::{Choices, Given, PieceTried, TriedVariant};
 use kassets_core::made_of::{MadeOf, MadeValue, MadeWith, ValueFrom};
 use kassets_core::model::key;
-use kassets_core::solids::Place;
+use kassets_core::solids::{Place, grouped};
 
 use crate::check::Bench;
 use crate::error::{Said, ScriptErrorKind};
@@ -242,9 +242,17 @@ impl Tries {
             let what = format!("the model has more than {DEEPEST} parts inside each other");
             return Err(Said::failed(what));
         } else if parts > MOST_PARTS {
-            format!("the model holds {parts} parts: {MOST_PARTS} at most")
+            format!(
+                "the model holds {} parts: {} at most",
+                grouped(parts),
+                grouped(MOST_PARTS)
+            )
         } else if triangles > most {
-            format!("the model shows {triangles} triangles: {most} at most")
+            format!(
+                "the model shows {} triangles: {} at most",
+                grouped(triangles),
+                grouped(most)
+            )
         } else {
             return Ok(());
         };

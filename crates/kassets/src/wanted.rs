@@ -10,6 +10,7 @@ use kassets_core::Folder;
 use kassets_core::engine::plan::{self, ChoiceError, Left, Plan, Stopped, Wanted};
 use kassets_core::project::{self, Done};
 use kassets_core::scripts::{self, is_script};
+use kassets_core::solids::grouped;
 use kassets_core::variants::{VARIANTS, VariantError};
 use serde::Serialize;
 
@@ -218,7 +219,10 @@ pub fn listed(all: &[&str], most: usize) -> String {
         [before @ .., last] if all.len() <= most => ((*last).to_owned(), before),
         _ => {
             let before = &all[..most - 1];
-            (format!("{} more", all.len() - before.len()), before)
+            (
+                format!("{} more", grouped((all.len() - before.len()) as u64)),
+                before,
+            )
         }
     };
     format!("{} and {last}", before.join(", "))

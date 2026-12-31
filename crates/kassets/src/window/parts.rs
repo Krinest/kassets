@@ -17,6 +17,7 @@ use kassets_core::facts::Facts;
 use kassets_core::made_of::{MadeWith, ValueFrom};
 use kassets_core::same::Same;
 use kassets_core::search::{Index, Query};
+use kassets_core::solids::grouped;
 use kassets_render::PieceKey;
 use kassets_script::{Calls, Line, Lines};
 
@@ -85,7 +86,7 @@ pub fn of_each(counts: &[(usize, &str)]) -> String {
     let there = counts.iter().filter(|(count, _)| *count > 0);
     let said = there.map(|(count, what)| match count {
         1 => format!("1 {what}"),
-        many => format!("{many} {what}s"),
+        many => format!("{} {what}s", grouped(*many as u64)),
     });
     said.collect::<Vec<_>>().join(", ")
 }
@@ -136,7 +137,7 @@ pub fn pieces_said(changes: &Changes) -> Option<(String, bool)> {
                 .map(|key| last_step(key).to_string());
             names.collect::<Vec<_>>().join(", ")
         }
-        many => format!("{many} pieces"),
+        many => format!("{} pieces", grouped(many as u64)),
     };
     Some((said, count > 1))
 }
@@ -172,7 +173,7 @@ impl Unkept {
         let count = self.settings.len() + self.pieces.len() + self.count;
         let more = count.saturating_sub(all.len());
         if more > 0 {
-            all.push(format!("and {more} more").into());
+            all.push(format!("and {} more", grouped(more as u64)).into());
         }
         all
     }
@@ -198,7 +199,7 @@ impl Unkept {
                 let settings = self.pieces.iter().map(|it| it.settings.len()).sum();
                 let variants = self.pieces.iter().filter(|it| it.has_variant).count();
                 let what = both(settings, of_each(&[(variants, "variant")]));
-                vec![format!("{what} of {many} pieces")]
+                vec![format!("{what} of {} pieces", grouped(many as u64))]
             }
         };
         let all = (!said.is_empty()).then_some(said).into_iter();
@@ -1843,7 +1844,7 @@ impl Parts {
         let part = self.tree.get(on)?;
         let objects = |count: usize| match count {
             1 => "1 object".to_owned(),
-            many => format!("{many} objects"),
+            many => format!("{} objects", grouped(many as u64)),
         };
         let name_of = |material| named(&self.tree.materials, material);
         let everywhere = self.everywhere();
@@ -1857,7 +1858,7 @@ impl Parts {
         }
         if self.chosen.len() > 1 {
             return Some(Said {
-                name: format!("{} chosen", self.chosen.len()).into(),
+                name: format!("{} chosen", grouped(self.chosen.len() as u64)).into(),
                 what: self.tree.counted(&self.chosen).into(),
                 everywhere,
                 around: self.said_around(),

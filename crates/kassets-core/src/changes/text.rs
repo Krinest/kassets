@@ -23,6 +23,7 @@ use super::{
 };
 use crate::Role;
 use crate::content::Number;
+use crate::solids::grouped;
 use crate::toml_text::{self, Refused};
 use crate::zones::{MOST_ZONES, Step, Steps};
 
@@ -104,7 +105,11 @@ pub enum TextError {
 impl fmt::Display for TextError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::TooLarge => write!(f, "the changes take more than {MOST_BYTES} bytes"),
+            Self::TooLarge => write!(
+                f,
+                "the changes take more than {} bytes",
+                grouped(MOST_BYTES as u64)
+            ),
             Self::Newer(version) => write!(f, "it is {}", later(*version)),
             Self::NotUnderstood(what) => write!(f, "the changes are not understood: {what}"),
             Self::NoThread => f.write_str("the system gives no thread to read the changes"),
@@ -528,7 +533,7 @@ fn piece(
         return Err("a piece before it has its key, so it is kept and changes nothing");
     }
     if before.len() == MOST_PLACED {
-        return Err("there are more than 1000 pieces, so it is kept and changes nothing");
+        return Err("there are more than 1,000 pieces, so it is kept and changes nothing");
     }
     let mut tried = PieceTried::default();
     if let Some(settings) = table.get(SETTINGS) {
@@ -1000,7 +1005,7 @@ pub(crate) fn choices(settings: &dyn TableLike, wrong: &mut Vec<Wrong>) -> Choic
     if settings.len() > MOST_CHOICES {
         wrong.push(Wrong {
             at: At::Settings,
-            what: "there are more than 1000, so the others are kept and change nothing",
+            what: "there are more than 1,000, so the others are kept and change nothing",
         });
     }
     choices

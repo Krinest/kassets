@@ -21,6 +21,7 @@ use gpui_kit::{
     ParentElement, Pixels, Point, Role, ScrollHandle, SharedString, StatefulInteractiveElement,
     Styled, Subscription, TestSupportExt, Window, div, point, px,
 };
+use kassets_core::solids::grouped;
 
 use super::changing::{LOOK_END, eye};
 use super::history::FOOT;
@@ -699,9 +700,9 @@ impl ModelView {
     fn panel_head(&self, script: f32, cx: &mut Context<Self>) -> Div {
         let colors = palette(cx);
         let count = match (self.parts.found(), self.parts.tree().objects()) {
-            (Some(found), _) => format!("{found} found"),
+            (Some(found), _) => format!("{} found", grouped(found as u64)),
             (None, 1) => "1 part".to_owned(),
-            (None, many) => format!("{many} parts"),
+            (None, many) => format!("{} parts", grouped(many as u64)),
         };
         let has_script = self.scripting.has_script();
         let search = (self.parts.is_many() && script < 1.0).then(|| {
@@ -954,10 +955,14 @@ impl ModelView {
             count, mirrored, ..
         } = same?;
         let what = match mirrored {
-            0 => format!("All {count} that are the same (A)"),
-            some => format!("All {count} that are the same, {some} mirrored (A)"),
+            0 => format!("All {} that are the same (A)", grouped(count as u64)),
+            some => format!(
+                "All {} that are the same, {} mirrored (A)",
+                grouped(count as u64),
+                grouped(some as u64)
+            ),
         };
-        let button = Button::quiet("part-same", format!("×{count}"))
+        let button = Button::quiet("part-same", format!("×{}", grouped(count as u64)))
             .tooltip(what)
             .on_click(cx.listener(|view, _, _, cx| view.choose_same(cx)));
         let line = div().flex_none().flex().items_center().h(px(NAME));

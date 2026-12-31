@@ -16,6 +16,7 @@ use kassets_core::by_hand::standing::{Placer, Puts};
 use kassets_core::by_hand::writing::{Gesture, to_millimetre, written_all};
 use kassets_core::by_hand::{MOST_BYTES, Piece, read};
 use kassets_core::glam::Vec3;
+use kassets_core::solids::grouped;
 use kassets_core::typed::shown as as_shown;
 use kassets_script::Fixed;
 
@@ -210,7 +211,7 @@ fn left_over(load: &Load, is_many: bool) -> Option<String> {
         [one, other] => format!("{one} and {other} stood on {it}, and now hang over nothing"),
         [one, others @ ..] => format!(
             "{one} and {} others stood on {it}, and now hang over nothing",
-            others.len()
+            grouped(others.len() as u64)
         ),
     })
 }
@@ -499,7 +500,7 @@ impl ModelView {
                 let (name, script) = (last_step(&held.key), self.script_name());
                 let what = match held.count {
                     1 => "it was not moved".to_owned(),
-                    many => format!("none of the {many} was moved"),
+                    many => format!("none of the {} was moved", grouped(many as u64)),
                 };
                 let why = format!("{name} is not placed by {script} any more: {what}");
                 self.say_by_hand(why, None, cx);
@@ -1006,7 +1007,8 @@ impl ModelView {
         // One that its script would refuse is not to be saved.
         let said = match text.len() as u64 > MOST_BYTES {
             true => Err(format!(
-                "the text would be larger than the {MOST_BYTES} bytes allowed"
+                "the text would be larger than the {} bytes allowed",
+                grouped(MOST_BYTES)
             )),
             false => read(&as_shown(&text)),
         };
@@ -1061,7 +1063,10 @@ impl ModelView {
         let title = match count {
             0 => return,
             1 => format!("Another place was in {name} already"),
-            many => format!("{many} other places were in {name} already"),
+            many => format!(
+                "{} other places were in {name} already",
+                grouped(many as u64)
+            ),
         };
         toast(
             Toast::notice(title).detail("They are followed from now on."),

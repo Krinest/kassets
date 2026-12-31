@@ -9,6 +9,7 @@ use kassets_core::Folder;
 use kassets_core::folder::FolderError;
 use kassets_core::report::Finding;
 use kassets_core::scripts::{MOST_BYTES, SCRIPT, is_script, with_ending};
+use kassets_core::solids::grouped;
 use kassets_core::typed::{Typed, shown};
 use kassets_core::unsaved::number_of;
 use mlua::{Lua, MultiValue, Result, Table, Value};
@@ -255,7 +256,7 @@ impl Scripts {
         if values.len() > 1 {
             let what = format!(
                 "it gives back {} values: one table can hold them",
-                values.len()
+                grouped(values.len() as u64)
             );
             return Err(Said::failed(what).into());
         }

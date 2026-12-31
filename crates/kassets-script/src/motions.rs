@@ -11,6 +11,7 @@ use kassets_core::Model;
 use kassets_core::glam::{Mat4, Vec3};
 use kassets_core::model::{Mesh, Surface};
 use kassets_core::motions::{Motion, Noted, Place, Track};
+use kassets_core::solids::grouped;
 
 use crate::settings::Given;
 use crate::words::plain;
@@ -231,7 +232,10 @@ impl<F: FnMut(&Asked) -> Result<Made, ScriptError>> Noting<'_, F> {
         }
         self.kept += moved.len();
         if self.kept > MOST_PLACES {
-            let what = format!("moves too many parts to be noted: more than {MOST_PLACES} places");
+            let what = format!(
+                "moves too many parts to be noted: more than {} places",
+                grouped(MOST_PLACES as u64)
+            );
             return Err(self.refused(&what, value));
         }
         Ok(Moment {
@@ -248,7 +252,10 @@ impl<F: FnMut(&Asked) -> Result<Made, ScriptError>> Noting<'_, F> {
             let (part, value) = self.worst.unwrap_or((0, next.value));
             let path = self.rest.reading.model.part_path(part);
             let what = if noted.len() >= MOST_MOMENTS {
-                format!("moves {path} too fast to be noted: more than {MOST_MOMENTS} moments")
+                format!(
+                    "moves {path} too fast to be noted: more than {} moments",
+                    grouped(MOST_MOMENTS as u64)
+                )
             } else {
                 format!("makes {path} jump")
             };

@@ -193,8 +193,11 @@ impl Bench {
     fn read_points(&self, count: usize, what: &str) -> Result<(), Said> {
         let left = self.budget.try_borrow().map_err(|_| in_a_warp())?.triangles;
         if count as u64 > left {
-            let what =
-                format!("{what} holds {count} things, and {left} triangles may still be made");
+            let what = format!(
+                "{what} holds {} things, and {} triangles may still be made",
+                grouped(count as u64),
+                grouped(left)
+            );
             return Err(Said {
                 kind: ScriptErrorKind::TooMuchMemory,
                 ..Said::failed(what)
@@ -637,7 +640,11 @@ pub fn each_of<T>(
 ) -> Result<Vec<T>, Said> {
     let count = length_of(list, what, bench, |count| {
         if count > most {
-            let what = format!("{what} has {count} things: {most} at most");
+            let what = format!(
+                "{what} has {} things: {} at most",
+                grouped(count as u64),
+                grouped(most as u64)
+            );
             return Err(Said::failed(what));
         }
         bench.keep(count.saturating_mul(size_of::<T>()))
@@ -689,7 +696,8 @@ fn point_of(
     let count = point.raw_len();
     if !(least..=most).contains(&count) {
         return Err(Said::failed(format!(
-            "{what} has {count} numbers: {each} is asked for"
+            "{what} has {} numbers: {each} is asked for",
+            grouped(count as u64)
         )));
     }
     let mut numbers = [0.0; 4];

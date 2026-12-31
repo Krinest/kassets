@@ -23,6 +23,7 @@ use gpui_kit::{
 };
 use kassets_core::facts::{Facts, Memory};
 use kassets_core::limits::{Kind, Line as Limit};
+use kassets_core::solids::grouped;
 use kassets_core::{Finding, FindingKind};
 use kassets_render::{Judged, PieceKey};
 
@@ -608,7 +609,7 @@ impl ModelView {
             // One that goes away is of another model.
             _ if self.knowing.awaits && self.knowing.known.is_some() => AWAITED.to_owned(),
             1 => "1 thing to know".to_owned(),
-            many => format!("{many} things to know"),
+            many => format!("{} things to know", grouped(many as u64)),
         };
         let words = SharedString::from(words);
         let is_late = (self.knowing.waiting.as_ref()).is_some_and(|waiting| waiting.is_late);

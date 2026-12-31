@@ -50,7 +50,7 @@ fn a_part_in_itself_is_an_error() {
 fn a_part_that_doubles_ends_with_an_error() {
     over(
         made("local a = ka.point('a')\nfor _ = 1, 64 do a = ka.part('a', { a, a }) end\nreturn a"),
-        "parts: 100000 at most",
+        "parts: 100,000 at most",
     );
     over(
         made(
@@ -83,7 +83,7 @@ fn a_list_that_is_too_long_is_an_error() {
     failed(
         made("return ka.part('a', table.create(1e6, ka.box(1, 1, 1)))"),
         2,
-        "1000000 things: 100000 at most",
+        "1,000,000 things: 100,000 at most",
     );
     assert!(start.elapsed() < Duration::from_secs(20));
 }

@@ -19,7 +19,7 @@ use toml_edit::{Item, Table, Value};
 use crate::changes::text::{TextError, VERSION_KEY, check_version, choices, parsed};
 use crate::changes::{Choices, MOST_CHOICES};
 use crate::declared::{plain, quoted};
-use crate::solids::FARTHEST;
+use crate::solids::{FARTHEST, grouped};
 
 /// What the name of such a text ends with.
 pub const ENDING: &str = ".placed.toml";
@@ -172,7 +172,11 @@ pub fn read(text: &str) -> Result<ByHand, String> {
     let list = list.ok_or("`placed` is not a list of pieces, each under a line [[placed]]")?;
     if list.len() > MOST_PIECES {
         let count = list.len();
-        return Err(format!("it has {count} pieces: {MOST_PIECES} at most"));
+        return Err(format!(
+            "it has {} pieces: {} at most",
+            grouped(count as u64),
+            grouped(MOST_PIECES as u64)
+        ));
     }
     let mut known: HashSet<&str> = HashSet::new();
     for table in list.iter() {
@@ -400,7 +404,10 @@ fn settings(table: &Table, left: &mut Vec<String>) -> Result<Choices, String> {
     let settings = item.as_table_like();
     let settings = settings.ok_or("`settings` is not a table, as { width = 0.5 }")?;
     if settings.len() > MOST_CHOICES {
-        return Err(format!("it has more than {MOST_CHOICES} settings"));
+        return Err(format!(
+            "it has more than {} settings",
+            grouped(MOST_CHOICES as u64)
+        ));
     }
     let mut wrong = Vec::new();
     let choices = choices(settings, &mut wrong);
@@ -663,7 +670,7 @@ turn = 6
     fn a_text_of_a_million_letters_is_refused_or_read_in_the_end() {
         let many = "[[placed]]\n".repeat(MOST_BYTES as usize / 11);
         let error = read(&many).unwrap_err();
-        assert!(error.ends_with("pieces: 10000 at most"), "{error}");
+        assert!(error.ends_with("pieces: 10,000 at most"), "{error}");
         let most: String = (0..MOST_PIECES)
             .map(|at| format!("[[placed]]\nkey = 'yard/{at}'\nturn = 1\n"))
             .collect();

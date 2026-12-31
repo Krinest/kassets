@@ -100,7 +100,7 @@ and 0.7 are all whole for 10 turns.
 that are lost. A part whose way jumps, as an `if` on the setting does, is said too. 60 seconds of runs at most.
 
 ```text
-the movement fast moves cart/wheel too fast to be noted: more than 1000 moments at turns = 3.9
+the movement fast moves cart/wheel too fast to be noted: more than 1,000 moments at turns = 3.9
 the movement open makes frame/lid jump at open = 45
 ```
 

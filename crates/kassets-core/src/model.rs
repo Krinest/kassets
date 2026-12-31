@@ -30,6 +30,7 @@ use crate::changes::Changes;
 use crate::content::Number;
 use crate::memory::Memory;
 use crate::report::Problem;
+use crate::solids::grouped;
 
 mod hull;
 mod volume;
@@ -50,7 +51,10 @@ fn is_near(world: &Mat4) -> bool {
 pub(crate) const DEEPEST: u32 = 1_000;
 
 pub(crate) fn too_deep() -> String {
-    format!("more than {DEEPEST} objects are inside each other")
+    format!(
+        "more than {} objects are inside each other",
+        grouped(DEEPEST.into())
+    )
 }
 
 /// A model as it was opened. Parts, meshes, materials and textures name each other by their index.

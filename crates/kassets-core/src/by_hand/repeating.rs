@@ -10,7 +10,7 @@ use super::{Does, MOST_PIECES, Piece, read};
 use crate::Model;
 use crate::changes::{Choices, Given};
 use crate::made_of::{MadeOf, Source};
-use crate::solids::{Detail, Place};
+use crate::solids::{Detail, Place, grouped};
 use crate::typed;
 
 /// The setting that says how fine a model is made, which no script declares.
@@ -76,7 +76,9 @@ pub fn repeated_all(
     let all = pieces.len().saturating_add(more);
     if all > MOST_PIECES {
         return Err(format!(
-            "the text of the places would have {all} pieces: {MOST_PIECES} at most"
+            "the text of the places would have {} pieces: {} at most",
+            grouped(all as u64),
+            grouped(MOST_PIECES as u64)
         ));
     }
     let mut rows = Vec::with_capacity(group.len());

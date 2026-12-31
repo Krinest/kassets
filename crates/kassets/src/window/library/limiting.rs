@@ -14,6 +14,7 @@ use gpui_kit::{App, AppContext, Context, SharedString, Task, Window};
 use kassets_core::facts::{Facts, MaterialFacts, PartFacts, SourceFacts, TextureFacts};
 use kassets_core::limits::{Measures, ProjectLimits};
 use kassets_core::project::{self, FILE, ProjectError};
+use kassets_core::solids::grouped;
 use kassets_core::{Finding, Folder};
 use kassets_render::Loaded;
 
@@ -470,7 +471,7 @@ impl Library {
             let count = saved.written.iter().map(|it| it.now.1.len()).sum::<usize>();
             let title = match count {
                 1 => "1 limit saved".to_owned(),
-                many => format!("{many} limits saved"),
+                many => format!("{} limits saved", grouped(many as u64)),
             };
             let last = Box::new(Limited {
                 written: saved.written,

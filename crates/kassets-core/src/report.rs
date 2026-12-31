@@ -11,6 +11,7 @@ use crate::folder::FolderError;
 use crate::limits::Over;
 use crate::meets::Meeting;
 use crate::model::Model;
+use crate::solids::grouped;
 
 /// Something to know about a model that was read.
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -348,7 +349,7 @@ impl FindingKind {
             | Self::MotionLeftOut
             | Self::FarPivot => return None,
         };
-        Some(format!("{count} {what}"))
+        Some(format!("{} {what}", grouped(count as u64)))
     }
 }
 

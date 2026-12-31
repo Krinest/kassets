@@ -5,6 +5,7 @@ use std::collections::BTreeSet;
 
 use kassets_core::Role;
 use kassets_core::changes::{LayerChange, Said, Setting, Target, Worn};
+use kassets_core::engine::breaks::in_several;
 use kassets_core::watch::Changes;
 use kassets_render::{Breaking, InPieces, Noting, Shards};
 
@@ -268,6 +269,50 @@ fn a_part_that_cannot_be_broken_says_why(cx: &mut TestAppContext) {
     assert!(said.starts_with(&format!("wall, {count} pieces")), "{said}");
     assert!(bench.label("pieces-1").starts_with("coping, "));
     assert_eq!(bench.label("pieces-2"), format!("steps, {why}"));
+}
+
+#[gpui_kit::test]
+fn the_window_says_a_part_in_several_that_touch_nowhere(cx: &mut TestAppContext) {
+    const SEAT: usize = 1;
+    // The seat of a bench: three slats 12 mm apart, then a board across them, 1 mm into each.
+    let seat = |more: &str| {
+        format!(
+            "\
+local timber = ka.matter('timber', {{ pieces = 3 }})
+return ka.model({{ version = 1, make = function()
+return ka.part('bench', {{ ka.part('seat', {{
+ka.box(1.4, 0.022, 0.06):move(0, 0, -0.072),
+ka.box(1.4, 0.022, 0.06),
+ka.box(1.4, 0.022, 0.06):move(0, 0, 0.072),
+{more}
+}}, {{ matter = timber }}) }})
+end }})
+"
+        )
+    };
+    let (mut bench, _) = of_script(&seat(""), ON, cx);
+    bench.chooses_row(SEAT);
+    // Nothing is broken to say it.
+    assert!(!bench.sees("pieces-several"));
+    bench.breaks();
+    let made = bench.pieces_made()[0].clone();
+    let core = in_several(&made.broken).expect("they touch nowhere");
+    assert!(core.starts_with("in 3 that touch nowhere: "), "{core}");
+    let said = format!("It is {core}.");
+    assert_eq!(bench.label("pieces-several"), said);
+    // On its line in the list of the whole model too.
+    bench.chooses_whole();
+    let line = bench.label("pieces-0");
+    assert!(line.starts_with("seat, 3 pieces, "), "{line}");
+    assert!(line.ends_with(&format!(" on average, {said}")), "{line}");
+
+    let across = seat("ka.box(0.06, 0.022, 0.24):move(0, -0.021, 0),");
+    let (mut bench, _) = of_script(&across, ON, cx);
+    bench.breaks();
+    let line = bench.label("pieces-0");
+    assert!(line.ends_with(" on average"), "{line}");
+    bench.chooses_row(SEAT);
+    assert!(!bench.sees("pieces-several"));
 }
 
 #[gpui_kit::test]

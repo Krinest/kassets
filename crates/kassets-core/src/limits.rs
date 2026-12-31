@@ -150,7 +150,7 @@ impl Kind {
             Self::Apart => "pieces are farther from the others than the project allows",
             _ => return None,
         };
-        Some(format!("{count} {what}"))
+        Some(format!("{} {what}", grouped(count as u64)))
     }
 
     /// How it is said, which is what it [takes](Self::takes).
@@ -724,6 +724,9 @@ impl Line {
     pub fn words(&self) -> String {
         match self.allowed {
             Allowed::Most(most) => match self.kind {
+                Kind::MemoryMb if most.fract() == 0.0 => {
+                    format!("{} MB at most", grouped(most as u64))
+                }
                 Kind::MemoryMb => format!("{most} MB at most"),
                 Kind::TextureSize => format!("{} pixels at most", grouped(most as u64)),
                 Kind::Stretch => format!("{most} times at most"),

@@ -18,8 +18,9 @@ use gpui_kit::{
     ParentElement, Pixels, Role, SharedString, StatefulInteractiveElement, Styled, TestSupportExt,
     Window, canvas, div, px,
 };
+use kassets_core::by_hand::Piece;
 use kassets_core::changes::Looks;
-use kassets_core::fixings::{self, Cut, FixingFacts, Near, Reason, turned_off};
+use kassets_core::fixings::{self, Cut, FixingFacts, Near, OncePut, Reason, turned_off};
 use kassets_core::glam::Vec3;
 use kassets_core::made_of::{Ends, Fixing};
 use kassets_core::project;
@@ -29,6 +30,7 @@ use kassets_core::solids::grouped;
 use kassets_render::{Loaded, PieceKey, Prepared, Told};
 
 use super::breaking::{Drawing, says, to_write, wrong};
+use super::by_hand::{by_key, is_another};
 use super::rope::{Tied, tied};
 use super::sections::{Drawn, Section};
 use super::{Model, ModelView, moment};
@@ -91,12 +93,43 @@ struct Judged {
 
 type Carried = (u32, Arc<Drawing>);
 
+/// What a hand makes of them before the script runs again.
+#[derive(Default)]
+struct OfHand {
+    found: Option<FoundOfHand>,
+    /// The reading and the pieces that the next one was made for.
+    of: Option<(u64, Arc<[Piece]>)>,
+    /// What is still true of it, by the path of each point.
+    said: HashMap<String, Becomes>,
+    /// How many times that was another one.
+    heard: usize,
+}
+
+/// What was found once the hand let go.
+struct FoundOfHand {
+    /// The number of the reading that the pieces are put on.
+    read: u64,
+    pieces: Arc<[Piece]>,
+    /// By the point of each.
+    fixings: HashMap<usize, OncePut>,
+}
+
+/// See [`OncePut`].
+#[derive(PartialEq)]
+enum Becomes {
+    Holds,
+    /// With its sentence.
+    LeftOut(Reason, SharedString),
+    Gone,
+}
+
 /// What the fixings that are listed are of, and by what was known then.
 #[derive(Clone, Copy, PartialEq)]
 struct Of {
     model: u64,
     part: Option<usize>,
-    heard: usize,
+    /// See [`Fixings::heard`] and [`OfHand::heard`].
+    heard: [usize; 2],
     are_broken: bool,
 }
 
@@ -116,6 +149,7 @@ pub struct Fixings {
     found: Option<Found>,
     /// How many times something was found.
     heard: usize,
+    of_hand: OfHand,
     /// What is looked for. Dropped, it is given up.
     finding: Option<(Wanted, Way)>,
     /// What is hidden of a model, by what its parts look like.
@@ -192,6 +226,7 @@ impl Fixings {
     /// Another model is there, or none.
     pub fn leave(&mut self) {
         self.found = None;
+        self.of_hand = OfHand::default();
         self.finding = None;
         self.hidden = None;
         self.listed = None;
@@ -227,6 +262,20 @@ impl Fixings {
     /// The path of the one that is chosen.
     pub(super) fn chosen(&self) -> Option<&SharedString> {
         self.chosen.as_ref()
+    }
+
+    /// What becomes of them with these pieces on a reading, by its number.
+    pub(super) fn hear_hand(
+        &mut self,
+        (read, pieces): (u64, Arc<[Piece]>),
+        fixings: HashMap<usize, OncePut>,
+    ) {
+        self.of_hand.of = None;
+        self.of_hand.found = Some(FoundOfHand {
+            read,
+            pieces,
+            fixings,
+        });
     }
 
     /// How many are listed.
@@ -325,7 +374,7 @@ impl ModelView {
         let of = Of {
             model: self.shown.as_ref()?.id(),
             part,
-            heard: self.fixings.heard,
+            heard: [self.fixings.heard, self.fixings.of_hand.heard],
             are_broken: self.fixings_carried().is_some(),
         };
         if let Some((_, listed)) = self.fixings.listed.as_ref().filter(|(it, _)| *it == of) {
@@ -336,14 +385,16 @@ impl ModelView {
             let ends = fixing.ends.all();
             part.is_none_or(|part| fixing.point == part || ends.iter().any(|end| end.part == part))
         });
-        let mut rows: Vec<usize> = own.map(|(at, _)| at).collect();
-        let judged = |at: usize| self.judged(path_of(read, at));
-        let is_said = |at: usize| judged(at).is_some_and(|it| it.said(of.are_broken).is_some());
+        let of_hand = &self.fixings.of_hand.said;
+        let is_gone = |at: usize| of_hand.get(path_of(read, at)) == Some(&Becomes::Gone);
+        let rows = own.map(|(at, _)| at).filter(|at| !is_gone(*at));
+        let mut rows: Vec<usize> = rows.collect();
+        let state = |at: usize| self.state_of(path_of(read, at), of.are_broken);
+        let is_said = |at: usize| state(at).1.is_some();
         rows.sort_by_cached_key(|at| !is_said(*at));
         let count = |why: Reason| {
             let own = rows.iter();
-            own.filter(|at| judged(**at).is_some_and(|it| it.left_out == Some(why)))
-                .count()
+            own.filter(|at| state(**at).0 == Some(why)).count()
         };
         let left_out = count(Reason::Hidden) + count(Reason::TakenAway);
         let wrong = count(Reason::TooFar);
@@ -366,6 +417,54 @@ impl ModelView {
     /// What was found of a fixing, by its path. None when there is nothing to say, or not yet.
     fn judged(&self, path: &str) -> Option<&Judged> {
         self.fixings.found.as_ref()?.judged.get(path)
+    }
+
+    /// Why a fixing does not hold, and what is said of it, by its path. What a hand did since the last run comes first,
+    /// but for one that is hidden, or not looked at: nothing that is moved changes that.
+    fn state_of(&self, path: &str, are_broken: bool) -> (Option<Reason>, Option<&SharedString>) {
+        let judged = self.judged(path);
+        let reason = judged.and_then(|judged| judged.left_out);
+        let last = (reason, judged.and_then(|judged| judged.said(are_broken)));
+        match (self.fixings.of_hand.said.get(path), reason) {
+            (Some(Becomes::LeftOut(Reason::TakenAway, why)), _) => {
+                (Some(Reason::TakenAway), Some(why))
+            }
+            (_, Some(Reason::Hidden | Reason::NotLookedAt)) => last,
+            (Some(Becomes::LeftOut(reason, why)), _) => (Some(*reason), Some(why)),
+            (Some(Becomes::Holds), Some(Reason::TooFar)) => (None, None),
+            _ => last,
+        }
+    }
+
+    /// Before each image: what is still true, with these pieces, of what a hand made of the fixings. Once the script ran
+    /// again, that stays as long as nothing newer is known of them, if it is looked for.
+    pub(super) fn follow_hand(&mut self, pieces: Option<Arc<[Piece]>>) {
+        let Some(shown) = &self.shown else { return };
+        let (model, id, Some(read)) = (shown.id(), shown.read_id(), &shown.read) else {
+            return;
+        };
+        let is_looked_at = self.fixings.is_looked_at();
+        let last = self.fixings.found.as_ref();
+        let is_known = !is_looked_at || last.is_some_and(|last| last.of.model == model);
+        let of_hand = &mut self.fixings.of_hand;
+        let found = of_hand.found.as_ref().filter(|found| found.read == id);
+        let said = match found.zip(pieces) {
+            Some((found, pieces)) => {
+                let of = of_hand.of.as_ref();
+                if of.is_some_and(|(of, known)| *of == id && Arc::ptr_eq(known, &pieces)) {
+                    return;
+                }
+                let said = still_so(read, found, &pieces);
+                of_hand.of = Some((id, pieces));
+                said
+            }
+            None if is_known => HashMap::new(),
+            None => return,
+        };
+        if of_hand.said != said {
+            of_hand.said = said;
+            of_hand.heard += 1;
+        }
     }
 
     /// The pieces that carry the ends of a fixing, by its path. Nothing unless they are looked at.
@@ -498,14 +597,13 @@ impl ModelView {
             ends.push(format!("{}, taken away", shown(gone)));
         }
         let are_broken = self.fixings_carried().is_some();
-        let judged = self.judged(&path);
-        let is_left_out = |why: Reason| judged.is_some_and(|it| it.left_out == Some(why));
+        let (left_out, why) = self.state_of(&path, are_broken);
         // As in the table of `ka inspect`. Why is over the lines, once for all of them.
-        if is_left_out(Reason::NotLookedAt) {
+        if left_out == Some(Reason::NotLookedAt) {
             ends.push("not looked at".to_owned());
         }
-        let is_error = is_left_out(Reason::TooFar);
-        let why = judged.and_then(|judged| judged.said(are_broken)).cloned();
+        let is_error = left_out == Some(Reason::TooFar);
+        let why = why.cloned();
         let mut words = vec![name.to_string()];
         words.extend(role.as_ref().map(ToString::to_string));
         words.extend(ends.iter().cloned());
@@ -907,6 +1005,30 @@ impl ModelView {
 fn path_of(read: &Loaded, at: usize) -> &str {
     let point = read.script.made_of.fixings[at].point;
     &read.facts.parts[point].path
+}
+
+/// What is still true with these pieces of what was found with others: nothing of a fixing whose point, or a part of
+/// it, a hand changed since.
+fn still_so(read: &Loaded, found: &FoundOfHand, pieces: &[Piece]) -> HashMap<String, Becomes> {
+    let all = &read.script.made_of.fixings;
+    let (then, now) = (by_key(&found.pieces), by_key(pieces));
+    let path = |part: usize| read.facts.parts[part].path.as_str();
+    let still = found.fixings.iter().filter_map(|(point, once_put)| {
+        // They are in the order of their points.
+        let at = all.binary_search_by_key(point, |it| it.point).ok()?;
+        let ends = all[at].ends.all().iter().map(|end| end.part);
+        let mut parts = ends.chain([*point]);
+        if parts.any(|part| is_another(path(part), &then, &now)) {
+            return None;
+        }
+        let becomes = match once_put {
+            OncePut::Holds => Becomes::Holds,
+            OncePut::LeftOut(it) => Becomes::LeftOut(it.reason, sentence(&it.what).into()),
+            OncePut::Gone => Becomes::Gone,
+        };
+        Some((path(*point).to_owned(), becomes))
+    });
+    still.collect()
 }
 
 /// A part, or a point, under the root of its model: the name of the root says nothing there.

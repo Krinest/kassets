@@ -2,6 +2,7 @@ use std::collections::BTreeMap;
 use std::ffi::c_void;
 use std::sync::atomic::{AtomicBool, Ordering};
 
+use kassets_core::solids::grouped;
 use mlua::Table;
 
 use crate::error::{Said, ScriptErrorKind};
@@ -59,7 +60,8 @@ impl<'a> Taking<'a> {
         self.values += 1;
         if self.values > MOST_VALUES {
             return Err(Said::failed(format!(
-                "it gives back more than {MOST_VALUES} values"
+                "it gives back more than {} values",
+                grouped(MOST_VALUES as u64)
             )));
         }
         if self.is_over.load(Ordering::Relaxed) {

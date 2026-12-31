@@ -18,6 +18,7 @@ use kassets_core::made_of::MadeOf;
 use kassets_core::matters;
 use kassets_core::project::Modules;
 use kassets_core::scripts::is_script;
+use kassets_core::solids::grouped;
 use kassets_core::trust::Trusted;
 use kassets_core::variants::{Variant, Variants};
 use kassets_core::{Finding, Folder, Limits, project, read_model};
@@ -551,7 +552,7 @@ fn said(
         line.push_str(&format!("{} written", count(written.len(), "file")));
     }
     if !removed.is_empty() {
-        line.push_str(&format!(", {} removed", removed.len()));
+        line.push_str(&format!(", {} removed", grouped(removed.len() as u64)));
     }
     line.push('\n');
     output::print(&line, Code::Done)
@@ -560,7 +561,7 @@ fn said(
 fn count(count: usize, what: &str) -> String {
     match count {
         1 => format!("1 {what}"),
-        count => format!("{count} {what}s"),
+        count => format!("{} {what}s", grouped(count as u64)),
     }
 }
 

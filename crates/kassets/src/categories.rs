@@ -9,6 +9,7 @@ use clap::{Args, Subcommand};
 use kassets_core::Folder;
 use kassets_core::categories::{self, Categories, Refusal};
 use kassets_core::project::{self, Done, ProjectError};
+use kassets_core::solids::grouped;
 use serde::Serialize;
 
 use crate::apart::{Apart, Exported, Kind};
@@ -262,7 +263,7 @@ impl Out<'_> {
             {
                 0 => None,
                 1 => Some(format!("1 {word}")),
-                count => Some(format!("{count} {word}s")),
+                count => Some(format!("{} {word}s", grouped(count as u64))),
             }
         });
         let counts: Vec<String> = counts.collect();
@@ -319,10 +320,14 @@ impl Out<'_> {
             .map(|(_, models)| models.len())
             .max()
             .unwrap_or(0);
-        let width = most.to_string().len();
-        let rows = list
-            .iter()
-            .map(|(name, models)| format!("{:>width$}  {}\n", models.len(), shown(name)));
+        let width = grouped(most as u64).len();
+        let rows = list.iter().map(|(name, models)| {
+            format!(
+                "{:>width$}  {}\n",
+                grouped(models.len() as u64),
+                shown(name)
+            )
+        });
         let mut text = rows.collect::<String>();
         let every = 0..self.models.len();
         let aside: Vec<usize> = every.filter(|at| self.kind(*at) != Kind::Model).collect();

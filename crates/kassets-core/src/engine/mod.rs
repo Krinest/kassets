@@ -57,6 +57,7 @@ use crate::motions::{Clip, Noted, Place as Placed, Track};
 use crate::own_file::refusal;
 use crate::report::quoted;
 use crate::scripts::is_script;
+use crate::solids::grouped;
 use crate::{Limits, Model, fbx, project};
 
 /// What the identity of a configuration ends with when its shapes are those of a mirror. No other key has
@@ -644,7 +645,10 @@ impl<'a> Building<'a> {
         let described = |fields: &[(&str, Field)]| {
             let text = document(fields);
             if text.len() > MOST_TEXT {
-                let what = format!("{of}its description takes more than {MOST_TEXT} bytes");
+                let what = format!(
+                    "{of}its description takes more than {} bytes",
+                    grouped(MOST_TEXT as u64)
+                );
                 return Err(EngineError::Model(what));
             }
             Ok(text)
@@ -1257,7 +1261,7 @@ impl<'a> Building<'a> {
     fn take(&mut self, bytes: usize) -> Result<(), EngineError> {
         self.left = self.left.checked_sub(bytes as u64).ok_or_else(|| {
             let most = Limits::default().memory;
-            EngineError::Model(format!("the build takes more than {most} bytes"))
+            EngineError::Model(format!("the build takes more than {} bytes", grouped(most)))
         })?;
         Ok(())
     }
@@ -1410,7 +1414,10 @@ impl<'a> Building<'a> {
         }
         let index = document(&fields);
         if index.len() > MOST_TEXT {
-            let what = format!("the index of the build takes more than {MOST_TEXT} bytes");
+            let what = format!(
+                "the index of the build takes more than {} bytes",
+                grouped(MOST_TEXT as u64)
+            );
             return Err(EngineError::Model(what));
         }
         Ok(Build {
@@ -1560,7 +1567,7 @@ fn to_break<'a>(
 fn in_places(what: String, count: usize) -> String {
     match count {
         1 => what,
-        count => format!("{what} (in {count} places)"),
+        count => format!("{what} (in {} places)", grouped(count as u64)),
     }
 }
 
@@ -1581,7 +1588,7 @@ fn leaves_out(ran: &Ran, cut: &Cut, shown: &mut Shown) -> bool {
     let first = quoted(&shown.model.part_path(first));
     let count = match parts.count() {
         0 => format!("the part {first} is"),
-        more => format!("{} parts, {first} first, are", more + 1),
+        more => format!("{} parts, {first} first, are", grouped(more as u64 + 1)),
     };
     let what = format!(
         "{count} not broken into pieces, as {} says destruction = false",
@@ -1597,7 +1604,8 @@ fn identities_of(model: &Model, made_of: &MadeOf) -> Result<Vec<String>, EngineE
     let identities = made_of.identities(model, &mut left);
     identities.ok_or_else(|| {
         EngineError::Model(format!(
-            "the identities of its parts take more than {MOST_NAMES} bytes"
+            "the identities of its parts take more than {} bytes",
+            grouped(MOST_NAMES as u64)
         ))
     })
 }
@@ -1704,7 +1712,7 @@ fn changed_from_above(cutting: &Cutting, first: usize) -> EngineError {
     let named: Vec<String> = named.map(|&at| quoted(&model.part_path(at))).collect();
     let more = match pieces.len() - named.len() {
         0 => String::new(),
-        more => format!(" and {more} more"),
+        more => format!(" and {} more", grouped(more as u64)),
     };
     let (are, them, place) = match pieces.len() {
         1 => ("is", "it", "place it"),

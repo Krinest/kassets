@@ -10,7 +10,7 @@ use kassets_core::exports::{
     Checked, Export, ExportError, Exports, Inputs, Listed, Origin, Place, Undo, check_format,
 };
 use kassets_core::project::root_of;
-use kassets_core::solids::Detail;
+use kassets_core::solids::{Detail, grouped};
 use kassets_core::variants::{Variant, Variants};
 use kassets_core::{Folder, Limits, export, glb, zones};
 use kassets_render::{Scripts, Unread};
@@ -143,7 +143,7 @@ fn trouble(listed: &Listed) -> Option<String> {
     let name = shown(&path.file_name().unwrap_or_default().to_string_lossy());
     let more = match listed.unread.len() - 1 {
         0 => String::new(),
-        more => format!(" And {more} more."),
+        more => format!(" And {} more.", grouped(more as u64)),
     };
     Some(format!(
         "{name} cannot be read: {}{more}",
@@ -603,7 +603,7 @@ pub fn ago(when: SystemTime, now: SystemTime) -> String {
         HOUR..DAY => format!("{} h ago", seconds / HOUR),
         _ => match seconds / DAY {
             1 => "1 day ago".to_owned(),
-            days => format!("{days} days ago"),
+            days => format!("{} days ago", grouped(days)),
         },
     }
 }

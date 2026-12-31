@@ -13,6 +13,7 @@ use crate::folder::Folder;
 use crate::model::{Found, Map, Material, Model, Texture, TextureSource, Transparency, Wrap};
 use crate::report::{Finding, FindingKind, Findings, Naming, quoted};
 use crate::roles::{Holds, PICTURES, Role, holds, is_separator};
+use crate::solids::grouped;
 use crate::{Reading, Sources, lfs};
 
 /// What a reader gives, before the search.
@@ -77,8 +78,9 @@ pub(crate) fn complete(
     if search.cut {
         let (entries, depth) = folder.search_limits();
         let what = format!(
-            "the search for textures stopped at {entries} files or {depth} folders deep: some were \
-             not seen"
+            "the search for textures stopped at {} files or {depth} folders deep: some were \
+             not seen",
+            grouped(entries as u64)
         );
         findings.add(FindingKind::SearchStopped, "", what);
     }
@@ -349,8 +351,8 @@ impl<'a> Search<'a> {
                     let what = format!(
                         "the texture {} is left out: {} files could be it, {}",
                         quoted(file_name(&lost.written)),
-                        files.len(),
-                        self.some_of(files),
+                        grouped(files.len() as u64),
+                        self.some_of(files)
                     );
                     let finding = Finding::new(FindingKind::Ambiguous, lost.place, what);
                     findings.push(finding.without(lost.texture));
@@ -417,10 +419,10 @@ impl<'a> Search<'a> {
                 } else {
                     let what = format!(
                         "{} files could be the {} of the material {}, {}: none is used",
-                        files.len(),
+                        grouped(files.len() as u64),
                         role.1,
                         quoted(&material.name),
-                        self.some_of(&files.iter().map(|(f, _)| f.clone()).collect::<Vec<_>>()),
+                        self.some_of(&files.iter().map(|(f, _)| f.clone()).collect::<Vec<_>>())
                     );
                     findings.add(FindingKind::Ambiguous, &bare.place, what);
                 }

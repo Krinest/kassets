@@ -12,7 +12,7 @@ use crate::made_of::{MadeOf, path_from};
 use crate::model::Surface;
 use crate::project::{self, Modules};
 use crate::report::{Finding, FindingKind};
-use crate::solids::{Form, Pieces, Solid};
+use crate::solids::{Form, Pieces, Solid, grouped};
 
 /// The smallest size of the pieces that a matter may ask for, in metres: under a centimetre, they are dust, that a
 /// game draws otherwise.
@@ -171,8 +171,9 @@ impl fmt::Display for NotBroken {
             ),
             Self::OneOpen(count) => write!(
                 f,
-                "one of its {count} shapes is open, and has no inside. Close it, as ka.skin does without \"open\", \
-                 or give it its own part"
+                "one of its {} shapes is open, and has no inside. Close it, as ka.skin does without \"open\", \
+                 or give it its own part",
+                grouped(*count as u64)
             ),
             Self::File => f.write_str(
                 "a file gives it, and has no matter. Make its shape in a script, which says its own",

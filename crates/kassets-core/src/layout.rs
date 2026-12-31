@@ -257,8 +257,9 @@ impl Picture {
     pub fn halved(&self, name: &str) -> Option<String> {
         let wanted = self.halved_from?;
         let mut said = format!(
-            "{name}: painted at {} texels by metre, not {wanted}: {LONGEST} is the most on a side",
-            self.asked.density
+            "{name}: painted at {} texels by metre, not {wanted}: {} is the most on a side",
+            self.asked.density,
+            grouped(LONGEST.into())
         );
         let mut signs = BTreeSet::new();
         for island in &self.islands {
@@ -270,7 +271,11 @@ impl Picture {
         }
         for (material, across, down, wide, high) in signs {
             said.push_str(&format!(
-                "; the sign {material} of {across} x {down} pixels has {wide} x {high} texels"
+                "; the sign {material} of {} x {} pixels has {} x {} texels",
+                grouped(across.into()),
+                grouped(down.into()),
+                grouped(wide.into()),
+                grouped(high.into())
             ));
         }
         Some(said)

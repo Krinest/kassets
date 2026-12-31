@@ -656,7 +656,7 @@ fn a_text_that_its_script_would_refuse_is_not_made(cx: &mut TestAppContext) {
     assert_eq!(unsaved(&bench, &folder), None);
     assert_eq!(pivot(&bench, "crate_2"), SECOND);
     let said = told(&bench).expect("it is said");
-    let why = "yard.placed.toml: the text would be larger than the 1048576 bytes allowed";
+    let why = "yard.placed.toml: the text would be larger than the 1,048,576 bytes allowed";
     assert_eq!(said, why);
 }
 

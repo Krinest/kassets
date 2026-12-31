@@ -13,7 +13,7 @@ use super::forms::lean;
 use super::lines::steps;
 use super::place::sin_cos;
 use super::skin::Skin;
-use super::{Budget, Detail, Open, Refusal, SMALLEST, Said, Solid, number, size};
+use super::{Budget, Detail, Open, Refusal, SMALLEST, Said, Solid, grouped, number, size};
 
 /// A length that is as long as the way, to this, is a taut rope.
 const TAUT: f64 = 1e-5;
@@ -102,7 +102,10 @@ pub fn rope(asked: &Asked, detail: Detail, budget: &mut Budget) -> Result<Solid,
     if lengths.len() > 1 && lengths.len() != stretches {
         let said = lengths.len();
         return Err(Refusal::new(format!(
-            "it has {count} points and {said} lengths: give one for the whole, or {stretches}, one from each point to the next"
+            "it has {} points and {} lengths: give one for the whole, or {}, one from each point to the next",
+            grouped(count as u64),
+            grouped(said as u64),
+            grouped(stretches as u64)
         )));
     }
     let sides = steps(detail, width / 2.0, std::f64::consts::TAU)

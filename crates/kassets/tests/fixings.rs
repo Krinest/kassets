@@ -361,6 +361,28 @@ fn without_the_module_a_build_is_the_same_to_the_byte() {
 }
 
 #[test]
+fn a_large_count_has_its_commas() {
+    let many = "\
+return ka.model({ version = 1, make = function()
+	local things = { ka.part('post', { ka.box(0.12, 1.4, 0.12) }) }
+	for at = 1, 1200 do
+		table.insert(things, ka.point('pin'):anchors('post'):named('pin_' .. at))
+	end
+	return ka.part('gate', things)
+end })
+";
+    let yard = Yard::new(OFF, &[("gate.kasset", many)]);
+    let report = yard.builds("gate.kasset");
+    let wanted = "gate: 1,200 fixings, \"pin_1\" first, are left out, as kassets.toml says destruction = false";
+    assert!(list(&report["lost"]).contains(&json!(wanted)), "{report:#}");
+    // JSON has the number itself.
+    let found = yard.says(&["inspect", "gate.kasset", "--json"], 0);
+    assert_eq!(list(&found["fixings"]).len(), 1200);
+    let page = text(&yard.run(&["inspect", "gate.kasset"]).stdout);
+    assert!(page.contains("(1,200)"), "{page}");
+}
+
+#[test]
 fn ten_gates_have_their_fixings_once() {
     let fence = "\
 local gate = require('./gate.kasset')

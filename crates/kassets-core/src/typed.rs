@@ -14,6 +14,7 @@ use crate::folder::FolderError;
 use crate::own_file::refusal;
 use crate::rewrite::{self, Step, Why};
 use crate::scripts::MOST_BYTES;
+use crate::solids::grouped;
 
 /// What some editors write before a text. It is not shown.
 const MARK: &str = "\u{feff}";
@@ -246,7 +247,11 @@ impl fmt::Display for NotSaved {
             Self::Changed => f.write_str("the file was changed by something else"),
             Self::Taken => f.write_str("something is at its place: it is left as it is"),
             Self::File(error) => error.fmt(f),
-            Self::TooLarge => write!(f, "the text is larger than the {MOST_BYTES} bytes allowed"),
+            Self::TooLarge => write!(
+                f,
+                "the text is larger than the {} bytes allowed",
+                grouped(MOST_BYTES)
+            ),
             Self::Io(error) => write!(f, "it cannot be written: {}", refusal(error)),
             Self::Refused(what) => f.write_str(what),
         }

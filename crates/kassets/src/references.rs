@@ -11,6 +11,7 @@ use kassets_core::references::{
 };
 use kassets_core::scripts::is_script;
 use kassets_core::sizes::Sizes;
+use kassets_core::solids::grouped;
 use kassets_core::{Folder, Limits, is_model, project};
 use kassets_render::{Camera, Prepared, Viewpoint};
 use serde::Serialize;
@@ -18,7 +19,7 @@ use serde::Serialize;
 use crate::asked::{Asked, Making, Opened};
 use crate::categories::by_folder;
 use crate::inspect::{not_misnamed, open, table};
-use crate::named::{ENDING, Named, is_file, matching, some_of, word};
+use crate::named::{ENDING, Named, is_file, listing, matching, some_of, word};
 use crate::output::{self, Code, Failure, shown};
 use crate::render::{CameraValues, Look, bounds};
 use crate::validate::listable;
@@ -361,7 +362,7 @@ impl Project<'_> {
         let listed = self.references.list();
         let folder = self.said(REFERENCES);
         let listed = listed.map_err(|why| failed(Path::new(&folder), &why, "unreadable"))?;
-        find(listed, given, "the project")
+        find(listed, given, ("the project", self.references.root()))
     }
 
     fn failed(&self, reference: &Reference, why: &ReferenceError, on_disk: &str) -> Failure {
@@ -383,7 +384,8 @@ impl Referred {
         let refused = |why: ReferenceError| failed(Path::new(REFERENCES), &why, "unreadable");
         let references = References::of(&opened.folder).map_err(refused)?;
         let listed = references.of_model(&opened.real).map_err(refused)?;
-        let reference = find(listed, given, "this model").map_err(|failure| {
+        let whose = ("this model", references.root());
+        let reference = find(listed, given, whose).map_err(|failure| {
             // A file that is not understood is named already.
             if failure.is_unreadable() {
                 failure
@@ -438,7 +440,7 @@ impl Referred {
 
 /// The reference that is meant, by its name or by its file, with or without `.toml`. A file that ends
 /// so is one that is meant; otherwise a name and a file both count, and two references are refused.
-fn find(listed: Listed, given: &str, whose: &str) -> Result<Reference, Failure> {
+fn find(listed: Listed, given: &str, (whose, root): (&str, &Path)) -> Result<Reference, Failure> {
     let all = &listed.references;
     let found = matching(all, given, |it| (&it.file, &it.name));
     match found[..] {
@@ -448,7 +450,7 @@ fn find(listed: Listed, given: &str, whose: &str) -> Result<Reference, Failure> 
             let files: Vec<_> = found.iter().map(|it| word(&it.file)).collect();
             let what = format!(
                 "{} references are `{given}`: give one by its file, {}",
-                found.len(),
+                grouped(found.len() as u64),
                 files.join(" or ")
             );
             return Err(Failure::usage(what));
@@ -469,7 +471,9 @@ fn find(listed: Listed, given: &str, whose: &str) -> Result<Reference, Failure> 
     if !listed.unread.is_empty() {
         let count = listed.unread.len();
         what.push_str(&format!(
-            ". Files that are not understood: {count}, and `ka references` says them"
+            ". Files that are not understood: {}, and {} says them",
+            grouped(count as u64),
+            listing("references", root)
         ));
     }
     Err(Failure::usage(what))
