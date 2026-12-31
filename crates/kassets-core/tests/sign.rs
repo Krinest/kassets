@@ -3,7 +3,7 @@
 
 use std::collections::{HashMap, HashSet};
 
-use kassets_core::glam::{DVec3, Vec2, Vec3};
+use kassets_core::glam::{DVec2, DVec3, Vec2, Vec3};
 use kassets_core::model::Surface;
 use kassets_core::solids::{Budget, Detail, Refusal, SIGNS, Sign, Solid, cuboid, sign_of, turned};
 
@@ -978,4 +978,154 @@ fn a_sign_all_round_is_refused_with_what_helps() {
         label(round - 0.002),
         straight(0.0),
     );
+}
+
+/// The length of the pattern of a wall, in metres: 6.5 of them go round one of 1.2 m by 10 cm, and 5.5
+/// round one of 1 m, so the last bit of what goes round tells how many are laid.
+const BRICKS: f64 = 0.4;
+
+/// Every vertex of a shape with signs is on a triangle of the one without, and has there the normal and the
+/// pattern that it had, the parts under the signs too. The image of a sign goes on over it as the pattern
+/// does, without a fold.
+#[track_caller]
+fn keeps_its_pattern(name: &str, plain: &Solid, laid: &Solid) {
+    let before = plain.surface(Some(BRICKS), &mut Budget::default()).unwrap();
+    let surfaces = laid.surfaces(|_| Some(BRICKS), &mut Budget::default());
+    for (mark, after) in surfaces.unwrap() {
+        for (index, place) in after.positions.iter().enumerate() {
+            let place = place.as_dvec3();
+            let (normal, uv) = (after.normals[index], after.uv_sets[0][index]);
+            let was = corners(&before).any(|triangle| {
+                let Some(shares) = shares_of(places(&before, triangle), place) else {
+                    return false;
+                };
+                let (mut old_normal, mut old_uv) = (DVec3::ZERO, DVec2::ZERO);
+                for (corner, share) in triangle.into_iter().zip(shares) {
+                    old_normal += before.normals[corner].as_dvec3() * share;
+                    old_uv += before.uv_sets[0][corner].as_dvec2() * share;
+                }
+                old_normal.normalize().distance(normal.as_dvec3()) < 1e-4
+                    && old_uv.distance(uv.as_dvec2()) < 1e-5
+            });
+            assert!(was, "{name}, mark {mark}: {place} {normal} {uv}");
+        }
+        assert_eq!(after.uv_sets.len(), if mark >= SIGNS { 2 } else { 1 });
+        if mark >= SIGNS {
+            let on = |triangle: [usize; 3]| triangle.map(|at| after.uv_sets[0][at].as_dvec2());
+            let size = |triangle: [usize; 3]| {
+                let [a, b, c] = on(triangle);
+                (b - a).perp_dot(c - a).abs()
+            };
+            let largest = corners(&after).max_by(|&a, &b| size(a).total_cmp(&size(b)));
+            let largest = largest.expect("a triangle");
+            let [a, b, c] = on(largest);
+            let whole = (b - a).perp_dot(c - a);
+            for (uv, image) in after.uv_sets[0].iter().zip(&after.uv_sets[1]) {
+                let from = uv.as_dvec2() - a;
+                let (u, v) = (from.perp_dot(c - a) / whole, (b - a).perp_dot(from) / whole);
+                let [p, q, r] = largest.map(|at| after.uv_sets[1][at].as_dvec2());
+                let expected = p + (q - p) * u + (r - p) * v;
+                let far = expected.distance(image.as_dvec2());
+                assert!(far < 1e-3, "{name}, mark {mark}: {image} for {expected}");
+            }
+        }
+    }
+}
+
+/// Each corner's share of a place of a triangle, when it is on it.
+fn shares_of([a, b, c]: [DVec3; 3], at: DVec3) -> Option<[f64; 3]> {
+    let normal = (b - a).cross(c - a);
+    let whole = normal.length_squared();
+    if (at - a).dot(normal).abs() > 1e-5 * whole.sqrt() {
+        return None;
+    }
+    let u = (at - a).cross(c - a).dot(normal) / whole;
+    let v = (b - a).cross(at - a).dot(normal) / whole;
+    let shares = [1.0 - u - v, u, v];
+    shares.iter().all(|&share| share > -1e-3).then_some(shares)
+}
+
+#[test]
+fn a_sign_leaves_the_pattern_around_it() {
+    // A brick was cut askew under and beside these.
+    for (width, height, point, size) in [
+        (1.2, 1.0, [0.0, 0.1, 0.05], [0.4, 0.2]),
+        (1.0, 0.5, [-0.273, 0.0, 0.05], [0.382, 0.2]),
+    ] {
+        let plain = panel(width, height, 0.1);
+        let laid = signed(&plain, sign(point, [0.0, 0.0, 1.0], size));
+        keeps_its_pattern(&format!("{width} x {height}"), &plain, &laid);
+    }
+
+    // A fixed list of numbers of chance, from 0 to 1.
+    let mut state = 16_u64;
+    let mut chance = || {
+        state = state
+            .wrapping_mul(6_364_136_223_846_793_005)
+            .wrapping_add(1_442_695_040_888_963_407);
+        (state >> 40) as f64 / (1_u64 << 24) as f64
+    };
+    const TRIED: usize = 400;
+    let mut count = 0;
+    for tried in 0..TRIED {
+        // Sizes by 5 cm, as they are written: many go round in a half of a pattern.
+        let mut side = |least: f64, more: f64| (least + (chance() * more).floor()) * 0.05;
+        let (width, height, deep) = (side(5.0, 25.0), side(5.0, 20.0), side(2.0, 6.0));
+        let most = 0.65 * width.min(height);
+        let size = [0; 2].map(|_| most * (0.3 + 0.7 * chance()));
+        // However it is turned, it stays on its face.
+        let reach = size[0].hypot(size[1]);
+        let x = (width - reach) * (chance() - 0.5);
+        let y = (height - reach) * (chance() - 0.5);
+        let turn = 360.0 * chance();
+
+        let mut plain = panel(width, height, deep);
+        let front = [x, y, deep / 2.0];
+        let straight = turned_sign(front, size, 0.0);
+        let (kind, signs) = match tried % 5 {
+            0 => ("straight", vec![straight]),
+            1 => ("turned", vec![turned_sign(front, size, turn)]),
+            2 => {
+                let at = Some([-width / 2.0, height / 2.0, deep / 2.0]);
+                plain = plain.laid(at, 30.0, &mut Budget::default()).unwrap();
+                ("after :lay", vec![straight])
+            }
+            3 => {
+                let behind = sign([x, y, -deep / 2.0], [0.0, 0.0, -1.0], size);
+                ("on two faces", vec![straight, behind])
+            }
+            _ => {
+                let half = [0.4 * size[0], size[1]];
+                let beside = |by: f64| turned_sign([x + by * size[0], y, deep / 2.0], half, 0.0);
+                ("two on one face", vec![beside(-0.25), beside(0.25)])
+            }
+        };
+        let name = format!("{tried}, {kind}: {width} x {height} x {deep}, {size:?} at {front:?}");
+        let laid = signs.into_iter().try_fold(plain.clone(), |solid, sign| {
+            solid.sign(sign, &mut Budget::default())
+        });
+        // One whose outline passes a hair from a corner is refused, and says so.
+        if let Ok(laid) = laid {
+            keeps_its_pattern(&name, &plain, &laid);
+            count += 1;
+        }
+    }
+    assert!(count > TRIED * 9 / 10, "{count} are laid of {TRIED}");
+
+    // Round a drum: its normals turn, and the pattern goes on over its faces.
+    let round = drum();
+    let lay = |at| round.laid(Some(at), 30.0, &mut Budget::default()).unwrap();
+    for (name, plain) in [("drum", drum()), ("drum, laid", lay([0.0, 0.2, 0.2]))] {
+        for turn in [0.0, 20.0] {
+            let asked = turned_sign([0.0, 0.03, 0.2], [0.17, 0.09], turn);
+            let laid = signed(&plain, asked);
+            keeps_its_pattern(&format!("{name}, turned by {turn}"), &plain, &laid);
+        }
+    }
+    // The picture starts at its +X: across that seam a sign is not one piece, and beside it it is.
+    let at_seam = sign([0.2, 0.0, 0.0], [1.0, 0.0, 0.0], [0.08, 0.09]);
+    let across = refused(&round, at_seam);
+    assert!(across.contains("over the seam"), "{across}");
+    let beside = sign([0.17, 0.0, 0.1], [0.866, 0.0, 0.5], [0.08, 0.09]);
+    keeps_its_pattern("drum, beside its seam", &round, &signed(&round, beside));
 }

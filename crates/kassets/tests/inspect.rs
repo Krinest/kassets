@@ -416,8 +416,10 @@ fn inspect_lists_the_variants() {
     assert_eq!(
         found["variants"],
         json!([
-            {"name": "Blue", "file": blue, "settings": 0, "changes": 1, "lost": [], "has_trial": true},
-            {"name": "Old", "file": old, "settings": 0, "changes": 2, "lost": lost, "has_trial": false},
+            {"name": "Blue", "file": blue, "settings": 0, "changes": 1, "lost": [],
+             "patterns_alone": [], "has_trial": true},
+            {"name": "Old", "file": old, "settings": 0, "changes": 2, "lost": lost,
+             "patterns_alone": [], "has_trial": false},
         ])
     );
     // One that is not understood is said, and the others are listed all the same.

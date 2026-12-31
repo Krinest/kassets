@@ -779,6 +779,9 @@ not saved. A text is then written as `Save` does, and nothing is exported when i
 What is tried is then kept as `Keep` does, with its name asked when it has none, and exported after. Escape in place
 of the name keeps nothing and exports nothing; the text is saved by then.
 
+What is tried on [single pieces](#trying-other-settings-on-one) of an assembly is never exported, and there is nothing to
+keep for it: `lamp_2 is exported as yard.kasset makes it, without what is tried.` is said before.
+
 The file of an export is not in the list of the models: its script is, and leads to it. It comes in the list as
 soon as [its record does not say so any more](scripts.md#an-export-and-what-it-was-made-from), and leaves it
 when it does again. The tab it was opened in stays, without its star and its category. So does the picture when
@@ -850,14 +853,16 @@ model is opened. The list slides away, and the model stays as it was, seen from 
 | Another tab | Click | Ctrl Tab, Ctrl Shift Tab, Ctrl Page Down, Ctrl Page Up |
 | The same, once the row of the tabs has the keyboard | | ← → ↑ ↓, Home, End |
 | Close a tab | The cross, the middle button | Ctrl W, or Delete on the row of the tabs |
+| Close a tab, the others, or all of them | Right click on it | Menu or Shift F10 on the row of the tabs, for the one that is shown |
+| Close all of them | | Ctrl Shift W, wherever the keyboard is |
 
 A model has one tab: opened again, that one is shown. Closing the tab that is shown goes back to the
 one shown before it. The keyboard goes with it, to the list or to the picture, and stays on the row
 of the tabs when it is there.
 
 A model gets a tab by its first change too, and its tab then has a dot: see
-[what is tried is not lost](#what-is-tried-is-not-lost). Closing such a tab [asks](#closing-a-tab), and
-`Undo` brings it back at its place.
+[what is tried is not lost](#what-is-tried-is-not-lost). Closing such a tab [asks](#closing-a-tab), once for
+[several of them](#closing-several-tabs), and `Undo` brings it back at its place.
 
 Each tab keeps its camera, its light, its sizes and its eye level. The three numbers of the eyes are
 of the tab too: they are where its camera is, which nothing done in another tab moves. A new tab
@@ -1218,15 +1223,14 @@ A file, and a script that is made of itself alone, have nothing of what follows.
 - **An occurrence comes folded**, however few parts there are, and so does all that holds none. What holds some is
   unfolded. What a hand unfolds stays so from a shape to the next, and an occurrence that comes meanwhile is folded.
 - **One that is chosen says its source, and all the settings of its script in `Settings`**, a section of its own before
-  its look, which says `read only`: each with its name and its value, with its unit, its colour or its word, in the order
-  and the groups of the script. Nothing there is a control: the script of the assembly says them. What the script did
-  not read is grey, as in its own tab.
-- **Where a value comes from is said when it is known**: `assembly` for one it was given, which goes to the line as
-  [`<>`](#from-a-part-to-its-lines-and-back) does; the name of the [variant](assemblies.md#with-settings-a-variant-or-a-file)
-  it was given; nothing for one as the script writes it, which is fainter. That a value is computed from a setting of the
-  assembly is not known: its line says it. A line over them sums it up: `1 given by room.kasset, 1 from narrow, the others
-  as written.`
-- **Several occurrences of one script** have the section too: a number that is not alike has both its ends, `1.20–1.50 m`,
+  its look: each has the control that it has [in its own tab](#its-settings), in the order and the groups of the script,
+  and [is tried there](#trying-other-settings-on-one). What the script did not read is grey, as in its own tab.
+- **Where a value comes from is said when it is known**: `<>` at the end of its line for one it was given, which goes to
+  the line as [the one of a part](#from-a-part-to-its-lines-and-back) does; a sign that has the name of the
+  [variant](assemblies.md#with-settings-a-variant-or-a-file) it was given; nothing for one as the script writes it, which
+  is fainter. That a value is computed from a setting of the assembly is not known: its line says it. A line over them
+  sums it up: `1 given by room.kasset, 1 from narrow, the others as written.`
+- **Several occurrences of one script** have the section too, which says `read only`: a number that is not alike has both its ends, `1.20–1.50 m`,
   a word `Mixed`, and what does not come from the same place says `not all alike`. Of several scripts, there is none.
 - **`Open` opens the model of that script in its own tab**, as from the list, or shows the tab it has: its settings are
   then its own, not those of the occurrence. A source that stays in a script has no tab: its line is gone to, in the text.
@@ -1255,6 +1259,43 @@ and what is in all of each line makes the triangles that are drawn. No line says
 The triangles of one are those of the first: where a script draws by chance, the others may have more or less. One whose part
 another model gave back as it is has no occurrence of its own, and says which one. A part that is hidden is counted, as in the
 numbers over it. After twelve lines, the others are counted together with their triangles; `ka inspect --json` has them all.
+
+#### Trying other settings on one
+
+The settings of one occurrence that is chosen are changed as those of the model are: the piece is [made again in its
+place](assemblies.md#other-settings-tried-on-one), under the hand, and all the rest stays as it is.
+
+- **Another variant of its model is tried in the same way**, in the first line of the section: `As placed`, then those of
+  that model by their names, and `No variant` when the assembly gave one. Its settings, its colours and what it hides are
+  seen on the piece alone. What the assembly gave goes over what the variant says, and what is tried on a setting over both:
+  each line says where its value comes from, and the arrow of a setting gives back that of the variant. A piece of a file
+  has that line alone, when the file has variants, under the title `Variant`.
+- **It is a look at one piece, and not a change of the assembly**: `Only here: yard.kasset does not follow.` takes the
+  place of the line that sums the values up. What the assembly computed from what it gave stays.
+- **It is a trial as another**: a dot on the line, on the row of the piece, on the tab and on the model; one step of [the
+  history](#taking-it-back) for a gesture, that of the whole model; and it waits with the model from one start to the next.
+  The arrow at the end of a line, or Delete, gives one value back, `As placed` in the menu of the title all those of the
+  piece. The mark of a slider is at the value that it gives back.
+- **Nothing keeps it but the trial.** The line to write is under the settings,
+  `lamp:make({ high = 4 }, { variant = "worn-2k4p" })`, with a button that copies it and the place where it goes. The
+  message of the copy says when that line of the script places others too: the piece then needs a line of its own. The value
+  is the one that is seen: `s.high` is to be put back by hand.
+- **`Keep` keeps the rest**, and what is tried on a piece is still tried, on the variant that is then worn. The message
+  says it. With nothing else that is tried, there is no `Keep`. Kept over a variant that has pieces tried, both go on
+  there, that of what is kept where a piece is in both, and `Undo` gives each back to where it was.
+- **A variant that something else writes** is seen as it is now, with its pieces: nothing is asked when only pieces are
+  tried on it, and the steps before that are not undone any more.
+- A piece whose script draws from `math.random` may be another one once its line is written in the assembly.
+- **A thousand pieces at most** are tried at once: on one more, nothing is, and a message says it.
+- **A variant that is not there any more**, or that cannot be read, leaves the piece with that of the assembly. It is said
+  over the picture with the settings that a script does not take, and stays tried until `Forget it`: it is worn again when
+  it comes back. One that is changed on the disk is seen as it is now.
+- **What its script refuses** leaves the last model that was made, with why over it, and `As placed`.
+- **A piece that is not there any more**, as its script was changed, is said [with the parts that are
+  gone](changes.md#a-part-that-is-gone), and nothing takes it away: `Let go` does. So is one that `:make` does not give any
+  more. One that a setting of the assembly takes away waits in silence, as any part.
+- The small pictures of the library, of a model or of a variant, are of what is kept: they never have it. Those of the
+  list over the picture do, as they are of what is seen now, and so does another model that it is compared with.
 
 ### Beside the list
 
@@ -1610,6 +1651,8 @@ start.
   `Keep`, so this is asked too when nobody told the window.
 - The dots, and what is `Not kept`, are said from what they wrote.
 - The settings of a script count as the rest.
+- What is tried on [single pieces](#trying-other-settings-on-one) is of no variant: alone, it asks nothing, and `Take it`
+  leaves it tried.
 - The same change on both sides asks nothing, nor does another name or a comment, nor a variant that says again
   what it did, as when a branch is left then taken again.
 - Only the variant that is looked at asks. A branch that changes fifty of them says nothing more.
@@ -1738,6 +1781,11 @@ of its variants, worn or not, each with its picture, in the shape that its setti
   under the name that is said: `Blue 2`. What waits for a variant that is gone makes it again.
 - **A picture is kept as a reference named after its file**, seen from where its model is now, and one that was
   changed is saved. Left, it waits on its model until the window is closed.
+- **What is tried on [single pieces](#trying-other-settings-on-one) of an assembly is kept by no variant.** The question
+  gives the line to write for each piece of the model that is shown, to copy, up to five, and names the script that they go
+  in. `Keep` keeps the rest, and leaves them tried on the variant. The name of a variant that has pieces tried cannot be
+  given to what is tried on the model. With nothing else, there is no `Keep` and no name:
+  `Leave it` is the main button. `Throw away` gives them up with the rest.
 - When something cannot be written, the tab stays, with what is not kept.
 
 **`Undo` brings the tab back**, in the message or by `Ctrl Z` as long as nothing else is tried: at its place, seen
@@ -1745,6 +1793,28 @@ from where it was, with all that was not kept, whatever was answered. It does no
 the model.
 
 Closing the window asks nothing.
+
+### Closing several tabs
+
+`Close the others` and `Close all` close at once when nothing waits on the models. Else **one question is for all of
+them**: how many tabs, how many with something tried, and on which models. No tab goes before the answer.
+
+| | What it does |
+|---|---|
+| `Keep the trials`, or Enter | The tabs go, and what is tried stays with its models, as `Leave it` does |
+| `Throw the trials away` | The tabs go, and the models and their variants are as they were kept |
+| `Cancel`, or Escape | All the tabs stay |
+
+**What is not a trial stays as it is**, whatever is answered: a script that is not saved and a picture of reference
+have lines of their own, and go only when these are ticked. Nothing is written in the project from there: a tab
+closed alone asks for the names.
+
+**`Throw away all that is tried`** closes no tab. It is offered by a click on `Not kept`, at the foot of the panel, and
+asks first: it says on how many models, those without a tab included.
+
+**One `Undo`**, in the message or by `Ctrl Z`, brings back all of it: the tabs in their order, the one that was in
+front, each seen from where it was, and what was thrown away. It does nothing once something else is tried on one of
+these models.
 
 ## Eye level
 

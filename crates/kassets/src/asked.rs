@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 
 use clap::{Args, ValueEnum};
 use kassets_core::changes::text::read_zone;
-use kassets_core::changes::{Changes, Choices, Given, Known, Places};
+use kassets_core::changes::{Changes, Choices, Given, Known, Places, TriedVariant};
 use kassets_core::layout;
 use kassets_core::made_of::{MadeOf, ModelKind};
 use kassets_core::motions::Motion;
@@ -15,9 +15,10 @@ use kassets_core::sizes::Correction;
 use kassets_core::solids::Detail;
 use kassets_core::variants::Variant;
 use kassets_core::{Folder, Limits, Reading};
-use kassets_script::{Chosen, Lines, Sleeping};
+use kassets_script::{Again, Chosen, Instead, Lines, Sleeping, Untried};
 
 use crate::inspect::{not_misnamed, open, read};
+use crate::named;
 use crate::output::{self, Failure};
 use crate::script::Script;
 use crate::variants;
@@ -27,9 +28,15 @@ use crate::variants;
 pub struct Making {
     /// With a script, the value of one of its settings, as `ka inspect` lists them. With any model, a
     /// zone: `zone.Seat={ object = "chair", steps = [{ region = [0, 0.45, 0.1] }], tint = "#3f6a8c" }`.
-    /// It may be given several times
+    /// With a script that places others, a setting of one of them, by the path of its part:
+    /// `yard/lamp_2:high=4`. It may be given several times
     #[arg(long = "set", value_name = "NAME=VALUE", value_parser = setting)]
     settings: Vec<(String, String)>,
+    /// With a script that places others, one of them with another variant of its model, by the path of its
+    /// part, then the name of the variant or its file: `yard/lamp_2=worn-2k4p`. With nothing after the
+    /// `=`, it has none. It may be given several times
+    #[arg(long = "set-variant", value_name = "PART=NAME OR FILE", value_parser = piece_variant)]
+    piece_variants: Vec<(String, String)>,
     /// With a script, how round what is round is made [default: fine]
     #[arg(long)]
     detail: Option<DetailName>,
@@ -60,6 +67,13 @@ enum DetailName {
 /// What the name of a zone starts with. No setting has a point in its name.
 const ZONE: &str = "zone.";
 
+/// What someone types for a setting of an occurrence: its key, then the name. No setting has a `:` in
+/// its name.
+fn of_occurrence(name: &str) -> Option<(&str, &str)> {
+    let name = (!name.starts_with(ZONE)).then_some(name)?;
+    name.rsplit_once(':')
+}
+
 pub fn setting(text: &str) -> Result<(String, String), String> {
     match text.split_once('=') {
         None | Some(("", _)) => Err("a setting is NAME=VALUE".to_owned()),
@@ -68,11 +82,20 @@ pub fn setting(text: &str) -> Result<(String, String), String> {
     }
 }
 
+/// The variant of an occurrence: its key, then the name or the file, or nothing for none.
+pub fn piece_variant(text: &str) -> Result<(String, String), String> {
+    match text.split_once('=') {
+        None | Some(("", _)) => Err("the variant of a part is PART=NAME OR FILE".to_owned()),
+        Some((key, given)) => Ok((key.to_owned(), given.to_owned())),
+    }
+}
+
 impl Making {
     /// What a record says: nobody typed it.
     pub fn of(given: Choices, detail: Detail) -> Self {
         Self {
             settings: Vec::new(),
+            piece_variants: Vec::new(),
             detail: Some(match detail {
                 Detail::Fine => DetailName::Fine,
                 Detail::Light => DetailName::Light,
@@ -104,11 +127,17 @@ impl Making {
         }
     }
 
-    /// What is asked of another model in the same picture: these settings and none of its own, and as
-    /// round as this one.
-    pub fn of_other(&self, model: &Path, settings: &[(String, String)]) -> Self {
+    /// What is asked of another model in the same picture: these settings, these variants of single pieces
+    /// and none of its own, and as round as this one.
+    pub fn of_other(
+        &self,
+        model: &Path,
+        settings: &[(String, String)],
+        piece_variants: &[(String, String)],
+    ) -> Self {
         Self {
             settings: settings.to_vec(),
+            piece_variants: piece_variants.to_vec(),
             detail: self.detail.filter(|_| is_script(model)),
             given: Choices::default(),
             is_other: true,
@@ -131,6 +160,33 @@ impl Making {
         given
     }
 
+    /// The option that gives the settings.
+    fn set(&self) -> &'static str {
+        if self.is_other {
+            "--other-set"
+        } else {
+            "--set"
+        }
+    }
+
+    /// The option that gives the variant of the model itself.
+    fn of_model(&self) -> &'static str {
+        if self.is_other {
+            "--other-variant"
+        } else {
+            "--variant"
+        }
+    }
+
+    /// The option that gives the variant of a piece.
+    fn set_variant(&self) -> &'static str {
+        if self.is_other {
+            "--other-set-variant"
+        } else {
+            "--set-variant"
+        }
+    }
+
     /// Apart from the script, which says what its settings take.
     fn check(&self, model: &Path) -> Result<(), Failure> {
         let is_given = |given: bool, option: &str| {
@@ -141,14 +197,20 @@ impl Making {
             }
             Ok(())
         };
-        let set = if self.is_other {
-            "--other-set"
-        } else {
-            "--set"
-        };
+        let set = self.set();
         let is_zone = |(name, _): &(String, String)| name.starts_with(ZONE);
         is_given(!self.settings.iter().all(is_zone), set)?;
+        is_given(!self.piece_variants.is_empty(), self.set_variant())?;
         is_given(self.detail.is_some(), "--detail")?;
+        for (at, (key, _)) in self.piece_variants.iter().enumerate() {
+            if self.piece_variants[..at]
+                .iter()
+                .any(|(before, _)| before == key)
+            {
+                let what = format!("{} gives {key:?} twice", self.set_variant());
+                return Err(Failure::usage(what));
+            }
+        }
         for (at, (name, _)) in self.settings.iter().enumerate() {
             if name == "detail" {
                 let what = "the detail is no setting: --detail fine or --detail light gives it";
@@ -156,6 +218,14 @@ impl Making {
             }
             if self.settings[..at].iter().any(|(before, _)| before == name) {
                 return Err(Failure::usage(format!("{set} gives {name:?} twice")));
+            }
+            // What is typed is cut at its first `=`.
+            if name.contains('/') && !name.starts_with(ZONE) && of_occurrence(name).is_none() {
+                let what = format!(
+                    "{name:?} is no setting: one of a part is given as yard/lamp_2:high=4, and a part \
+                     whose path has a \"=\" cannot be named here"
+                );
+                return Err(Failure::usage(what));
             }
         }
         Ok(())
@@ -171,9 +241,72 @@ impl Making {
     fn typed(&self) -> BTreeMap<String, String> {
         let settings = self.settings.iter();
         settings
-            .filter(|(name, _)| !name.starts_with(ZONE))
+            .filter(|(name, _)| !name.starts_with(ZONE) && of_occurrence(name).is_none())
             .cloned()
             .collect()
+    }
+
+    /// What a trial says of some occurrences, by their keys, and what was typed for some, which comes over
+    /// it.
+    fn placed(&self, changes: &Changes) -> BTreeMap<String, Instead> {
+        let mut placed = Instead::of_trial(changes.placed());
+        for (name, value) in &self.settings {
+            if let Some((key, name)) = of_occurrence(name) {
+                let instead = placed.entry(key.to_owned()).or_default();
+                instead.typed.insert(name.to_owned(), value.clone());
+            }
+        }
+        for (key, given) in &self.piece_variants {
+            placed.entry(key.clone()).or_default().typed_variant = match given.as_str() {
+                "" => TriedVariant::Without,
+                given => TriedVariant::Named(given.to_owned()),
+            };
+        }
+        placed
+    }
+
+    /// The variant that was typed for this occurrence.
+    fn variant_of(&self, key: &str) -> Option<&str> {
+        let mut all = self.piece_variants.iter();
+        let found = all.find(|(of, _)| of == key);
+        found.map(|(_, given)| given.as_str())
+    }
+
+    /// Whether something was typed for this occurrence.
+    fn is_typed(&self, key: &str) -> bool {
+        let mut keys = self
+            .settings
+            .iter()
+            .filter_map(|(name, _)| of_occurrence(name));
+        keys.any(|(of, _)| of == key) || self.variant_of(key).is_some()
+    }
+
+    /// Why nothing was tried on a key.
+    fn untried(&self, key: &str, why: &Untried) -> String {
+        match why {
+            Untried::Itself => {
+                let typed = self.settings.iter().filter_map(|(name, value)| {
+                    let (of, name) = of_occurrence(name)?;
+                    (of == key).then(|| format!(" {} {name}={value}", self.set()))
+                });
+                let mut typed: String = typed.collect();
+                let option = self.of_model();
+                match self.variant_of(key) {
+                    None => {}
+                    Some("") => typed.push_str(&format!(" leave {option} out")),
+                    Some(given) => typed.push_str(&format!(" {option} {}", named::typed(given))),
+                }
+                format!("{key:?} is the model itself:{typed}")
+            }
+            Untried::NotGiven => {
+                let what = match self.variant_of(key) {
+                    Some(_) => "variant",
+                    None => "setting",
+                };
+                format!("{key:?} was not given by :make: it has no {what}")
+            }
+            Untried::NotThere(which) => format!("there is no part {key:?}{which}"),
+        }
     }
 
     /// The zones that were typed: their names, and what each is.
@@ -261,6 +394,8 @@ pub struct Opened {
     pub run_with: Option<kassets_script::Asked>,
     /// The images that a script lays with `:sign`, by the materials of their faces.
     pub signs: layout::Signs,
+    /// The occurrences that were made again with what was typed for them, by their keys.
+    pub tried: BTreeMap<String, Again>,
 }
 
 impl Opened {
@@ -308,6 +443,7 @@ impl Asked<'_> {
             clips: false,
             run_with: None,
             signs: layout::Signs::new(),
+            tried: BTreeMap::new(),
         })
     }
 
@@ -335,11 +471,31 @@ impl Asked<'_> {
             on_grid: self.making.on_grid,
             placed_with: self.making.placed_with.clone(),
             breaks: self.making.breaks,
+            placed: self.making.placed(&changes),
         };
         let made = script.run(&asked);
         let (made, files) = made.map_err(|error| script.failure(error))?;
         let run_with = Some(asked);
-        let unmet = made.unmet.iter().map(ToString::to_string).collect();
+        let mut unmet = Vec::new();
+        let mut tried = BTreeMap::new();
+        for (key, came) in made.tried {
+            match came {
+                Ok(again) => {
+                    unmet.extend(again.unmet.iter().map(|it| format!("{key}: {it}")));
+                    unmet.extend(again.unworn.iter().map(|why| format!("{key}: {why}")));
+                    tried.insert(key, again);
+                }
+                Err(why) => {
+                    let what = self.making.untried(&key, &why);
+                    if self.making.is_typed(&key) {
+                        return Err(Failure::usage_of(self.model, what));
+                    }
+                    // A trial stays as it is when the script changes.
+                    unmet.push(format!("{what}. What is tried on it waits"));
+                }
+            }
+        }
+        unmet.extend(made.unmet.iter().map(ToString::to_string));
         let places = Places::of(&made.reading.model);
         let known = script.known(&mut Sleeping::default(), &places, &changes);
         let opened = Opened {
@@ -365,17 +521,14 @@ impl Asked<'_> {
             clips: made.clips,
             run_with,
             signs: made.signs,
+            tried,
         };
         Ok((opened, unmet))
     }
 
     /// Of the variant, of the trial, or of the trial of the variant.
     fn changes(&self, folder: &Folder, real: &Path) -> Result<(Option<Variant>, Changes), Failure> {
-        let option = if self.making.is_other {
-            "--other-variant"
-        } else {
-            "--variant"
-        };
+        let option = self.making.of_model();
         let variant = self.variant;
         let variant = variant.map(|given| variants::named(folder, self.model, real, given, option));
         let variant = variant.transpose()?;

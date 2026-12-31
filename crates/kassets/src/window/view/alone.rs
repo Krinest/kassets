@@ -143,9 +143,16 @@ impl ModelView {
         let Some(alone) = &mut self.lonely.alone else {
             return;
         };
-        let places = self.parts.tree().places();
+        let tree = self.parts.tree();
+        let places = tree.places();
         let found: Vec<(Target, usize)> = (alone.targets.iter())
-            .filter_map(|target| Some((target.clone(), *places.get(target)?)))
+            .filter_map(|target| {
+                if let Some(row) = places.get(target) {
+                    return Some((target.clone(), *row));
+                }
+                let row = tree.piece_of(target)?;
+                Some((tree.get(row)?.target.clone(), row))
+            })
             .collect();
         if found.is_empty() {
             let name = alone.name.clone();

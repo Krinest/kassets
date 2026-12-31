@@ -22,6 +22,7 @@ mod render;
 mod script;
 mod search;
 mod size;
+mod tried;
 mod tries;
 mod trust;
 mod update;

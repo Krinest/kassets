@@ -290,9 +290,10 @@ impl Solid {
     }
 
     /// The same shape, its picture moved and turned: on each piece of it, the pattern of a material starts at
-    /// the place that is the nearest to `at`, where the shape is now, and is turned around there by `turn`
-    /// degrees, the other way to a clock as it is seen. Without `at`, it starts where the shape starts it. It
-    /// takes the place of what was asked before.
+    /// the place that is the nearest to `at`, where the shape is now, or at `at` itself when it is out of the
+    /// piece and a flat face goes on to it. It is turned around there by `turn` degrees, the other way to a
+    /// clock as it is seen. Without `at`, it starts where the shape starts it. It takes the place of what was
+    /// asked before.
     pub fn laid(
         &self,
         at: Option<[f64; 3]>,
@@ -300,7 +301,7 @@ impl Solid {
         budget: &mut Budget,
     ) -> Result<Self, Refusal> {
         /// What the start of a piece takes at most.
-        const START: u64 = 64;
+        const START: u64 = 192;
         let at = match at {
             Some([x, y, z]) => {
                 let place = |v| number(format_args!("a number of \"at\""), v);
@@ -601,7 +602,8 @@ impl Solid {
     /// With `pattern`, the length of the pattern along U, the picture is stretched a little where it
     /// goes round the shape, so that it holds a whole number of times and meets itself. Round one that
     /// is too thin for it, it keeps its metres and has a seam. What goes round is one length for all
-    /// the rings laid together, so all of them do the same.
+    /// the rings laid together, so all of them do the same. With a flat face, what is [laid](Self::laid) at a
+    /// place keeps its metres too: from one shape to the next, the pattern goes on.
     pub fn surface(&self, pattern: Option<f64>, budget: &mut Budget) -> Result<Surface, Refusal> {
         self.surface_of(pattern, None, budget)
     }
@@ -647,19 +649,23 @@ impl Solid {
                 (Cow::Owned(kept), Cow::Owned(chosen.collect()))
             }
         };
+        let laid = self.made.laid.as_ref();
+        let ((vertices, triangles), steps) = match laid {
+            Some(laid) => laid.unrolled((vertices, triangles)),
+            None => ((vertices, triangles), Vec::new()),
+        };
         let frame = mark.and_then(sign_of);
         let frame = frame.and_then(|sign| self.made.signs.get(sign));
         let bytes = vertices.len() * (32 + 8 * usize::from(frame.is_some())) + triangles.len() * 12;
         budget.take(triangles.len() as u64, bytes as u64)?;
 
         let mirrored = self.place.is_mirrored();
-        let laid = self.made.laid.as_ref();
         let sets = 1 + usize::from(frame.is_some());
         let mut surface = Surface {
             uv_sets: vec![Vec::with_capacity(vertices.len()); sets],
             ..Surface::default()
         };
-        for vertex in vertices.iter() {
+        for (index, vertex) in vertices.iter().enumerate() {
             let place = self.place.point(vertex.place);
             surface.positions.push(rounded(place));
             surface
@@ -667,8 +673,10 @@ impl Solid {
                 .push(rounded(self.place.direction(vertex.normal)));
             let start = laid.map_or(DVec2::ZERO, |laid| laid.start(vertex.piece));
             let mut at = vertex.uv - start;
+            at.x += steps.get(index).copied().unwrap_or(0.0);
             if let Some(pattern) = pattern
                 && vertex.around >= THIN * pattern
+                && !laid.is_some_and(|laid| laid.keeps_metres(vertex.piece))
             {
                 // Once at least: `THIN` is over a half.
                 let times = (vertex.around / pattern).round();

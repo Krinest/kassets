@@ -21,7 +21,7 @@ use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
-use std::{fmt, fs, io};
+use std::{fmt, fs, io, iter};
 
 use glam::{Mat4, Quat, Vec3};
 
@@ -555,15 +555,16 @@ impl<'a> Building<'a> {
             return Err(two_of(&asked_as, other, &from));
         }
 
-        let name = made_of.made_as.get(at).cloned().flatten();
-        let name = name.map_or_else(|| model.parts[at].name.clone(), |name| name.to_string());
+        let name = own_name(ran, at);
         let cut = cut(model, made_of, at, &name);
         if cut.model.parts[0].volume.is_some() {
             let what = format!("{of}its root is a volume: hold it in a part");
             return Err(EngineError::Model(what));
         }
         let looks = Places::of(&cut.model).looks(&Changes::default());
-        self.is_alone(cutting, &cut, &looks)?;
+        if is_changed(cutting, &cut, &looks) {
+            return Err(changed_from_above(cutting, at));
+        }
         let variants = ranks.iter().filter_map(|&rank| made_of.sources.get(rank));
         let variants: Vec<&str> = variants.filter_map(|it| it.variant.as_deref()).collect();
         let mut shown = self.shown(cutting, &cut, &looks, &variants, &from)?;
@@ -749,41 +750,6 @@ impl<'a> Building<'a> {
             Some((script, at)) => format!("{made}, placed as {path} at {}", line(&script, at)),
             None => format!("{made}, placed as {path}"),
         }
-    }
-
-    /// Refuses an occurrence that a variant of what places it changes: an output is the same wherever it
-    /// is placed. `alone` is what its own variant makes of it.
-    fn is_alone(&self, cutting: &Cutting, cut: &Cut, alone: &Looks) -> Result<(), EngineError> {
-        let Some(looks) = &cutting.looks else {
-            return Ok(());
-        };
-        let ran = cutting.ran;
-        for (own, &whole) in cut.parts.iter().enumerate() {
-            if own > 0 && is_occurrence(ran.model, ran.made_of, whole) {
-                continue;
-            }
-            let mesh = cut.model.parts[own].mesh.map(|it| &cut.model.meshes[it]);
-            let mut worn = mesh.into_iter().flat_map(|mesh| &mesh.surfaces);
-            let is_same = looks.hides(whole) == alone.hides(own)
-                && worn.all(|surface| {
-                    let here = Piece {
-                        part: own,
-                        material: surface.material,
-                    };
-                    let there = Piece {
-                        part: whole,
-                        material: surface.material.map(|material| cut.materials[material]),
-                    };
-                    looks.of(there) == alone.of(here)
-                });
-            if !is_same {
-                let path = quoted(&ran.model.part_path(whole));
-                return Err(EngineError::Model(format!(
-                    "{path} is changed by a variant of what places it, and a model is one output for the whole project: place it with a variant of its own"
-                )));
-            }
-        }
-        Ok(())
     }
 
     /// The model of an output as it is seen, with its materials and its pictures, which are noted for the
@@ -1577,6 +1543,101 @@ fn dressed(model: &Model) -> Vec<bool> {
     both.map(|(under, holds)| under || holds).collect()
 }
 
+/// The name that its model gave to a part, wherever it is placed.
+fn own_name(ran: &Ran, at: usize) -> String {
+    let name = ran.made_of.made_as.get(at).cloned().flatten();
+    name.map_or_else(|| ran.model.parts[at].name.clone(), |name| name.to_string())
+}
+
+/// Whether a variant of what places an occurrence changes it: an output is the same wherever it is
+/// placed. `alone` is what its own variant makes of it.
+fn is_changed(cutting: &Cutting, cut: &Cut, alone: &Looks) -> bool {
+    let Some(looks) = &cutting.looks else {
+        return false;
+    };
+    let ran = cutting.ran;
+    cut.parts.iter().enumerate().any(|(own, &whole)| {
+        if own > 0 && is_occurrence(ran.model, ran.made_of, whole) {
+            return false;
+        }
+        let mesh = cut.model.parts[own].mesh.map(|it| &cut.model.meshes[it]);
+        let mut worn = mesh.into_iter().flat_map(|mesh| &mesh.surfaces);
+        let is_same = looks.hides(whole) == alone.hides(own)
+            && worn.all(|surface| {
+                let here = Piece {
+                    part: own,
+                    material: surface.material,
+                };
+                let there = Piece {
+                    part: whole,
+                    material: surface.material.map(|material| cut.materials[material]),
+                };
+                looks.of(there) == alone.of(here)
+            });
+        !is_same
+    })
+}
+
+/// The variants that what holds a part was given, the nearest first.
+fn variants_above<'a>(ran: &Ran<'a>, at: usize) -> Vec<&'a str> {
+    let (model, made_of) = (ran.model, ran.made_of);
+    let mut variants: Vec<&str> = Vec::new();
+    let mut above = model.parts[at].parent;
+    while let Some(part) = above {
+        let ranks = made_of.parts.get(part).and_then(Option::as_ref);
+        let ranks = ranks.into_iter().flat_map(|ranks| ranks.iter());
+        for source in ranks.filter_map(|&rank| made_of.sources.get(rank)) {
+            if let Some(variant) = source.variant.as_deref()
+                && !variants.contains(&variant)
+            {
+                variants.push(variant);
+            }
+        }
+        above = model.parts[part].parent;
+    }
+    variants
+}
+
+/// Refuses the occurrence `first`, that a variant of what places it changes, and names with it the others
+/// that the same one does: each needs a variant of its own.
+fn changed_from_above(cutting: &Cutting, first: usize) -> EngineError {
+    /// The pieces that are named.
+    const SHOWN: usize = 3;
+    let ran = cutting.ran;
+    let (model, made_of) = (ran.model, ran.made_of);
+    let variants = variants_above(ran, first);
+    let is_hidden = |at: usize| cutting.looks.as_ref().is_some_and(|looks| looks.hides(at));
+    let others = (0..model.parts.len()).filter(|&at| {
+        at != first
+            && cutting.is_dressed[at]
+            && is_occurrence(model, made_of, at)
+            && !is_hidden(at)
+            && variants_above(ran, at) == variants
+            && {
+                let cut = cut(model, made_of, at, &own_name(ran, at));
+                let looks = Places::of(&cut.model).looks(&Changes::default());
+                is_changed(cutting, &cut, &looks)
+            }
+    });
+    let pieces: Vec<usize> = iter::once(first).chain(others).collect();
+    let named = pieces.iter().take(SHOWN);
+    let named: Vec<String> = named.map(|&at| quoted(&model.part_path(at))).collect();
+    let more = match pieces.len() - named.len() {
+        0 => String::new(),
+        more => format!(" and {more} more"),
+    };
+    let (are, them, place) = match pieces.len() {
+        1 => ("is", "it", "place it"),
+        _ => ("are", "them", "place each of them"),
+    };
+    let variants: Vec<String> = variants.into_iter().map(quoted).collect();
+    EngineError::Model(format!(
+        "{}{more} {are} changed by the variant {} of what places {them}, and a model is one output for the whole project: {place} with a variant of its own",
+        named.join(", "),
+        variants.join(" or ")
+    ))
+}
+
 /// Two models that an engine would hold one for the other.
 fn two_of(key: &str, one: &str, other: &str) -> EngineError {
     EngineError::Model(format!(
@@ -1794,7 +1855,7 @@ fn rounded(size: f32) -> f32 {
 
 /// A turn is said by two quaternions, one against the other: the one whose last number is not below 0,
 /// or else whose first number that is not 0 is above it.
-fn one_way(turn: Quat) -> Quat {
+pub(crate) fn one_way(turn: Quat) -> Quat {
     let all = [turn.w, turn.x, turn.y, turn.z];
     let first = all.into_iter().find(|it| *it != 0.0);
     if first.is_some_and(|it| it < 0.0) {

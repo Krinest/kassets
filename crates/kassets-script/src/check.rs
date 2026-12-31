@@ -16,6 +16,7 @@ use mlua::{Lua, Table, Value};
 
 use crate::api::{Function, Kind, On, Unit};
 use crate::error::{Said, ScriptErrorKind};
+use crate::instead::Trying;
 use crate::lines::{self, Calls};
 use crate::things::{Look, Part, Substance, held};
 use crate::words::{key, kind_of, or_which, plain, quoted};
@@ -61,6 +62,8 @@ pub struct Bench {
     warnings: RefCell<Vec<(FindingKind, Said)>>,
     /// The signs laid so far.
     pub signs: Cell<usize>,
+    /// None when nothing is tried on an occurrence: nothing is then noted for it.
+    pub trying: Option<Trying>,
 }
 
 impl Bench {
@@ -83,6 +86,7 @@ impl Bench {
             until: Cell::default(),
             warnings: RefCell::default(),
             signs: Cell::default(),
+            trying: None,
         }
     }
 

@@ -16,8 +16,8 @@ use kassets_core::glb::{self, Options};
 use kassets_core::model::{
     Channel, Map, Material, Mesh, Part, Surface, Texture, TextureSource, Transparency, Wrap,
 };
-use kassets_core::solids::Budget;
-use kassets_core::{Folder, Limits, Model, Role, read_model};
+use kassets_core::solids::{Budget, Detail, cuboid};
+use kassets_core::{Folder, Limits, Model, Role, fbx, read_model};
 use tempfile::TempDir;
 
 // ---------------------------------------------------------------- what is made by hand
@@ -764,6 +764,72 @@ fn a_pattern_is_in_the_coordinates() {
     assert_eq!(materials("chair/seat"), materials("chair/frame/leg"));
     let other = surfaces(&again, "chair/frame/leg#2");
     assert_eq!(other[0].uv_sets, chair.meshes[WOODEN].surfaces[0].uv_sets);
+}
+
+/// The three faces of a corner that `:lay` names start there, whatever length a variant gives. The picture is
+/// drawn by the same coordinates, and the build for an engine is made from the same model.
+#[test]
+fn a_start_stays_whatever_the_length_of_the_pattern() {
+    let closet = Closet::new();
+    let corner = [0.5, 0.2, 0.35];
+    let budget = &mut Budget::default();
+    let solid = cuboid([1.0, 0.4, 0.7], 0.0, Detail::Fine, budget).unwrap();
+    let solid = solid.laid(Some(corner), 0.0, budget).unwrap();
+    let surface = solid.surface(Some(0.4), budget).unwrap();
+    let model = Model {
+        parts: vec![Part {
+            name: "crate".into(),
+            rank: 1,
+            parent: None,
+            local: Mat4::IDENTITY,
+            world: Mat4::IDENTITY,
+            mesh: Some(0),
+            volume: None,
+        }],
+        meshes: vec![Mesh {
+            name: "crate".into(),
+            surfaces: vec![Surface {
+                material: Some(0),
+                ..surface
+            }],
+        }],
+        materials: vec![Material {
+            name: "oak".into(),
+            base_color_map: Some(Map {
+                uv_transform: Affine2::from_scale(Vec2::splat(2.5)),
+                ..map(0, Channel::Rgb).unwrap()
+            }),
+            ..Material::default()
+        }],
+        textures: vec![texture("oak", picture(green))],
+        ..Model::default()
+    };
+    let starts = |name: &str, model: &Model| {
+        let at = Vec3::from(corner.map(|it| it as f32));
+        let drawn = laid(model, &surfaces(model, "crate")[0]);
+        let there: Vec<Vec2> = drawn
+            .into_iter()
+            .filter(|(place, _)| place.distance(at) < 1e-4)
+            .map(|(_, uv)| uv)
+            .collect();
+        assert!(there.len() >= 3, "{name}: {there:?}");
+        let is_start = |uv: &Vec2| uv.distance(uv.round()) < 1e-3;
+        assert!(there.iter().all(is_start), "{name}: {there:?}");
+    };
+    starts("as it is", &model);
+    for metres in [0.5, 0.3, 0.8] {
+        let oak = Settings {
+            pattern: length(metres),
+            ..worn([(Role::Colour, "textures/oak_color.png")])
+        };
+        let seen = closet.seen(&model, &changes([(Target::Model, oak)])).model;
+        starts(&format!("{metres} m"), &seen);
+        starts(&format!("{metres} m, a GLB"), &written(&seen).0);
+        let path = closet.folder.root().join("crate.fbx");
+        fbx::write(&seen, &path, false).unwrap();
+        let read = read_model(&closet.folder, &path, &Limits::default()).unwrap();
+        starts(&format!("{metres} m, an FBX"), &read.model);
+    }
 }
 
 /// The coordinates that the material still reads stay beside those of the texture.

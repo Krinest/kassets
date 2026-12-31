@@ -339,6 +339,7 @@ impl Key {
             && self.apart == other.apart
             && self.with.detail == other.with.detail
             && self.with.typed == other.with.typed
+            && self.with.placed == other.with.placed
             && without(&self.with) == without(&other.with)
     }
 

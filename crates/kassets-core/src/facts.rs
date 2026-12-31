@@ -12,10 +12,12 @@ use serde::{Serialize, Serializer};
 use serde_json::Value;
 
 use crate::changes::Given;
+use crate::engine::one_way;
 use crate::folder::Folder;
 use crate::made_of::{MadeOf, MadeWith, PartKind, Source, ValueFrom, path_from};
 use crate::matters::MatterFacts;
 use crate::model::{Found, Map, Material, Model, TextureSource, Transparency, Volume};
+use crate::motions::Place;
 use crate::report::{Finding, ReadError, ReadErrorKind};
 use crate::solids::Detail;
 use crate::{Reading, checks, faces, project};
@@ -102,6 +104,13 @@ pub struct PartFacts {
     /// it has none.
     #[serde(rename = "box")]
     pub own_box: Option<OwnBox>,
+    /// Where its pivot is in the model, in metres, to the micrometre.
+    pub position: [f64; 3],
+    /// How it is turned there, `[x, y, z, w]`, as a build for an engine says it, to the millionth. None for a
+    /// part that is sheared or flat.
+    pub rotation: Option<[f64; 4]>,
+    /// Its size along each of its axes there, to the millionth: a mirror has one under 0. None as for its turn.
+    pub scale: Option<[f64; 3]>,
     /// The width, height and depth of the box that it carries, in metres, to the micrometre: see
     /// [`Part::volume`](crate::model::Part::volume).
     pub volume: Option<[f64; 3]>,
@@ -161,6 +170,9 @@ pub struct SourceFacts {
     /// its sources.
     #[serde(rename = "other_settings", serialize_with = "not_given")]
     pub made_with: Arc<MadeWith>,
+    /// The name of the part that it gives, as [`Source::part`] has it. The command line does not say it.
+    #[serde(skip)]
+    pub part: Option<Arc<str>>,
     /// The one it was made with: the key says it on the command line.
     #[serde(skip)]
     pub detail: Detail,
@@ -437,7 +449,8 @@ pub fn size(size: Vec3) -> Size {
 }
 
 fn to_millionth(value: f32) -> f64 {
-    (f64::from(value) * 1e6).round() / 1e6
+    // Adding 0 makes -0 a 0.
+    (f64::from(value) * 1e6).round() / 1e6 + 0.0
 }
 
 /// None when their names take more room than there is left.
@@ -485,6 +498,7 @@ fn parts(model: &Model, left: &mut usize) -> Option<Vec<PartFacts>> {
             .mesh
             .map_or(&[][..], |mesh| &model.meshes[mesh].surfaces);
         let parent = parent.map(str::to_owned);
+        let place = Place::of(&part.world);
         parts.push(PartFacts {
             path,
             // Said after, of what the model is made of.
@@ -504,6 +518,9 @@ fn parts(model: &Model, left: &mut usize) -> Option<Vec<PartFacts>> {
             materials,
             source: None,
             own_box: part.mesh.and_then(|mesh| boxes[mesh]),
+            position: part.pivot().to_array().map(to_millionth),
+            rotation: place.map(|it| one_way(it.rotation).to_array().map(to_millionth)),
+            scale: place.map(|it| it.scale.to_array().map(to_millionth)),
             volume: part
                 .volume_size()
                 .map(|size| size.to_array().map(to_millionth)),
@@ -555,7 +572,7 @@ fn sources(
                         variant,
                         file,
                         id: _,
-                        part: _,
+                        part,
                         detail,
                         motions: _,
                         made_with,
@@ -595,6 +612,7 @@ fn sources(
                         by,
                         occurrences: 0,
                         made_with: Arc::clone(made_with),
+                        part: part.clone(),
                         detail: *detail,
                     });
                     all.len() - 1

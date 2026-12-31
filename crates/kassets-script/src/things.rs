@@ -134,6 +134,16 @@ pub struct Occurrence {
     pub motions: usize,
     /// Whether `make` gave the part in a mirror.
     pub is_mirrored: bool,
+    /// None unless something is tried on an occurrence: see [`crate::instead`].
+    pub calling: Option<Box<Calling>>,
+}
+
+/// What it takes to make an occurrence again in its place.
+pub struct Calling {
+    /// Where `make` left its part: what was done with it since is the rest of its place.
+    pub place: Place,
+    /// The script and the line that called `:make`.
+    pub at: Option<(usize, u32)>,
 }
 
 /// A variant that a call was given.

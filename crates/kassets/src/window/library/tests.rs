@@ -9,6 +9,7 @@ mod both_sides;
 mod breaking;
 mod checks;
 mod closing;
+mod closing_all;
 mod column;
 mod engine;
 mod exports;

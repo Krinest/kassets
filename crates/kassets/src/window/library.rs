@@ -33,6 +33,7 @@ mod shelf;
 mod shots;
 mod sizing;
 mod starting;
+mod tab_menu;
 #[cfg(test)]
 mod tests;
 mod unsaved;
@@ -50,8 +51,8 @@ use std::time::Duration;
 use async_channel::Receiver;
 use gpui_design_system::motion::PANEL;
 use gpui_design_system::{
-    Button, EmptyState, Icon, PulsingLabel, Skeleton, Split, Tabs, Toast, ToastStack, Type, fade,
-    icon, keys_held, look, palette, presence, presence_of, toast,
+    Button, EmptyState, Icon, Menu, PulsingLabel, Skeleton, Split, Tabs, Toast, ToastStack, Type,
+    fade, icon, keys_held, look, palette, presence, presence_of, toast,
 };
 use gpui_kit::base::input::{Redo, Undo};
 use gpui_kit::prelude::FluentBuilder;
@@ -108,7 +109,7 @@ use super::trials::Way;
 use super::view::{
     AboutLook, Ask, BreakUp, Give, Keep, KeepPixels, Left, ModelView, NeedsRoom, NoteMotions,
     OnLimits, OnReference, OnSizes, OnView, OpenPlaced, OpenSource, Resize, Retry, RunScripts,
-    Save, StopRun, TakeBack, Trouble, WriteSettings, size_keys,
+    Save, StopRun, TakeBack, ThrowAll, Trouble, WriteSettings, size_keys,
 };
 use super::widths::{self, Widths};
 use crate::output::{message_line, shown};
@@ -120,6 +121,7 @@ actions!(
         NextTab,
         PreviousTab,
         CloseTab,
+        CloseTabs,
         TurnSide,
         UndoChange,
         RedoChange,
@@ -150,6 +152,8 @@ pub struct Library {
     tabs: OpenTabs,
     /// Around the row of the tabs, which keeps the keyboard once it has it.
     strip: FocusHandle,
+    /// What the tab that was pressed last offers.
+    tab_menu: Option<Entity<Menu>>,
     rows: Rows,
     list: List,
     /// None when they cannot be made: there is then only the list, without any.
@@ -230,6 +234,7 @@ pub struct Library {
     _save: Subscription,
     _write: Subscription,
     _take_back: Subscription,
+    _throw: Subscription,
     _run: Subscription,
     _stop: Subscription,
     _note: Subscription,
@@ -300,6 +305,7 @@ pub fn bind_keys(library: &Entity<Library>, window: AnyWindowHandle, cx: &mut Ap
         KeyBinding::new("ctrl-shift-tab", PreviousTab, None),
         KeyBinding::new("ctrl-pageup", PreviousTab, None),
         KeyBinding::new("ctrl-w", CloseTab, None),
+        KeyBinding::new("ctrl-shift-w", CloseTabs, None),
         KeyBinding::new("ctrl-e", TurnSide, None),
         KeyBinding::new("ctrl-z", UndoChange, None),
         KeyBinding::new("ctrl-shift-z", RedoChange, None),
@@ -330,7 +336,7 @@ pub fn bind_keys(library: &Entity<Library>, window: AnyWindowHandle, cx: &mut Ap
         });
     };
     let [open, find, undo] = [act.clone(), act.clone(), act.clone()];
-    let [redo, turn] = [act.clone(), act.clone()];
+    let [redo, turn, close_all] = [act.clone(), act.clone(), act.clone()];
     let [next, previous] = [act.clone(), act.clone()];
     let [keep, keep_as_new, start] = [act.clone(), act.clone(), act.clone()];
     cx.on_action(move |_: &OpenFolder, cx| {
@@ -394,6 +400,12 @@ pub fn bind_keys(library: &Entity<Library>, window: AnyWindowHandle, cx: &mut Ap
     cx.on_action(move |_: &PreviousTab, cx| {
         previous(
             |library, window, cx| library.go(library.tabs.beside(-1), window, cx),
+            cx,
+        );
+    });
+    cx.on_action(move |_: &CloseTabs, cx| {
+        close_all(
+            |library, window, cx| library.close_tabs(None, window, cx),
             cx,
         );
     });
@@ -469,6 +481,9 @@ impl Library {
             this.write_settings(window, cx);
         });
         let take_back = cx.subscribe(&view, |this, _, _: &TakeBack, cx| this.undo(cx));
+        let throw = cx.subscribe_in(&view, window, |this, _, _: &ThrowAll, window, cx| {
+            this.throw_all_tried(window, cx);
+        });
         let run = cx.subscribe(&view, |this, _, asked: &RunScripts, cx| {
             this.trust(&asked.0, cx);
         });
@@ -525,6 +540,7 @@ impl Library {
             page: Page::NoFolder,
             tabs: OpenTabs::default(),
             strip: cx.focus_handle(),
+            tab_menu: None,
             rows: Rows::default(),
             list: List::new(cx),
             widths: Widths::new(pictures.is_some()),
@@ -577,6 +593,7 @@ impl Library {
             _save: save,
             _write: write,
             _take_back: take_back,
+            _throw: throw,
             _run: run,
             _stop: stop,
             _note: note,
@@ -1470,6 +1487,13 @@ impl Library {
                 let _ = library.update(cx, |this, cx| act(this, ids[index], window, cx));
             }
         };
+        let (library, all) = (cx.weak_entity(), ids.clone());
+        let offer = move |index: usize, at, window: &mut Window, cx: &mut App| {
+            // It is what is drawn: it is there.
+            let _ = library.update(cx, |this, cx| {
+                this.open_tab_menu(all[index], at, window, cx);
+            });
+        };
         div()
             .id("tabs-around")
             .flex_none()
@@ -1477,7 +1501,13 @@ impl Library {
             .track_focus(&self.strip)
             // A press, whatever the button, leaves the keyboard where it is.
             .capture_any_mouse_down(|_, window, _| window.prevent_default())
-            .child(tabs.on_choose(on(Self::go)).on_close(on(Self::close)))
+            // What was just done on a tab is often done again on the next one, while it is said.
+            .child(toast::uncovered("tabs-uncovered"))
+            .child(
+                tabs.on_choose(on(Self::go))
+                    .on_close(on(Self::close))
+                    .on_menu(offer),
+            )
     }
 }
 
@@ -1521,10 +1551,17 @@ impl Render for Library {
                     .update(cx, |view, cx| view.key_up(event, window, cx));
             }))
             .child(self.strip(cx))
+            // Not in the row of the tabs, which would keep the keyboard for what is closed there.
+            .child(
+                div()
+                    .relative()
+                    .child(div().absolute().children(self.tab_menu.clone())),
+            )
             .child(div().flex_1().min_h_0().child(self.panes(window, cx)))
             .child(self.toasts.clone());
         // Beside the rest: its keys are not for the list nor for the picture.
         let all = div().size_full().child(whole).child(self.leaving(cx));
+        let all = all.child(self.leaving_together(cx));
         let all = all.child(self.waiting_texts(window, cx));
         all.into_any_element()
     }

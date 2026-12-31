@@ -4,6 +4,7 @@
 //! One script runs at a time. That of the model that is looked at goes first: one that runs for a
 //! small picture is stopped, and is run again later.
 
+use std::collections::BTreeMap;
 use std::fmt;
 use std::path::{Component, Path, PathBuf};
 use std::sync::mpsc::{self, RecvTimeoutError};
@@ -11,7 +12,7 @@ use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::thread;
 use std::time::Duration;
 
-use kassets_core::changes::{Changes, Choices, Known, Places};
+use kassets_core::changes::{Changes, Choices, Known, PieceTried, Places};
 use kassets_core::folder::FolderError;
 use kassets_core::layout::{self, Signs};
 use kassets_core::made_of::{MadeOf, ModelKind};
@@ -24,8 +25,8 @@ use kassets_core::typed::Typed;
 use kassets_core::{Folder, Limits, Model, ReadError, Reading, Sources, read_with_sources};
 use kassets_script::motions::{Unnoted, note};
 use kassets_script::{
-    Asked, Chosen, Files, Inscribed, Lines, Made, ScriptError, ScriptErrorKind, Sleeping, Stop,
-    Took, Unmet, inscribe,
+    Again, Asked, Chosen, Files, Inscribed, Instead, Lines, Made, ScriptError, ScriptErrorKind,
+    Sleeping, Stop, Took, Unmet, Untried, inscribe,
 };
 
 /// How often it is asked whether a model is still wanted.
@@ -145,6 +146,8 @@ impl std::error::Error for Unread {}
 pub struct With {
     /// What a variant or a trial says of its settings.
     pub kept: Choices,
+    /// What a trial says of single pieces of an assembly, by their keys.
+    pub placed: BTreeMap<String, PieceTried>,
     pub detail: Detail,
     /// The texts that are not saved, which stand for those of the disk.
     pub typed: Typed,
@@ -154,6 +157,7 @@ impl Default for With {
     fn default() -> Self {
         Self {
             kept: Choices::default(),
+            placed: BTreeMap::new(),
             detail: Detail::Fine,
             typed: Typed::default(),
         }
@@ -168,6 +172,8 @@ pub struct Scripted {
     pub settings: Vec<Chosen>,
     /// What was kept of them, and that it does not take as it is.
     pub unmet: Vec<Unmet>,
+    /// What came of each piece of [`With::placed`].
+    pub tried: BTreeMap<String, Result<Again, Untried>>,
     /// The lines that led to each of its parts.
     pub lines: Arc<Lines>,
     /// The movements it declares, in its order: see [`Loader::note`](crate::Loader::note).
@@ -328,6 +334,7 @@ impl Scripts {
         };
         let asked = Asked {
             kept: how.with.kept.clone(),
+            placed: Instead::of_trial(&how.with.placed),
             detail: how.with.detail,
             breaks: how.breaks,
             ..Asked::default()
@@ -344,6 +351,7 @@ impl Scripts {
                 with: how.with.clone(),
                 settings: made.settings,
                 unmet: made.unmet,
+                tried: made.tried,
                 lines: Arc::new(made.lines),
                 motions: made.motions,
                 asks_for_destruction: made.made_of.asks_for_destruction(),
@@ -448,10 +456,12 @@ impl Scripts {
                 file: script.path().to_owned(),
                 line: None,
                 what: "it was stopped".to_owned(),
+                placed: None,
             })
         };
         let asked = Asked {
             kept: with.kept.clone(),
+            placed: Instead::of_trial(&with.placed),
             detail: with.detail,
             ..Asked::default()
         };
@@ -527,6 +537,7 @@ impl Scripts {
                     file: script.path().to_owned(),
                     line: None,
                     what: format!("it is not started: {error}"),
+                    placed: None,
                 };
                 return Some((Err(error), Files::default()));
             }

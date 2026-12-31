@@ -65,6 +65,11 @@ impl<'a> Giving<'a> {
         Target::of_names(object, material)
     }
 
+    /// The new key of a piece of an assembly. None when it stays.
+    pub(super) fn key(&self, key: &str) -> Option<String> {
+        self.names(Some(key), None)?.0
+    }
+
     fn object(&self, from: &str, to: &str, path: &str) -> Option<String> {
         if path == from {
             return Some(to.to_owned());
@@ -134,6 +139,14 @@ impl Changes {
             self.put_whole(to, there);
             self.put_whole(from, rest);
         }
+        let moves = self.placed.keys();
+        let moves = moves.filter_map(|from| Some((from.clone(), giving.key(from)?)));
+        for (from, to) in moves.collect::<Vec<_>>() {
+            let given = self.placed.remove(&from).unwrap_or_default();
+            let there = self.placed.entry(to).or_default();
+            let rest = there.take(given);
+            self.put_placed(&from, rest);
+        }
         stay
     }
 }
@@ -200,6 +213,7 @@ impl Trial {
             for (target, whole) in now.by_target {
                 trial.put_whole(target, whole);
             }
+            trial.put_all_placed(&now.placed);
         });
     }
 }
