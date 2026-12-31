@@ -1,7 +1,7 @@
 {
   "name": "Kassets.Editor.Tests",
   "rootNamespace": "Kassets.Tests",
-  "references": ["Kassets.Editor", "Kassets.Description", "Kassets.Pieces", "UnityEngine.TestRunner", "UnityEditor.TestRunner"],
+  "references": ["Kassets.Editor", "Kassets.Description", "Kassets.Pieces", "Kassets.Player.Tests", "UnityEngine.TestRunner", "UnityEditor.TestRunner"],
   "includePlatforms": ["Editor"],
   "excludePlatforms": [],
   "allowUnsafeCode": false,
