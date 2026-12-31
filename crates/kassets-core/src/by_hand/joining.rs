@@ -49,8 +49,8 @@ pub fn joined(base: &str, mine: &str, theirs: &str) -> Option<Joined> {
             Side::Mine => {}
         }
     }
-    // The ends of the lines are those of the file. Where the window changed nothing, all of it is.
-    let text = |is_mine| match own == before {
+    // The ends of the lines are those of the file. Where the window changed nothing, or has the same, all of it is.
+    let text = |is_mine| match own == before || own == other {
         true => Some(theirs.to_owned()),
         false => Some(written(theirs, &sides.text(&order, is_mine)?)),
     };
@@ -505,6 +505,9 @@ meant = [
         let one = both(BASE, BASE, theirs);
         assert_eq!((&*one.mine, &*one.theirs), (theirs, theirs));
         assert_eq!(one.taken, ["yard/crate_5"]);
+        // So has one that did the same.
+        let one = both(BASE, theirs, theirs);
+        assert_eq!((&*one.mine, &*one.theirs), (theirs, theirs));
     }
 
     #[test]

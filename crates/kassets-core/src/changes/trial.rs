@@ -159,6 +159,20 @@ impl Trial {
         while self.done.len() > MOST_STEPS || (changed > MOST_CHANGED && self.done.len() > 1) {
             changed -= self.done.pop_front().map_or(0, |step| step.len());
         }
+        self.forget_joins();
+    }
+
+    /// Forgets what was joined before all the steps that are left: each one holds two whole texts.
+    fn forget_joins(&mut self) {
+        let steps = self.done.iter().chain(&self.undone);
+        let first = steps.filter_map(|step| Some(step.text.as_ref()?.after));
+        let count = first.min().unwrap_or(self.joins.len());
+        self.joins.drain(..count);
+        for step in self.done.iter_mut().chain(&mut self.undone) {
+            if let Some(text) = &mut step.text {
+                text.after -= count;
+            }
+        }
     }
 
     /// Gives up the gesture under way: all is as it was before [`Self::begin`], and nothing of it
@@ -852,5 +866,31 @@ impl Trial {
         let with = all.filter(|(_, layers)| layers.has(id) || layers.without.contains(&id));
         with.map(|(target, layers)| (target.clone(), layers.clone()))
             .collect()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn what_was_joined_leaves_with_the_steps_of_before_it() {
+        let text = |what: &str, at: usize| Arc::<str>::from(format!("# {what} {at}\n"));
+        let mut trial = Trial::default();
+        for at in 0..MOST_STEPS + 10 {
+            let moved = text("moved", at);
+            trial.place(&text("joined", at), &moved, false);
+            let files = [&text("disk", at), &text("disk", at + 1)];
+            trial.join([&moved, &text("joined", at + 1)], files, &[]);
+        }
+        assert_eq!(
+            (trial.done.len(), trial.joins.len()),
+            (MOST_STEPS, MOST_STEPS)
+        );
+        let after = trial
+            .done
+            .iter()
+            .map(|step| step.text.as_ref().unwrap().after);
+        assert!(after.eq(0..MOST_STEPS));
     }
 }
