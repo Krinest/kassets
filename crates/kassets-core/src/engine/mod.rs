@@ -62,30 +62,6 @@ const MOST_TEXT: usize = 64 << 20;
 /// numbers of a turn.
 const ROUNDING: f32 = 1e-6;
 
-// TEMPORARY: times of a build, for #616.
-thread_local! {
-    pub static TIMES: std::cell::RefCell<std::collections::BTreeMap<&'static str, (std::time::Duration, u32)>> = Default::default();
-}
-pub fn timed<T>(name: &'static str, work: impl FnOnce() -> T) -> T {
-    let start = std::time::Instant::now();
-    let done = work();
-    let took = start.elapsed();
-    TIMES.with(|it| {
-        let mut it = it.borrow_mut();
-        let one = it.entry(name).or_default();
-        one.0 += took;
-        one.1 += 1;
-    });
-    done
-}
-pub fn say_times() {
-    TIMES.with(|it| {
-        for (name, (took, count)) in it.borrow().iter() {
-            eprintln!("TIME {name}: {:.3} s, {count} times", took.as_secs_f64());
-        }
-    });
-}
-
 /// Why there is no build.
 #[derive(Debug)]
 pub enum EngineError {
@@ -330,11 +306,7 @@ impl<'a> Building<'a> {
             let what = "a model that no script made is in no build";
             return Err(EngineError::Model(what.to_owned()));
         };
-        let number = (!cutting.is_dressed[at]).then(|| {
-            timed("core occurrence number", || {
-                cut::number_of(model, made_of, at)
-            })
-        });
+        let number = (!cutting.is_dressed[at]).then(|| cut::number_of(model, made_of, at));
         if let Some(known) = number.as_ref().and_then(|it| cutting.known.get(it)) {
             return Ok(known.clone());
         }
@@ -352,7 +324,7 @@ impl<'a> Building<'a> {
 
         let name = made_of.made_as.get(at).cloned().flatten();
         let name = name.map_or_else(|| model.parts[at].name.clone(), |name| name.to_string());
-        let cut = timed("core cut", || cut(model, made_of, at, &name));
+        let cut = cut(model, made_of, at, &name);
         if cut.model.parts[0].volume.is_some() {
             let what = format!("{from}: its root is a volume: hold it in a part");
             return Err(EngineError::Model(what));
@@ -361,9 +333,7 @@ impl<'a> Building<'a> {
         self.is_alone(cutting, &cut, &looks)?;
         let variants = ranks.iter().filter_map(|&rank| made_of.sources.get(rank));
         let variants: Vec<&str> = variants.filter_map(|it| it.variant.as_deref()).collect();
-        let mut shown = timed("core shown", || {
-            self.shown(cutting, &cut, &looks, &variants, &from)
-        })?;
+        let mut shown = self.shown(cutting, &cut, &looks, &variants, &from)?;
         if shown.model.parts.is_empty() {
             let what = format!("{from}: its variant hides all of it");
             return Err(EngineError::Model(what));
@@ -378,15 +348,12 @@ impl<'a> Building<'a> {
         }
         cutting.around.pop();
 
-        let is_symmetric =
-            source.motions == 0 && timed("core symmetric", || self.is_symmetric(&shown, &placed));
+        let is_symmetric = source.motions == 0 && self.is_symmetric(&shown, &placed);
         let is_folded = is_mirrored && is_symmetric;
         let id = if is_folded { key.clone() } else { asked_as };
         let identities = &cutting.identities;
         let moves = (source, key.as_str(), is_mirrored);
-        let (clips, movements) = timed("core movements", || {
-            self.movements(ran, at, moves, &cut, &mut shown, identities)
-        })?;
+        let (clips, movements) = self.movements(ran, at, moves, &cut, &mut shown, identities)?;
 
         let has_model = !clips.is_empty() || shapes(&shown.model).next().is_some();
         let file = has_model.then(|| model_file(&id));
@@ -409,15 +376,13 @@ impl<'a> Building<'a> {
             return Err(EngineError::Model(what));
         }
 
-        let own_number = timed("core number", || {
-            let mut own_number = content::Number::default();
-            own_number.add(text.as_bytes());
-            let worn = worn_of(&shown.worn);
-            for mesh in shapes(&shown.model) {
-                own_number.add(number_of(mesh, &worn, false).as_bytes());
-            }
-            own_number.digits()
-        });
+        let mut own_number = content::Number::default();
+        own_number.add(text.as_bytes());
+        let worn = worn_of(&shown.worn);
+        for mesh in shapes(&shown.model) {
+            own_number.add(number_of(mesh, &worn, false).as_bytes());
+        }
+        let own_number = own_number.digits();
         if let Some(known) = self.outputs.get(&id) {
             if known.number != own_number {
                 return Err(two_of(&id, &known.from, &from));
@@ -431,9 +396,7 @@ impl<'a> Building<'a> {
         }
         let fbx = if has_model {
             flatten(&mut shown.model);
-            let written = timed("core fbx", || {
-                fbx::document(&shown.model, "", Volumes::Meshes, &clips)
-            })?;
+            let written = fbx::document(&shown.model, "", Volumes::Meshes, &clips)?;
             shown.lost.extend(written.lost);
             Some(written.bytes)
         } else {
@@ -873,10 +836,7 @@ impl<'a> Building<'a> {
     }
 
     /// All that was added, ready to be written. `made_by` is the version of Kassets.
-    pub fn end(self, made_by: &str) -> Result<Build, EngineError> {
-        timed("core end", || self.end_untimed(made_by))
-    }
-    fn end_untimed(mut self, made_by: &str) -> Result<Build, EngineError> {
+    pub fn end(mut self, made_by: &str) -> Result<Build, EngineError> {
         let order = self.order();
         let mut needed_by: HashMap<&str, Vec<String>> = HashMap::new();
         for id in &order {

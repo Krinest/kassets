@@ -131,11 +131,8 @@ impl<'a> Making<'a> {
             variant: None,
             trial: false,
         };
-        let opened = kassets_core::engine::timed("cli open_script", || asked.open_script(script))?;
-        let mut findings = kassets_core::engine::timed("cli facts", || {
-            Facts::of(model, &opened.reading, &opened.folder)
-        })?
-        .findings;
+        let opened = asked.open_script(script)?;
+        let mut findings = Facts::of(model, &opened.reading, &opened.folder)?.findings;
         // A variant is seldom without what is not right in its model.
         let about = |it: &Finding| format!("{}\n{}\n{}", model.display(), it.place, it.what);
         findings.retain(|it| self.said.insert(about(it)));
@@ -147,7 +144,7 @@ impl<'a> Making<'a> {
             signs: &opened.signs,
             line_of: &|part| line_of(&opened, part),
         };
-        let added = kassets_core::engine::timed("cli building add", || self.building.add(&ran));
+        let added = self.building.add(&ran);
         added.map_err(|error| refused(Some(model), &error))?;
         for (is_there, what) in [
             (
@@ -233,21 +230,12 @@ struct Made {
 impl Made {
     /// Runs the scripts of what is always made, when the project is trusted or `for_this_run` is given.
     fn of(project: &Folder, for_this_run: bool) -> Result<Self, Failure> {
-        let done =
-            kassets_core::engine::timed("cli all", || Self::of_untimed(project, for_this_run));
-        if std::env::var_os("KASSETS_ENGINE_TIMES").is_some() {
-            kassets_core::engine::say_times();
-        }
-        done
-    }
-    fn of_untimed(project: &Folder, for_this_run: bool) -> Result<Self, Failure> {
         let project = project::open(project)
             .map_err(|error| Failure::unreadable(project.root(), error.to_string()))?;
         let project = &project;
         let choices = Choices::of(project);
         let choices = choices.map_err(|error| wanted::not_planned(project.root(), &error))?;
-        let place = kassets_core::engine::timed("cli place", || Place::of(project))
-            .map_err(|error| refused(None, &error))?;
+        let place = Place::of(project).map_err(|error| refused(None, &error))?;
         let mut making = Making::new(project, &place);
         let asked: Vec<_> = choices.asked().collect();
         if !asked.is_empty() {
@@ -266,8 +254,7 @@ impl Made {
             }
         }
         let (build, lost) = making.end()?;
-        let plan =
-            kassets_core::engine::timed("cli plan of", || Plan::of(&place, &build, &choices));
+        let plan = Plan::of(&place, &build, &choices);
         let plan = Plan {
             lost,
             ..plan.map_err(|error| refused(None, &error))?
@@ -287,10 +274,7 @@ impl Made {
         if self.plan.is_unasked() {
             return Err(Failure::usage(wanted::nothing_asked(root, &self.plan)));
         }
-        let written = kassets_core::engine::timed("cli write", || self.place.write(&self.build));
-        if std::env::var_os("KASSETS_ENGINE_TIMES").is_some() {
-            kassets_core::engine::say_times();
-        }
+        let written = self.place.write(&self.build);
         written.map_err(|error| refused(None, &error))
     }
 }
@@ -327,9 +311,6 @@ pub fn run_all(folder: Option<&Path>, trust: bool, json: bool) -> Result<Code, F
 /// The movements of a model, noted from its script alone, with the settings that it was made with. None
 /// for a model that stays in a script, which gives back another one.
 fn moves(project: &Folder, source: &Source) -> Result<Option<Moves>, String> {
-    kassets_core::engine::timed("cli moves", || moves_untimed(project, source))
-}
-fn moves_untimed(project: &Folder, source: &Source) -> Result<Option<Moves>, String> {
     if source.file.is_some() || source.line.is_some() {
         return Ok(None);
     }
