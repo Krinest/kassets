@@ -1137,8 +1137,9 @@ fn the_material_of_a_sign_is_kept_apart() {
         assert!(most.abs_diff_eq(Vec2::ONE, 1e-4), "{said}: {most}");
         let (least, most) = extent(sign.uv_sets[2].clone());
         let size = most - least;
+        // As the board under it: 2.04 m round, for a pattern to go round it a whole number of times.
         assert!(
-            size.abs_diff_eq(Vec2::new(0.2, 0.1), 1e-4),
+            size.abs_diff_eq(Vec2::new(0.2 * 2.0 / 2.04, 0.1), 1e-4),
             "{said}: {size}"
         );
         // Its faces have their distances, as the others.
