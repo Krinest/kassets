@@ -198,7 +198,8 @@ not see:
 
 The `userData` of the `.meta` of each file of the generated folder holds two SHA-256: that of the file, and that of its
 `.meta` without its `userData`, which cannot hold its own. The `\r\n` that Git may give on another system are taken as
-`\n`. They are written once the export has written the file, and Unity its `.meta`; a file that Unity only reads, or
+`\n`, but in [the pieces](#the-pieces-of-what-is-broken), which are in binary: there, a byte that Git took out is
+seen. They are written once the export has written the file, and Unity its `.meta`; a file that Unity only reads, or
 saves again as it was, keeps them, in two clones too. A file of the package found elsewhere by its `guid` has them too.
 A folder has none.
 
@@ -294,8 +295,9 @@ is not known is passed over. A build whose index says `"unfinished": true` was s
 Without an `index.json`, no build was made there, or not on this computer: run `ka export --all --engine`.
 
 What is wrong in it is told before anything is written, but for a mesh or a clip that is not in its model, or a mesh that
-has other parts: only the import tells that, and the export is then put back; and an `orm` picture that Unity cannot read, which stops the export, names the picture and its
-material, and is put back. A file of the build is inside its folder, without a link on its way, and of the kind that is
+has other parts: only the import tells that, and the export is then put back; an `orm` picture that Unity cannot read, which stops the export, names the picture and its
+material, and is put back; and a convex form of more than 255 triangles that is flat, which Kassets does not make: it is
+put back too. A file of the build is inside its folder, without a link on its way, and of the kind that is
 expected: `.json`, `.fbx`, `.pieces`, and `.png`, `.jpg` or `.jpeg` for a picture. A WebP is refused, Unity does not import it. The
 `content` of a file is not compared with it.
 
@@ -373,7 +375,8 @@ the names from the root, which the model and the base share, the root being the 
   empty. Each export says in the Console which roles did nothing, and on how many points and volumes.
 
 **Nothing of Kassets is in what is built**, unless [the second package](#the-pieces-of-what-is-broken) is installed: this one is
-for the editor only, and puts no component of its own on any object.
+for the editor only, and puts no component of its own on any object. The script of the second one is then in every player
+of the project, also in one that breaks nothing.
 A player of a scene that holds the variants is built by the tests: none of its files holds the word `kassets`, nor any
 script or file of the package. What Unity keeps beside it and says not to ship, `…_ButDontShipItWithYourGame`, is passed
 over.
@@ -383,7 +386,8 @@ over.
 What [a build holds of what breaks](pieces.md) is for a game, so it is in a player. **It asks for a second package**,
 `com.kassets.unity.pieces`, installed beside the first one in the same way, with
 `https://github.com/Krinest/kassets.git?path=adapters/unity-pieces`: it has the two types below, a sample, and nothing for
-the editor. The first package sees that it is there, and the next export makes the files.
+the editor. The first package sees that it is there, and the next export makes the files. A version that the
+first one does not know is as if it were not there.
 
 - **Without it, the export goes on as if nothing broke**, and says in one line what to install. A build that has no pieces
   is to give the same files, to the byte, as before there were any.
@@ -392,7 +396,7 @@ the editor. The first package sees that it is there, and the next export makes t
 
 | | |
 |---|---|
-| `<generated>/Pieces/<name>.asset`, a `PiecesOfOutput` | The pieces of one output, whatever places it. Its `guid` is derived from its output. It is written whole when they change, or the materials, the matter or the name of a part, and is not looked at otherwise |
+| `<generated>/Pieces/<name>.asset`, a `PiecesOfOutput` | The pieces of one output, whatever places it. Its `guid` is derived from its output. It is written whole when they change, or the materials, the matter or the name of a part, and otherwise it is not written, and the file of the build is not read |
 | `HasPieces`, on the root of the base | It names that file, brings it in the player, and does nothing. The variant shows it, and is not written |
 
 A game reads `GetComponent<HasPieces>().pieces.parts`, one entry for each part that breaks: `path` finds its object with
@@ -413,12 +417,21 @@ beside the numbers of pieces that a game saves. All is in plain arrays, counted 
   piece goes out of it at most. By a count made outside of the package, 17 mm for a ball of 1 m, 0.025 mm for a column of
   4 cm in 127 sides.
 - **The file is in binary**, even in a project that keeps its assets as text: nobody would read it, and by a count it is a
-  quarter of the size. So [the search for what refers to something](#the-check-before-anything-is-written) does not see that
-  it names the material of the inside. The attribute of `PiecesOfOutput` decides it, for the export too.
+  quarter of the size. So [the search for what refers to something](#the-check-before-anything-is-written) does not read it.
+  When a material or a picture is not in the build any more, Unity is asked which pieces name it, and the check says so.
+  The attribute of `PiecesOfOutput` decides the form, for the export too: once it is changed, a file that is there takes
+  the other form when something else has it written.
+- **Git must not take it as text.** A `.gitattributes` that says that `*.asset` is text, as a common one for Unity does, has
+  Git take bytes out of it, in every clone but the one that made it. The export then stops, and says so. Write this line
+  after that one, with the path of the generated folder from that file, then take the damaged file away with its `.meta`:
+
+  ```
+  Assets/Kassets/Pieces/*.asset -text -merge
+  ```
 
 **Pieces never go in silence.** When a base has pieces that the build has not, the export asks before it writes, with the
-reason: `destruction = false`, Kassets could not break the part, or its script does not break it any more. Without a window
-it stops, unless `-kassetsYes` is given. What refers to `HasPieces`, in a scene, a variant or an asset, stops it. After a yes,
+reason: `destruction = false`, Kassets could not break the part, or its script does not break it any more. When the base
+was lost, its variant is named. Without a window it stops, unless `-kassetsYes` is given. What refers to `HasPieces`, in a scene, a variant or an asset, stops it. After a yes,
 the base names them no more, and **their file stays**, said at each export until it is taken away by hand. When another part of
 the output still breaks, the file is written without the one that goes.
 

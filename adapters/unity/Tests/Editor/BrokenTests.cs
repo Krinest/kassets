@@ -2,6 +2,7 @@
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Text;
 using System.Text.RegularExpressions;
 using NUnit.Framework;
 using UnityEditor;
@@ -442,6 +443,119 @@ namespace Kassets.Tests
             Assert.That(has.pieces, Is.EqualTo(Pieces("wall")));
         }
 
+        // A letter changed is seen as a byte that Git took out is, and Unity still reads the file.
+        [Test]
+        public void pieces_that_git_damaged_say_the_line_to_write()
+        {
+            Broken();
+            Export.Run(folders);
+            var latin = Encoding.GetEncoding("ISO-8859-1");
+            File.WriteAllBytes(Asset("wall"), latin.GetBytes(latin.GetString(Bytes(Asset("wall"))).Replace("concrete", "concretE")));
+            var files = Files();
+
+            var e = Assert.Throws<Build.Error>(() => Export.Run(folders));
+
+            Assert.That(e.Message, Does.Contain(Asset("wall") + ": it was changed since").And.Contain(".gitattributes").And.Contain(" " + Root + "/Kassets/Pieces/*.asset -text -merge").And.Not.Contain("Put it back from Git"));
+            NothingWritten(files);
+        }
+
+        [Test]
+        public void a_material_of_the_inside_that_leaves_the_build_is_said_with_its_pieces()
+        {
+            Broken();
+            Export.Run(folders);
+            // The build of other scripts, that has neither the walls nor the material of their inside.
+            Directory.Delete(build, true);
+            Copy(Path.Combine(Data, "build"), build);
+
+            var said = Export.Check(folders).Said;
+
+            var raw = said.Single(s => s.StartsWith(Root + "/Kassets/Materials/raw.mat"));
+            Assert.That(raw, Does.Contain(Asset("wall")).And.Contain(Asset("wall, mirrored")).And.Not.Contain("nothing refers to it"));
+            Assert.That(said.Single(s => s.StartsWith(Asset("wall") + ":")), Does.Contain("it is not in this build, and stays").And.Contain(Base("wall")));
+            // Without its base, it is said still. What holds the wall goes first.
+            foreach (var path in new[] { Variant("yard"), Base("yard"), Variant("wall"), Base("wall") }) Assert.That(AssetDatabase.DeleteAsset(path), path);
+            said = Export.Check(folders).Said;
+            Assert.That(said.Single(s => s.StartsWith(Asset("wall") + ":")), Does.Contain("nothing refers to it"));
+        }
+
+        [Test]
+        public void a_lost_base_asks_before_its_pieces_go()
+        {
+            Broken();
+            Export.Run(folders);
+            WithoutPieces("outputs/parts.wall.json");
+            // Unity says of each prefab that holds the wall that its base is not there.
+            LogAssert.ignoreFailingMessages = true;
+            Assert.That(AssetDatabase.DeleteAsset(Base("wall")), "the base is taken away");
+            var files = Files();
+
+            var found = Export.Check(folders);
+            Assert.That(found.Stops, Is.Empty);
+            Assert.That(found.Going.Count, Is.EqualTo(1), string.Join("\n", found.Going));
+            Assert.That(found.Going[0], Does.Contain(Variant("wall")).And.Contain("body").And.Contain("does not break it any more"));
+            Assert.Throws<Build.Error>(() => Export.Run(folders, question => false));
+            NothingWritten(files);
+
+            Export.Run(folders, question => true);
+            LogAssert.ignoreFailingMessages = false;
+            Assert.That(Load(Base("wall")).GetComponent<HasPieces>(), Is.Null);
+        }
+
+        [Test]
+        public void a_base_whose_pieces_are_not_there_asks_before_it_names_none()
+        {
+            Broken();
+            Export.Run(folders);
+            Assert.That(AssetDatabase.DeleteAsset(Asset("wall")), "the pieces are taken away");
+            WithoutPieces("outputs/parts.wall.json");
+
+            var going = Export.Check(folders).Going;
+
+            Assert.That(going.Count, Is.EqualTo(1), string.Join("\n", going));
+            Assert.That(going[0], Does.Contain(Base("wall")).And.Contain("file is not there any more"));
+        }
+
+        [Test]
+        public void pieces_that_come_back_have_the_same_ids()
+        {
+            Broken();
+            Export.Run(folders);
+            var id = Local(Load(Base("wall")).GetComponent<HasPieces>());
+            OnVariant("wall", v => Object.DestroyImmediate(v.GetComponent<HasPieces>()));
+            var variant = Bytes(Variant("wall"));
+            WithoutPieces("outputs/parts.wall.json");
+            Export.Run(folders, question => true);
+            Assert.That(Load(Base("wall")).GetComponent<HasPieces>(), Is.Null, "they went");
+            Broken();
+
+            Export.Run(folders);
+
+            var has = Load(Base("wall")).GetComponent<HasPieces>();
+            Assert.That(Local(has), Is.EqualTo(id));
+            Assert.That(has.pieces, Is.EqualTo(Pieces("wall")));
+            Assert.That(Bytes(Variant("wall")), Is.EqualTo(variant), "the variant is not written");
+            Assert.That(Load(Variant("wall")).GetComponent<HasPieces>(), Is.Null, "what the project took away stays so");
+        }
+
+        [Test]
+        public void two_materials_in_another_order_are_on_the_same_pieces()
+        {
+            Broken();
+            const string wall = SecondMaterial.Wall;
+            Edit("outputs/parts.wall.json", t => t.Replace("\"name\": \"wall\"", "\"name\": \"" + wall + "\"").Replace("[\"plaster\"]", "[\"plaster\",\"stone\"]"));
+            Export.Run(folders);
+            Edit("outputs/parts.wall.json", t => t.Replace("[\"plaster\",\"stone\"]", "[\"stone\",\"plaster\"]"));
+
+            Assert.That(Export.Run(folders).Written, Does.Contain(Asset(wall)));
+
+            var part = Pieces(wall).parts.Single();
+            var renderer = Load(Variant(wall)).transform.Find("body").GetComponent<MeshRenderer>();
+            var plaster = AssetDatabase.LoadAssetAtPath<Material>(Root + "/Kassets/Materials/plaster.mat");
+            Assert.That(renderer.sharedMaterials[1], Is.EqualTo(plaster), "the second now");
+            foreach (var run in part.runs.Where(r => r.contact == -1)) Assert.That(Worn(part, run.material, renderer), Is.EqualTo(plaster));
+        }
+
         // The importer of the FBX makes the tangents of the intact mesh, and Unity those of the pieces: a bump is a
         // hollow where the two have not one sign.
         [Test]
@@ -504,5 +618,24 @@ namespace Kassets.Tests
             NothingWritten(files);
         }
 #endif
+    }
+
+    // A script of a project that parts the mesh of a model in two as Unity imports it: no build here has a part of two
+    // materials. It knows that model by its name, so that no other test has it.
+    public sealed class SecondMaterial : AssetPostprocessor
+    {
+        public const string Wall = "wall of two";
+
+        void OnPostprocessModel(GameObject model)
+        {
+            if (!assetPath.EndsWith("/" + Wall + ".fbx", System.StringComparison.Ordinal)) return;
+            foreach (var filter in model.GetComponentsInChildren<MeshFilter>())
+            {
+                var corners = filter.sharedMesh.triangles;
+                filter.sharedMesh.subMeshCount = 2;
+                filter.sharedMesh.SetTriangles(corners.Take(3).ToArray(), 0);
+                filter.sharedMesh.SetTriangles(corners.Skip(3).ToArray(), 1);
+            }
+        }
     }
 }

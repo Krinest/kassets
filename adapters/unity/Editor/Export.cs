@@ -375,8 +375,10 @@ namespace Kassets
                 found.Said.Add(pair.Key + ": the output \"" + pair.Value.Output + "\" is not in this build. It stays" + (variantPath.Length == 0 ? "" : ", and so does its variant " + variantPath)
                     + ", and does not follow the script. " + BuildAll + "Otherwise nobody asks for it any more");
             }
-            foreach (var path in Own().Where(p => (p.StartsWith(folders.Generated + "/Materials/", StringComparison.Ordinal) || p.StartsWith(folders.Generated + "/Pictures/", StringComparison.Ordinal))
-                && Made(p) && !Derived().Contains(AssetDatabase.AssetPathToGUID(p))))
+            // Those of an output that the build has, whole now, are said below.
+            var whole = new HashSet<string>(build.Outputs.Where(o => o.Pieces == null).Select(o => Ids.Guid("pieces", o.Id)));
+            foreach (var path in Own().Where(p => new[] { folders.Generated + "/Materials", folders.Generated + "/Pictures", PiecesFolder }.Any(f => p.StartsWith(f + "/", StringComparison.Ordinal))
+                && Made(p) && !Derived().Contains(AssetDatabase.AssetPathToGUID(p)) && !whole.Contains(AssetDatabase.AssetPathToGUID(p))))
             {
                 var users = Users(path);
                 found.Said.Add(users.Count == 0
@@ -401,12 +403,13 @@ namespace Kassets
 
         static string Counted(int count, string what) => count + " " + what + (count == 1 ? "" : "s");
 
-        // The files of the project that refer to one of the package, by their text: those that the export
-        // writes again are not, nor the file itself.
+        // The files of the project that refer to one of the package, by their text, and the pieces that do, which are in
+        // binary: Unity says it of them. Those that the export writes again are not, nor the file itself.
         List<string> Users(string path)
         {
             var guid = AssetDatabase.AssetPathToGUID(path);
-            if (!Indexed().TryGetValue(guid, out var files)) return new List<string>();
+            var pieces = Own().Where(f => f.StartsWith(PiecesFolder + "/", StringComparison.Ordinal) && AssetDatabase.GetDependencies(f, false).Contains(path));
+            var files = Indexed().TryGetValue(guid, out var named) ? named.Union(pieces) : pieces;
             return files.Where(f => f != path && !Derived().Contains(AssetDatabase.AssetPathToGUID(f))).OrderBy(f => f, StringComparer.Ordinal).ToList();
         }
 

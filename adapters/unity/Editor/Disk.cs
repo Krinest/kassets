@@ -302,7 +302,7 @@ namespace Kassets
                 var importer = AssetImporter.GetAtPath(path);
                 if (importer == null) continue;
                 if (later.TryGetValue(path, out var kept)) importer.userData = kept;
-                var text = Fingerprint.Mark(importer.userData, System.IO.File.ReadAllBytes(path), System.IO.File.ReadAllText(path + ".meta"));
+                var text = Fingerprint.Mark(importer.userData, path, System.IO.File.ReadAllBytes(path), System.IO.File.ReadAllText(path + ".meta"));
                 if (importer.userData != text) marks.Add((importer, text));
             }
             var imported = marks.Select(m => m.importer.assetPath).Union(list.Where(later.Remove)).ToList();
@@ -327,7 +327,7 @@ namespace Kassets
             {
                 var importer = AssetImporter.GetAtPath(path);
                 if (importer == null) return;
-                var text = Fingerprint.Mark(importer.userData, System.IO.File.ReadAllBytes(path), System.IO.File.ReadAllText(path + ".meta"));
+                var text = Fingerprint.Mark(importer.userData, path, System.IO.File.ReadAllBytes(path), System.IO.File.ReadAllText(path + ".meta"));
                 if (importer.userData == text) return;
                 Importer(importer, x => x.userData = text);
             }
@@ -362,11 +362,23 @@ namespace Kassets
             After();
         }
 
-        // The file written whole: AssetDatabase.CreateAsset would give it a guid of its own.
+        // The file written whole: AssetDatabase.CreateAsset would give it a guid of its own. Unity gives nothing back when
+        // it cannot write, and the file of before would be taken for the new one: it writes a file apart, whose bytes
+        // are then put there by a write that throws.
         void Save(Object asset, string path, bool text)
         {
             Before(path);
-            InternalEditorUtility.SaveToSerializedFileAndForget(new[] { asset }, path, text);
+            var apart = FileUtil.GetUniqueTempPathInProject();
+            try
+            {
+                InternalEditorUtility.SaveToSerializedFileAndForget(new[] { asset }, apart, text);
+                if (!System.IO.File.Exists(apart)) throw new Build.Error(path + ": Unity could not write what is to be in it, in " + apart);
+                System.IO.File.WriteAllBytes(path, System.IO.File.ReadAllBytes(apart));
+            }
+            finally
+            {
+                System.IO.File.Delete(apart);
+            }
             Wrote(path);
             AssetDatabase.ImportAsset(path, ImportAssetOptions.ForceSynchronousImport | ImportAssetOptions.ForceUpdate);
         }

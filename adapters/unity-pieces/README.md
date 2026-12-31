@@ -7,5 +7,11 @@ part gives way, and what falls, is for the game to say.
 1. Install it beside `com.kassets.unity`, which makes the files: in the Package Manager, **Install package from git URL**,
    `https://github.com/Krinest/kassets.git?path=adapters/unity-pieces`. Then **Tools › Kassets › Export the build**.
 2. On a prefab that has pieces, `GetComponent<HasPieces>().pieces.parts` has one entry for each part that breaks: `path` finds
-   its object, `matter` says what it is made of.
+   its object, and is empty for the root itself, `matter` says what it is made of.
 3. What it holds is said in `Runtime/PiecesOfOutput.cs`. The sample **Break a part**, in the Package Manager, draws it.
+4. The files are in binary. When a `.gitattributes` says that `*.asset` is text, as a common one for Unity does, Git takes
+   bytes out of them. Write this line after that one, with the path of the generated folder from that file:
+
+   ```
+   Assets/Kassets/Pieces/*.asset -text -merge
+   ```
