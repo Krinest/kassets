@@ -1104,7 +1104,8 @@ is TOML: the real path of the script, the model it was typed beside, the whole t
 was typed over, which tells whether that file changed meanwhile. The [places given by
 hand](assemblies.md#places-given-by-hand) of a model are such a text too.
 
-- Its `version` is `1`. It is raised when one of these changes its meaning, and only then.
+- Its `version` is `1`, and `2` for places given by hand: a Kassets before 1.8 leaves those as they are, and says it. It is
+  raised when one of these changes its meaning, and only then.
 - It is written a moment after the last key, and twice a second at least under a hand that does not rest. It is
   written whole or not at all, and removed once the text is saved or given up. What the disk refuses is [tried
   again](window.md#what-is-tried-is-not-lost).

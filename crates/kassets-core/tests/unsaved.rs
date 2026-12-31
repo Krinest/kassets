@@ -155,6 +155,24 @@ fn a_text_that_is_not_ours_to_read_is_left_as_it_is() {
     is_left("a folder");
 }
 
+/// One that knows no such text would take it for a damaged file, and set it aside.
+#[test]
+fn places_that_are_not_saved_are_left_by_a_kassets_of_before() {
+    let desk = Desk::new();
+    for (name, version) in [("yard.placed.toml", 2), ("yard.luau", 1)] {
+        let text = desk.text(name, "version = 1\n");
+        desk.unsaved().keep(&text).unwrap();
+        let file = desk.file();
+        let kept = fs::read_to_string(&file).unwrap();
+        assert!(
+            kept.starts_with(&format!("version = {version}\n")),
+            "{kept}"
+        );
+        assert_eq!(desk.list(), (vec![text], Vec::new()), "{name}");
+        fs::remove_file(file).unwrap();
+    }
+}
+
 #[test]
 fn there_is_a_limit_to_the_texts() {
     let desk = Desk::new();

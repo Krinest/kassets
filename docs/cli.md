@@ -1524,7 +1524,7 @@ a new `kind` of a finding or of an error. Removing or renaming a field, changing
 or its meaning, and changing the word of a `kind` make a new version. A `message` is a sentence for
 a person: it may change at any time.
 
-No field is ever left out of the object it belongs to: what has no value is `null`.
+What has no value is `null`, unless its line says that it is not there.
 
 Look at `error` first. It is `null` when the command did what was asked, and then the other fields
 are there. Otherwise the document only holds `version` and `error`.

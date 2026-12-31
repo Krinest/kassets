@@ -308,8 +308,6 @@ most of it, and the window [chooses them together](#in-the-window).
 
 ## Places given by hand
 
-**Not frozen**: what the file says may still change.
-
 A loop places twelve crates, and one of them is to be 40 cm further. The script asks for a text beside it, in one line:
 
 ```lua
