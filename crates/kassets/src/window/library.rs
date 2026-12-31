@@ -51,16 +51,15 @@ use std::time::Duration;
 use async_channel::Receiver;
 use gpui_design_system::motion::PANEL;
 use gpui_design_system::{
-    Button, EmptyState, Icon, PulsingLabel, Skeleton, Split, Tabs, Toast, ToastStack, Type, fade,
-    icon, keys_held, look, palette, presence, presence_of, toast,
+    Button, EmptyState, Icon, Menu, PulsingLabel, Skeleton, Split, Tabs, Toast, ToastStack, Type,
+    fade, icon, keys_held, look, palette, presence, presence_of, toast,
 };
 use gpui_kit::base::input::{Redo, Undo};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::{
     AnyElement, AnyWindowHandle, App, AppContext, Context, Entity, FocusHandle, InteractiveElement,
-    IntoElement, KeyBinding, MouseButton, ParentElement, PathPromptOptions, Render, Role,
-    SharedString, StatefulInteractiveElement, Styled, Subscription, TestSupportExt, Window,
-    actions, div, px,
+    IntoElement, KeyBinding, ParentElement, PathPromptOptions, Render, Role, SharedString,
+    StatefulInteractiveElement, Styled, Subscription, TestSupportExt, Window, actions, div, px,
 };
 use kassets_core::Folder;
 use kassets_core::exports::Filed;
@@ -96,7 +95,6 @@ use self::scripts::Placing;
 use self::setting::Making;
 use self::sizing::Sizing;
 use self::starting::Starting;
-use self::tab_menu::TabMenu;
 use self::variants::{Listing, Varying};
 use self::views::Viewing;
 use self::waiting::Waiting;
@@ -155,7 +153,7 @@ pub struct Library {
     /// Around the row of the tabs, which keeps the keyboard once it has it.
     strip: FocusHandle,
     /// What the tab that was pressed last offers.
-    tab_menu: TabMenu,
+    tab_menu: Option<Entity<Menu>>,
     rows: Rows,
     list: List,
     /// None when they cannot be made: there is then only the list, without any.
@@ -538,7 +536,7 @@ impl Library {
             page: Page::NoFolder,
             tabs: OpenTabs::default(),
             strip: cx.focus_handle(),
-            tab_menu: TabMenu::default(),
+            tab_menu: None,
             rows: Rows::default(),
             list: List::new(cx),
             widths: Widths::new(pictures.is_some()),
@@ -1484,6 +1482,13 @@ impl Library {
                 let _ = library.update(cx, |this, cx| act(this, ids[index], window, cx));
             }
         };
+        let (library, all) = (cx.weak_entity(), ids.clone());
+        let offer = move |index: usize, at, window: &mut Window, cx: &mut App| {
+            // It is what is drawn: it is there.
+            let _ = library.update(cx, |this, cx| {
+                this.open_tab_menu(all[index], at, window, cx);
+            });
+        };
         div()
             .id("tabs-around")
             .flex_none()
@@ -1491,11 +1496,10 @@ impl Library {
             .track_focus(&self.strip)
             // A press, whatever the button, leaves the keyboard where it is.
             .capture_any_mouse_down(|_, window, _| window.prevent_default())
-            .on_mouse_down(MouseButton::Right, cx.listener(Self::tabs_pressed))
-            .on_key_down(cx.listener(Self::tabs_key))
             .child(
                 tabs.on_choose(on(Self::go))
-                    .on_close(on(Self::close_or_offer)),
+                    .on_close(on(Self::close))
+                    .on_menu(offer),
             )
     }
 }
@@ -1544,7 +1548,7 @@ impl Render for Library {
             .child(
                 div()
                     .relative()
-                    .child(div().absolute().children(self.tab_menu.menu.clone())),
+                    .child(div().absolute().children(self.tab_menu.clone())),
             )
             .child(div().flex_1().min_h_0().child(self.panes(window, cx)))
             .child(self.toasts.clone());

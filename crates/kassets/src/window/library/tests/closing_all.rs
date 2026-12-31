@@ -143,6 +143,7 @@ fn closing_the_others_keeps_the_tab_that_was_clicked(cx: &mut TestAppContext) {
         window.focus(&strip, cx);
     });
     bench.settle();
+    bench.press("tab");
     bench.press("shift-f10");
     bench.click("tab-close");
     assert!(bench.tabs().0.is_empty());
