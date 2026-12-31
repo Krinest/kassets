@@ -90,8 +90,8 @@ pub fn model(root: &Part, bench: &Bench, tries: Option<&mut Tries>) -> Result<As
     ))
 }
 
-/// A model, what led to each part, what is noted of each, where each stands, the numbers for the engine, the images laid
-/// with `:sign`, by their materials, and what is noted of each material.
+/// A model, what led to each part, what is noted of each, where each stands, the numbers for the engine,
+/// the images laid with `:sign`, by their materials, and what is noted of each material.
 pub type Assembled = (
     Model,
     Vec<Lead>,
