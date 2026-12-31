@@ -769,6 +769,7 @@ fn file_part(
     Part {
         name,
         place,
+        before: None,
         content: Rc::new(content),
         named: None,
         label: None,

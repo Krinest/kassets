@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::Arc;
 
+use kassets_core::by_hand::standing::Before;
 use kassets_core::changes::{Changes, Tint};
 use kassets_core::layout;
 use kassets_core::made_of::ModelKind;
@@ -65,6 +66,8 @@ pub struct Image {
 pub struct Part {
     pub name: Rc<str>,
     pub place: Place,
+    /// Where it was before a hand put it there. None when none did.
+    pub before: Option<Rc<Before>>,
     pub content: Rc<Content>,
     /// Where it was given another name, which makes a copy of it.
     pub named: Option<Calls>,

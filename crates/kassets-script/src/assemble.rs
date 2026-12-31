@@ -7,6 +7,7 @@ use std::sync::Arc;
 
 use kassets_core::Model;
 use kassets_core::Role;
+use kassets_core::by_hand::standing::{Before, Given, Stand};
 use kassets_core::glam::{Affine2, Vec2, Vec3};
 use kassets_core::layout::{Signed, Signs};
 use kassets_core::model::{
@@ -14,7 +15,7 @@ use kassets_core::model::{
     Part as ModelPart, Ranks, Surface, Texture, TextureSource, Transparency, Volume, VolumeShape,
     Wrap, convex,
 };
-use kassets_core::solids::{Axis, Budget, Place, sign_of};
+use kassets_core::solids::{Axis, Budget, sign_of};
 
 use crate::check::Bench;
 use crate::error::{Said, ScriptErrorKind};
@@ -59,6 +60,7 @@ pub fn model(root: &Part, bench: &Bench, tries: Option<&mut Tries>) -> Result<As
         names: HashMap::new(),
         leads: Vec::new(),
         noted: Vec::new(),
+        stands: Vec::new(),
         shaped: HashMap::new(),
         dressed: Vec::new(),
         volumes: HashMap::new(),
@@ -66,7 +68,9 @@ pub fn model(root: &Part, bench: &Bench, tries: Option<&mut Tries>) -> Result<As
         engines: BTreeMap::new(),
         looks: Vec::new(),
     };
-    assembly.add(root, None, false)?;
+    // One that gives back the part of another model holds the pieces of that one.
+    let gives_its_own = root.given_by.as_ref().is_none_or(|all| all.len() == 1);
+    assembly.add(root, None, gives_its_own)?;
     assembly.weigh_variants()?;
     assembly.key_files()?;
     // Those inside were given first, and what holds them was given with them.
@@ -79,18 +83,20 @@ pub fn model(root: &Part, bench: &Bench, tries: Option<&mut Tries>) -> Result<As
         assembly.model,
         assembly.leads,
         assembly.noted,
+        assembly.stands,
         assembly.engines,
         signs,
         looks,
     ))
 }
 
-/// A model, what led to each part, what is noted of each, the numbers for the engine, the images laid
+/// A model, what led to each part, what is noted of each, where each stands, the numbers for the engine, the images laid
 /// with `:sign`, by their materials, and what is noted of each material.
 pub type Assembled = (
     Model,
     Vec<Lead>,
     Vec<Noted>,
+    Vec<Stand>,
     BTreeMap<String, f32>,
     Signs,
     Vec<NotedLook>,
@@ -136,6 +142,7 @@ struct Assembly<'a> {
     names: HashMap<String, usize>,
     leads: Vec<Lead>,
     noted: Vec<Noted>,
+    stands: Vec<Stand>,
     /// What led to the shapes of a part, which its copies share.
     shaped: HashMap<*const Content, Arc<[Shaped]>>,
     /// Those that hold others first. With the file that the part is, when it is one.
@@ -153,19 +160,10 @@ struct Assembly<'a> {
 }
 
 impl Assembly<'_> {
-    /// `holder` is the index and the place of the part this one is in, and `mirrored` whether what is
-    /// in that one has to be mirrored across X.
-    ///
-    /// No part of the model is itself mirrored: many tools turn such an object inside out, and its
-    /// picture would be reversed. The mirror goes down into the shapes.
-    fn add(
-        &mut self,
-        part: &Part,
-        holder: Option<(usize, Place)>,
-        mirrored: bool,
-    ) -> Result<(), Said> {
+    /// `parent` is the index of the part this one is in, and `holds_pieces` whether a hand can move an
+    /// occurrence that is there: not in the model of another one.
+    fn add(&mut self, part: &Part, parent: Option<usize>, holds_pieces: bool) -> Result<(), Said> {
         self.bench.go_on()?;
-        let parent = holder.map(|(index, _)| index);
         // A name of a file has no end, and it is copied for each part.
         self.bench.keep(part.name.len().saturating_mul(2))?;
         let rank = match part.content.rank {
@@ -177,19 +175,23 @@ impl Assembly<'_> {
             Some(tries) => tries.again(given, (parent, rank), &self.model, self.bench)?,
             None => None,
         };
-        let part = again.as_ref().unwrap_or(given);
-        let local = if mirrored {
-            part.place.mirrored(Axis::X)
-        } else {
-            part.place
+        let part = again.as_ref().map_or(given, |again| &again.part);
+        let holder = parent.map(|parent| &self.stands[parent]);
+        let is_piece = holds_pieces && holder.is_some() && given.given_by.is_some();
+        let stand = Stand {
+            given: is_piece.then(|| {
+                let before = given.before.as_deref().copied();
+                Box::new(Given {
+                    before: before.unwrap_or(Before {
+                        place: given.place,
+                        is_added: false,
+                    }),
+                    remade: again.as_ref().map(|again| again.made_at),
+                })
+            }),
+            ..Stand::of(&part.place, holder)
         };
-        let mirrored = local.is_mirrored();
-        let local = if mirrored {
-            Place::HERE.mirrored(Axis::X).inside(&local)
-        } else {
-            local
-        };
-        let world = holder.map_or(local, |(_, holder)| local.inside(&holder));
+        let mirrored = stand.mirrored;
         let index = self.model.parts.len();
         let mesh = self.mesh(&part.content, mirrored)?;
         let volume = self.volume(&part.content, mirrored)?;
@@ -197,8 +199,8 @@ impl Assembly<'_> {
             name: part.name.to_string(),
             rank,
             parent,
-            local: local.matrix(),
-            world: world.matrix(),
+            local: stand.local.matrix(),
+            world: stand.world.matrix(),
             mesh,
             volume,
         });
@@ -210,6 +212,7 @@ impl Assembly<'_> {
             shapes: self.shaped(&part.content),
         };
         self.leads.push(lead);
+        self.stands.push(stand);
         self.noted.push(Noted {
             label: part.label.clone(),
             id: part.id.clone(),
@@ -221,9 +224,10 @@ impl Assembly<'_> {
             gone: Vec::new(),
         });
         self.dress(part, index)?;
+        let holds_pieces = holds_pieces && !is_piece;
         for thing in &part.content.things {
             match thing {
-                Held::Part(part) => self.add(part, Some((index, world)), mirrored)?,
+                Held::Part(part) => self.add(part, Some(index), holds_pieces)?,
                 Held::Gone(gone) => {
                     let rank = self.ranks.next(Some(index), &gone.name);
                     if gone.id.is_some() {

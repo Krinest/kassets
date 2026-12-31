@@ -461,14 +461,22 @@ pub(crate) fn measure(model: &Model, facts: &Facts) -> Apart {
 }
 
 /// The work is over: the model is not looked at.
-struct Cut;
+pub(crate) struct Cut;
 
-struct Work {
+pub(crate) struct Work {
     looks: usize,
     end: usize,
 }
 
 impl Work {
+    /// Of what was bounded already.
+    pub fn without_end() -> Self {
+        Self {
+            looks: 0,
+            end: usize::MAX,
+        }
+    }
+
     fn look(&mut self) -> Result<(), Cut> {
         self.looks += 1;
         if self.looks > self.end {
@@ -479,17 +487,17 @@ impl Work {
 }
 
 /// A box around some faces, or some pieces, in a tree.
-struct Node {
+pub(crate) struct Node {
     min: Vec3,
     max: Vec3,
     /// Where they are in the order.
-    items: [u32; 2],
+    pub items: [u32; 2],
     /// The two boxes inside, unless it is one of the last.
-    inside: Option<[u32; 2]>,
+    pub inside: Option<[u32; 2]>,
 }
 
 impl Node {
-    fn bounds(&self) -> [Vec3; 2] {
+    pub fn bounds(&self) -> [Vec3; 2] {
         [self.min, self.max]
     }
 
@@ -499,7 +507,7 @@ impl Node {
 }
 
 /// Puts a box around the items of `order`, which begin at `from` in the whole order, and boxes inside it.
-fn build(
+pub(crate) fn build(
     nodes: &mut Vec<Node>,
     order: &mut [u32],
     from: usize,
@@ -724,7 +732,7 @@ impl Space<'_> {
         while let Some(node) = next.pop() {
             work.look()?;
             let node = &self.nodes[node as usize];
-            if !meets(node.bounds(), from, along) {
+            if meets(node.bounds(), from, along).is_none() {
                 continue;
             }
             match node.inside {
@@ -885,15 +893,15 @@ fn between(one: &Triangle, other: &Triangle) -> f64 {
     sides.chain(other_sides).fold(f64::INFINITY, f64::min)
 }
 
-/// Whether a ray goes through a box.
-fn meets([min, max]: [Vec3; 2], from: DVec3, along: DVec3) -> bool {
+/// How far along a ray it enters a box. None when it does not go through it.
+pub(crate) fn meets([min, max]: [Vec3; 2], from: DVec3, along: DVec3) -> Option<f64> {
     let (min, max) = (min.as_dvec3(), max.as_dvec3());
     let (mut enters, mut leaves) = (0.0_f64, f64::INFINITY);
     for axis in 0..3 {
         let (low, high, at, way) = (min[axis], max[axis], from[axis], along[axis]);
         if way == 0.0 {
             if at < low || at > high {
-                return false;
+                return None;
             }
             continue;
         }
@@ -901,7 +909,7 @@ fn meets([min, max]: [Vec3; 2], from: DVec3, along: DVec3) -> bool {
         enters = enters.max(one.min(other));
         leaves = leaves.min(one.max(other));
     }
-    enters <= leaves
+    (enters <= leaves).then_some(enters)
 }
 
 /// Whether a ray goes through a triangle, past its start.

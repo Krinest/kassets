@@ -681,6 +681,7 @@ fn part_of(
         Part {
             name,
             place: Place::HERE,
+            before: None,
             content: Rc::new(content),
             named: None,
             label: None,

@@ -60,7 +60,8 @@ pub struct Scene {
     pub(crate) tree: Arc<Tree>,
     /// The box around the model as it is made.
     pub(crate) bounds: Option<Bounds>,
-    /// The moment of a movement it shows, if any: see [`Self::pose`].
+    /// The moment of a movement it shows, or what a hand moved, if any: see [`Self::pose`] and
+    /// [`Self::place`].
     pub(crate) posed: Option<Posed>,
     /// The pieces whose shadows are drawn, in the order of the maps: see [`lighting::casters`].
     pub(crate) casters: Vec<u32>,
@@ -165,6 +166,14 @@ pub(crate) struct Piece {
     pub instead_of: Option<PieceKey>,
     /// Then nothing of it is there, neither its shadow nor a place to click.
     pub is_hidden: bool,
+    /// The same, when a hand took it away.
+    pub is_gone: bool,
+}
+
+impl Piece {
+    pub fn is_shown(&self) -> bool {
+        !self.is_hidden && !self.is_gone
+    }
 }
 
 /// See [`crate::prepared::Over`].
@@ -456,6 +465,7 @@ impl Scene {
             over,
             instead_of: piece.instead_of,
             is_hidden: false,
+            is_gone: false,
         });
         let (center, radius, ground) = ball(prepared.bounds.as_ref());
         Ok(Self {
@@ -531,7 +541,7 @@ impl Scene {
     }
 
     pub(crate) fn pieces_shown(&self) -> impl Iterator<Item = &Piece> {
-        self.pieces.iter().filter(|piece| !piece.is_hidden)
+        self.pieces.iter().filter(|piece| piece.is_shown())
     }
 
     /// The triangles of a piece.

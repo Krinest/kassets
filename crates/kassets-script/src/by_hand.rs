@@ -8,6 +8,7 @@ use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::Arc;
 
+use kassets_core::by_hand::standing::{Before, put_by_hand};
 use kassets_core::by_hand::{
     Added, Does, ENDING, MOST_BYTES, MOST_SAID, Moved, Piece, is_by_hand, read,
 };
@@ -47,7 +48,7 @@ pub struct ByHand {
     file: String,
     /// The lines that asked for it: they led to what is put down.
     calls: Calls,
-    pieces: Vec<Piece>,
+    pieces: Arc<[Piece]>,
     /// For each of them, the one that a hand put down and that its key goes through, by their ranks.
     through: Vec<Option<usize>>,
     /// Those that are put down, by their paths as they are written.
@@ -268,7 +269,7 @@ impl ByHand {
             },
             calls,
             through: through(&read.pieces),
-            pieces: read.pieces,
+            pieces: read.pieces.into(),
             models: HashMap::new(),
             shelf: Rc::clone(&desk.shelf),
             over_read: 0,
@@ -284,7 +285,7 @@ impl ByHand {
         }
         by_hand.count(read.more);
         by_hand.over_read = by_hand.over.get();
-        for piece in &by_hand.pieces {
+        for piece in by_hand.pieces.iter() {
             desk.bench.go_on()?;
             let Does::Adds(added) = &piece.does else {
                 continue;
@@ -301,6 +302,11 @@ impl ByHand {
     /// Where their text is, and who asks for it.
     pub fn text(&self) -> &PlacesText {
         &self.text
+    }
+
+    /// What their text says.
+    pub fn pieces(&self) -> Arc<[Piece]> {
+        Arc::clone(&self.pieces)
     }
 
     /// What was put on the part that was made last, which is not kept.
@@ -425,7 +431,7 @@ impl ByHand {
                         );
                         self.say(FindingKind::MovedSince, piece.line, what, bench)?;
                     }
-                    let place = there.place.put(moved.at.unwrap_or(given), moved.turn);
+                    let place = put_by_hand(&there.place, moved.at, moved.turn);
                     let place = place.map_err(|refusal| self.about(piece.line, refusal.into()))?;
                     put.push(PutByHand {
                         at: Some(place.at()),
@@ -516,13 +522,16 @@ impl ByHand {
                 one
             }
         };
-        let at = added.at.unwrap_or(one.place.at());
-        let place = one.place.put(at, added.turn);
+        let place = put_by_hand(&one.place, added.at, added.turn);
         let place = place.map_err(|refusal| self.about(piece.line, refusal.into()))?;
         bench.keep(ONE)?;
         Ok(Part {
             name: last(&piece.key).into(),
             place,
+            before: Some(Rc::new(Before {
+                place: one.place,
+                is_added: true,
+            })),
             named: Some(Arc::clone(&self.calls)),
             label: added.label.as_deref().map(Arc::from),
             id: added.id.as_deref().map(Arc::from),
@@ -646,6 +655,10 @@ fn edited(part: &Part, edits: Edits, bench: &Bench) -> Result<Part, Said> {
             Some(Edit::Gone) => Held::Gone(was.clone()),
             Some(Edit::Put(place)) => Held::Part(Part {
                 place,
+                before: Some(Rc::new(Before {
+                    place: was.place,
+                    is_added: false,
+                })),
                 ..was.clone()
             }),
             None => Held::Part(edited(was, inside, bench)?),

@@ -134,7 +134,7 @@ impl Shape {
     pub fn hit(&self, from: Vec3, towards: Vec3) -> Option<Spot> {
         let (from, towards) = (from.as_dvec3(), towards.as_dvec3());
         let hits = (0..self.faces.len()).filter_map(|face| {
-            let along = meets(self.corners(face)?, from, towards)?;
+            let along = meets(self.corners(face)?, (from, towards), 0.0)?;
             Some((face, along))
         });
         let (face, along) = hits.min_by(|a, b| a.1.total_cmp(&b.1))?;
@@ -293,8 +293,13 @@ impl Shape {
     }
 }
 
-/// How far along a line it meets a triangle.
-fn meets([a, b, c]: [DVec3; 3], from: DVec3, towards: DVec3) -> Option<f64> {
+/// How far along a line it meets a triangle, or passes beside it by no more than `slack`, a share of its
+/// sides: a line on the edge of two triangles may miss both by what is rounded.
+pub(crate) fn meets(
+    [a, b, c]: [DVec3; 3],
+    (from, towards): (DVec3, DVec3),
+    slack: f64,
+) -> Option<f64> {
     let (ab, ac) = (b - a, c - a);
     let across = towards.cross(ac);
     let slope = ab.dot(across);
@@ -306,7 +311,7 @@ fn meets([a, b, c]: [DVec3; 3], from: DVec3, towards: DVec3) -> Option<f64> {
     let turned = to_corner.cross(ab);
     let v = towards.dot(turned) / slope;
     let along = ac.dot(turned) / slope;
-    let inside = u >= 0.0 && v >= 0.0 && u + v <= 1.0;
+    let inside = u >= -slack && v >= -slack && u + v <= 1.0 + slack;
     (inside && along >= 0.0 && along.is_finite()).then_some(along)
 }
 

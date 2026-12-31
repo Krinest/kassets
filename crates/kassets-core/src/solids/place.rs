@@ -126,6 +126,13 @@ impl Place {
         (place.turn.is_finite() && place.at.is_finite()).then_some(place)
     }
 
+    /// From the space of what holds what is placed so to its own, for a way from one point to another.
+    /// None when it is flat: nothing then tells where such a way was.
+    pub(crate) fn turn_back(&self) -> Option<DMat3> {
+        let back = self.turn.inverse();
+        (self.turn.determinant() != 0.0 && back.is_finite()).then_some(back)
+    }
+
     pub fn at(&self) -> [f64; 3] {
         self.at.to_array()
     }

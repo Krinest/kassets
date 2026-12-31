@@ -509,7 +509,7 @@ impl Scene {
             }
             let keys: HashSet<_> = marked.pieces.iter().collect();
             let pieces = self.pieces.iter();
-            let pieces = pieces.filter(|piece| with_hidden || !piece.is_hidden);
+            let pieces = pieces.filter(|piece| piece.is_shown() || with_hidden && !piece.is_gone);
             pieces.filter(|piece| keys.contains(&piece.key)).collect()
         };
         let (chosen, pointed) = (named(&outline.chosen, false), named(&outline.pointed, true));

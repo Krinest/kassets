@@ -657,7 +657,7 @@ impl Scene {
         let mut last: Option<&Piece> = None;
         for (at, index) in self.casters.iter().enumerate() {
             let piece = &self.pieces[*index as usize];
-            if piece.is_hidden || self.triangles(piece) == 0 {
+            if !piece.is_shown() || self.triangles(piece) == 0 {
                 last = None;
                 continue;
             }

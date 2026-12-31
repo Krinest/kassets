@@ -37,6 +37,7 @@ use std::sync::mpsc::{self, RecvTimeoutError, Sender};
 use std::thread;
 use std::time::{Duration, Instant};
 
+use kassets_core::by_hand::standing::Stands;
 use kassets_core::changes::Choices;
 use kassets_core::layout;
 use kassets_core::made_of::{MadeOf, ModelKind};
@@ -230,6 +231,9 @@ pub struct Made {
     pub placed: Vec<PutByHand>,
     /// The text of these places. None when the script asks for none.
     pub by_hand: Option<PlacesText>,
+    /// Where its parts stand, to put its pieces elsewhere without another run: see
+    /// [`Placer`](kassets_core::by_hand::standing::Placer).
+    pub stands: Arc<Stands>,
     pub took: Took,
 }
 
@@ -562,6 +566,7 @@ impl Ran<'_> {
             library::part_of_model(self.bench, &making, given, None, variant.transpose()?, None)?;
         let by_hand = making.by_hand.as_ref();
         let placed = by_hand.map(ByHand::put).unwrap_or_default();
+        let pieces = by_hand.map(ByHand::pieces).unwrap_or_default();
         let by_hand = by_hand.map(|it| it.text().clone());
         // Those of an occurrence that is made again are in the time of what follows.
         let shapes = self.bench.shaping.get();
@@ -569,7 +574,7 @@ impl Ran<'_> {
         let is_trying = !asked.placed.is_empty();
         let mut tries =
             is_trying.then(|| Tries::new(Rc::clone(self.scripts), asked.placed, &part.content));
-        let (model, leads, noted, numbers, signs, looks) =
+        let (model, leads, noted, parts, numbers, signs, looks) =
             assemble::model(&part, self.bench, tries.as_mut())?;
         if making.picture.is_some() {
             let refused = |what: String| Said {
@@ -650,6 +655,7 @@ impl Ran<'_> {
             tried,
             placed,
             by_hand,
+            stands: Arc::new(Stands { parts, pieces }),
             took,
         })
     }
