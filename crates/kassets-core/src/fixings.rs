@@ -6,20 +6,26 @@
 //! triangles.
 
 use std::cell::OnceCell;
+use std::cmp::Reverse;
+use std::collections::hash_map::Entry;
 use std::collections::{BTreeMap, HashMap, HashSet};
+use std::mem;
+use std::rc::Rc;
 
 use glam::{DMat3, DVec3, Vec3};
 use serde::Serialize;
 
 use crate::Model;
-use crate::apart::{Node, RAYS, Work, build, crosses, meets};
+pub use crate::apart::{Cut, Work};
+use crate::apart::{Node, RAYS, build, crosses, meets};
 use crate::changes::{Changes, Looks, Piece, Places};
 use crate::engine::breaks::is_gone;
 use crate::made_of::{End, Fixing, MadeOf};
 use crate::masks::space::{Triangle, to_segment};
-use crate::report::{Finding, FindingKind, quoted};
+use crate::project;
+use crate::report::{Finding, FindingKind, LONGEST_NAME, quoted};
 use crate::shape::Groups;
-use crate::solids::{Broken, Budget, Refusal};
+use crate::solids::{Broken, Budget, Refusal, grouped};
 
 /// How far a point may be from the surface of a part that it holds, in metres.
 pub const REACH: f64 = 0.01;
@@ -30,8 +36,19 @@ const ALIKE: f64 = 1e-5;
 /// Another piece that is nearer than this to be taken makes a point ambiguous.
 const DOUBT: f64 = 1e-3;
 
-/// The bytes that the identities of the parts may take: as many as in a build.
+/// The bytes that the identities of the parts may take: as many as in a build. What a command says of the fixings has
+/// as many of its own.
 const MOST_NAMES: usize = 16 << 20;
+
+/// The most looks for all the models together. It is over what one alone may take, so it refuses nothing in a build,
+/// which has them one by one: it is for a command, that a script could keep for hours with many models.
+const MOST_LOOKS: usize = 2_000_000_000;
+
+/// Why nothing is said of any model, whichever is met first.
+const TOGETHER: &str = "the fixings are not looked at, as those of all that is placed take too long together, and a build may be refused: check the models one by one, or run ka export --all --plan";
+
+/// What mends fixings that take too long to look at.
+const HOLD_LESS: &str = "hold parts of fewer triangles, or say fewer fixings on them";
 
 /// A triangle, with the number of its piece.
 pub(crate) type Face = (u32, [Vec3; 3]);
@@ -56,6 +73,7 @@ pub struct Carrier {
 }
 
 impl Near {
+    /// Its tree is in no count of looks: a part of its own asks for each, and the triangles of a model have a limit.
     fn new(triangles: Vec<Face>, is_closed: bool) -> Self {
         let is_there = |(_, corners): &Face| corners.iter().all(|it| it.is_finite());
         let triangles: Vec<_> = triangles.into_iter().filter(is_there).collect();
@@ -66,8 +84,8 @@ impl Near {
                 let [a, b, c] = triangles[at as usize].1;
                 [a.min(b).min(c), a.max(b).max(c)]
             };
-            // Its work has no end: nothing stops it.
-            let _ = build(&mut nodes, &mut order, 0, &bounds, &mut Work::endless());
+            let built = build(&mut nodes, &mut order, 0, &bounds, &mut Work::endless());
+            built.unwrap_or_else(|Cut| unreachable!("its work has no end"));
         }
         Self {
             triangles,
@@ -112,11 +130,17 @@ impl Near {
     }
 
     /// How far the pieces are, but for those that are farther than the nearest one by more than `farther`.
-    fn around(&self, point: DVec3, farther: f64) -> BTreeMap<u32, f64> {
+    fn around(
+        &self,
+        point: DVec3,
+        farther: f64,
+        work: &mut Work,
+    ) -> Result<BTreeMap<u32, f64>, Cut> {
         let mut found: BTreeMap<u32, f64> = BTreeMap::new();
         let mut best = f64::INFINITY;
         let mut next: Vec<u32> = (!self.nodes.is_empty()).then_some(0).into_iter().collect();
         while let Some(node) = next.pop() {
+            work.look()?;
             let node = &self.nodes[node as usize];
             if away(point, node.bounds()) > best + farther {
                 continue;
@@ -131,6 +155,7 @@ impl Near {
                 continue;
             }
             for at in self.items(node) {
+                work.look()?;
                 let far = distance(point, &self.triangle(at));
                 best = best.min(far);
                 let known = found.entry(self.triangles[at].0).or_insert(far);
@@ -138,27 +163,37 @@ impl Near {
             }
         }
         found.retain(|_, far| *far <= best + farther);
-        found
+        Ok(found)
     }
 
     /// The pieces that a point is inside of, by their numbers. An open shape has no inside.
-    fn holders(&self, point: DVec3) -> Vec<u32> {
-        let found = self.crossed(point, |_| true);
-        if self.is_closed || found.is_empty() {
-            return found;
+    fn holders(&self, point: DVec3, work: &mut Work) -> Result<Vec<u32>, Cut> {
+        let all = self.nodes.first();
+        if all.is_none_or(|all| away(point, all.bounds()) > 0.0) {
+            return Ok(Vec::new());
         }
+        if self.is_closed {
+            return self.crossed(point, |_| true, work);
+        }
+        // Before any ray: an open shape that a ray enters would undo a closed one that it leaves.
         let closed = self.closed.get_or_init(|| closed(&self.triangles));
-        self.crossed(point, |at| closed[at])
+        self.crossed(point, |at| closed[at], work)
     }
 
     /// Those that rays from a point leave more often than they enter, by two rays of three: one of them may go
     /// along a side. A part of two shapes, one in the other, is left twice.
-    fn crossed(&self, point: DVec3, counts: impl Fn(usize) -> bool) -> Vec<u32> {
+    fn crossed(
+        &self,
+        point: DVec3,
+        counts: impl Fn(usize) -> bool,
+        work: &mut Work,
+    ) -> Result<Vec<u32>, Cut> {
         let mut rays: BTreeMap<u32, usize> = BTreeMap::new();
         for along in RAYS {
             let mut left: BTreeMap<u32, i64> = BTreeMap::new();
             let mut next: Vec<u32> = (!self.nodes.is_empty()).then_some(0).into_iter().collect();
             while let Some(node) = next.pop() {
+                work.look()?;
                 let node = &self.nodes[node as usize];
                 if !meets(node.bounds(), point, along) {
                     continue;
@@ -167,7 +202,11 @@ impl Near {
                     next.extend(inside);
                     continue;
                 }
-                for at in self.items(node).filter(|&at| counts(at)) {
+                for at in self.items(node) {
+                    work.look()?;
+                    if !counts(at) {
+                        continue;
+                    }
                     let triangle = self.triangle(at);
                     let is_left = triangle.normal.dot(along) > 0.0;
                     if crosses(triangle, point, along) {
@@ -181,47 +220,88 @@ impl Near {
             }
         }
         let held = rays.into_iter().filter(|(_, rays)| *rays > 1);
-        held.map(|(piece, _)| piece).collect()
+        Ok(held.map(|(piece, _)| piece).collect())
     }
 
     /// How far an end is from all of them: nothing inside.
-    fn far(&self, point: DVec3) -> f64 {
-        if !self.holders(point).is_empty() {
-            return 0.0;
+    fn far(&self, point: DVec3, work: &mut Work) -> Result<f64, Cut> {
+        if !self.holders(point, work)?.is_empty() {
+            return Ok(0.0);
         }
-        let near = self.around(point, 0.0);
-        near.into_values().fold(f64::INFINITY, f64::min)
+        let near = self.around(point, 0.0, work)?;
+        Ok(near.into_values().fold(f64::INFINITY, f64::min))
     }
 
     /// The piece that carries an end of this part. A piece that holds the point comes before any other one, however
-    /// near, then the nearest. None when there is no piece.
-    pub fn carrier(&self, end: &End) -> Option<Carrier> {
-        self.carrier_at(DVec3::from_array(end.place.at()))
+    /// near, then the nearest. None when there is no piece. `work` is that of [`work_on`].
+    pub fn carrier(&self, end: &End, work: &mut Work) -> Result<Option<Carrier>, Cut> {
+        self.carrier_at(DVec3::from_array(end.place.at()), work)
     }
 
-    fn carrier_at(&self, point: DVec3) -> Option<Carrier> {
-        let mut near = self.around(point, ALIKE + DOUBT);
+    fn carrier_at(&self, point: DVec3, work: &mut Work) -> Result<Option<Carrier>, Cut> {
+        let mut near = self.around(point, ALIKE + DOUBT, work)?;
         // On the surface of a piece, it is not in it.
         let is_in = |piece: &u32| near.get(piece).is_none_or(|far| *far > ROUNDING);
-        let holders: Vec<u32> = self.holders(point).into_iter().filter(is_in).collect();
+        let holders = self.holders(point, work)?;
+        let holders: Vec<u32> = holders.into_iter().filter(is_in).collect();
         let nearest = near.values().copied().fold(f64::INFINITY, f64::min);
         // They are in the order of their numbers.
         let piece = match holders.first() {
             Some(&piece) => piece,
             None => {
                 let mut near = near.iter();
-                *near.find(|(_, far)| **far <= nearest + ALIKE)?.0
+                match near.find(|(_, far)| **far <= nearest + ALIKE) {
+                    Some((&piece, _)) => piece,
+                    None => return Ok(None),
+                }
             }
         };
         near.extend(holders.iter().map(|&piece| (piece, 0.0)));
-        let far = near.remove(&piece)?;
+        let far = near.remove(&piece).unwrap_or(nearest);
         let others = near.into_iter().filter(|(_, other)| *other < far + DOUBT);
         let beside = others.min_by(|a, b| a.1.total_cmp(&b.1).then(a.0.cmp(&b.0)));
-        Some(Carrier {
+        Ok(Some(Carrier {
             piece,
             beside: beside.map(|(piece, _)| piece),
-        })
+        }))
     }
+}
+
+/// What it may take to find the pieces that carry the ends of some fixings: `all` has each part that they are on, so
+/// that it does not go by which is looked at first.
+pub fn work_on<'a>(all: impl Iterator<Item = &'a Near>) -> Work {
+    Work::over(all.map(|near| near.triangles.len()).sum())
+}
+
+fn counted(count: usize) -> String {
+    match count {
+        1 => "1 fixing".to_owned(),
+        count => format!("{} fixings", grouped(count as u64)),
+    }
+}
+
+/// Why a build does not look at so many fixings.
+pub fn too_long(count: usize) -> String {
+    let takes = if count == 1 { "takes" } else { "take" };
+    format!(
+        "its {} {takes} too long to look at: {HOLD_LESS}",
+        counted(count)
+    )
+}
+
+/// That the pieces that carry so many fixings are not looked for, by who has one [`Work`] for a whole model: a build has
+/// one for each output.
+pub fn no_carriers(count: usize) -> String {
+    format!(
+        "the pieces that carry its {} are not looked for, as that takes too long, and a build may be refused: {HOLD_LESS}",
+        counted(count)
+    )
+}
+
+/// That the fixings of a model are not looked at: `what` is the sentence that [`facts`] gives. It has a place, as other
+/// things are not looked at for reasons of their own.
+pub fn not_looked_at(what: &str) -> Finding {
+    Finding::new(FindingKind::NotRead, "fixings", what)
 }
 
 /// How far a point is from a box: nothing inside.
@@ -239,7 +319,8 @@ fn distance(point: DVec3, triangle: &Triangle) -> f64 {
     sides.into_iter().fold(f64::INFINITY, f64::min)
 }
 
-/// For each triangle, whether what it is joined to is closed: another one goes along each side the other way.
+/// For each triangle, whether what it is joined to is closed: another one goes along each side the other way. By their
+/// sides alone: a box that an open skin touches at a corner is still closed.
 fn closed(triangles: &[Face]) -> Vec<bool> {
     let mut places: HashMap<[u32; 3], u32> = HashMap::new();
     let mut place = |corner: Vec3| {
@@ -248,33 +329,34 @@ fn closed(triangles: &[Face]) -> Vec<bool> {
         let bits = (corner + Vec3::ZERO).to_array().map(f32::to_bits);
         *places.entry(bits).or_insert(next)
     };
-    let corners: Vec<[u32; 3]> = (triangles.iter())
-        .map(|(_, corners)| corners.map(&mut place))
-        .collect();
-    let mut groups = Groups::new(places.len());
-    let mut sides: HashMap<[u32; 2], i64> = HashMap::new();
-    for &[a, b, c] in &corners {
-        groups.join(a, b, false);
-        groups.join(a, c, false);
+    let mut groups = Groups::new(triangles.len());
+    // The first triangle of each side, and how many more go one way than the other.
+    let mut sides: HashMap<[u32; 2], (u32, i64)> = HashMap::new();
+    for (at, (_, corners)) in (0..).zip(triangles) {
+        let [a, b, c] = corners.map(&mut place);
         for [from, to] in [[a, b], [b, c], [c, a]] {
             if from != to {
-                let way = if from < to { 1 } else { -1 };
-                *sides.entry([from.min(to), from.max(to)]).or_default() += way;
+                let side = sides.entry([from.min(to), from.max(to)]);
+                let (first, ways) = side.or_insert((at, 0));
+                groups.join(*first, at, false);
+                *ways += if from < to { 1 } else { -1 };
             }
         }
     }
-    let open = sides.iter().filter(|(_, ways)| **ways != 0);
-    let open: HashSet<u32> = open.map(|(side, _)| groups.root(side[0]).0).collect();
-    let is_closed = |corners: &[u32; 3]| !open.contains(&groups.root(corners[0]).0);
-    corners.iter().map(is_closed).collect()
+    let open = sides.values().filter(|(_, ways)| *ways != 0);
+    let open: HashSet<u32> = open.map(|(first, _)| groups.root(*first).0).collect();
+    let all = 0..triangles.len() as u32;
+    all.map(|at| !open.contains(&groups.root(at).0)).collect()
 }
 
-/// Why a fixing does not hold.
+/// Why a fixing is not said to hold.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Reason {
     TooFar,
     Hidden,
+    /// Those of its model take too long to look at. Never in a build, which is refused then.
+    NotLookedAt,
 }
 
 /// A fixing that does not hold, and what is said of it.
@@ -295,35 +377,172 @@ pub(crate) struct Judged {
 /// A mesh, the surfaces of it that are hidden, and the size of its part.
 type Drawn = (usize, Vec<usize>, Option<[u64; 9]>);
 
-/// Looks at the fixings of a model: the parts that share a mesh are measured to one tree.
+/// What is seen of a mesh, with how far each point was from it, and the looks that it took.
+type Measured = (Near, HashMap<[u64; 3], (f64, usize)>);
+
+/// The fixings that one model says, among all that it places: a build has them in one output.
+struct OfModel {
+    count: usize,
+    /// The part with the most triangles among those that they hold, and how many. The first one of those that have as
+    /// many.
+    heaviest: Option<(usize, usize)>,
+    /// For all of them.
+    work: Work,
+}
+
+impl OfModel {
+    fn new(model: &Model, fixings: &[&Fixing]) -> Self {
+        // A mesh counts once, by the first part that has it.
+        let mut meshes: BTreeMap<usize, usize> = BTreeMap::new();
+        for end in fixings.iter().flat_map(|fixing| fixing.ends.all()) {
+            if let Some(mesh) = model.parts[end.part].mesh {
+                let first = meshes.entry(mesh).or_insert(end.part);
+                *first = end.part.min(*first);
+            }
+        }
+        let weighed = meshes.into_iter().map(|(mesh, part)| {
+            let surfaces = model.meshes[mesh].surfaces.iter();
+            let triangles: usize = surfaces.map(|surface| surface.triangles.len()).sum();
+            (part, triangles)
+        });
+        let weighed: Vec<(usize, usize)> = weighed.collect();
+        Self {
+            count: fixings.len(),
+            work: Work::over(weighed.iter().map(|(_, triangles)| triangles).sum()),
+            heaviest: weighed
+                .into_iter()
+                .max_by_key(|&(part, triangles)| (triangles, Reverse(part))),
+        }
+    }
+}
+
+/// Looks at the fixings of a model: the parts that share a mesh are measured to one tree, and what was measured once is
+/// not measured again. Ten occurrences of one model are looked at once.
 pub(crate) struct Judge<'a> {
     model: &'a Model,
     made_of: &'a MadeOf,
     looks: Option<&'a Looks>,
     identities: &'a [String],
-    known: HashMap<Drawn, Near>,
+    known: HashMap<Drawn, Measured>,
+    /// By the root of the model that says them.
+    models: HashMap<usize, OfModel>,
+    /// For all that is really measured, whichever model says it.
+    all: Work,
+    /// The roots of the models whose fixings are not looked at, each with the sentence that says it.
+    refused: Vec<(usize, String)>,
 }
 
 impl<'a> Judge<'a> {
     /// `looks` is what the parts of this very model look like, None when nothing changes them. `identities` are
-    /// those of [`MadeOf::identities`].
-    pub fn new(
+    /// those of [`MadeOf::identities`], and `fixings` all those that it will be asked for: what those of one model may
+    /// take goes by the triangles of what they hold, and not by which comes first.
+    pub fn new<'f>(
         (model, made_of): (&'a Model, &'a MadeOf),
         looks: Option<&'a Looks>,
         identities: &'a [String],
+        fixings: impl Iterator<Item = &'f Fixing>,
     ) -> Self {
+        let mut said: HashMap<usize, Vec<&Fixing>> = HashMap::new();
+        for fixing in fixings {
+            let root = said_by(model, made_of, fixing);
+            said.entry(root).or_default().push(fixing);
+        }
+        let models = said.into_iter();
+        let models = models.map(|(root, fixings)| (root, OfModel::new(model, &fixings)));
         Self {
             model,
             made_of,
             looks,
             identities,
             known: HashMap::new(),
+            models: models.collect(),
+            all: Work::of_most(MOST_LOOKS),
+            refused: Vec::new(),
         }
     }
 
-    pub fn of(&mut self, fixing: &Fixing) -> Judged {
+    /// Why those of the model that says this one are not looked at, for a build of it.
+    pub fn too_long(&self, fixing: &Fixing) -> String {
+        let of_model = &self.models[&said_by(self.model, self.made_of, fixing)];
+        too_long(of_model.count) + &self.heaviest(of_model, fixing)
+    }
+
+    /// The same for a command, which goes on with the other models. A build that leaves them out, without the module,
+    /// is made.
+    fn not_looked_at(&self, fixing: &Fixing) -> String {
+        let root = said_by(self.model, self.made_of, fixing);
+        let of_model = &self.models[&root];
+        let what = counted(of_model.count);
+        let (are, them) = match of_model.count {
+            1 => ("is", "it"),
+            _ => ("are", "them"),
+        };
+        let who = match self.model.parts[root].parent {
+            None => format!("its {what}"),
+            Some(_) => format!("the {what} of {}", quoted(&self.model.part_path(root))),
+        };
+        let heaviest = self.heaviest(of_model, fixing);
+        format!(
+            "{who} {are} not looked at, as that takes too long, and a build that has {them} is refused: {HOLD_LESS}{heaviest}"
+        )
+    }
+
+    /// Which part to begin with.
+    fn heaviest(&self, of_model: &OfModel, fixing: &Fixing) -> String {
+        let Some((part, triangles)) = of_model.heaviest else {
+            return String::new();
+        };
+        let of = (self.model, self.made_of);
+        let root = root_of(self.model, self.made_of, fixing.point);
+        let name = quoted(&called(of, self.identities, root, part));
+        let triangles = grouped(triangles as u64);
+        format!(". The heaviest is {name}, of {triangles} triangles")
+    }
+
+    /// Whether the fixings of the model that says this one take too long. What was found of the others before is then not
+    /// to be said either: it goes by their order.
+    fn is_refused(&self, fixing: &Fixing) -> bool {
+        let root = said_by(self.model, self.made_of, fixing);
+        self.models[&root].work.is_over()
+    }
+
+    /// The same as [`Judge::of`], for a command: of a model that is refused nothing is known, and the others are looked
+    /// at. An error is the sentence that gives them all up, or nothing when nobody waits any more.
+    fn known(&mut self, fixing: &Fixing) -> Result<Judged, String> {
+        if !self.is_refused(fixing) {
+            match self.of(fixing) {
+                Ok(judged) => return Ok(judged),
+                Err(Cut) if self.all.is_over() => return Err(TOGETHER.to_owned()),
+                Err(Cut) if !self.is_refused(fixing) => return Err(String::new()),
+                Err(Cut) => {
+                    let root = said_by(self.model, self.made_of, fixing);
+                    let what = self.not_looked_at(fixing);
+                    self.refused.push((root, what));
+                }
+            }
+        }
+        Ok(Judged {
+            far: vec![None; fixing.ends.all().len()],
+            left_out: None,
+        })
+    }
+
+    /// What is said of the models that are refused, once for each. The whole model is no object: it has no part around
+    /// it to be told from.
+    fn refusals(&self, left: &mut usize) -> Result<Vec<Finding>, String> {
+        let said = self.refused.iter().map(|(root, what)| {
+            let is_placed = self.model.parts[*root].parent.is_some();
+            let path = is_placed.then(|| kept(self.model.part_path(*root), left));
+            Ok(not_looked_at(what).about(path.transpose()?, None))
+        });
+        said.collect()
+    }
+
+    pub fn of(&mut self, fixing: &Fixing) -> Result<Judged, Cut> {
         let ends = fixing.ends.all();
-        let far: Vec<Option<f64>> = ends.iter().map(|end| self.far(end)).collect();
+        let said_by = said_by(self.model, self.made_of, fixing);
+        let far = ends.iter().map(|end| self.far(end, said_by));
+        let far = far.collect::<Result<Vec<Option<f64>>, Cut>>()?;
         let root = root_of(self.model, self.made_of, fixing.point);
         let name = |part: usize| {
             quoted(&called(
@@ -340,12 +559,12 @@ impl<'a> Judge<'a> {
             let part = name(end.part);
             Some((
                 Reason::Hidden,
-                format!("{who} is left out: a variant hides the part {part}"),
+                format!("{who} is left out: the part {part} is hidden"),
             ))
         } else if is_point_hidden {
             Some((
                 Reason::Hidden,
-                format!("{who} is left out: a variant hides its point"),
+                format!("{who} is left out: its point is hidden"),
             ))
         } else {
             let far = ends.iter().zip(far.iter().flatten());
@@ -376,22 +595,28 @@ impl<'a> Judge<'a> {
             };
             what.map(|what| (Reason::TooFar, what))
         };
-        Judged {
+        Ok(Judged {
             far,
             left_out: left_out.map(|(reason, what)| LeftOut { reason, what }),
-        }
+        })
     }
 
-    /// How far a part is from its end. None when nothing of it is seen.
-    fn far(&mut self, end: &End) -> Option<f64> {
-        let mesh = self.model.parts[end.part].mesh?;
+    /// How far a part is from its end, for the model of this root. None when nothing of it is seen.
+    fn far(&mut self, end: &End, said_by: usize) -> Result<Option<f64>, Cut> {
+        if self.looks.is_some_and(|looks| looks.hides(end.part)) {
+            return Ok(None);
+        }
+        // A file may have a mesh of lines, or one that is not read.
+        let Some(mesh) = self.model.parts[end.part].mesh else {
+            return Ok(Some(f64::INFINITY));
+        };
         let surfaces = &self.model.meshes[mesh].surfaces;
         let mut hidden: Vec<usize> = Vec::new();
         if let Some(looks) = self.looks {
             let part = end.part;
             let drawn = surfaces.iter().filter(|it| !it.triangles.is_empty());
-            if looks.hides(part) || is_gone(looks, part, drawn.map(|surface| surface.material)) {
-                return None;
+            if is_gone(looks, part, drawn.map(|surface| surface.material)) {
+                return Ok(None);
             }
             let is_hidden = |material| looks.of(Piece { part, material }).hidden;
             let all = surfaces.iter().enumerate();
@@ -402,20 +627,51 @@ impl<'a> Judge<'a> {
         let bits = end.size.map(|size| size.to_cols_array().map(f64::to_bits));
         let sized = |place: DVec3| end.size.map_or(place, |size: DMat3| size * place);
         let key = (mesh, hidden, bits);
-        let near = self.known.entry(key).or_insert_with_key(|(_, hidden, _)| {
-            let seen = surfaces.iter().enumerate();
-            let seen = seen.filter(|(at, _)| !hidden.contains(at));
-            let triangles = seen.flat_map(|(_, surface)| {
-                let corner = move |corner: u32| {
-                    let place = surface.positions[corner as usize];
-                    sized(place.as_dvec3()).as_vec3()
-                };
-                surface.triangles.iter().map(move |it| (0, it.map(corner)))
-            });
-            Near::new(triangles.collect(), false)
-        });
-        Some(near.far(sized(DVec3::from_array(end.place.at()))))
+        let (near, measured) = match self.known.entry(key) {
+            Entry::Occupied(known) => known.into_mut(),
+            Entry::Vacant(place) => {
+                let (_, hidden, _) = place.key();
+                let seen = surfaces.iter().enumerate();
+                let seen = seen.filter(|(at, _)| !hidden.contains(at));
+                let triangles = seen.flat_map(|(_, surface)| {
+                    let corner = move |corner: u32| {
+                        let place = surface.positions[corner as usize];
+                        sized(place.as_dvec3()).as_vec3()
+                    };
+                    surface.triangles.iter().map(move |it| (0, it.map(corner)))
+                });
+                let triangles: Vec<Face> = triangles.collect();
+                place.insert((Near::new(triangles, false), HashMap::new()))
+            }
+        };
+        let of_model = self.models.get_mut(&said_by);
+        let work = &mut of_model.expect("it was given all of them").work;
+        let point = sized(DVec3::from_array(end.place.at()));
+        match measured.entry(point.to_array().map(f64::to_bits)) {
+            Entry::Occupied(known) => {
+                let (far, looks) = *known.get();
+                // As many as the first time: a build makes each model alone.
+                work.take(looks)?;
+                Ok(Some(far))
+            }
+            Entry::Vacant(place) => {
+                let before = work.taken();
+                let far = near.far(point, work);
+                let looks = work.taken() - before;
+                // Those of one that is cut too, as the other models are still looked at.
+                self.all.take(looks)?;
+                let far = far?;
+                place.insert((far, looks));
+                Ok(Some(far))
+            }
+        }
     }
+}
+
+/// The root of the model that says a fixing. Its point may be a whole model itself: what places it says what it holds.
+fn said_by(model: &Model, made_of: &MadeOf, fixing: &Fixing) -> usize {
+    let holder = model.parts[fixing.point].parent;
+    root_of(model, made_of, holder.unwrap_or(fixing.point))
 }
 
 /// The root of the model that has a part: the nearest occurrence around it, or itself.
@@ -466,7 +722,8 @@ pub(crate) fn path_to<'a>(
     path
 }
 
-/// The same in a sentence. A root has the name that its model gives it, wherever it is placed.
+/// The same in a sentence, no longer than [`quoted`] needs to cut it: a file may have a name of some megabytes, and a
+/// thousand fixings on a part under it. A root has the name that its model gives it, wherever it is placed.
 fn called(
     (model, made_of): (&Model, &MadeOf),
     identities: &[String],
@@ -474,12 +731,16 @@ fn called(
     part: usize,
 ) -> String {
     let path = path_to((model, made_of), identities, root, part);
-    let steps: Vec<&str> = path.into_iter().filter(|step| !step.is_empty()).collect();
-    if !steps.is_empty() {
-        return steps.join("/");
+    let mut steps: Vec<&str> = path.into_iter().filter(|step| !step.is_empty()).collect();
+    if steps.is_empty() {
+        let made_as = made_of.made_as.get(part).and_then(Option::as_deref);
+        steps.push(made_as.unwrap_or(&model.parts[part].name));
     }
-    let made_as = made_of.made_as.get(part).and_then(Option::as_deref);
-    made_as.unwrap_or(&model.parts[part].name).to_owned()
+    let letters = steps.iter().enumerate().flat_map(|(at, step)| {
+        let between = (at > 0).then_some('/');
+        between.into_iter().chain(step.chars())
+    });
+    letters.take(LONGEST_NAME + 1).collect()
 }
 
 /// A length that is too long, to the millimetre above it: it is never said to be the most that is allowed.
@@ -494,6 +755,17 @@ pub(crate) fn between(who: &str, part: &str, carrier: &Carrier) -> Option<String
     Some(format!(
         "{who} is between the pieces {piece} and {beside} of the part {part}, and goes with {piece}: move the point, or give the matter another seed"
     ))
+}
+
+/// What is said of so many fixings, the first of them with this identity, in a project that turns `destruction` off.
+pub fn turned_off(first: &Fixing, id: &str, count: usize) -> String {
+    let id = quoted(id);
+    let who = match count {
+        1 => format!("the {} {id} is", first.what()),
+        many => format!("{many} fixings, {id} first, are"),
+    };
+    let file = project::FILE;
+    format!("{who} left out, as {file} says destruction = false")
 }
 
 /// What a fixing and the part of one of its ends are called, for [`between`].
@@ -528,13 +800,44 @@ pub fn findings(model: &Model, made_of: &MadeOf, all: bool) -> Vec<Finding> {
     // What a variant that is placed hides.
     let is_dressed = !model.dressed.is_empty();
     let looks = is_dressed.then(|| Places::of(model).looks(&Changes::default()));
+    let found = hold_nothing((model, made_of), looks.as_ref(), &fixings);
+    found.unwrap_or_else(|why| vec![not_looked_at(&why)])
+}
+
+/// With what is said of the models that are refused, first. An error is the sentence that says that none is looked at.
+fn hold_nothing(
+    (model, made_of): (&Model, &MadeOf),
+    looks: Option<&Looks>,
+    all: &[&Fixing],
+) -> Result<Vec<Finding>, String> {
     let identities = identities_of(model, made_of);
-    let mut judge = Judge::new((model, made_of), looks.as_ref(), &identities);
-    let found = fixings.into_iter().filter_map(|fixing| {
-        let left_out = judge.of(fixing).left_out?;
-        finding_of(&left_out, model.part_path(fixing.point), false)
-    });
-    found.collect()
+    let mut judge = Judge::new((model, made_of), looks, &identities, all.iter().copied());
+    let (mut left, mut found) = (MOST_NAMES, Vec::new());
+    for &fixing in all {
+        if let Some(mut left_out) = judge.known(fixing)?.left_out {
+            left_out.what = kept(left_out.what, &mut left)?;
+            let path = kept(model.part_path(fixing.point), &mut left)?;
+            found.extend(finding_of(&left_out, path, false).map(|it| (fixing, it)));
+        }
+    }
+    let mut findings = judge.refusals(&mut left)?;
+    let known = found.into_iter();
+    let known = known.filter(|(fixing, _)| !judge.is_refused(fixing));
+    findings.extend(known.map(|(_, finding)| finding));
+    Ok(findings)
+}
+
+/// A text that is said of the fixings, taken from the bytes that are left for all of them: a file may have a name of
+/// some megabytes, and a thousand fixings on a part under it.
+fn kept(text: String, left: &mut usize) -> Result<String, String> {
+    let after = left.checked_sub(text.len());
+    *left = after.ok_or_else(|| {
+        let most = grouped(MOST_NAMES as u64);
+        format!(
+            "the fixings are not looked at, as the names of what they hold take more than {most} bytes in all: give shorter names to the parts"
+        )
+    })?;
+    Ok(text)
 }
 
 /// What is said of one that is left out. Only of one that is too far, unless `all`: a variant that hides a part is
@@ -543,7 +846,8 @@ fn finding_of(left_out: &LeftOut, path: String, all: bool) -> Option<Finding> {
     let kind = match left_out.reason {
         Reason::TooFar => FindingKind::HoldsNothing,
         Reason::Hidden if all => FindingKind::FixingLeftOut,
-        Reason::Hidden => return None,
+        // Its model says it, once for all of them.
+        Reason::Hidden | Reason::NotLookedAt => return None,
     };
     let finding = Finding::new(kind, path.clone(), left_out.what.clone());
     Some(finding.about(Some(path), None))
@@ -557,11 +861,14 @@ pub struct FixingFacts {
     /// What an engine holds it by.
     pub id: String,
     pub role: Option<String>,
+    /// What it is called in a sentence, as a build does.
+    #[serde(skip)]
+    who: String,
     /// Its parts, in the order of the script: one for an anchor.
     pub ends: Vec<EndFacts>,
     /// Whether what is at the other end is not in the model.
     pub outside: bool,
-    /// Why it does not hold. None when it does.
+    /// Why it is not said to hold. None when it does.
     pub left_out: Option<Reason>,
     #[serde(skip)]
     pub what: Option<String>,
@@ -573,7 +880,11 @@ pub struct FixingFacts {
 #[derive(Clone, Debug, Serialize)]
 pub struct EndFacts {
     pub path: String,
-    /// In metres, to the micrometre: nothing inside. None for a part that is hidden, or that has no triangle.
+    /// What the part is called in a sentence, as a build does.
+    #[serde(skip)]
+    name: String,
+    /// In metres, to the micrometre: nothing inside. None for a part that is hidden, that has no triangle, or that is
+    /// not looked at.
     pub distance: Option<f64>,
     /// The number, in its part, of the piece that carries it. None when it was not asked, and when the part is not
     /// broken.
@@ -582,50 +893,80 @@ pub struct EndFacts {
     pub beside: Option<u32>,
 }
 
-/// The fixings of a model that `looks` dresses, without their pieces, in the order of [`MadeOf::fixings`].
-pub fn facts(model: &Model, made_of: &MadeOf, looks: &Looks) -> Vec<FixingFacts> {
-    if made_of.fixings.is_empty() {
-        return Vec::new();
+/// The fixings of a model that `looks` dresses, without their pieces, in the order of [`MadeOf::fixings`], and what is
+/// said of the models among them whose fixings are not looked at. An error is the sentence that says that none is, for
+/// [`not_looked_at`]. Once `go_on` says no, there is one too, for nobody.
+pub fn facts(
+    model: &Model,
+    made_of: &MadeOf,
+    looks: &Looks,
+    go_on: impl Fn() -> bool + 'static,
+) -> Result<(Vec<FixingFacts>, Vec<Finding>), String> {
+    let all = &made_of.fixings;
+    if all.is_empty() {
+        return Ok((Vec::new(), Vec::new()));
     }
+    let of = (model, made_of);
     let identities = identities_of(model, made_of);
-    let mut judge = Judge::new((model, made_of), Some(looks), &identities);
-    let facts = made_of.fixings.iter().map(|fixing| {
-        let Judged { far, left_out } = judge.of(fixing);
-        let ends = fixing.ends.all().iter().zip(far);
-        let ends = ends.map(|(end, far)| EndFacts {
-            path: model.part_path(end.part),
-            distance: far
-                .filter(|far| far.is_finite())
-                .map(|far| (far * 1e6).round() / 1e6),
-            piece: None,
-            beside: None,
-        });
-        FixingFacts {
-            path: model.part_path(fixing.point),
+    let mut judge = Judge::new(of, Some(looks), &identities, all.iter());
+    let go_on = Rc::new(go_on);
+    for of_model in judge.models.values_mut() {
+        let go_on = Rc::clone(&go_on);
+        let work = mem::replace(&mut of_model.work, Work::of_most(0));
+        of_model.work = work.asking(move || go_on());
+    }
+    let left = &mut { MOST_NAMES };
+    let mut facts = Vec::with_capacity(all.len());
+    for fixing in all {
+        // Each model counts its own looks, and may have too few of them to ask.
+        if !go_on() {
+            return Err(String::new());
+        }
+        let Judged { far, left_out } = judge.known(fixing)?;
+        let (mut who, mut ends) = (String::new(), Vec::with_capacity(far.len()));
+        for (end, far) in fixing.ends.all().iter().zip(far) {
+            let (its, name) = names(of, &identities, fixing, end);
+            who = its;
+            ends.push(EndFacts {
+                path: kept(model.part_path(end.part), left)?,
+                name: kept(name, left)?,
+                distance: far
+                    .filter(|far| far.is_finite())
+                    .map(|far| (far * 1e6).round() / 1e6),
+                piece: None,
+                beside: None,
+            });
+        }
+        let reason = left_out.as_ref().map(|it| it.reason);
+        let what = left_out.map(|it| kept(it.what, left)).transpose()?;
+        facts.push(FixingFacts {
+            path: kept(model.part_path(fixing.point), left)?,
             id: identities[fixing.point].clone(),
             role: made_of.roles[fixing.point].as_deref().map(str::to_owned),
-            ends: ends.collect(),
+            who: kept(who, left)?,
+            ends,
             outside: fixing.ends.all().len() == 1,
-            left_out: left_out.as_ref().map(|it| it.reason),
-            what: left_out.map(|it| it.what),
+            left_out: reason,
+            what,
             on_rope: made_of.is_on_rope(fixing),
-        }
-    });
-    facts.collect()
+        });
+    }
+    let refused = all.iter().zip(&mut facts);
+    for (_, facts) in refused.filter(|(fixing, _)| judge.is_refused(fixing)) {
+        facts.left_out = Some(Reason::NotLookedAt);
+        facts.what = None;
+        facts.ends.iter_mut().for_each(|end| end.distance = None);
+    }
+    Ok((facts, judge.refusals(left)?))
 }
 
 impl FixingFacts {
     /// What is to be said of it once the parts are broken.
     pub fn findings(&self) -> Vec<Finding> {
         let (Some(reason), Some(what)) = (self.left_out, self.what.clone()) else {
-            let who = format!(
-                "the {} {}",
-                if self.outside { "anchor" } else { "fixing" },
-                quoted(&self.path)
-            );
             let said = self.ends.iter().filter_map(|end| {
                 let (piece, beside) = (end.piece?, end.beside);
-                between(&who, &quoted(&end.path), &Carrier { piece, beside })
+                between(&self.who, &end.name, &Carrier { piece, beside })
             });
             let finding = |what: String| {
                 let path = self.path.clone();
@@ -642,8 +983,15 @@ impl FixingFacts {
 
 #[cfg(test)]
 mod tests {
+    use std::cell::Cell;
+    use std::sync::Arc;
+
+    use glam::Mat4;
+
     use super::*;
-    use crate::solids::{Detail, cuboid};
+    use crate::made_of::Ends;
+    use crate::model::{Mesh, Part, Surface};
+    use crate::solids::{Detail, Place, cuboid};
 
     /// A box, of so many metres and around this place, whose triangles are of this piece.
     fn block(piece: u32, sides: [f64; 3], at: [f64; 3]) -> Vec<Face> {
@@ -664,6 +1012,10 @@ mod tests {
         Near::new(triangles, false)
     }
 
+    fn far(near: &Near, point: DVec3) -> f64 {
+        near.far(point, &mut Work::endless()).unwrap()
+    }
+
     fn at(x: f64) -> DVec3 {
         // Along no side of a triangle.
         DVec3::new(x, 0.13, 0.21)
@@ -671,18 +1023,18 @@ mod tests {
 
     #[track_caller]
     fn carried(near: &Near, x: f64, piece: u32, beside: Option<u32>) {
-        let found = near.carrier_at(at(x));
+        let found = near.carrier_at(at(x), &mut Work::endless()).unwrap();
         assert_eq!(found, Some(Carrier { piece, beside }), "{x}");
     }
 
     #[test]
     fn a_point_is_on_a_part_up_to_the_tolerance() {
         let near = whole(cube(0, 0.0));
-        let is_on = |x: f64| near.far(at(x)) <= REACH + ROUNDING;
-        assert_eq!(near.far(at(0.5)), 0.0);
+        let is_on = |x: f64| far(&near, at(x)) <= REACH + ROUNDING;
+        assert_eq!(far(&near, at(0.5)), 0.0);
         assert!(is_on(1.0) && is_on(1.0 + REACH) && is_on(-REACH));
         assert!(!is_on(1.0 + REACH + 1e-5) && !is_on(-REACH - 1e-5));
-        assert!((near.far(at(1.25)) - 0.25).abs() < 1e-9);
+        assert!((far(&near, at(1.25)) - 0.25).abs() < 1e-9);
         // What is said of one that is too far is never the most that is allowed.
         assert_eq!(
             [metres(0.010_01), metres(0.034), metres(0.41)],
@@ -718,7 +1070,8 @@ mod tests {
         // 0.98 mm nearer, then 1.02 mm: nothing is to be said any more.
         carried(&near, middle - 4.9e-4, 4, Some(1));
         carried(&near, middle - 5.1e-4, 4, None);
-        assert_eq!(Near::of_pieces(Vec::new()).carrier_at(DVec3::ZERO), None);
+        let none = Near::of_pieces(Vec::new()).carrier_at(DVec3::ZERO, &mut Work::endless());
+        assert_eq!(none.unwrap(), None);
     }
 
     #[test]
@@ -732,7 +1085,7 @@ mod tests {
 
     #[test]
     fn only_a_closed_shape_has_an_inside() {
-        let is_in = |triangles: Vec<Face>| whole(triangles).far(at(0.5)) == 0.0;
+        let is_in = |triangles: Vec<Face>| far(&whole(triangles), at(0.5)) == 0.0;
         assert!(is_in(cube(0, 0.0)));
         // Without one of its faces, whichever way the rays go.
         for (axis, side) in [(0, 0.0), (0, 1.0), (1, -0.5), (1, 0.5), (2, -0.5), (2, 0.5)] {
@@ -755,6 +1108,470 @@ mod tests {
     fn a_triangle_that_is_a_point_is_only_there() {
         let point = Vec3::new(9.0, 0.0, 0.0);
         let near = whole([cube(0, 0.0), vec![(0, [point; 3])]].concat());
-        assert!((near.far(at(1.25)) - 0.25).abs() < 1e-9);
+        assert!((far(&near, at(1.25)) - 0.25).abs() < 1e-9);
+    }
+
+    #[test]
+    fn a_side_of_four_triangles_is_closed_when_each_shape_is() {
+        // They touch along a side.
+        let beside = block(0, [1.0; 3], [1.5, 1.0, 0.0]);
+        let near = whole([cube(0, 0.0), beside.clone()].concat());
+        assert_eq!(far(&near, at(0.5)), 0.0);
+        // Without its top, the other one opens what it is joined to.
+        let mut open = beside;
+        open.retain(|(_, corners)| corners.iter().any(|it| it.y != 1.5));
+        assert_eq!(open.len(), 10);
+        assert!(far(&whole([cube(0, 0.0), open].concat()), at(0.5)) > 0.0);
+    }
+
+    #[test]
+    fn a_triangle_with_two_corners_at_one_place_opens_nothing() {
+        let [one, other] = [Vec3::new(1.0, 0.5, 0.5), Vec3::new(1.0, 0.5, -0.5)];
+        let near = whole([cube(0, 0.0), vec![(0, [one, other, other])]].concat());
+        assert_eq!(far(&near, at(0.5)), 0.0);
+    }
+
+    /// The same, seen from inside.
+    fn inward(mut triangles: Vec<Face>) -> Vec<Face> {
+        let all = triangles.iter_mut();
+        all.for_each(|(_, corners)| corners.swap(0, 1));
+        triangles
+    }
+
+    #[test]
+    fn a_closed_shape_holds_its_point_in_the_walls_of_a_room() {
+        // The walls and the floor look inward, and there is no ceiling.
+        let mut room = inward(block(0, [5.0, 4.0, 4.0], [0.5, 0.0, 0.0]));
+        room.retain(|(_, corners)| corners.iter().any(|it| it.y != 2.0));
+        assert_eq!(room.len(), 10);
+        assert!(far(&whole(room.clone()), at(0.5)) > 1.0);
+        let near = whole([cube(0, 0.0), room].concat());
+        assert_eq!(far(&near, at(0.5)), 0.0);
+        // Beside it, in the air of the room.
+        assert!((far(&near, at(1.25)) - 0.25).abs() < 1e-9);
+    }
+
+    #[test]
+    fn a_box_that_an_open_skin_touches_at_a_corner_is_still_closed() {
+        let corner = Vec3::new(1.0, 0.5, 0.5);
+        let skin = [corner, corner + Vec3::X, corner + Vec3::ONE];
+        let near = whole([cube(0, 0.0), vec![(0, skin)]].concat());
+        assert_eq!(far(&near, at(0.5)), 0.0);
+    }
+
+    /// A yard with a cube of a metre around its middle, or a part that draws nothing in its place, and so many
+    /// anchors on it at `x`.
+    fn yard(name: &str, is_drawn: bool, count: usize, x: f64) -> (Model, MadeOf) {
+        let budget = &mut Budget::default();
+        let shape = cuboid([1.0; 3], 0.0, Detail::Fine, budget).unwrap();
+        let mesh = Mesh {
+            name: String::new(),
+            surfaces: vec![shape.surface(None, budget).unwrap()],
+        };
+        let part = |name: String, parent: Option<usize>, mesh: Option<usize>| Part {
+            name,
+            rank: 1,
+            parent,
+            local: Mat4::IDENTITY,
+            world: Mat4::IDENTITY,
+            mesh,
+            volume: None,
+        };
+        let mut parts = vec![
+            part("yard".to_owned(), None, None),
+            part(name.to_owned(), Some(0), is_drawn.then_some(0)),
+        ];
+        parts.extend((0..count).map(|at| part(format!("pin_{at}"), Some(0), None)));
+        let place = Place::HERE.moved([x, 0.13, 0.21]).unwrap();
+        let fixings = (0..count).map(|at| Fixing {
+            point: at + 2,
+            ends: Ends::Anchored(End::of(1, &place, &Place::HERE).unwrap()),
+            line: None,
+        });
+        let made_of = MadeOf {
+            roles: vec![None; parts.len()],
+            fixings: fixings.collect(),
+            ..MadeOf::default()
+        };
+        let model = Model {
+            parts,
+            meshes: vec![mesh],
+            ..Model::default()
+        };
+        (model, made_of)
+    }
+
+    fn facts_of((model, made_of): &(Model, MadeOf)) -> Result<Vec<FixingFacts>, String> {
+        let looks = Places::of(model).looks(&Changes::default());
+        let (facts, refused) = facts(model, made_of, &looks, || true)?;
+        assert!(refused.is_empty(), "{refused:?}");
+        Ok(facts)
+    }
+
+    #[test]
+    fn a_part_without_a_triangle_is_not_hidden() {
+        let yard = yard("wire", false, 1, 0.0);
+        let what = "the anchor \"pin_0\" holds the part \"wire\", which has no triangle";
+        let found = facts_of(&yard).unwrap();
+        assert_eq!(found[0].left_out, Some(Reason::TooFar));
+        assert_eq!(found[0].what.as_deref(), Some(what));
+        assert_eq!(found[0].ends[0].distance, None);
+        let found = findings(&yard.0, &yard.1);
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].kind, FindingKind::HoldsNothing);
+        assert_eq!(found[0].what, what);
+    }
+
+    #[test]
+    fn the_looks_have_an_end_that_no_order_changes() {
+        let near = Near::of_pieces([cube(4, 0.0), cube(1, 1.0), cube(2, 0.25)].concat());
+        let points = [0.5, 1.0, 1.5, 3.0].map(at);
+        let is_cut = |points: &[DVec3], most: usize| {
+            let work = &mut Work::of_most(most);
+            let mut all = points.iter();
+            all.any(|&point| near.carrier_at(point, work).is_err())
+        };
+        let mut other_way = points;
+        other_way.reverse();
+        for most in 0..2_000 {
+            assert_eq!(is_cut(&points, most), is_cut(&other_way, most), "{most}");
+        }
+        assert!(is_cut(&points, 10) && !is_cut(&points, 1_999));
+        // The rays count too.
+        let whole = whole(cube(0, 0.0));
+        assert!(whole.far(at(0.5), &mut Work::of_most(3)).is_err());
+    }
+
+    #[test]
+    fn looks_that_nobody_waits_for_are_given_up() {
+        let near = whole(cube(0, 0.0));
+        let is_ended = |goes_on: bool| {
+            let work = &mut Work::endless().asking(move || goes_on);
+            (0..10_000).all(|_| near.far(at(0.5), work).is_ok())
+        };
+        assert!(is_ended(true) && !is_ended(false));
+    }
+
+    #[test]
+    fn what_was_not_looked_at_is_never_too_far() {
+        let (model, made_of) = yard("post", true, 2, 3.0);
+        let identities = identities_of(&model, &made_of);
+        let all = &made_of.fixings;
+        let mut judge = Judge::new((&model, &made_of), None, &identities, all.iter());
+        let left_out = judge.of(&all[0]).unwrap().left_out;
+        assert_eq!(left_out.map(|it| it.reason), Some(Reason::TooFar));
+        judge.models.get_mut(&0).unwrap().work = Work::of_most(1);
+        // Neither the one that was, nor the other.
+        assert!(all.iter().all(|fixing| judge.of(fixing).is_err()));
+        let mends = "hold parts of fewer triangles, or say fewer fixings on them";
+        let heaviest = "The heaviest is \"post\", of 12 triangles";
+        assert_eq!(
+            judge.too_long(&all[0]),
+            format!("its 2 fixings take too long to look at: {mends}. {heaviest}")
+        );
+        assert_eq!(
+            judge.not_looked_at(&all[0]),
+            format!(
+                "its 2 fixings are not looked at, as that takes too long, and a build that has them is refused: {mends}. {heaviest}"
+            )
+        );
+        assert_eq!(
+            too_long(1),
+            format!("its 1 fixing takes too long to look at: {mends}")
+        );
+        assert_eq!(
+            no_carriers(5_000),
+            format!(
+                "the pieces that carry its 5,000 fixings are not looked for, as that takes too long, and a build may be refused: {mends}"
+            )
+        );
+    }
+
+    /// An anchor with this end.
+    fn anchored(point: usize, end: End) -> Fixing {
+        Fixing {
+            point,
+            ends: Ends::Anchored(end),
+            line: None,
+        }
+    }
+
+    #[test]
+    fn copies_of_one_mesh_with_a_size_and_a_turn_are_all_looked_at() {
+        // Five thousand triangles, flat.
+        let line = 0..=50_u32;
+        let positions = line.clone().flat_map(|y| {
+            let across = line.clone();
+            across.map(move |x| Vec3::new(x as f32, y as f32, 0.0) / 50.0)
+        });
+        let triangles = (0..2_500_u32).flat_map(|at| {
+            let one = at / 50 * 51 + at % 50;
+            [[one, one + 1, one + 52], [one, one + 52, one + 51]]
+        });
+        let surface = Surface {
+            positions: positions.collect(),
+            triangles: triangles.collect(),
+            ..Surface::default()
+        };
+        assert_eq!(surface.triangles.len(), 5_000);
+        let (mut model, mut made_of) = yard("stone", true, 400, 0.0);
+        model.meshes[0].surfaces = vec![surface];
+        // Each stone is a part of its own, after the points.
+        made_of.fixings.clear();
+        for at in 0..400 {
+            let place = Place::HERE.moved([0.31, 0.47, 0.0]).unwrap();
+            let turn = DMat3::from_rotation_y(at as f64 / 100.0);
+            let end = End {
+                part: model.parts.len(),
+                place,
+                size: Some(turn * 1.5),
+            };
+            made_of.fixings.push(anchored(at + 2, end));
+            let stone = model.parts[1].clone();
+            model.parts.push(stone);
+        }
+        let found = facts_of(&(model, made_of)).unwrap();
+        assert_eq!(found.len(), 400);
+        assert!(found.iter().all(|fixing| fixing.left_out.is_none()));
+    }
+
+    /// A street with a yard in it, twice: each has a post with an anchor, and the street has one on a wall of its own.
+    fn street() -> (Model, MadeOf) {
+        let (mut model, mut made_of) = yard("post", true, 1, 0.0);
+        let (yard, part) = (model.parts.clone(), model.parts[1].clone());
+        let post = made_of.fixings[0].ends.all()[0].clone();
+        let named = |name: &str, parent: Option<usize>, mesh: Option<usize>| Part {
+            name: name.to_owned(),
+            parent,
+            mesh,
+            ..part.clone()
+        };
+        // A wall is two boxes.
+        let of_box = model.meshes[0].surfaces[0].clone();
+        model.meshes.push(Mesh {
+            name: String::new(),
+            surfaces: vec![of_box.clone(), of_box],
+        });
+        model.parts = vec![
+            named("street", None, None),
+            named("wall", Some(0), Some(1)),
+            named("pin", Some(0), None),
+        ];
+        let anchor = |point: usize, part: usize| {
+            let post = post.clone();
+            anchored(point, End { part, ..post })
+        };
+        made_of.fixings = vec![anchor(2, 1)];
+        let given = |rank: usize| -> Option<Arc<[usize]>> { Some(Arc::from([rank])) };
+        made_of.parts = vec![given(0), None, None];
+        for name in ["west", "east"] {
+            let root = model.parts.len();
+            model.parts.push(named(name, Some(0), None));
+            let own = yard[1..].iter().cloned();
+            model.parts.extend(own.map(|it| Part {
+                parent: Some(root),
+                ..it
+            }));
+            made_of.parts.extend([given(1), None, None]);
+            made_of.fixings.push(anchor(root + 2, root + 1));
+        }
+        made_of.roles = vec![None; model.parts.len()];
+        (model, made_of)
+    }
+
+    #[test]
+    fn each_model_that_is_placed_has_its_own_limit() {
+        let (model, made_of) = street();
+        let identities = identities_of(&model, &made_of);
+        let [wall, west, east] = &made_of.fixings[..] else {
+            panic!("{:?}", made_of.fixings)
+        };
+        let judge = || {
+            Judge::new(
+                (&model, &made_of),
+                None,
+                &identities,
+                made_of.fixings.iter(),
+            )
+        };
+        // As a build, which has an output for each: a heavy wall of the street allows nothing more to a yard.
+        let mut fresh = judge();
+        assert_eq!(fresh.models.len(), 3);
+        for (root, triangles) in [(0_usize, 24), (3, 12), (6, 12)] {
+            let work = &mut fresh.models.get_mut(&root).unwrap().work;
+            assert!(work.take(20_000_000 + 400 * triangles).is_ok(), "{root}");
+            assert!(work.take(1).is_err(), "{root}");
+        }
+        let mut judge = judge();
+        judge.models.get_mut(&3).unwrap().work = Work::of_most(1);
+        assert!(judge.of(wall).is_ok() && judge.of(west).is_err() && judge.of(east).is_ok());
+        let what = judge.not_looked_at(west);
+        let wanted = "the 1 fixing of \"street/west\" is not looked at, as that takes too long, and a build that has it is refused: ";
+        assert!(what.starts_with(wanted), "{what}");
+        assert!(what.ends_with("The heaviest is \"post\", of 12 triangles"));
+    }
+
+    #[test]
+    fn many_models_have_a_limit_together() {
+        let (model, made_of) = street();
+        let identities = identities_of(&model, &made_of);
+        let all = &made_of.fixings;
+        let mut judge = Judge::new((&model, &made_of), None, &identities, all.iter());
+        judge.all = Work::of_most(1);
+        let what = judge.known(&all[0]).err();
+        assert_eq!(what.as_deref(), Some(TOGETHER));
+        // Nor is another one looked at, and none of them is refused for itself.
+        assert!(all.iter().all(|fixing| judge.known(fixing).is_err()));
+        assert!(judge.refused.is_empty());
+        // One alone never reaches it, with all the triangles of a run.
+        let most = Budget::default().triangles as usize;
+        assert!(20_000_000 + 400 * most < MOST_LOOKS);
+    }
+
+    /// The street, whose pin is too far from its wall, and whose yards have so many anchors more: on four thousand boxes
+    /// at one place, which a ray meets all. A place is measured once, and counts for each of them. The first one of each
+    /// yard is too far too.
+    fn crowded(west: usize, east: usize) -> (Model, MadeOf) {
+        let (mut model, mut made_of) = street();
+        let boxes = &mut model.meshes[0].surfaces[0].triangles;
+        *boxes = boxes.repeat(4_000);
+        let [wall, posts @ ..] = &made_of.fixings[..] else {
+            panic!("{:?}", made_of.fixings)
+        };
+        let away = |fixing: &Fixing| {
+            let end = fixing.ends.all()[0].clone();
+            let place = Place::HERE.moved([3.0, 0.13, 0.21]).unwrap();
+            anchored(fixing.point, End { place, ..end })
+        };
+        let mut fixings = vec![away(wall)];
+        for (post, more) in posts.iter().zip([west, east]) {
+            fixings.push(away(post));
+            fixings.extend(vec![post.clone(); more]);
+        }
+        made_of.fixings = fixings;
+        (model, made_of)
+    }
+
+    #[test]
+    fn a_model_that_is_refused_silences_no_other() {
+        let (model, made_of) = crowded(4_000, 1);
+        let found = findings(&model, &made_of);
+        let said = |found: &[Finding]| -> Vec<(FindingKind, Option<String>)> {
+            let all = found.iter();
+            all.map(|it| (it.kind, it.object.clone())).collect()
+        };
+        let about = |kind: FindingKind, path: &str| (kind, Some(path.to_owned()));
+        // What was found in it before its end is not said.
+        let wanted = [
+            about(FindingKind::NotRead, "street/west"),
+            about(FindingKind::HoldsNothing, "street/pin"),
+            about(FindingKind::HoldsNothing, "street/east/pin_0"),
+        ];
+        assert_eq!(said(&found), wanted);
+        let what = "the 4,001 fixings of \"street/west\" are not looked at, as that takes too long, and a build that has them is refused: ";
+        assert!(found[0].what.starts_with(what), "{}", found[0].what);
+        let heaviest = "The heaviest is \"post\", of 48,000 triangles";
+        assert!(found[0].what.ends_with(heaviest), "{}", found[0].what);
+
+        // Each has its line, with the mark of those that are not looked at.
+        let looks = Places::of(&model).looks(&Changes::default());
+        let (all, refused) = facts(&model, &made_of, &looks, || true).unwrap();
+        assert_eq!(refused, found[..1]);
+        assert_eq!(all.len(), made_of.fixings.len());
+        assert_eq!(all[0].left_out, Some(Reason::TooFar));
+        let (west, east) = all[1..].split_at(4_001);
+        assert!(west.iter().all(|fixing| {
+            let is_marked = fixing.left_out == Some(Reason::NotLookedAt);
+            is_marked && fixing.what.is_none() && fixing.ends[0].distance.is_none()
+        }));
+        assert_eq!(west[0].ends[0].path, "street/west/post");
+        assert!(west[0].findings().is_empty());
+        assert_eq!(east[0].left_out, Some(Reason::TooFar));
+        assert_eq!(
+            (east[1].left_out, east[1].ends[0].distance),
+            (None, Some(0.0))
+        );
+
+        // Two of them are said, each once.
+        let (model, made_of) = crowded(4_000, 4_000);
+        let wanted = [
+            about(FindingKind::NotRead, "street/west"),
+            about(FindingKind::NotRead, "street/east"),
+            about(FindingKind::HoldsNothing, "street/pin"),
+        ];
+        assert_eq!(said(&findings(&model, &made_of)), wanted);
+    }
+
+    #[test]
+    fn a_search_that_nobody_waits_for_stops() {
+        let (model, made_of) = street();
+        let looks = Places::of(&model).looks(&Changes::default());
+        // Between two fixings: none of these has enough looks to ask.
+        let given_up = facts(&model, &made_of, &looks, || false);
+        assert_eq!(given_up.err().as_deref(), Some(""));
+        // In one that is long, which was asked once before it.
+        let (model, mut made_of) = crowded(1, 1);
+        let looks = Places::of(&model).looks(&Changes::default());
+        made_of.fixings = vec![made_of.fixings[2].clone()];
+        let asked = Cell::new(0);
+        let given_up = facts(&model, &made_of, &looks, move || {
+            asked.replace(asked.get() + 1) == 0
+        });
+        assert_eq!(given_up.err().as_deref(), Some(""));
+    }
+
+    #[test]
+    fn a_model_that_is_there_twice_is_looked_at_once() {
+        let (model, made_of) = street();
+        let identities = identities_of(&model, &made_of);
+        let all = &made_of.fixings;
+        let mut judge = Judge::new((&model, &made_of), None, &identities, all.iter());
+        for fixing in all {
+            assert!(judge.of(fixing).unwrap().left_out.is_none());
+        }
+        // The wall, then the post of both.
+        let measured = judge.known.values().map(|(_, measured)| measured.len());
+        assert_eq!(measured.collect::<Vec<_>>(), [1, 1]);
+        // It counts for each, as it would in a build of it alone.
+        let taken = [3_usize, 6].map(|root| judge.models[&root].work.taken());
+        assert!(taken[0] > 0 && taken[0] == taken[1], "{taken:?}");
+        // And once in what all of them take, whichever comes first.
+        let once = judge.all.taken();
+        assert_eq!(once, judge.models[&0].work.taken() + taken[0]);
+        let mut other_way = Judge::new((&model, &made_of), None, &identities, all.iter());
+        for fixing in all.iter().rev() {
+            assert!(other_way.of(fixing).is_ok());
+        }
+        assert_eq!(other_way.all.taken(), once);
+    }
+
+    #[test]
+    fn a_long_name_is_not_joined_to_its_end() {
+        let (mut model, made_of) = yard("post", true, 1, 0.0);
+        model.parts[1].name = "é".repeat(1 << 20);
+        let identities = identities_of(&model, &made_of);
+        let of = (&model, &made_of);
+        let name = called(of, &identities, 0, 1);
+        assert_eq!(name.chars().count(), LONGEST_NAME + 1);
+        assert_eq!(quoted(&name), quoted(&model.parts[1].name));
+        assert_eq!(called(of, &identities, 0, 2), "pin_0");
+        assert_eq!(called(of, &identities, 0, 0), "yard");
+    }
+
+    #[test]
+    fn long_names_are_counted_before_they_are_kept() {
+        // Those of a file have no end: more than 16 MiB once seventeen fixings say a name of one.
+        let long = "a".repeat(1 << 20);
+        assert_eq!(facts_of(&yard(&long, true, 2, 3.0)).unwrap().len(), 2);
+        let yard = yard(&long, true, 17, 3.0);
+        let what = "the fixings are not looked at, as the names of what they hold take more than 16,777,216 bytes in all: give shorter names to the parts";
+        assert_eq!(facts_of(&yard).err().as_deref(), Some(what));
+        // A sentence cuts the name of a part: only that of a point is whole.
+        let (mut model, made_of) = self::yard("post", true, 17, 3.0);
+        model.parts[0].name = long;
+        let found = findings(&model, &made_of);
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].kind, FindingKind::NotRead);
+        assert_eq!((&*found[0].place, &*found[0].what), ("fixings", what));
     }
 }

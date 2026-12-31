@@ -23,6 +23,8 @@ const SHOWN: usize = 3;
 /// wherever they are, as a script may ask for a point ten thousand times.
 #[derive(Default)]
 pub struct Points {
+    /// Whether the part itself draws: many points of one part may ask.
+    draws: bool,
     /// In the order of the script, each one after what holds it.
     under: Vec<Under>,
     /// By what holds it, None for the part itself, and its step in a path.
@@ -88,7 +90,7 @@ pub fn ends(
         Other::Outside => None,
     };
     let is_around = one == 0 || other == Some(0);
-    if is_around && !draws(content) {
+    if is_around && !points.draws {
         return Err(failed(match &holding.one {
             Some(one) => format!(
                 "{who} holds {} to the part that it is in, {around}, which draws nothing itself: name two parts",
@@ -133,7 +135,10 @@ impl Points {
             return Ok(known);
         }
         bench.keep((content.parts as usize).saturating_mul(FOR_A_PART))?;
-        let mut points = Self::default();
+        let mut points = Self {
+            draws: draws(content),
+            ..Self::default()
+        };
         points.add(content, None, bench)?;
         Ok(content.points.get_or_init(|| points))
     }
@@ -287,5 +292,56 @@ impl Points {
         Said::failed(format!(
             "the part {name} has {count} points {written}: the path tells which, as {paths}"
         ))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::cell::OnceCell;
+    use std::sync::Arc;
+
+    use kassets_core::solids::{Budget, Detail};
+
+    use super::*;
+
+    /// Many points of one part may ask whether it draws: the answer is the one that was noted, and what the part holds
+    /// is not gone through again.
+    #[test]
+    fn a_part_is_gone_through_once_for_all_its_points() {
+        let wall = |draws: Option<bool>| Content {
+            name: "wall".into(),
+            things: Vec::new(),
+            calls: Arc::from([]),
+            parts: 1,
+            triangles: 0,
+            deep: 1,
+            rank: None,
+            volume: None,
+            is_point: false,
+            role: None,
+            points: match draws {
+                Some(draws) => OnceCell::from(Points {
+                    draws,
+                    ..Points::default()
+                }),
+                None => OnceCell::new(),
+            },
+        };
+        let bench = Bench::new(Budget::default(), 0, Detail::Fine, Arc::default());
+        let anchor = Holding {
+            one: None,
+            other: Other::Outside,
+            at: None,
+        };
+        let ends = |wall: &Content| ends(wall, &anchor, "pin", &bench);
+        // It holds nothing: only what was noted says that it draws.
+        let known = wall(Some(true));
+        for _ in 0..3 {
+            assert!(matches!(ends(&known), Ok((0, None))));
+        }
+        // The first one that asks notes it.
+        let fresh = wall(None);
+        assert!(ends(&fresh).is_err());
+        assert!(fresh.points.get().is_some_and(|points| !points.draws));
     }
 }

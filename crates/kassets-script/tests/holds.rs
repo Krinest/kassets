@@ -199,6 +199,8 @@ end }})"
     project.write("main.kasset", script.as_bytes());
     let made = project.model("main.kasset").unwrap();
     is_right_from_both_sides(&made, 1);
+    let ends = made.made_of.fixings[0].ends.all();
+    assert!(ends[0].size.is_some() && ends[1].size.is_none(), "{ends:?}");
 }
 
 /// The ten are the same to the last bit, wherever they are: else a build would refuse them.

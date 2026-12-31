@@ -577,7 +577,7 @@ impl MadeOf {
     }
 
     /// Whether a fixing has an end on a rope: what a rope is tied to does not wait for the module `destruction`.
-    pub(crate) fn is_on_rope(&self, fixing: &Fixing) -> bool {
+    pub fn is_on_rope(&self, fixing: &Fixing) -> bool {
         fixing.ends.all().iter().any(|end| self.is_rope(end.part))
     }
 

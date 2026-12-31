@@ -608,7 +608,7 @@ impl<'a> Building<'a> {
             to_break(ran, &cut, &looks, &mut shown, identities, is_folded);
         let is_left_out = !ran.destruction && leaves_out(ran, &cut, &mut shown);
         let mut held = match ran.destruction {
-            true => Held::of(cutting, &cut, at, &mut shown.lost)?,
+            true => Held::of(cutting, &cut, at, &of, &mut shown.lost)?,
             false => Held::default(),
         };
         let left_out = match ran.destruction {
@@ -618,7 +618,7 @@ impl<'a> Building<'a> {
         let leaves_fixings = left_out.is_some();
         shown.lost.extend(left_out);
         let mut said = Vec::new();
-        let tied = Tied::of(cutting, (&cut, at), (&shown, &placed[..]), &mut said)?;
+        let tied = Tied::of(cutting, (&cut, at), (&shown, &placed[..]), &of, &mut said)?;
         shown.lost.extend(said);
         let is_said = |part: usize| ran.destruction && placed[part].is_none();
         let matters = shown.whole.iter().enumerate();
@@ -696,7 +696,7 @@ impl<'a> Building<'a> {
             });
             let of_nodes: HashMap<&str, &str> = of_nodes.collect();
             let own = pieces.as_deref();
-            held.carry(self, cutting, own, &of_nodes, &mut shown.lost)?;
+            held.carry(self, cutting, own, &of_nodes, &of, &mut shown.lost)?;
             held.say(&mut fields)?;
             tied.say(&mut fields);
         }

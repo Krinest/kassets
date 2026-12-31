@@ -450,10 +450,7 @@ pub(crate) fn measure(model: &Model, facts: &Facts) -> Apart {
         roots: Vec::with_capacity(count),
         touch,
     };
-    let mut work = Work {
-        looks: 0,
-        end: LOOKS + LOOKS_BY_TRIANGLE * space.order.len(),
-    };
+    let mut work = Work::over(space.order.len());
     let of_piece: Vec<u32> = pieces.iter().map(|piece| piece.object).collect();
     match space.join(&starts, &of_piece, &mut work) {
         Ok((ways, own)) => {
@@ -472,25 +469,71 @@ pub(crate) fn measure(model: &Model, facts: &Facts) -> Apart {
     }
 }
 
-/// The work is over: the model is not looked at.
-pub(crate) struct Cut;
+/// The looks between two times that somebody is asked whether the work goes on.
+const ASKED_EVERY: usize = 4096;
 
-pub(crate) struct Work {
+/// The work is over: the model is not looked at.
+#[derive(Debug)]
+pub struct Cut;
+
+/// The looks that were taken, and how many may be: a count, the same on any machine.
+pub struct Work {
     looks: usize,
     end: usize,
+    /// Asked now and then: the work is over once it says no.
+    go_on: Option<Box<dyn Fn() -> bool>>,
 }
 
 impl Work {
-    /// For what is looked at whatever it takes.
-    pub(crate) fn endless() -> Self {
+    /// For what has so many triangles.
+    pub(crate) fn over(triangles: usize) -> Self {
+        Self::of_most(LOOKS + LOOKS_BY_TRIANGLE * triangles)
+    }
+
+    pub(crate) fn of_most(end: usize) -> Self {
         Self {
             looks: 0,
-            end: usize::MAX,
+            end,
+            go_on: None,
         }
     }
 
-    fn look(&mut self) -> Result<(), Cut> {
+    /// The same, for somebody who may not wait for it to the end.
+    pub fn asking(self, go_on: impl Fn() -> bool + 'static) -> Self {
+        Self {
+            go_on: Some(Box::new(go_on)),
+            ..self
+        }
+    }
+
+    /// For what is looked at whatever it takes.
+    pub(crate) fn endless() -> Self {
+        Self::of_most(usize::MAX)
+    }
+
+    pub(crate) fn look(&mut self) -> Result<(), Cut> {
         self.looks += 1;
+        let is_asked = self.looks.is_multiple_of(ASKED_EVERY);
+        let is_left = is_asked && self.go_on.as_ref().is_some_and(|go_on| !go_on());
+        if self.looks > self.end || is_left {
+            return Err(Cut);
+        }
+        Ok(())
+    }
+
+    /// Those that were taken.
+    pub(crate) fn taken(&self) -> usize {
+        self.looks
+    }
+
+    /// Whether more were asked for than it gives.
+    pub(crate) fn is_over(&self) -> bool {
+        self.looks > self.end
+    }
+
+    /// Takes so many at once: those of what was looked at already.
+    pub(crate) fn take(&mut self, looks: usize) -> Result<(), Cut> {
+        self.looks += looks;
         if self.looks > self.end {
             return Err(Cut);
         }

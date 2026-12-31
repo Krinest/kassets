@@ -9,10 +9,11 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Output;
 
+use kassets_core::glam::{Mat4, Quat, Vec3};
 use serde_json::{Value, json};
 use tempfile::TempDir;
 
-use common::{command, document, text};
+use common::{command, document, gltf, text};
 
 const BUILD: &str = "kassets/build";
 const ON: &str = "[modules]\ndestruction = true\n";
@@ -42,6 +43,16 @@ end })
 /// The same, without a word of what holds.
 fn bare_gate() -> String {
     GATE.replace(HOLDS, "").replace(":anchors('post')", "")
+}
+
+/// A variant of the gate that hides these parts of it.
+fn hides(parts: &[&str]) -> String {
+    let mut text = "version = 1\nname = \"Some\"\nmodel = \"gate.kasset\"\n".to_owned();
+    for part in parts {
+        let change = format!("\n[[change]]\non = {{ object = \"gate/{part}\" }}\nhidden = true\n");
+        text.push_str(&change);
+    }
+    text
 }
 
 struct Yard {
@@ -137,12 +148,14 @@ impl Yard {
     }
 }
 
+type Point = [f32; 3];
+
 /// What a game reads of a broken part, by `docs/pieces.md` alone.
 struct Part {
     made_from: String,
-    centres: Vec<[f32; 3]>,
-    /// The two pieces of each contact in the part, with its area and its centre.
-    contacts: Vec<([usize; 2], f32, [f32; 3])>,
+    centres: Vec<Point>,
+    /// The two pieces of each contact in the part, with the ends of its cracks.
+    contacts: Vec<([usize; 2], Vec<[Point; 2]>)>,
 }
 
 impl Part {
@@ -169,7 +182,9 @@ impl Part {
             contacts: contacts
                 .map(|at| {
                     let two = [whole(at) - first, whole(at + 4) - first];
-                    (two, real(at + 8), point(at + 12))
+                    let cracks = (whole(at + 36)..).take(whole(at + 40));
+                    let cracks = cracks.map(|crack| table(5) + 24 * crack);
+                    (two, cracks.map(|at| [point(at), point(at + 12)]).collect())
                 })
                 .collect(),
         }
@@ -181,7 +196,7 @@ impl Part {
         held.retain(|piece| !gone.contains(piece));
         loop {
             let before = held.len();
-            for (two, _, _) in &self.contacts {
+            for (two, _) in &self.contacts {
                 let is_there = two.iter().all(|piece| !gone.contains(piece));
                 if is_there && two.iter().any(|piece| held.contains(piece)) {
                     held.extend(two);
@@ -605,15 +620,6 @@ return ka.model({ version = 1, make = function()
 	})
 end })
 ";
-    let hides = |parts: &[&str]| {
-        let mut text = "version = 1\nname = \"Some\"\nmodel = \"gate.kasset\"\n".to_owned();
-        for part in parts {
-            let change =
-                format!("\n[[change]]\non = {{ object = \"gate/{part}\" }}\nhidden = true\n");
-            text.push_str(&change);
-        }
-        text
-    };
     let (open, none) = (hides(&["leaf"]), hides(&["post"]));
     let files = [
         ("gate.kasset", GATE),
@@ -627,16 +633,16 @@ end })
     assert_eq!(ids(&open["fixings"]), ["foot"]);
     let wanted = json!([
         { "id": "hinge_top", "reason": "hidden",
-          "what": "the fixing \"hinge_top\" is left out: a variant hides the part \"leaf\"" },
+          "what": "the fixing \"hinge_top\" is left out: the part \"leaf\" is hidden" },
         { "id": "hinge_low", "reason": "hidden",
-          "what": "the fixing \"hinge_low\" is left out: a variant hides the part \"leaf\"" },
+          "what": "the fixing \"hinge_low\" is left out: the part \"leaf\" is hidden" },
     ]);
     assert_eq!(open["fixings_left_out"], wanted);
     // The points are still there, with their words: nothing is made of these.
     let nodes = list(&open["nodes"]).iter();
     let hinges = nodes.filter(|node| node["role"] == "hinge");
     assert_eq!(hinges.count(), 2);
-    let lost = "gate~open: the fixing \"hinge_top\" is left out: a variant hides the part \"leaf\"";
+    let lost = "gate~open: the fixing \"hinge_top\" is left out: the part \"leaf\" is hidden";
     assert!(list(&report["lost"]).contains(&json!(lost)));
     // Without one that holds, both lists are there.
     let none = yard.output("gate~none");
@@ -730,8 +736,14 @@ fn a_fixing_between_two_pieces_is_said_and_is_always_the_same() {
     let yard = Yard::new(ON, &[("yard.kasset", &block(shape, ""))]);
     yard.builds("yard.kasset");
     let wall = yard.part("yard", "wall");
-    let largest = wall.contacts.iter().max_by(|a, b| a.1.total_cmp(&b.1));
-    let &([one, other], _, [x, y, z]) = largest.unwrap();
+    // The ends of a crack are points of both pieces, to the last bit, and the longest one is far from a third piece.
+    // The centre of a contact may be out of one of them by a micrometre, as their corners are rounded to it.
+    let cracks = wall.contacts.iter();
+    let cracks = cracks.flat_map(|(two, cracks)| cracks.iter().map(move |ends| (*two, *ends)));
+    let long = |[from, to]: [Point; 2]| Vec3::from(from).distance(Vec3::from(to));
+    let longest = cracks.max_by(|a, b| long(a.1).total_cmp(&long(b.1)));
+    let ([one, other], [from, to]) = longest.unwrap();
+    let [x, y, z] = [0, 1, 2].map(|axis| (f64::from(from[axis]) + f64::from(to[axis])) / 2.0);
     let nail = format!("ka.point('nail'):anchors('wall'):move({x:?}, {y:?}, {z:?})");
     yard.put("yard.kasset", &block(shape, &nail));
     let report = yard.builds("yard.kasset");
@@ -753,8 +765,8 @@ fn a_fixing_between_two_pieces_is_said_and_is_always_the_same() {
         (&json!(one), &json!(other))
     );
     let between = said(&found["findings"], "between_pieces");
-    assert_eq!(between.len(), 1, "{found:#}");
-    assert_eq!(between[0].0, "yard/nail");
+    // In the words of the build.
+    assert_eq!(between, [("yard/nail", what.as_str())]);
 }
 
 #[test]
@@ -829,4 +841,330 @@ fn inspect_says_the_pieces_that_a_build_has() {
         foot.is_some_and(|row| row.trim_end().ends_with("outside")),
         "{page}"
     );
+}
+
+/// Where a node of an output is in it, by its identity.
+#[track_caller]
+fn world(output: &Value, id: &Value) -> Mat4 {
+    let nodes = list(&output["nodes"]);
+    let (mut place, mut next) = (Mat4::IDENTITY, id);
+    while !next.is_null() {
+        let node = nodes.iter().find(|node| node["id"] == *next);
+        let node = node.unwrap_or_else(|| panic!("no {next}: {output:#}"));
+        let scale = Vec3::from(numbers(&node["scale"]));
+        place = Mat4::from_scale_rotation_translation(scale, turn(node), at(node)) * place;
+        next = &node["parent"];
+    }
+    place
+}
+
+fn numbers<const N: usize>(of: &Value) -> [f32; N] {
+    std::array::from_fn(|at| of[at].as_f64().unwrap() as f32)
+}
+
+fn at(of: &Value) -> Vec3 {
+    Vec3::from(numbers(&of["position"]))
+}
+
+fn turn(of: &Value) -> Quat {
+    Quat::from_array(numbers(&of["rotation"]))
+}
+
+fn ends_of(fixing: &Value) -> Vec<&Value> {
+    match &fixing["between"] {
+        Value::Array(ends) => ends.iter().collect(),
+        _ => vec![&fixing["anchored"]],
+    }
+}
+
+#[test]
+fn a_gate_and_its_mirror_have_each_its_fixings() {
+    // A hinge that is turned, and out of the plane of the mirror.
+    let turned = "hinge:turn('y', 30):turn('x', 20):move(0.0625, 1.1, 0.01)";
+    let gate = GATE.replace("hinge:move(0.0625, 1.1, 0)", turned);
+    // This one is its own mirror.
+    let arch = "\
+local timber = ka.matter('timber', { pieces = 0.2 })
+return ka.model({ version = 1, make = function()
+	return ka.part('arch', {
+		ka.part('post', { ka.box(0.4, 1, 0.2) }, { matter = timber }):move(0, 0.5, 0),
+		ka.part('beam', { ka.box(1, 0.2, 0.2) }, { matter = timber }):move(0, 1.1, 0),
+		ka.point('pin'):holds('post', 'beam'):move(0, 1, 0),
+	})
+end })
+";
+    let yard = "\
+local gate = require('./gate.kasset')
+local arch = require('./arch.kasset')
+return ka.model({ version = 1, make = function()
+	return ka.part('yard', {
+		gate:make():named('plain'),
+		gate:make():mirror('x'):move(-2, 0, 0):named('turned'),
+		arch:make():move(4, 0, 0):named('near'),
+		arch:make():mirror('x'):move(6, 0, 0):named('far'),
+		ka.point('lug'):anchors('far/beam'):move(6.3, 1.1, 0),
+	})
+end })
+";
+    let files = [
+        ("gate.kasset", gate.as_str()),
+        ("arch.kasset", arch),
+        ("yard.kasset", yard),
+    ];
+    let yard = Yard::new(ON, &files);
+    assert!(nothing_is_left_out(&yard.builds("yard.kasset")));
+    let index = yard.index();
+    let made: BTreeSet<&str> = ids(&index["outputs"]).into_iter().collect();
+    let wanted = ["arch", "gate", "gate~mirrored", "yard"];
+    assert_eq!(made, BTreeSet::from(wanted));
+
+    // Each end, put back by its node, is the point.
+    for (id, count) in [("gate", 3), ("gate~mirrored", 3), ("arch", 1)] {
+        let output = yard.output(id);
+        let fixings = list(&output["fixings"]);
+        assert_eq!(fixings.len(), count, "{id}");
+        for fixing in fixings {
+            let point = world(&output, &fixing["id"]);
+            for end in ends_of(fixing) {
+                let node = world(&output, &end["path"][0]);
+                let found = node * Mat4::from_rotation_translation(turn(end), at(end));
+                let is_there = found.abs_diff_eq(point, 1e-5);
+                assert!(is_there, "{id}: {fixing:#}: {found}, not {point}");
+            }
+        }
+    }
+    let turned = yard.output("gate~mirrored");
+    let leaf = &turned["fixings"][1]["between"][1];
+    assert_eq!(leaf["position"], json!([0.0025, -0.4, 0]));
+
+    // The pieces are those that the command finds for each of the four.
+    let found = yard.says(&["inspect", "yard.kasset", "--pieces", "--json"], 0);
+    let mut found_in: BTreeMap<String, Vec<Value>> = BTreeMap::new();
+    for fixing in list(&found["fixings"]) {
+        let path = fixing["path"].as_str().unwrap();
+        let occurrence = path.split('/').nth(1).unwrap().to_owned();
+        let pieces = list(&fixing["ends"]).iter().map(|end| end["piece"].clone());
+        found_in.entry(occurrence).or_default().extend(pieces);
+    }
+    for (occurrence, id) in [
+        ("plain", "gate"),
+        ("turned", "gate~mirrored"),
+        ("near", "arch"),
+        ("far", "arch"),
+    ] {
+        let output = yard.output(id);
+        let ends = list(&output["fixings"]).iter().flat_map(ends_of);
+        let pieces: Vec<Value> = ends.map(|end| end["piece"].clone()).collect();
+        assert!(pieces.iter().all(Value::is_u64), "{id}: {pieces:?}");
+        assert_eq!(found_in[occurrence], pieces, "{occurrence}");
+    }
+    // The points of the arch are on the plane of its mirror. This one is beside it, and across is 0.6 m away.
+    let output = yard.output("yard");
+    let end = &output["fixings"][0]["anchored"];
+    assert_eq!(end["path"], json!(["far", "beam"]));
+    let centre = yard.part("arch", "beam").centres[piece_of(end)];
+    let away = Vec3::from(centre).distance(at(end));
+    assert!(away < 0.3, "{away}: {end:#}");
+    assert_eq!(found_in["lug"], [end["piece"].clone()]);
+}
+
+/// A yard that places `bench.gltf`, with these points beside it.
+fn yard_of_bench(points: &str) -> String {
+    format!(
+        "local bench = ka.file('./bench.gltf')
+return ka.model({{ version = 1, make = function()
+	return ka.part('yard', {{ bench:make():named('bench'), {points} }})
+end }})
+"
+    )
+}
+
+#[test]
+fn a_part_with_a_size_is_measured_in_metres() {
+    // A triangle in the plane of the file, twice as large in the project.
+    let nodes = json!([{ "name": "bench", "children": [1] }, { "name": "seat", "mesh": 0 }]);
+    let script = yard_of_bench(
+        "ka.point('near'):anchors('bench/seat'):move(0.5, 0.5, 0.008),
+		ka.point('far'):anchors('bench/seat'):move(0.5, 0.5, 0.012)",
+    );
+    let says = format!("{ON}[scale]\n\"bench.gltf\" = 2\n");
+    let bench = gltf(nodes, json!({}));
+    let yard = Yard::new(&says, &[("bench.gltf", &bench), ("yard.kasset", &script)]);
+    yard.builds("yard.kasset");
+    let output = yard.output("yard");
+    assert_eq!(ids(&output["fixings"]), ["near"]);
+    // In the space of the node, before its size.
+    let end = &output["fixings"][0]["anchored"];
+    assert_eq!(end["position"], json!([0.25, 0.25, 0.004]));
+    let what = "the anchor \"far\" is 0.012 m from the part \"bench/seat\": 0.01 m at most. Move the point, or name the part that it is on";
+    let wanted = json!([{ "id": "far", "reason": "too_far", "what": what }]);
+    assert_eq!(output["fixings_left_out"], wanted);
+}
+
+#[test]
+fn a_part_that_has_no_triangle_is_said_and_not_hidden() {
+    let nodes = json!([
+        { "name": "bench", "children": [1, 2] },
+        { "name": "seat", "mesh": 0 },
+        { "name": "wires", "mesh": 1 },
+    ]);
+    let of_mode =
+        |mode: u32| json!({ "primitives": [{ "attributes": { "POSITION": 0 }, "mode": mode }] });
+    // The second one is made of lines, which are not read.
+    let bench = gltf(nodes, json!({ "meshes": [of_mode(4), of_mode(1)] }));
+    let script = yard_of_bench("ka.point('hook'):anchors('bench/wires')");
+    let yard = Yard::new(ON, &[("bench.gltf", &bench), ("yard.kasset", &script)]);
+    yard.builds("yard.kasset");
+    let what = "the anchor \"hook\" holds the part \"bench/wires\", which has no triangle";
+    let wanted = json!([{ "id": "hook", "reason": "too_far", "what": what }]);
+    assert_eq!(yard.output("yard")["fixings_left_out"], wanted);
+    let checked = yard.says(&["validate", "yard.kasset", "--json"], 1);
+    let found = said(&checked["models"][0]["findings"], "holds_nothing");
+    assert_eq!(found, [("yard/hook", what)]);
+}
+
+#[test]
+fn a_variant_that_hides_the_point_alone_leaves_its_fixing_out() {
+    let street = "\
+local gate = require('./gate.kasset')
+return ka.model({ version = 1, make = function()
+	return ka.part('street', { gate:make({}, { variant = 'open' }):named('open') })
+end })
+";
+    let open = hides(&["hinge_top"]);
+    let files = [
+        ("gate.kasset", GATE),
+        ("street.kasset", street),
+        ("kassets/variants/open.toml", open.as_str()),
+    ];
+    let yard = Yard::new(ON, &files);
+    yard.builds("street.kasset");
+    let output = yard.output("gate~open");
+    assert_eq!(ids(&output["fixings"]), ["hinge_low", "foot"]);
+    let what = "the fixing \"hinge_top\" is left out: its point is hidden";
+    let wanted = json!([{ "id": "hinge_top", "reason": "hidden", "what": what }]);
+    assert_eq!(output["fixings_left_out"], wanted);
+    // Its identity is no node.
+    assert!(!ids(&output["nodes"]).contains(&"hinge_top"));
+}
+
+#[test]
+fn a_variant_that_hides_all_that_is_held_still_asks_for_the_module() {
+    let whole = GATE
+        .replace(", { matter = timber }", "")
+        .replace(":anchors('post')", "");
+    let open = hides(&["leaf"]);
+    let files = [
+        ("gate.kasset", whole.as_str()),
+        ("kassets/variants/open.toml", open.as_str()),
+    ];
+    // Nobody chose.
+    let yard = Yard::new("", &files);
+    let asked = ["inspect", "gate.kasset", "--variant", "open"];
+    let found = yard.says(&[&asked[..], &["--json"]].concat(), 0);
+    assert_eq!(found["destruction"], false);
+    let unsaid = list(&found["findings"]).iter();
+    let unsaid = unsaid.filter(|it| it["kind"] == "module_not_said");
+    assert_eq!(unsaid.count(), 1, "{found:#}");
+    let page = text(&yard.run(&asked).stdout);
+    assert!(!page.contains("destruction is off"), "{page}");
+    // It is refused as a build is.
+    let output = yard.run(&[&asked[..], &["--pieces"]].concat());
+    assert_eq!(output.status.code(), Some(1));
+    let error = text(&output.stderr);
+    let wanted = "gate.kasset:7 asks for the module destruction";
+    assert!(error.contains(wanted), "{error}");
+}
+
+/// Each point is in a thousand boxes, one in the other: no tree spares a ray any of them.
+const CROWDED: &str = "\
+return ka.model({ version = 1, make = function()
+	local boxes = {}
+	for i = 1, 1000 do
+		local side = 1 + i / 500
+		boxes[i] = ka.box(side, side, side)
+	end
+	local things = { ka.part('stack', boxes) }
+	for i = 1, 5000 do
+		table.insert(things, ka.point('pin_' .. i):anchors('stack'))
+	end
+	return ka.part('yard', things)
+end })
+";
+
+#[test]
+fn what_is_known_of_a_model_is_said_beside_one_that_is_refused() {
+    let street = "\
+local yard = require('./yard.kasset')
+return ka.model({ version = 1, make = function()
+	return ka.part('street', {
+		ka.part('post', { ka.box(0.12, 1.4, 0.12) }),
+		ka.point('hook'):anchors('post'):move(0.46, 0, 0),
+		yard:make():move(5, 0, 0):named('yard'),
+	})
+end })
+";
+    let files = [("street.kasset", street), ("yard.kasset", CROWDED)];
+    let yard = Yard::new(ON, &files);
+    // The code is that of the hook.
+    let checked = yard.says(&["validate", "street.kasset", "--json"], 1);
+    let findings = &checked["models"][0]["findings"];
+    let hook = "the anchor \"hook\" is 0.4 m from the part \"post\"";
+    let far = said(findings, "holds_nothing");
+    assert!(far.len() == 1 && far[0].1.starts_with(hook), "{far:?}");
+    let mut refused = list(findings).iter();
+    let refused = refused.find(|it| it["place"] == "fixings");
+    let refused = refused.unwrap_or_else(|| panic!("{findings:#}"));
+    let what = "the 5,000 fixings of \"street/yard\" are not looked at";
+    let message = refused["message"].as_str().unwrap();
+    assert!(message.starts_with(what), "{message}");
+    assert_eq!(refused["object"], "street/yard");
+
+    let found = yard.says(&["inspect", "street.kasset", "--json"], 0);
+    let listed = list(&found["fixings"]);
+    assert_eq!(listed.len(), 5_001);
+    assert_eq!(listed[0]["left_out"], "too_far");
+    assert_eq!(listed[1]["left_out"], "not_looked_at");
+    let page = text(&yard.run(&["inspect", "street.kasset"]).stdout);
+    let ends = |name: &str, end: &str| {
+        let mut rows = page.lines().filter(|line| line.contains(name));
+        rows.any(|row| row.ends_with(end))
+    };
+    assert!(ends("street/hook ", "holds nothing"), "{page}");
+    assert!(ends("street/yard/pin_1 ", "not looked at"), "{page}");
+}
+
+#[test]
+fn fixings_that_take_too_long_are_not_looked_at() {
+    let yard = Yard::new(ON, &[("yard.kasset", CROWDED)]);
+    let mends = "hold parts of fewer triangles, or say fewer fixings on them. The heaviest is \"stack\", of 12,000 triangles";
+    let why = format!("its 5,000 fixings take too long to look at: {mends}");
+    let output = yard.run(&["export", "yard.kasset", "--engine"]);
+    assert_eq!(output.status.code(), Some(1));
+    let error = text(&output.stderr);
+    assert!(error.contains(&why), "{error}");
+    assert!(!yard.at(BUILD).exists());
+    // The commands say it, and go on with the rest.
+    let what = format!(
+        "its 5,000 fixings are not looked at, as that takes too long, and a build that has them is refused: {mends}"
+    );
+    let is_said = |findings: &Value| {
+        assert!(said(findings, "holds_nothing").is_empty(), "{findings:#}");
+        let mut all = list(findings).iter();
+        all.any(|it| it["kind"] == "not_read" && it["place"] == "fixings" && it["message"] == what)
+    };
+    let checked = yard.says(&["validate", "yard.kasset", "--json"], 0);
+    assert!(is_said(&checked["models"][0]["findings"]));
+    let found = yard.says(&["inspect", "yard.kasset", "--json"], 0);
+    assert!(is_said(&found["findings"]));
+    let listed = list(&found["fixings"]);
+    assert_eq!(listed.len(), 5000);
+    assert!(listed.iter().all(|it| it["left_out"] == "not_looked_at"));
+    assert_eq!(listed[0]["ends"][0]["distance"], Value::Null);
+    assert_eq!(list(&found["parts"]).len(), 5002);
+    // Without the module, it is still fixings that are left out, and not pieces.
+    yard.put("kassets.toml", OFF);
+    let page = text(&yard.run(&["inspect", "yard.kasset"]).stdout);
+    let wanted = "destruction is off in kassets.toml: no fixing is kept";
+    assert!(page.contains(wanted), "{page}");
 }

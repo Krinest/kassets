@@ -530,6 +530,17 @@ mod tests {
     }
 
     #[test]
+    fn what_is_not_looked_at_does_not_hide_that_the_fixings_are_not() {
+        let not_read = |what: &str| Finding::new(FindingKind::NotRead, "", what);
+        let planes = not_read("faces that share a plane are not looked for");
+        let fixings = fixings::not_looked_at("its 5,000 fixings are not looked at");
+        assert!(!is_same(&planes, &fixings));
+        // With two settings, it is said once.
+        let others = fixings::not_looked_at("its 6,000 fixings are not looked at");
+        assert!(is_same(&fixings, &others));
+    }
+
+    #[test]
     fn what_was_not_tried_in_time_is_said() {
         let (_folder, script) = script();
         let none = ModelLimits::default();

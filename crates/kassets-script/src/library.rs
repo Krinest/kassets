@@ -605,6 +605,7 @@ pub fn part(lua: &Lua, desk: &Desk, call: Call) -> Answer {
         if let Held::Part(point) = thing
             && let Some(holding) = &point.holds
         {
+            desk.bench.go_on()?;
             points::ends(&part.content, holding, &point.name, &desk.bench)?;
         }
     }

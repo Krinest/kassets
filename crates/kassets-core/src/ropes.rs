@@ -122,13 +122,13 @@ pub fn facts(model: &Model, made_of: &MadeOf, looks: &Looks) -> Vec<RopeFacts> {
         return Vec::new();
     }
     let identities = identities_of(model, made_of);
-    let mut judge = Judge::new((model, made_of), Some(looks), &identities);
-    let is_rope = |part: usize| made_of.ropes.get(part).is_some_and(Option::is_some);
     let holding = made_of.fixings.iter();
-    let holding = holding.filter(|it| it.ends.all().iter().any(|end| is_rope(end.part)));
-    let holding: Vec<&Fixing> = holding.collect();
+    let holding: Vec<&Fixing> = holding.filter(|it| made_of.is_on_rope(it)).collect();
+    let all = holding.iter().copied();
+    let mut judge = Judge::new((model, made_of), Some(looks), &identities, all);
+    // Of one that takes too long to look at, nothing is known: the fixings say it.
     let holds: Vec<bool> = (holding.iter())
-        .map(|fixing| judge.of(fixing).left_out.is_none())
+        .map(|fixing| judge.of(fixing).is_ok_and(|it| it.left_out.is_none()))
         .collect();
     let ropes = made_of.ropes.iter().enumerate();
     let ropes = ropes.filter(|(part, _)| !looks.hides(*part));

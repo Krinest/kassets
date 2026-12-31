@@ -5,6 +5,7 @@ mod breaking;
 mod changing;
 mod choosing;
 mod eyes;
+mod fixings;
 mod giving;
 mod guest;
 mod history;
@@ -75,6 +76,7 @@ use changing::Changing;
 use choosing::Choosing;
 use eyes::Eyeing;
 pub use eyes::{OnView, SAME};
+use fixings::Fixings;
 use giving::Giving;
 pub use giving::{Adrift, Give, Taker, last_of};
 use guest::Guesting;
@@ -216,6 +218,8 @@ pub struct ModelView {
     motions: Motions,
     /// What the parts of the model break into, when it is looked at.
     breaking: Breaking,
+    /// What its points hold together, when that is looked at.
+    fixings: Fixings,
     scripting: Scripting,
     changing: Changing,
     stacking: Stacking,
@@ -341,6 +345,7 @@ impl ModelView {
             playing: Playing::default(),
             motions: Motions::default(),
             breaking: Breaking::default(),
+            fixings: Fixings::default(),
             scripting: Scripting::default(),
             changing: Changing::new(cx),
             stacking: Stacking::new(cx),
@@ -662,6 +667,7 @@ impl ModelView {
         self.outlined.0.clear();
         self.pointed.0.clear();
         self.marking.leave();
+        self.fixings.leave();
         self.click = None;
         self.advance(cx);
         cx.notify();
@@ -821,6 +827,7 @@ impl ModelView {
                 self.stacking.leave();
                 self.deciding.let_go();
                 self.sections.let_go();
+                self.fixings.leave();
                 self.stop_playing(cx);
                 self.leave_motions(cx);
                 self.giving.leave();
@@ -1008,15 +1015,18 @@ impl ModelView {
             return cx.stop_propagation();
         }
         let is_escape = event.keystroke.key == "escape" && !event.keystroke.modifiers.modified();
-        if is_escape && !self.is_typed(window, cx) && self.let_go_of_piece(cx) {
-            return cx.stop_propagation();
-        }
         if is_escape && self.giving.is_taking() && !self.is_typed(window, cx) {
             self.take_nothing(cx);
             return cx.stop_propagation();
         }
         if is_escape && self.moved_by().is_some() && !self.is_typed(window, cx) {
             self.stop_motion(cx);
+            return cx.stop_propagation();
+        }
+        if is_escape
+            && !self.is_typed(window, cx)
+            && (self.let_go_of_piece(cx) || self.let_go_of_fixing(cx))
+        {
             return cx.stop_propagation();
         }
         if self.shown.is_none() {
@@ -1101,6 +1111,7 @@ impl ModelView {
                 true => self.click_zone(&click, cx),
                 // A mark is over the model: the card knows nothing of it.
                 false => match self.mark_at(click.at) {
+                    Some(row) if click.how == How::Alone && self.choose_fixing(row, cx) => {}
                     Some(row) => self.choose_mark(row, click.how, cx),
                     None => self.click = Some(click),
                 },
@@ -1174,7 +1185,7 @@ impl ModelView {
         bounds: Bounds<Pixels>,
         window: &mut Window,
         cx: &mut Context<Self>,
-    ) -> (Vec<Overlay>, Option<PieceLines>, Option<Marks>) {
+    ) -> (Vec<Overlay>, [Option<PieceLines>; 2], Option<Marks>) {
         // What the panel holds was laid out by the height the picture had.
         let is_as_high = bounds.size.height == self.hand.picture.size.height;
         if !is_as_high || Folded::of(bounds.size.width.into()) != self.folded() {
@@ -1238,8 +1249,11 @@ impl ModelView {
             [own].into_iter().chain(guest).collect()
         });
         let marks = self.lay_marks(bounds, window, cx);
-        let piece = self.lay_piece(bounds, window);
-        (overlay.unwrap_or_default(), piece, marks)
+        let pieces = [
+            self.lay_carriers(bounds, window),
+            self.lay_piece(bounds, window),
+        ];
+        (overlay.unwrap_or_default(), pieces, marks)
     }
 
     /// Shows the picture, drawn first if it is not the one that is there.
@@ -1428,8 +1442,10 @@ impl Render for ModelView {
         // What is taken is not judged with a line around it.
         let is_outlined = is_outlined && !self.choosing.is_open() && !self.breaking.has_piece();
         self.outlined.1 = fade("outlined", is_outlined, HOVER, window, cx);
-        let is_pointed =
-            self.point_taker() || self.point(window) || self.point_from_text(window, cx);
+        let is_pointed = self.point_taker()
+            || self.point(window)
+            || self.point_fixing()
+            || self.point_from_text(window, cx);
         self.pointed.1 = fade("pointed", is_pointed, HOVER, window, cx);
         self.compare(window, cx);
         // Nothing is around what is compared.
@@ -1444,6 +1460,7 @@ impl Render for ModelView {
         let strange = self.strange_card(window, cx);
         let moved = self.moved_card(window, cx);
         let (panel, covered) = self.panel(window, cx);
+        self.settle_fixings(window, cx);
         let before = self.before_button(window, cx);
         let pieces = self.pieces_button(window, cx);
         let reference_over = self.reference_over(window, cx);
@@ -1477,8 +1494,8 @@ impl Render for ModelView {
         };
         let picture = canvas(prepare, {
             let view = view.clone();
-            type Over = (Vec<Overlay>, Option<PieceLines>, Option<Marks>);
-            move |bounds, (overlays, piece, marks): Over, window, cx| {
+            type Over = (Vec<Overlay>, [Option<PieceLines>; 2], Option<Marks>);
+            move |bounds, (overlays, pieces, marks): Over, window, cx| {
                 view.update(cx, |this, cx| {
                     this.paint(bounds, window, cx);
                     this.wait_for_layers(window, cx);
@@ -1491,7 +1508,7 @@ impl Render for ModelView {
                 for overlay in overlays {
                     overlay.paint(bounds, window, cx);
                 }
-                if let Some(piece) = piece {
+                for piece in pieces.into_iter().flatten() {
                     piece.paint(bounds, window);
                 }
                 if let Some(marks) = marks {

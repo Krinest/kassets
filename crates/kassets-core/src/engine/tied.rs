@@ -50,11 +50,13 @@ struct OtherEnd {
 
 impl Tied {
     /// Finds them. What is said of a fixing on a rope that does not hold, without the module, and of a place that is
-    /// as near to two bits of a rope, is added to `lost`: with the module, the fixings say the first.
+    /// as near to two bits of a rope, is added to `lost`: with the module, the fixings say the first. `whose` begins
+    /// the sentence of an error.
     pub fn of(
         cutting: &Cutting,
         (cut, at): (&Cut, usize),
         (shown, placed): (&Shown, &[Option<String>]),
+        whose: &str,
         lost: &mut Vec<String>,
     ) -> Result<Self, EngineError> {
         let ran = cutting.ran;
@@ -85,16 +87,19 @@ impl Tied {
             })?);
         }
         let of = (model, made_of);
-        let mut judge = Judge::new(of, cutting.looks.as_ref(), &cutting.identities);
-        for fixing in of_output(cutting, cut, at) {
+        let on_ropes = || of_output(cutting, cut, at).filter(|it| made_of.is_on_rope(it));
+        let looks = cutting.looks.as_ref();
+        let mut judge = Judge::new(of, looks, &cutting.identities, on_ropes());
+        for fixing in on_ropes() {
             if !(ran.go_on)() {
                 return Err(EngineError::Stopped);
             }
             let ends = fixing.ends.all();
-            if !ends.iter().any(|end| rope_of(end.part).is_some()) {
-                continue;
-            }
-            if let Some(left_out) = judge.of(fixing).left_out {
+            let judged = judge.of(fixing).map_err(|_| {
+                let what = judge.too_long(fixing);
+                EngineError::Model(format!("{whose}{what}"))
+            })?;
+            if let Some(left_out) = judged.left_out {
                 if !ran.destruction {
                     lost.push(left_out.what);
                 }
