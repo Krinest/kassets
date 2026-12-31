@@ -741,20 +741,26 @@ fn a_large_model_is_opened_before_its_light_is_exact(cx: &mut TestAppContext) {
 fn the_same_picture_is_not_drawn_again_while_the_light_comes(cx: &mut TestAppContext) {
     let (mut bench, _) = stool(STOOL, cx);
     bench.calm(true);
-    bench.stays(0.5);
+    // Narrower than it was: the camera has not to step back once it is let go, over several images.
+    bench.stays(0.1);
+    bench.lets_go("width", 0.1);
     let draws = bench.draws();
-    bench.lets_go("width", 0.5);
-    for _ in 0..2 {
-        bench.pass(16);
-        assert!(!bench.is_whole()[0], "it came at once");
-        assert_eq!(bench.draws(), draws, "the same picture");
-    }
-    // What changes meanwhile is drawn: here, the outline of what is chosen.
+    // One image alone: the light of a stool takes two or three.
+    bench.pass(16);
+    assert!(!bench.is_whole()[0], "it came at once");
+    assert_eq!(bench.draws(), draws, "the same picture");
+    bench.settle();
+    assert!(bench.is_whole()[0], "no exact light at rest");
+
+    // What changes meanwhile is drawn: here, the outline of what is chosen. The images of a click are
+    // enough for the light of a stool to end among them.
+    bench.stays(0.05);
+    bench.lets_go("width", 0.05);
+    let draws = bench.draws();
     bench
         .cx
         .update(|window, cx| window.click(("part", 1_usize), cx));
-    bench.pass(16);
-    assert!(!bench.is_whole()[0] && bench.draws() > draws);
+    assert!(bench.draws() > draws, "the outline waits for the light");
     bench.settle();
     assert!(bench.is_whole()[0], "no exact light at rest");
 }

@@ -115,9 +115,10 @@ impl Break {
 pub fn too_much(done: usize, all: usize) -> String {
     let Budget { triangles, bytes } = Budget::default();
     format!(
-        "{} of its {} parts fit in the {} triangles and the {} GiB of memory that they may take together",
+        "{} of its {} parts {} in the {} triangles and the {} GiB of memory that they may take together",
         grouped(done as u64),
         grouped(all as u64),
+        if done == 1 { "fits" } else { "fit" },
         grouped(triangles),
         bytes >> 30
     )
@@ -542,6 +543,17 @@ mod tests {
         Budget {
             triangles: (whole.triangles - left.triangles) * count,
             bytes: (whole.bytes - left.bytes) * count,
+        }
+    }
+
+    #[test]
+    fn how_many_parts_fit_is_said_of_one_and_of_several() {
+        for (done, wanted) in [
+            (1, "1 of its 3 parts fits in the 2,000,000 triangles"),
+            (2, "2 of its 3 parts fit in the 2,000,000 triangles"),
+        ] {
+            let said = too_much(done, 3);
+            assert!(said.starts_with(wanted), "{said}");
         }
     }
 

@@ -48,7 +48,7 @@ namespace Kassets
             }
             catch (Build.Error e)
             {
-                Debug.LogError(Trial + ": nothing was exported. " + e.Message);
+                Debug.LogError(Trial + ": Nothing was exported: " + e.Message);
             }
         }
 
@@ -92,7 +92,7 @@ namespace Kassets
 
         static void Tell(Findings found)
         {
-            if (found.Stops.Count > 0) Debug.LogError(Trial + ": " + Stopped(found));
+            if (found.Stops.Count > 0) Debug.LogError(Trial + ": Nothing is written, " + Stopped(found));
             else if (found.First != null) Debug.Log(Trial + ": " + found.First + ".");
             else if (found.Code == 0) Debug.Log(Trial + ": the check has nothing to say.");
             if (found.Said.Count > 0) Debug.LogWarning(Trial + ": " + Lines("said, and the export goes on:", found.Said));
@@ -102,8 +102,9 @@ namespace Kassets
 
         static string Lines(string head, List<string> lines) => head + "\n" + string.Join("\n", lines.Select(line => "- " + line));
 
+        // The end of a sentence: the check and the export begin it.
         static string Stopped(Findings found) =>
-            Lines(found.Stops.Count == 1 ? "nothing is written, for this reason:" : "nothing is written, for these " + found.Stops.Count + " reasons:", found.Stops);
+            Lines(found.Stops.Count == 1 ? "for this reason:" : "for these " + found.Stops.Count + " reasons:", found.Stops);
 
         // What the export would find, written nowhere: an export that was stopped is not put back.
         public static Findings Check(Folders folders)
@@ -180,7 +181,7 @@ namespace Kassets
             }
             catch (Build.Error e)
             {
-                Debug.LogError(Trial + ": nothing was exported. " + e.Message);
+                Debug.LogError(Trial + ": Nothing was exported: " + e.Message);
                 code = 1;
             }
             catch (Exception e)
@@ -202,7 +203,7 @@ namespace Kassets
             var found = new Findings();
             export.Check(found);
             if (found.Stops.Count > 0)
-                throw new Build.Error(Stopped(found) + (found.Said.Count > 0 ? "\n" + Lines("And this is said:", found.Said) : "")
+                throw new Build.Error("the check stops it, " + Stopped(found) + (found.Said.Count > 0 ? "\n" + Lines("And this is said:", found.Said) : "")
                     + (found.Asks ? "\n" + Lines("And this would be asked:", found.Asked.Concat(found.Going).ToList()) : ""));
             if (found.Said.Count > 0) Debug.LogWarning(Trial + ": " + Lines("said, and the export goes on:", found.Said));
             if (found.Asks)
@@ -212,7 +213,7 @@ namespace Kassets
                 if (found.Going.Count > 0) questions.Add(Lines("a game that breaks these parts has nothing to break them into any more:", found.Going));
                 var question = string.Join("\n", questions);
                 if (!(ask ?? Ask)(question))
-                    throw new Build.Error("nothing was written, since " + question + "\n" + (Application.isBatchMode
+                    throw new Build.Error(question + "\n" + (Application.isBatchMode
                         ? "Without a window, nobody is asked: look at it, then export again with " + YesOption + ", or from the editor, which asks." : "Export again to say yes."));
             }
             Protection.Open++;
@@ -268,6 +269,7 @@ namespace Kassets
             this.build = build;
             this.folders = folders;
             this.disk = disk;
+            if (!HoldsPieces) build.LeaveOutInside();
             pictureOf = build.Pictures.ToDictionary(p => p.Id);
         }
 
