@@ -291,16 +291,17 @@ impl Common {
             ..Default::default()
         });
         bind_frame(&mut pass, scene, &frame);
-        let is_solid = |piece: &Piece| scene.materials[piece.material].kind == LookKind::Opaque;
+        let kind_of = |piece: &Piece| scene.materials[piece.material].kind;
         let pipelines = scene.pipelines(self);
         let number = |pass: &mut wgpu::RenderPass, piece: &Piece| {
             pass.set_pipeline(pipelines.number.get(scene.cull(piece)));
             put(pass, scene, piece);
         };
         // The first that is drawn is kept where two are as near: in the picture it is the last of
-        // the solid ones, before all the others. Their order is that of the picture: see
-        // `Scene::put_in_order`.
-        for piece in pieces.iter().rev().filter(|piece| is_solid(piece)) {
+        // the solid ones, before all that is cut out, then what is seen through. Their order is that of the
+        // picture: see `Scene::put_in_order`.
+        let solid = pieces.iter().rev();
+        for piece in solid.filter(|piece| kind_of(piece) == LookKind::Opaque) {
             number(&mut pass, piece);
         }
         if let Some(other) = beside {
@@ -309,8 +310,10 @@ impl Common {
                 put(&mut pass, other, piece);
             }
         }
-        for piece in pieces.iter().filter(|piece| !is_solid(piece)) {
-            number(&mut pass, piece);
+        for kind in [LookKind::Cutout, LookKind::Clear] {
+            for piece in pieces.iter().filter(|piece| kind_of(piece) == kind) {
+                number(&mut pass, piece);
+            }
         }
         drop(pass);
         encoder.copy_texture_to_buffer(

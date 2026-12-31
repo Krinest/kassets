@@ -23,15 +23,16 @@ pub(crate) struct Run<'a> {
 }
 
 impl Scene {
-    /// Finds the order that a picture draws its pieces in, once what they look like changed: those that can
-    /// be drawn together follow each other, from the place of the first of them in the model, and the zones
-    /// come last, over the others.
+    /// Finds the order that a picture draws its pieces in, once for all: those that can be drawn together
+    /// follow each other, from the place of the first of them in the model, and the zones come last, over
+    /// the others.
     ///
     /// It says which is seen where two faces share a plane. Of what is solid, it is the one that comes last
     /// in this order; of what is cut out, the one that comes first, but for a zone, which is over what it
     /// was taken from; and what is solid is over what is cut out. A click follows it: see
-    /// [`Renderer::ask`](crate::Renderer::ask). It only depends on the order of the model and on what each
-    /// piece wears, never on where the camera is nor on what is in sight.
+    /// [`Renderer::ask`](crate::Renderer::ask). It only depends on the model, never on what a piece wears, on
+    /// where the camera is nor on what is in sight: a texture that is tried on a piece does not change which
+    /// face is seen elsewhere.
     pub(crate) fn put_in_order(&mut self) {
         // Only asked for what is in it: it gives no order.
         let mut firsts = HashMap::new();
@@ -53,18 +54,24 @@ impl Scene {
         pieces.filter(|piece| self.is_shown(piece))
     }
 
-    /// What the pieces that are drawn together have in common: their material, their mesh, and whether a
-    /// mirror turns the faces that are left out. None for one that is drawn alone: it has a texture, layers
-    /// or a zone of its own, something is seen through it, or its model is in its pieces.
+    /// What the pieces that follow each other have in common: their material, their mesh, and whether a
+    /// mirror turns the faces that are left out. None for one that is always drawn alone: it is a zone,
+    /// something is seen through it, or its model is in its pieces.
     fn kind_of(&self, piece: &Piece) -> Option<(usize, usize, bool)> {
         let material = &self.materials[piece.material];
-        let is_alone = self.apart.is_some()
-            || piece.worn.is_some()
-            || piece.layered.is_some()
-            || piece.over.is_some()
-            || material.kind == LookKind::Clear;
+        let is_alone =
+            self.apart.is_some() || piece.over.is_some() || material.kind == LookKind::Clear;
         let is_turned = piece.mirrored && !material.double_sided;
         (!is_alone).then_some((piece.material, piece.shape, is_turned))
+    }
+
+    /// The same for those that are drawn at once: one that has a texture or layers of its own is drawn alone,
+    /// between those before it and those after it.
+    fn kind_at_once(&self, piece: &Piece) -> Option<(usize, usize, bool)> {
+        if piece.worn.is_some() || piece.layered.is_some() {
+            return None;
+        }
+        self.kind_of(piece)
     }
 
     /// What is solid or cut out in the picture of this view, without the zones, and the numbers of all these
@@ -82,11 +89,11 @@ impl Scene {
         for piece in pieces {
             let at = numbers.len() as u32;
             numbers.push(piece.index);
-            let kind = self.kind_of(piece);
+            let kind = self.kind_at_once(piece);
             #[cfg(test)]
             let kind = if self.alone.get() { None } else { kind };
             match runs.last_mut() {
-                Some(run) if kind.is_some() && self.kind_of(run.piece) == kind => {
+                Some(run) if kind.is_some() && self.kind_at_once(run.piece) == kind => {
                     run.numbers.end = at + 1;
                 }
                 _ => runs.push(Run {

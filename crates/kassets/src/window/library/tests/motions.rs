@@ -6,6 +6,7 @@ use gpui_kit::{Modifiers, MouseButton, MouseDownEvent, MouseUpEvent, PlatformInp
 use kassets_core::glam::Vec3;
 use kassets_render::{Noting, Wanted};
 
+use super::super::again::PATIENCE;
 use super::exports::{records, width_of};
 use super::scripts::trusted;
 use super::*;
@@ -733,6 +734,25 @@ fn a_model_whose_next_value_is_refused_has_its_exact_light_after_all(cx: &mut Te
     bench.wait("the error", |bench| bench.wrong().is_some());
     bench.settle();
     assert_eq!(bench.reading(), model);
+    assert!(bench.is_whole()[0], "no exact light at rest");
+}
+
+#[gpui_kit::test]
+fn a_model_whose_script_is_gone_at_the_release_has_its_exact_light_after_all(
+    cx: &mut TestAppContext,
+) {
+    let (mut bench, folder) = door(cx);
+    let model = bench.reading();
+    // Under the hand, the noted places are enough: the script is only looked for once it is off.
+    fs::remove_file(folder.join("door.kasset")).unwrap();
+    bench.waits_in_a_coarse_light();
+    bench.wait("the error", Bench::holds_an_error);
+    // It may be on its way back.
+    assert!(bench.moment().is_some());
+    bench.pass(PATIENCE.as_millis() as u64);
+    bench.settle();
+    assert!(bench.is_gone());
+    assert_eq!((bench.reading(), bench.moment()), (model, None));
     assert!(bench.is_whole()[0], "no exact light at rest");
 }
 

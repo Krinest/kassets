@@ -142,7 +142,7 @@ struct State {
     around: usize,
     /// The light the model is drawn with.
     shown: Option<Main>,
-    /// Whether its maps were drawn before a piece was hidden, or shown again.
+    /// Whether some of its maps were drawn before a piece was hidden, shown again, or moved.
     is_old: bool,
     making: Option<Making>,
     /// The one a picture gave it, else its own.
@@ -152,6 +152,11 @@ struct State {
 /// A light whose maps are being drawn, and what comes next: a triangle of a piece, in a map.
 struct Making {
     main: Main,
+    /// The [`Scene::half_map`] that they are drawn from: a movement may give the model another ball before
+    /// they are all there.
+    half: [f32; 4],
+    /// Whether pieces moved since it was started: some of its maps are of where they were.
+    is_old: bool,
     maps: Vec<usize>,
     /// The place of the one that is being drawn among them.
     map: usize,
@@ -345,12 +350,15 @@ impl Lighting {
     }
 
     /// Pieces moved along a movement, or away from each other: the same, but a light of a few directions
-    /// that is half way is finished first, as under a hand.
+    /// that is half way is finished first, as under a hand. It is then an old one: another follows it.
     pub fn was_posed(&self) {
         let state = &mut *self.state.borrow_mut();
         state.known = 0;
         state.is_old = true;
         state.making.take_if(|making| making.main.maps == EXACT);
+        if let Some(making) = &mut state.making {
+            making.is_old = true;
+        }
     }
 
     /// Starts to draw the maps of a light, or goes on when it was started already. `half` is that of
@@ -410,6 +418,8 @@ impl Lighting {
             *making = Some(Making {
                 maps: maps.collect(),
                 main,
+                half,
+                is_old: false,
                 map: 0,
                 caster: 0,
                 triangle: 0,
@@ -651,10 +661,12 @@ impl Scene {
     /// Draws the model with the light whose maps have just been drawn.
     fn show_light(&self, common: &Common, state: &mut State) -> Option<wgpu::SubmissionIndex> {
         let lighting = &self.lighting;
-        let Making { main, .. } = state.making.take()?;
+        let Making {
+            main, half, is_old, ..
+        } = state.making.take()?;
         let Light { yaw, pitch } = main.light;
         let mut lights = LightsValues::zeroed();
-        lights.center = self.half_map();
+        lights.center = half;
         lights.ground = state.ground.unwrap_or(self.ground);
         lights.reach = self.radius * GROUND_REACH;
         // A pixel and a half of a map: less, and a surface would be in its own shadow.
@@ -680,7 +692,7 @@ impl Scene {
             .queue
             .write_buffer(&lighting.lights, 0, bytes_of(&lights));
         let step = lighting.draw_ground(common);
-        state.is_old = false;
+        state.is_old = is_old;
         state.shown = Some(main);
         step
     }

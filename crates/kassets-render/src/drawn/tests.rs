@@ -137,6 +137,20 @@ impl Bench {
         drawn
     }
 
+    /// The part that a click in the middle of the picture finds.
+    fn clicked(&self) -> Option<usize> {
+        let question = self
+            .renderer
+            .ask(&self.scene, &self.request, [100.5, 80.5])
+            .unwrap();
+        loop {
+            match question.answer() {
+                Some(answer) => return answer.unwrap().piece.map(|piece| piece.part),
+                None => std::thread::yield_now(),
+            }
+        }
+    }
+
     /// The triangles of all its pieces.
     fn triangles(&self) -> usize {
         let pieces = self.scene.pieces.iter();
@@ -305,18 +319,24 @@ fn a_click_finds_what_is_seen_where_two_faces_share_a_plane() {
             let (picture, _) = bench.picture();
             let [r, g, ..] = picture.rgba.as_chunks::<4>().0[80 * 200 + 100];
             assert_eq!(r > g, seen == 2, "{r} {g}");
-            let question = bench
-                .renderer
-                .ask(&bench.scene, &bench.request, [100.5, 80.5]);
-            let question = question.unwrap();
-            let answer = loop {
-                match question.answer() {
-                    Some(answer) => break answer.unwrap(),
-                    None => std::thread::yield_now(),
-                }
-            };
-            assert_eq!(answer.piece.map(|piece| piece.part), Some(seen));
+            assert_eq!(bench.clicked(), Some(seen));
         }
+    }
+}
+
+#[test]
+fn a_click_finds_what_is_cut_out_before_the_glass_in_its_plane() {
+    // Whichever comes first in the model.
+    let (glass, cut) = (
+        (PANE, BLUE, at(0.0, 0.0, 0.0)),
+        (PANE, FLOWER, at(0.0, 0.0, 0.0)),
+    );
+    for (things, seen) in [([glass, cut], 1), ([cut, glass], 0)] {
+        let mut bench = Bench::new(&things, 4.0);
+        let (picture, _) = bench.picture();
+        let [r, _, b, _] = picture.rgba.as_chunks::<4>().0[80 * 200 + 100];
+        assert!(r > b, "the glass is over it: {r} {b}");
+        assert_eq!(bench.clicked(), Some(seen));
     }
 }
 

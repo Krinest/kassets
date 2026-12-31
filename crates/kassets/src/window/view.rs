@@ -600,6 +600,8 @@ impl ModelView {
         // While another one is waited for, the picture is not the one of this file.
         let is_there = self.shown.is_some() && self.waiting.is_none();
         self.is_gone |= is_there;
+        // The model of the value that was let go does not come either.
+        self.forget_held_moment();
         cx.notify();
         is_there
     }
