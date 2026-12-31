@@ -367,7 +367,7 @@ fn other_pieces_have_another_number() {
         .map(|it| format!("{it:02x}"))
         .collect();
     assert_eq!(
-        now, "to be read",
+        now, "268ddfc775db2fa0c777f47bd67b2970c028c9510daceb8370a3dd50b79fc9e5",
         "the pieces are others: WAY goes up in solids/broken/mod.rs, then this number is written"
     );
 }
