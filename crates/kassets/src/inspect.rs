@@ -1,6 +1,6 @@
 //! `ka inspect`: what a model contains.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -12,6 +12,7 @@ use kassets_core::export::one::Drawn;
 use kassets_core::facts::{
     self, Facts, MaterialFacts, Memory, PartFacts, PiecesFacts, SourceFacts, TextureFacts,
 };
+use kassets_core::fixings::{self, FixingFacts, Near};
 use kassets_core::folder::FolderError;
 use kassets_core::glam::{DMat2, DVec2};
 use kassets_core::layout::{Picture, Signs, Texels};
@@ -90,8 +91,10 @@ struct Inspection {
     variant: Option<Named>,
     /// What is tried on it was asked for.
     trial: bool,
-    /// Whether the project turns on the module that its matters ask for. None when they ask for none.
+    /// Whether the project turns on the module that its matters, or its fixings, ask for. None when nothing asks.
     destruction: Option<bool>,
+    /// What its points hold, in their order.
+    fixings: Vec<FixingFacts>,
     /// Where the pieces stopped being counted. None when they all were, or when it was not asked.
     pieces_stopped: Option<PiecesStopped>,
     #[serde(flatten)]
@@ -454,6 +457,8 @@ fn inspect(asked: &Asked, noting: bool, breaking: bool) -> Result<Inspection, Fa
         let model = &opened.reading.model;
         signs_of(&opened.folder, model, &opened.signs, by_pixel)
     });
+    // Before a variant takes parts away: what it hides is said.
+    let mut fixings = fixings_of(&opened.reading.model, &opened.made_of, &opened.changes);
     let is_dressed = !opened.reading.model.dressed.is_empty();
     let is_changed =
         asked.trial || opened.variant.is_some() || asked.making.has_zones() || is_dressed;
@@ -483,7 +488,8 @@ fn inspect(asked: &Asked, noting: bool, breaking: bool) -> Result<Inspection, Fa
         None => Facts::of(model, &reading, &opened.folder)?,
     };
     facts.findings.extend(long);
-    let destruction = made_of.asks_for_destruction().then(|| {
+    let asks = made_of.asks_for_destruction() || !fixings.is_empty();
+    let destruction = asks.then(|| {
         let (is_on, found) = destruction(&opened.folder, &made_of);
         facts.findings.extend(found);
         is_on
@@ -498,8 +504,11 @@ fn inspect(asked: &Asked, noting: bool, breaking: bool) -> Result<Inspection, Fa
         if let (Some(true), Some(script), Some(run_with)) = (destruction, &script, &opened.run_with)
         {
             let changed = (&opened.changes, became.as_deref());
-            let parts = &mut facts.parts;
-            pieces_stopped = count_pieces(script, run_with, &opened.folder, changed, parts)?;
+            let into = (&mut facts.parts[..], &mut fixings[..]);
+            pieces_stopped = count_pieces(script, run_with, &opened.folder, changed, into)?;
+            facts
+                .findings
+                .extend(fixings.iter().flat_map(FixingFacts::findings));
         }
     }
     // What its export takes, in its one picture when it is laid.
@@ -526,6 +535,7 @@ fn inspect(asked: &Asked, noting: bool, breaking: bool) -> Result<Inspection, Fa
         trial: asked.trial,
         same: Groups::of(&same, became.as_deref(), &facts.parts),
         destruction,
+        fixings,
         pieces_stopped,
         facts,
         memory_bytes,
@@ -652,15 +662,26 @@ pub(crate) fn breaks_of(
     })
 }
 
+/// What the points of a model hold, once the changes are put on it. The model is as its run gave it, without its
+/// zones.
+fn fixings_of(model: &Model, made_of: &MadeOf, changes: &Changes) -> Vec<FixingFacts> {
+    if made_of.fixings.is_empty() {
+        return Vec::new();
+    }
+    let (with_zones, _) = zones::on(model, changes);
+    let looks = Places::of(&with_zones).looks(changes);
+    fixings::facts(model, made_of, &looks)
+}
+
 /// Breaks the parts of a script, and says of each what it gives. The script is run again with the shapes of
 /// those parts, which a model does not keep. `became` is what each part is now, once the changes are put on it.
-/// All of them have one limit: it gives where it stopped.
+/// All of them have one limit: it gives where it stopped. The fixings get the pieces that carry them.
 fn count_pieces(
     script: &Script,
     run_with: &kassets_script::Asked,
     folder: &Folder,
     (changes, became): (&Changes, Option<&[Option<usize>]>),
-    parts: &mut [PartFacts],
+    (parts, fixings): (&mut [PartFacts], &mut [FixingFacts]),
 ) -> Result<Option<PiecesStopped>, Failure> {
     let asked = kassets_script::Asked {
         breaks: true,
@@ -671,6 +692,17 @@ fn count_pieces(
     let all = breaks_of(script.given(), folder, (model, &made.made_of), changes)?;
     // The first part of each break, with what is said of it.
     let mut known: Vec<Option<(String, PiecesFacts)>> = vec![None; all.breaks.len()];
+    // The breaks that a fixing is on, by the parts that it holds, and their pieces once they are known.
+    let holding = made.made_of.fixings.iter();
+    let held = holding.flat_map(|fixing| fixing.ends.all().iter().map(|end| end.part));
+    let break_of: HashMap<usize, usize> = held
+        .filter_map(|part| match &all.parts[part] {
+            Some(Ok(own)) => Some((part, own.at)),
+            _ => None,
+        })
+        .collect();
+    let on_fixings: HashSet<usize> = break_of.values().copied().collect();
+    let mut near: HashMap<usize, Near> = HashMap::new();
     let (mut together, mut stopped) = (Together::default(), None);
     let to_break = all.parts.iter().flatten().filter(|it| it.is_ok()).count();
     let mut done = 0;
@@ -698,6 +730,9 @@ fn count_pieces(
                     let said = match together.pieces(&all.breaks[own.at], &|| true) {
                         Ok(broken) => {
                             done += 1;
+                            if on_fixings.contains(&own.at) {
+                                near.extend(Near::of_broken(&broken).ok().map(|it| (own.at, it)));
+                            }
                             PiecesFacts {
                                 count: Some(broken.pieces.len()),
                                 mean: Some((broken.mean_size() * 1e6).round() / 1e6),
@@ -732,6 +767,17 @@ fn count_pieces(
                 }
             },
         });
+    }
+    for (fixing, facts) in made.made_of.fixings.iter().zip(fixings) {
+        if facts.left_out.is_some() {
+            continue;
+        }
+        for (end, facts) in fixing.ends.all().iter().zip(&mut facts.ends) {
+            let near = break_of.get(&end.part).and_then(|at| near.get(at));
+            if let Some(carrier) = near.and_then(|near| near.carrier(end)) {
+                (facts.piece, facts.beside) = (Some(carrier.piece), carrier.beside);
+            }
+        }
     }
     Ok(stopped)
 }
@@ -883,8 +929,14 @@ fn text(inspection: &Inspection) -> String {
     let mut findings = facts.findings.iter();
     let is_warned = findings.any(|finding| finding.kind == FindingKind::ModuleNotSaid);
     if inspection.destruction == Some(false) && !is_warned {
+        let breaks = facts.matters.iter().any(|matter| !matter.breaks.is_empty());
+        let what = match (breaks, inspection.fixings.is_empty()) {
+            (false, false) => "no fixing is kept",
+            (true, false) => "no part is broken into pieces, and no fixing is kept",
+            (_, true) => "no part is broken into pieces",
+        };
         lines.push(format!(
-            "modules    destruction is off in {}: no part is broken into pieces",
+            "modules    destruction is off in {}: {what}",
             project::FILE
         ));
     }
@@ -914,6 +966,7 @@ fn text(inspection: &Inspection) -> String {
     made_of(&mut lines, facts.sources.as_deref().unwrap_or_default());
     let rows = tree(&facts.parts, &inspection.same);
     section(&mut lines, "parts", facts.parts.len(), rows);
+    fixings_listed(&mut lines, &inspection.fixings);
     // Every material of an FBX is double sided: it is only worth a word when some are not.
     let materials = &facts.materials;
     let sides_differ = materials
@@ -1160,6 +1213,42 @@ pub(crate) fn table(rows: Vec<Vec<String>>) -> Vec<String> {
         line.trim_end().to_owned()
     };
     rows.into_iter().map(line).collect()
+}
+
+/// What the points hold: each with its parts, how far they are and, once they are broken, the pieces that carry it.
+fn fixings_listed(lines: &mut Vec<String>, fixings: &[FixingFacts]) {
+    if fixings.is_empty() {
+        return;
+    }
+    let rows = fixings.iter().map(|fixing| {
+        let ends = fixing.ends.iter().map(|end| {
+            let mut said = shown(&end.path);
+            // Under half a millimetre, it is written as none.
+            if let Some(far) = end.distance.filter(|far| *far >= 5e-4) {
+                said.push_str(&format!(", {} away", length(far)));
+            }
+            if let Some(piece) = end.piece {
+                said.push_str(&format!(", piece {piece}"));
+            }
+            said
+        });
+        let mut row = vec![
+            shown(&fixing.path),
+            fixing.role.as_deref().map(shown).unwrap_or_default(),
+        ];
+        row.extend(ends);
+        if fixing.outside {
+            row.push("outside".to_owned());
+        }
+        if fixing.left_out.is_some() {
+            row.push("holds nothing".to_owned());
+        }
+        row
+    });
+    let mut rows: Vec<_> = rows.collect();
+    let more = cut(&mut rows);
+    section(lines, "fixings", fixings.len(), table(rows));
+    lines.extend(more);
 }
 
 /// The parts, each one under its parent. One that is the same as another one beside it has no row

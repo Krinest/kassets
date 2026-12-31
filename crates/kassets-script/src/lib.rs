@@ -36,7 +36,7 @@ use std::time::{Duration, Instant};
 
 use kassets_core::changes::Choices;
 use kassets_core::layout;
-use kassets_core::made_of::{MadeOf, ModelKind};
+use kassets_core::made_of::{Fixing, MadeOf, ModelKind};
 use kassets_core::motions::Motion;
 use kassets_core::report::{Finding, FindingKind};
 use kassets_core::solids::{Budget, Detail};
@@ -534,7 +534,7 @@ impl Ran<'_> {
         let (part, values) =
             library::part_of_model(self.bench, &making, given, None, variant.transpose()?)?;
         let assembling = Instant::now();
-        let (model, leads, noted, numbers, signs, looks, matters) =
+        let (model, leads, noted, numbers, signs, looks, matters, fixings) =
             assemble::model(&part, self.bench, asked.breaks)?;
         if making.picture.is_some() {
             let refused = |what: String| Said {
@@ -563,6 +563,10 @@ impl Ran<'_> {
         for (matter, at) in matters {
             made_of.matters.push(matter);
             made_of.matter_lines.push(line_of(at));
+        }
+        for assemble::Fixed { point, ends, at } in fixings {
+            let line = line_of(at);
+            made_of.fixings.push(Fixing { point, ends, line });
         }
         for look in looks {
             made_of.materials.push(look.id);

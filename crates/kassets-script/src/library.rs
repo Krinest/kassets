@@ -30,9 +30,9 @@ use crate::points;
 use crate::settings::{Given, Setting, SettingKind};
 use crate::shelf::Shelf;
 use crate::things::{
-    Carried, Content, DETAIL, Held, Home, Image, Look, LookSaid, METHODS, Making, Model, Moving,
-    Occurrence, Paint, Part, Placed, Set, Settings, Shape, Sign, Stuff, Substance, Valued, held,
-    no_setting,
+    Carried, Content, DETAIL, Held, Holding, Home, Image, Look, LookSaid, METHODS, Making, Model,
+    Moving, Occurrence, Other, Paint, Part, Placed, Set, Settings, Shape, Sign, Stuff, Substance,
+    Valued, held, no_setting,
 };
 use crate::words::{key, kind_of, nearest, or_which, plain, quoted};
 
@@ -547,6 +547,7 @@ pub fn part(lua: &Lua, desk: &Desk, call: Call) -> Answer {
         })
     })?;
     one_identity_each(name, &things)?;
+    one_name_each(name, &things)?;
     let made = part_of(
         lua,
         desk,
@@ -555,6 +556,14 @@ pub fn part(lua: &Lua, desk: &Desk, call: Call) -> Answer {
         None,
         call.maybe("apart"),
     )?;
+    let part = held::<Part>(&made).ok_or_else(lost)?;
+    for thing in &part.content.things {
+        if let Held::Part(point) = thing
+            && let Some(holding) = &point.holds
+        {
+            points::ends(&part.content, holding, &point.name, &desk.bench)?;
+        }
+    }
     let made = match held::<Stuff>(&call.value("matter")) {
         Some(Stuff(matter)) => {
             let part = held::<Part>(&made).ok_or_else(lost)?;
@@ -645,6 +654,36 @@ fn one_identity_each(name: &str, things: &[Held]) -> std::result::Result<(), Sai
     Ok(())
 }
 
+/// Refuses two parts of one name when one of them is a fixing: what a game notes of it goes by its
+/// identity, and that of the second would be another one once one is added before. Those that wrote an
+/// identity are told apart by it.
+fn one_name_each(name: &str, things: &[Held]) -> std::result::Result<(), Said> {
+    let parts = things.iter().filter_map(|thing| match thing {
+        Held::Part(part) if part.id.is_none() => Some(part),
+        _ => None,
+    });
+    if parts.clone().all(|part| part.holds.is_none()) {
+        return Ok(());
+    }
+    let mut seen: HashMap<&str, bool> = HashMap::new();
+    for part in parts {
+        let is_fixing = part.holds.is_some();
+        match seen.get_mut(&*part.name) {
+            None => {
+                seen.insert(&part.name, is_fixing);
+            }
+            Some(known) if *known || is_fixing => {
+                let (name, same) = (quoted(name), quoted(&part.name));
+                return Err(Said::failed(format!(
+                    "in the part {name}, two parts are named {same}, and one is a fixing: give each its own name with :named"
+                )));
+            }
+            Some(_) => {}
+        }
+    }
+    Ok(())
+}
+
 /// Where a part was given its identity: where it was named last, or else made. As Luau writes it, so
 /// that the name of the script is put in its place.
 fn identified_at(part: &Part) -> String {
@@ -720,6 +759,7 @@ fn part_of(
                 apart,
                 matter: None,
                 given_by: None,
+                holds: None,
             },
         );
     };
@@ -820,6 +860,47 @@ pub fn xyz(lua: &Lua, _: &Desk, call: Call) -> Answer {
     let part = held::<Part>(&call.this).ok_or_else(lost)?;
     let at = lua.create_sequence_from(part.place.at());
     at.map(Value::Table).map_err(|error| Said::of(&error))
+}
+
+// What a point holds.
+
+/// The same point, that holds what it is told: what it held before is not kept.
+fn holding(lua: &Lua, desk: &Desk, call: &Call, one: Option<&str>, other: Other) -> Answer {
+    let part = held::<Part>(&call.this).ok_or_else(lost)?;
+    // A model that is placed is no point, whatever it gives: an engine has an output for it.
+    if !part.content.is_point || part.given_by.is_some() {
+        let kind = match part.content.volume {
+            Some(_) => "a volume",
+            None => "a part",
+        };
+        let (called, name) = (call.of.called(), quoted(&part.name));
+        return Err(Said::failed(format!(
+            "{called} is for a point, and {name} is {kind}: put a point in it, or beside it"
+        )));
+    }
+    let named = match &other {
+        Other::Named(name) => name.len(),
+        Other::Around | Other::Outside => 0,
+    };
+    desk.bench.keep(ONE + one.map_or(0, str::len) + named)?;
+    let holds = Some(Rc::new(Holding {
+        one: one.map(Rc::from),
+        other,
+        at: place_in(lua),
+    }));
+    give(lua, Part { holds, ..part })
+}
+
+pub fn holds(lua: &Lua, desk: &Desk, call: Call) -> Answer {
+    let other = match call.text("other") {
+        Some(name) => Other::Named(name.into()),
+        None => Other::Around,
+    };
+    holding(lua, desk, &call, call.text("one"), other)
+}
+
+pub fn anchors(lua: &Lua, desk: &Desk, call: Call) -> Answer {
+    holding(lua, desk, &call, call.text("part"), Other::Outside)
 }
 
 // The matters.
@@ -1626,6 +1707,15 @@ pub fn part_of_model(
         (None, Some(file)) => file.part.clone(),
         (None, None) => return Err(lost()),
     };
+    if let Some(holding) = &part.holds {
+        let (what, name) = (points::what(holding), quoted(&part.name));
+        return Err(Said {
+            at: holding.at,
+            ..Said::failed(format!(
+                "the {what} {name} is a whole model, and in no part: hold it in a part"
+            ))
+        });
+    }
     let given = given.into_iter();
     let occurrence = Rc::new(Occurrence {
         home: Rc::clone(&making.home),

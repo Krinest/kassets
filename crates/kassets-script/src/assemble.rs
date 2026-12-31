@@ -9,6 +9,7 @@ use kassets_core::Model;
 use kassets_core::Role;
 use kassets_core::glam::{Affine2, Vec2, Vec3};
 use kassets_core::layout::{Signed, Signs};
+use kassets_core::made_of::{End, Ends};
 use kassets_core::matters::{Breakable, Faces, Matter, NotBroken, cover};
 use kassets_core::model::{
     BYTES_A_POINT, Channel, Dressed, Found, MOST_CORNERS, Map, Material, Mesh, NotConvex,
@@ -20,6 +21,7 @@ use kassets_core::solids::{Axis, Budget, Place, Solid, sign_of};
 use crate::check::Bench;
 use crate::error::{Said, ScriptErrorKind};
 use crate::lines::{Lead, Shaped};
+use crate::points;
 use crate::things::{
     Carried, Content, FileModel, Grafted, Held, Image, Look, Noted, Part, Placed, Shape, Sign,
     Substance,
@@ -70,6 +72,7 @@ pub fn model(root: &Part, bench: &Bench, breaks: bool) -> Result<Assembled, Said
         matter_at: HashMap::new(),
         insides: Vec::new(),
         to_break: breaks.then(Vec::new),
+        fixings: Vec::new(),
     };
     assembly.add(root, None, false)?;
     assembly.weigh_variants()?;
@@ -79,6 +82,9 @@ pub fn model(root: &Part, bench: &Bench, breaks: bool) -> Result<Assembled, Said
     let dressed = assembly.dressed.into_iter().map(|(it, _, _)| it);
     assembly.model.dressed = dressed.rev().collect();
     let signs = assembly.laid;
+    // Those of a part come after those of the parts that it holds: they have the order of their points.
+    let mut fixings = assembly.fixings;
+    fixings.sort_by_key(|it| it.point);
     let mut looks = assembly.looks;
     looks.resize(assembly.model.materials.len(), NotedLook::default());
     Ok((
@@ -93,12 +99,13 @@ pub fn model(root: &Part, bench: &Bench, breaks: bool) -> Result<Assembled, Said
             .into_iter()
             .zip(assembly.matters_at)
             .collect(),
+        fixings,
     ))
 }
 
 /// A model, what led to each part, what is noted of each, the numbers for the engine, the images laid
-/// with `:sign`, by their materials, what is noted of each material, and the matters of the parts, each with
-/// the script and the line that said it first.
+/// with `:sign`, by their materials, what is noted of each material, the matters of the parts, each with
+/// the script and the line that said it first, and what the points hold.
 pub type Assembled = (
     Model,
     Vec<Lead>,
@@ -107,7 +114,16 @@ pub type Assembled = (
     Signs,
     Vec<NotedLook>,
     Vec<(Matter, Option<(usize, u32)>)>,
+    Vec<Fixed>,
 );
+
+/// What a point holds, by the ranks of the parts in the model.
+pub struct Fixed {
+    pub point: usize,
+    pub ends: Ends,
+    /// The script and the line that said it.
+    pub at: Option<(usize, u32)>,
+}
 
 /// What is said of a material, and that the model does not hold.
 #[derive(Clone, Default)]
@@ -178,6 +194,7 @@ struct Assembly<'a> {
     insides: Vec<Option<Rc<Look>>>,
     /// The parts that are broken, each with what it holds and whether it is mirrored. None when nobody asks.
     to_break: Option<Vec<(usize, Rc<Content>, bool)>>,
+    fixings: Vec<Fixed>,
 }
 
 impl Assembly<'_> {
@@ -248,6 +265,7 @@ impl Assembly<'_> {
             apart: part.apart,
             matter,
             not_broken,
+            local,
             breakable: None,
             given_by: part.given_by.clone(),
             mirrored,
@@ -257,9 +275,14 @@ impl Assembly<'_> {
             shape: mesh.is_some(),
             model: false,
         };
+        let mut holding: Vec<(usize, &Part)> = Vec::new();
         for thing in &part.content.things {
             if let Held::Part(part) = thing {
+                let next = self.model.parts.len();
                 let its = self.add(part, Some((index, world)), mirrored)?;
+                if part.holds.is_some() {
+                    holding.push((next, part));
+                }
                 match part.given_by.as_ref().and_then(|all| all.first()) {
                     // A file is said by itself.
                     Some(given) => holds.model |= given.home.file.is_none(),
@@ -275,7 +298,67 @@ impl Assembly<'_> {
         if is_asked && holds.model && !holds.shape {
             self.noted[index].not_broken = Some(NotBroken::Placed);
         }
+        for (at, point) in holding {
+            self.fix(point, at, &part.content, index)?;
+        }
         Ok(holds)
+    }
+
+    /// Notes what a point holds, once all that is in the part around it is there: the parts are in the model in the
+    /// order that they are found in.
+    ///
+    /// The places go from one to the other through what is between them, and never through the model: each occurrence
+    /// has then the same to the last bit, wherever it is.
+    fn fix(
+        &mut self,
+        point: &Part,
+        at: usize,
+        around: &Content,
+        holder: usize,
+    ) -> Result<(), Said> {
+        let Some(holding) = &point.holds else {
+            return Ok(());
+        };
+        self.bench.keep(1_024)?;
+        let (one, other) = points::ends(around, holding, &point.name, self.bench)?;
+        let place = self.noted[at].local;
+        let end = |under: usize| {
+            let part = holder + under;
+            let of_part = self.place_in(part, holder);
+            let end = End::of(part, &place, &of_part);
+            end.ok_or_else(|| Said {
+                at: holding.at,
+                ..Said::failed(format!(
+                    "the {} {} holds {}, which is flattened by what holds it: it has no place there",
+                    points::what(holding),
+                    quoted(&point.name),
+                    quoted(&self.model.parts[part].name)
+                ))
+            })
+        };
+        let ends = match other {
+            Some(other) => Ends::Between([end(one)?, end(other)?]),
+            None => Ends::Anchored(end(one)?),
+        };
+        self.fixings.push(Fixed {
+            point: at,
+            ends,
+            at: holding.at,
+        });
+        Ok(())
+    }
+
+    /// Where a part is in one that is around it, or that is itself.
+    fn place_in(&self, part: usize, around: usize) -> Place {
+        let (mut place, mut at) = (Place::HERE, part);
+        while at != around {
+            place = place.inside(&self.noted[at].local);
+            match self.model.parts[at].parent {
+                Some(parent) => at = parent,
+                None => break,
+            }
+        }
+        place
     }
 
     /// What a part is made of: what it says, or else what the part that holds it is made of. It does not go

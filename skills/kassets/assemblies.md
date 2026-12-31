@@ -66,6 +66,10 @@ return ka.model({
   `one:point("out"):xyz()` gives `{ x, y, z }` to count with. Give a model a point wherever something goes, as `tree`
   above: the game that loads the file finds it too.
 
+- **Two occurrences hold together by a point of one of them**, when a game breaks things:
+  `left:point("plate"):named("bolt_left"):holds("deck", "caster_left")`, put beside them. The names are those that they
+  have here, and `"caster_left/wheel"` is a part of one. What a model holds inside is said once, in its own script.
+
 `ka inspect meeting_place.kasset` says what it is made of, how many times each is there, and two numbers of triangles:
 those that are drawn, and those that the file holds.
 In the window, `Alone` (O) shows one occurrence by itself, with the settings the assembly gave it.

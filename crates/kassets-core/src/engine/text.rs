@@ -8,6 +8,7 @@ use serde_json::Value;
 
 use super::EngineError;
 use crate::content;
+use crate::fixings::Reason;
 use crate::kept::slug;
 
 /// The version of the format. A reader refuses one that it does not know.
@@ -94,7 +95,44 @@ pub(super) struct MatterLine<'a> {
 /// of the outputs.
 #[derive(Serialize)]
 pub(super) struct LeftOutLine<'a> {
+    /// Those with something to break.
     pub destruction: &'a [String],
+    /// Those with a point that holds something. Only there when there is one.
+    #[serde(skip_serializing_if = "<[String]>::is_empty")]
+    pub fixings: &'a [String],
+}
+
+/// What a point holds. One that is anchored has no list of ends: nobody takes it for a fixing that lost one.
+#[derive(Serialize)]
+pub(super) struct FixingLine<'a> {
+    pub id: &'a str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub between: Option<&'a [EndLine]>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub to: Option<&'static str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub anchored: Option<&'a EndLine>,
+}
+
+#[derive(Serialize)]
+pub(super) struct EndLine {
+    /// The identities of the nodes down to the part, one more for each output that is gone through.
+    pub path: Vec<String>,
+    pub position: [Number; 3],
+    pub rotation: [Number; 4],
+    /// Only there when the part is broken.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub piece: Option<u32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub made_from: Option<String>,
+}
+
+/// What does not hold, and why.
+#[derive(Serialize)]
+pub(super) struct NotHeldLine<'a> {
+    pub id: &'a str,
+    pub reason: Reason,
+    pub what: &'a str,
 }
 
 /// The file of the pieces of an output.

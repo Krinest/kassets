@@ -16,6 +16,7 @@ pub mod eyes;
 mod faces;
 pub mod facts;
 pub mod fbx;
+pub mod fixings;
 pub mod folder;
 pub mod glb;
 mod gltf;

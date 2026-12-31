@@ -307,7 +307,7 @@ pub(super) fn changed_in(
 
 /// Whether a part that has faces shows none, as a variant hides each of the materials that it wears: it is not
 /// there, and nothing is to be said of it.
-pub(super) fn is_gone(
+pub(crate) fn is_gone(
     looks: &Looks,
     part: usize,
     materials: impl Iterator<Item = Option<usize>>,

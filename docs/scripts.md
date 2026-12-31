@@ -299,6 +299,8 @@ two. What is done is done in the order it is written.
 | `:named(name, { label, id })`, on a part | The same under another name, for a copy. [`label`](assemblies.md#the-label) is a text to read beside it, and [`id`](assemblies.md#the-identity) the name it had |
 | `:point(path)`, on a part | [The point](#a-piece-on-a-point) of that name that the part holds, where the part is as it is placed |
 | `:onto(name, point, { facing })`, on a part | The same, placed so that its own point of that name is on the other. `facing = true` turns it by half a circle, for two faces that look at each other |
+| `:holds(one, other)`, on a point | The same point, that says that two parts [are held together](fixings.md) there. With one name, the other part is the one that the point is put in |
+| `:anchors(part)`, on a point | The same point, that says that a part is held there [by something outside](fixings.md#what-holds-to-the-outside), as the ground. Without a name, it is the part that the point is put in |
 | `:xyz()`, on a point | Its place, `{ x, y, z }`, to count with. Of another part, that of its pivot |
 
 - **The last number of a point is a radius**, in `turned` and in `swept`: `{ 0.049, 0.070, 0.004 }` is a
@@ -615,8 +617,8 @@ return ka.model({
   nothing. [A file](assemblies.md#with-settings-a-variant-or-a-file) gives the points that Kassets reads in it: those of
   [the files it wrote](#a-model-with-its-changes).
 - A turn that is undone leaves nothing: a piece with no turn between it and the point is not turned at all.
-- Pieces are placed in the order of the script, once. Nothing holds them together afterwards, and nothing says whether
-  they go together: that is a rule of the project.
+- Pieces are placed in the order of the script, once. Nothing holds them together afterwards, but what a point
+  [says that it holds](fixings.md), for a game. Nothing says whether they go together: that is a rule of the project.
 
 ### What a part is made of
 
@@ -680,7 +682,7 @@ return ka.model({
 ```
 
 - **What is of several parts is held together by the game.** A crate of six boards is six parts, each with its pieces,
-  and [no contact goes from one to another](pieces.md#contacts).
+  and [no contact goes from one to another](pieces.md#contacts). A point says that [two of them hold](fixings.md), and where.
 - **It breaks as concrete does, whatever its name**: a wall of bricks does not break along its joints. For that, each
   brick is a part.
 

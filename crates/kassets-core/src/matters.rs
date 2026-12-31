@@ -184,10 +184,12 @@ pub fn findings(
 }
 
 /// That a script asks for `destruction`, for a project that has no line for it. It names the line of the matter,
-/// which may be in a script that the model asks for.
+/// or of what a point holds when nothing is to be broken, which may be in a script that the model asks for.
 pub fn not_said(made_of: &MadeOf, root: &Path) -> Option<Finding> {
-    let first = made_of.first_to_break()?;
-    let line = made_of.matter_lines.get(first).and_then(Option::as_ref);
+    let line = match made_of.first_to_break() {
+        Some(first) => made_of.matter_lines.get(first).and_then(Option::as_ref),
+        None => made_of.fixings.first()?.line.as_ref(),
+    };
     let who = match line {
         Some((script, line)) => format!("{}:{line}", path_from(root, script)),
         None => "a script".to_owned(),

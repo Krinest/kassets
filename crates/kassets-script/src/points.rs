@@ -1,4 +1,5 @@
-//! The points that a part holds, by what a script writes to find one of them.
+//! The points that a part holds, by what a script writes to find one of them. The parts that a fixing holds are
+//! found in the same way.
 
 use std::collections::HashMap;
 use std::rc::Rc;
@@ -8,7 +9,7 @@ use kassets_core::solids::Place;
 
 use crate::check::Bench;
 use crate::error::Said;
-use crate::things::{Content, Held, Part};
+use crate::things::{Content, Held, Holding, Other, Part};
 use crate::words::{or_which, quoted};
 
 /// What each part takes here, by excess, its name apart.
@@ -29,6 +30,9 @@ pub struct Points {
     /// The points of each name, and those names in the order they are first met.
     named: HashMap<Rc<str>, Vec<usize>>,
     names: Vec<Rc<str>>,
+    /// The same of the parts that draw something themselves.
+    drawing: HashMap<Rc<str>, Vec<usize>>,
+    drawing_names: Vec<Rc<str>>,
 }
 
 struct Under {
@@ -37,6 +41,72 @@ struct Under {
     place: Place,
     /// None for what holds something.
     point: Option<Part>,
+    draws: bool,
+}
+
+/// Whether a part has a shape of its own: what a group holds is not its own.
+fn draws(content: &Content) -> bool {
+    let mut things = content.things.iter();
+    things.any(|thing| matches!(thing, Held::Shape(_) | Held::Mesh(_)))
+}
+
+/// What a point that holds something is called.
+pub fn what(holding: &Holding) -> &'static str {
+    match holding.other {
+        Other::Outside => "anchor",
+        Other::Named(_) | Other::Around => "fixing",
+    }
+}
+
+/// The parts that a point holds, once it is in the part of this content: 0 for that part, else one more than their
+/// ranks among all that is under it, each after what holds it. The second is None for an anchor. `name` is that of
+/// the point.
+pub fn ends(
+    content: &Content,
+    holding: &Holding,
+    name: &str,
+    bench: &Bench,
+) -> Result<(usize, Option<usize>), Said> {
+    let points = Points::of(content, bench)?;
+    let who = format!("the {} {}", what(holding), quoted(name));
+    let around = quoted(&content.name);
+    let failed = |what: String| Said {
+        at: holding.at,
+        ..Said::failed(what)
+    };
+    let find = |written: &str| {
+        let found = points.part(written, &who, &around);
+        found.map(|at| at + 1).map_err(failed)
+    };
+    let one = match &holding.one {
+        Some(written) => find(written)?,
+        None => 0,
+    };
+    let other = match &holding.other {
+        Other::Named(written) => Some(find(written)?),
+        Other::Around => Some(0),
+        Other::Outside => None,
+    };
+    let is_around = one == 0 || other == Some(0);
+    if is_around && !draws(content) {
+        return Err(failed(match &holding.one {
+            Some(one) => format!(
+                "{who} holds {} to the part that it is in, {around}, which draws nothing itself: name two parts",
+                quoted(one)
+            ),
+            None => format!(
+                "{who} holds the part that it is in, {around}, which draws nothing itself: name a part that it holds"
+            ),
+        }));
+    }
+    if other == Some(one) {
+        let one = holding.one.as_deref().unwrap_or(&content.name);
+        return Err(failed(format!(
+            "{who} holds {} and itself: a fixing is between two parts",
+            quoted(one)
+        )));
+    }
+    Ok((one, other))
 }
 
 /// The point that is written so in a part, with its place where the part is: its path from the part,
@@ -103,26 +173,74 @@ impl Points {
                 }
                 all.push(at);
             }
+            let draws = draws(&part.content);
+            if draws {
+                let name: Rc<str> = key(&part.name, 1).into();
+                let all = self.drawing.entry(Rc::clone(&name)).or_default();
+                if all.is_empty() {
+                    self.drawing_names.push(name);
+                }
+                all.push(at);
+            }
             self.steps.insert((holder, Rc::clone(&step)), at);
             self.under.push(Under {
                 holder,
                 step,
                 place,
                 point: is_point.then(|| part.clone()),
+                draws,
             });
             self.add(&part.content, Some((at, place)), bench)?;
         }
         Ok(())
     }
 
+    /// The part that draws and is written so, by its rank under the part: its path, or its name alone when no other
+    /// one has it. `who` holds it, in the part `around`. An error is a sentence.
+    fn part(&self, written: &str, who: &str, around: &str) -> Result<usize, String> {
+        let all = self.drawing.get(written);
+        let said = quoted(written);
+        match (self.any_at(written), all.map(Vec::as_slice)) {
+            (Some(at), _) if self.under[at].draws => Ok(at),
+            (Some(_), _) => Err(format!(
+                "{who} holds {said}, which draws nothing itself: name a part that it holds"
+            )),
+            (None, Some(&[at])) => Ok(at),
+            (None, Some(all)) => {
+                let (count, paths) = (all.len(), self.paths_of(all));
+                Err(format!(
+                    "{who} holds {said}, and the part {around} has {count} parts {said}: the path tells which, as {paths}"
+                ))
+            }
+            (None, None) => {
+                // A group, a point or a volume farther under it.
+                if self.under.iter().any(|it| *it.step == *written) {
+                    return Err(format!(
+                        "{who} holds {said}, which draws nothing itself: name a part that it holds"
+                    ));
+                }
+                let which = self.which(written, &self.drawing_names, |it| it.draws);
+                Err(format!(
+                    "{who} holds {said}, and the part {around} has no part {said}{which}"
+                ))
+            }
+        }
+    }
+
     /// The point of that path.
     fn at(&self, path: &str) -> Option<usize> {
+        self.any_at(path)
+            .filter(|&at| self.under[at].point.is_some())
+    }
+
+    /// What has that path.
+    fn any_at(&self, path: &str) -> Option<usize> {
         let mut at = None;
         for step in path.split('/') {
             let step: Rc<str> = step.into();
             at = Some(*self.steps.get(&(at, step))?);
         }
-        at.filter(|&at| self.under[at].point.is_some())
+        at
     }
 
     fn path_of(&self, at: usize) -> String {
@@ -136,26 +254,36 @@ impl Points {
         steps.join("/")
     }
 
-    fn unknown(&self, part: &Part, written: &str) -> Said {
-        let which = if written.contains('/') {
-            let points = self.under.iter().enumerate();
-            let points = points.filter(|(_, it)| it.point.is_some());
-            let points = points.take(MOST_COMPARED);
-            let paths: Vec<String> = points.map(|(at, _)| self.path_of(at)).collect();
+    /// The end of the sentence that says that a name, or a path, is not known. `is_one` tells what could be meant,
+    /// and `names` are the names of those.
+    fn which(&self, written: &str, names: &[Rc<str>], is_one: impl Fn(&Under) -> bool) -> String {
+        if written.contains('/') {
+            let all = self.under.iter().enumerate();
+            let all = all.filter(|(_, it)| is_one(it)).take(MOST_COMPARED);
+            let paths: Vec<String> = all.map(|(at, _)| self.path_of(at)).collect();
             or_which(written, paths.iter().map(String::as_str))
         } else {
-            let names = self.names.iter().take(MOST_COMPARED);
+            let names = names.iter().take(MOST_COMPARED);
             or_which(written, names.map(|it| &**it))
-        };
+        }
+    }
+
+    /// Some of these, for the sentence that says that several have a name.
+    fn paths_of(&self, all: &[usize]) -> String {
+        let paths = all.iter().take(SHOWN);
+        let paths: Vec<String> = paths.map(|&at| quoted(&self.path_of(at))).collect();
+        paths.join(" or ")
+    }
+
+    fn unknown(&self, part: &Part, written: &str) -> Said {
+        let which = self.which(written, &self.names, |it| it.point.is_some());
         let (name, written) = (quoted(&part.name), quoted(written));
         Said::failed(format!("the part {name} has no point {written}{which}"))
     }
 
     fn several(&self, part: &Part, written: &str, all: &[usize]) -> Said {
-        let paths = all.iter().take(SHOWN);
-        let paths: Vec<String> = paths.map(|&at| quoted(&self.path_of(at))).collect();
         let (name, written) = (quoted(&part.name), quoted(written));
-        let (count, paths) = (all.len(), paths.join(" or "));
+        let (count, paths) = (all.len(), self.paths_of(all));
         Said::failed(format!(
             "the part {name} has {count} points {written}: the path tells which, as {paths}"
         ))

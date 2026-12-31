@@ -7,6 +7,7 @@ use std::time::{Duration, Instant};
 use kassets_core::changes::{Choices, Places};
 use kassets_core::distances;
 use kassets_core::facts::{Facts, Memory};
+use kassets_core::fixings;
 use kassets_core::layout::Picture;
 use kassets_core::limits::ModelLimits;
 use kassets_core::matters;
@@ -376,6 +377,9 @@ fn findings(
             &modules,
             root,
         ));
+        if modules.destruction == Some(true) {
+            findings.extend(fixings::findings(model, &made.made_of));
+        }
     }
     Ok((findings, facts))
 }

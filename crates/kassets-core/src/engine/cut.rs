@@ -158,6 +158,10 @@ pub(super) fn number_of(whole: &Model, made_of: &MadeOf, at: usize) -> String {
             made_of.matter(index),
             made_of.not_broken.get(index).copied().flatten(),
         );
+        // By the parts of this one: another one has them elsewhere in the model.
+        let holds = made_of.fixing_of(index);
+        let holds = holds.and_then(|it| it.moved(|part| part.checked_sub(at)));
+        let holds = holds.map(|it| it.ends);
         let made = (part.mesh, volume, ranks, text(&made_of.made_as), matter);
         let said = if index == at {
             format!("{made:?} {}", made_of.is_in_a_mirror(index))
@@ -173,7 +177,7 @@ pub(super) fn number_of(whole: &Model, made_of: &MadeOf, at: usize) -> String {
                 text(&made_of.ids),
                 text(&made_of.roles),
             );
-            format!("{made:?} {place:?} {names:?}")
+            format!("{made:?} {place:?} {names:?} {holds:?}")
         };
         number.add(said.as_bytes());
         number.add(b"\n");

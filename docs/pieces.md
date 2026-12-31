@@ -128,8 +128,8 @@ direction, of length 1, goes across it from the first piece to the second. The c
   square millimetre. A game that divides by the area, or that counts the neighbours of a piece, says what it takes for
   nothing.
 - **They are inside a part, and never between two.** The file says nothing of what holds a crate of six boards together,
-  each a part, nor a wall to the ground: that is for the game, which has the place and the box of each node. What is to
-  hold by its contacts is one shape, in one part.
+  each a part, nor a wall to the ground: a script says it with [a fixing or an anchor](fixings.md), which names the piece
+  that carries it in the description of the output. What is to hold by its contacts is one shape, in one part.
 
 ### Cracks
 

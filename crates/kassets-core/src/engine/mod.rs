@@ -8,6 +8,7 @@
 pub mod breaks;
 mod cut;
 mod disk;
+mod held;
 pub mod parts;
 mod pieces;
 pub mod plan;
@@ -30,6 +31,7 @@ pub use self::disk::{BUILD, Place, Written};
 
 use self::breaks::{Together, Unbroken, broken_as, changed_in, is_gone, is_symmetric, too_much};
 use self::cut::{Cut, cut, end_of, flipped, is_occurrence, with_textures};
+use self::held::Held;
 use self::pieces::{Breaking, Pieces};
 use self::same::{Worn, number_of};
 use self::text::{Field, Holds, Number, document, line, numbers};
@@ -210,6 +212,8 @@ struct Made {
     matters: BTreeMap<String, String>,
     /// Whether it has something to break, in a project that turns `destruction` off.
     is_left_out: bool,
+    /// The same of a point that holds something.
+    leaves_fixings: bool,
     /// Those that it places, each once.
     places: Vec<String>,
     /// The same, for each node that places one.
@@ -597,6 +601,16 @@ impl<'a> Building<'a> {
         let (breaking, mut not_broken) =
             to_break(ran, &cut, &looks, &mut shown, identities, is_folded);
         let is_left_out = !ran.destruction && leaves_out(ran, &cut, &mut shown);
+        let mut held = match ran.destruction {
+            true => Held::of(cutting, &cut, at, &mut shown.lost)?,
+            false => Held::default(),
+        };
+        let left_out = match ran.destruction {
+            true => None,
+            false => held::left_out(cutting, &cut, at),
+        };
+        let leaves_fixings = left_out.is_some();
+        shown.lost.extend(left_out);
         let is_said = |part: usize| ran.destruction && placed[part].is_none();
         let matters = shown.whole.iter().enumerate();
         let matters = matters.filter(|(part, _)| is_said(*part));
@@ -614,11 +628,16 @@ impl<'a> Building<'a> {
             ("nodes", Field::List(nodes)),
             ("movements", Field::List(movements)),
         ];
-        let mut text = document(&fields);
-        if text.len() > MOST_TEXT {
-            let what = format!("{of}its description takes more than {MOST_TEXT} bytes");
-            return Err(EngineError::Model(what));
-        }
+        held.say(&mut fields)?;
+        let described = |fields: &[(&str, Field)]| {
+            let text = document(fields);
+            if text.len() > MOST_TEXT {
+                let what = format!("{of}its description takes more than {MOST_TEXT} bytes");
+                return Err(EngineError::Model(what));
+            }
+            Ok(text)
+        };
+        let mut text = described(&fields)?;
 
         let mut own_number = content::Number::default();
         own_number.add(text.as_bytes());
@@ -660,11 +679,21 @@ impl<'a> Building<'a> {
             let after = after.unwrap_or(fields.len());
             fields.insert(after, ("pieces", Field::One(said)));
         }
+        if held.is_there() {
+            let of_nodes = shown.whole.iter().zip(&placed);
+            let of_nodes = of_nodes.filter_map(|(&whole, output)| {
+                Some((cutting.identities[whole].as_str(), output.as_deref()?))
+            });
+            let of_nodes: HashMap<&str, &str> = of_nodes.collect();
+            let own = pieces.as_deref();
+            held.carry(self, cutting, own, &of_nodes, &mut shown.lost)?;
+            held.say(&mut fields)?;
+        }
         if !not_broken.is_empty() {
             fields.push(("not_broken", Field::One(line(&not_broken)?)));
         }
-        if pieces.is_some() || !not_broken.is_empty() {
-            text = document(&fields);
+        if pieces.is_some() || held.is_there() || !not_broken.is_empty() {
+            text = described(&fields)?;
         }
         let fbx = if has_model {
             flatten(&mut shown.model);
@@ -696,6 +725,7 @@ impl<'a> Building<'a> {
             pieces,
             matters,
             is_left_out,
+            leaves_fixings,
             places,
             nodes,
             source: self.path_of(source),
@@ -713,6 +743,18 @@ impl<'a> Building<'a> {
             cutting.known.insert(number, id.clone());
         }
         Ok(id)
+    }
+
+    /// What a node of an output places, by their identities.
+    fn placed_by(&self, output: &str, node: &str) -> Option<&str> {
+        let nodes = &self.outputs.get(output)?.nodes;
+        let found = nodes.iter().find(|(id, _)| id == node);
+        found.map(|(_, output)| output.as_str())
+    }
+
+    /// The file of the pieces of an output that was made.
+    fn pieces_of(&self, output: &str) -> Option<&[u8]> {
+        self.outputs.get(output)?.pieces.as_deref()
     }
 
     /// The path of what a source was made from, and whether it is what that file gives back.
@@ -1251,7 +1293,7 @@ impl<'a> Building<'a> {
         };
         let (mut outputs, mut output_lines) = (Vec::new(), Vec::new());
         let mut matters: BTreeMap<String, String> = BTreeMap::new();
-        let mut left_out: Vec<String> = Vec::new();
+        let (mut left_out, mut left_fixings): (Vec<String>, Vec<String>) = Default::default();
         for id in order {
             let Some(made) = self.outputs.remove(&id) else {
                 continue;
@@ -1302,6 +1344,9 @@ impl<'a> Building<'a> {
             }
             if made.is_left_out {
                 left_out.push(output.id.clone());
+            }
+            if made.leaves_fixings {
+                left_fixings.push(output.id.clone());
             }
             outputs.push(output);
         }
@@ -1363,9 +1408,10 @@ impl<'a> Building<'a> {
             let lines = lines.collect::<Result<Vec<String>, _>>()?;
             fields.push(("matters", Field::List(lines)));
         }
-        if !left_out.is_empty() {
+        if !left_out.is_empty() || !left_fixings.is_empty() {
             let said = line(&text::LeftOutLine {
                 destruction: &left_out,
+                fixings: &left_fixings,
             })?;
             fields.push(("left_out", Field::One(said)));
         }
