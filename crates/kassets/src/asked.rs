@@ -309,14 +309,16 @@ impl Asked<'_> {
             on_grid: self.making.on_grid,
             placed_with: self.making.placed_with.clone(),
         };
-        let made = script.run(&asked);
+        let made = kassets_core::engine::timed("script run", || script.run(&asked));
         let (made, files) = made.map_err(|error| script.failure(error))?;
         let run_with = Some(asked);
         for unmet in &made.unmet {
             self.warn(&unmet.to_string());
         }
         let places = Places::of(&made.reading.model);
-        let known = script.known(&mut Sleeping::default(), &places, &changes);
+        let known = kassets_core::engine::timed("script known", || {
+            script.known(&mut Sleeping::default(), &places, &changes)
+        });
         Ok(Opened {
             folder,
             real,
