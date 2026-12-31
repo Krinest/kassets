@@ -1638,6 +1638,34 @@ namespace Kassets.Tests
         }
 
         [Test]
+        public void what_refers_to_a_piece_of_another_object_of_the_scene_is_named()
+        {
+            Export.Run(folders);
+            var path = Root + "/scene.unity";
+            var lamp = (GameObject)PrefabUtility.InstantiatePrefab(Load(Variant("lamp")));
+            var moth = new GameObject("Moth");
+            try
+            {
+                lamp.name = "Lamp by the door";
+                moth.AddComponent<UnityEngine.Animations.PositionConstraint>()
+                    .AddSource(new UnityEngine.Animations.ConstraintSource { sourceTransform = lamp.transform.Find("light"), weight = 1 });
+                Assert.That(EditorSceneManager.SaveScene(lamp.scene, path, true), "the scene");
+            }
+            finally
+            {
+                Object.DestroyImmediate(lamp);
+                Object.DestroyImmediate(moth);
+            }
+            RemoveNode("light");
+            var files = Files();
+
+            var e = Assert.Throws<Build.Error>(() => Export.Run(folders));
+
+            Assert.That(e.Message, Does.Contain(path + ", in the object Moth: it refers to light, which the build takes away from " + Base("lamp")));
+            NothingWritten(files);
+        }
+
+        [Test]
         public void a_material_that_leaves_the_build_is_said()
         {
             Export.Run(folders);
