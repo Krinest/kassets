@@ -586,7 +586,8 @@ impl<'a> Building<'a> {
                 ..Material::default()
             });
             laid.push(own);
-            worn.push((id, own.is_some()));
+            // The engine gives a sign its picture: it has a left and a right too.
+            worn.push((id, own.is_some() || model.materials[at].is_apart));
             self.keep(material, pictures, place)?;
         }
         lost.append(&mut images.lost);
