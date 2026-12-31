@@ -4,9 +4,9 @@
 use serde::Serialize;
 
 use super::cut::Cut;
-use super::held::of_output;
+use super::held::{of_output, take};
 use super::text::{Field, Number, line, numbers};
-use super::{Cutting, EngineError, Shown, one_way};
+use super::{Cutting, EngineError, MOST_TEXT, Shown, one_way};
 use crate::fixings::{Judge, names, path_to};
 use crate::ropes::{along, doubt};
 
@@ -90,6 +90,7 @@ impl Tied {
         let on_ropes = || of_output(cutting, cut, at).filter(|it| made_of.is_on_rope(it));
         let looks = cutting.looks.as_ref();
         let mut judge = Judge::new(of, looks, &cutting.identities, on_ropes());
+        let mut left = MOST_TEXT;
         for fixing in on_ropes() {
             if !(ran.go_on)() {
                 return Err(EngineError::Stopped);
@@ -101,14 +102,16 @@ impl Tied {
             })?;
             if let Some(left_out) = judged.left_out {
                 if !ran.destruction {
+                    take(&mut left, left_out.what.len(), whose)?;
                     lost.push(left_out.what);
                 }
                 continue;
             }
             let id = cutting.identities[fixing.point].as_str();
-            let path = |part: usize| {
+            let mut path = |part: usize| -> Result<Vec<String>, EngineError> {
                 let path = path_to(of, &cutting.identities, at, part);
-                path.into_iter().map(str::to_owned).collect::<Vec<String>>()
+                take(&mut left, path.iter().map(|step| step.len()).sum(), whose)?;
+                Ok(path.into_iter().map(str::to_owned).collect())
             };
             for (end, on) in ends.iter().enumerate() {
                 let Some(rope) = rope_of(on.part) else {
@@ -119,19 +122,25 @@ impl Tied {
                 lost.extend(doubt(&who, &name, &found));
                 // An anchor has one end.
                 let other = ends.get(1 - end).filter(|_| ends.len() == 2);
-                tied.ties.push(line(&TieLine {
-                    id,
-                    rope: OnRope {
-                        path: path(on.part),
-                        along: Number(found.metres as f32),
-                        position: numbers(found.at.map(|it| it as f32)),
-                    },
-                    other: other.map(|other| OtherEnd {
-                        path: path(other.part),
+                let to = other.is_none().then_some("outside");
+                let on_rope = OnRope {
+                    path: path(on.part)?,
+                    along: Number(found.metres as f32),
+                    position: numbers(found.at.map(|it| it as f32)),
+                };
+                let other = match other {
+                    Some(other) => Some(OtherEnd {
+                        path: path(other.part)?,
                         position: numbers(other.place.at().map(|it| it as f32)),
                         rotation: numbers(one_way(other.place.turn()).to_array()),
                     }),
-                    to: other.is_none().then_some("outside"),
+                    None => None,
+                };
+                tied.ties.push(line(&TieLine {
+                    id,
+                    rope: on_rope,
+                    other,
+                    to,
                 })?);
             }
         }

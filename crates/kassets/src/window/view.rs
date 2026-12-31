@@ -26,6 +26,7 @@ mod placed;
 mod playing;
 mod reference;
 mod references;
+mod rope;
 mod running;
 mod scaling;
 mod script;

@@ -1,8 +1,8 @@
 # What only pulls
 
 **The first step of [the order](#the-order) works, [#651](https://github.com/Krinest/kassets/issues/651)**: `ka.rope`, the
-line in the build, `ties`, the checks and `ka inspect`. What a movement does to a rope, the window, the links of a chain and
-the adapter for Unity are later steps, and say so where they are.
+line in the build, `ties`, the checks, `ka inspect` and [the window](window.md#what-only-pulls). What a movement does to a
+rope, the links of a chain and the adapter for Unity are later steps, and say so where they are.
 
 Made as a bar, the stay of a mast is still stiff once the mast has fallen, and holds up what lies on it. **A rope is a shape
 that says that it only pulls**: a cable, a stay, a mooring line, a hose, a chain. It is one function more, `ka.rope`, in
@@ -283,7 +283,9 @@ for a model whose cable is tied by what places it. An end is held by what is 0.0
 `the movement open pulls the rope hose at open = 22.5: a movement that changes a rope is not noted yet. Hold the rope to parts that it does not move`.
 
 **`ka inspect` has a table** when there is a rope: its path, its width, its length, and what holds it at how many metres. In
-`--json`, it is `ropes`, with the `line` as in the build. What the window says of a rope is in an issue of its own.
+`--json`, it is `ropes`, with the `line` as in the build. No end is said to be free when a fixing on the rope [is not looked
+at](hostile-files.md#what-bounds-a-reading). [The window](window.md#what-only-pulls) says the same in the panel of the rope,
+and how far it hangs.
 
 ## What it costs
 
@@ -304,7 +306,7 @@ where it bends the most on its way its radius is 12.7 m.
    stays and cords are no longer bars. A movement that changes a rope is refused, in a sentence of its own.
 2. **A movement lets a rope through**, for hoses: its shape and its line may change along it, and neither is noted. The
    clip moves the door, the hose is at rest, in the window too, and the game bends it from its ties. One too short for the
-   whole way is an error at that value. What the window says of a rope, its length and its width, is in an issue of its own.
+   whole way is an error at that value.
 3. **The links of a chain**, and what the adapter for Unity makes of a rope, once a game asks for them.
 
 ## Where the code goes
@@ -337,6 +339,15 @@ where it bends the most on its way its radius is 12.7 m.
 | `a_cord_alone_asks_for_no_module` | No line, or `false`: nothing is asked nor left out. What stands beside it is counted alone |
 | `a_tie_that_is_too_far_is_said_whatever_the_module_says` | Once, by `ka validate` and by `ka inspect` |
 | `an_end_that_is_held_near_it_is_not_free` | 5 mm from the end |
+| `a_rope_whose_fixings_are_not_looked_at_is_not_said_to_be_free` | Those of its model alone, or all of them |
+| `a_rope_hangs_under_the_straight_line_between_its_ends` | Level, steep, taut, straight down, and on its side |
+| `the_panel_of_a_rope_says_its_length_and_what_holds_it` | In the order of the metres |
+| `a_free_end_is_said_and_is_no_fault` | With a tie, with one that is too far, and without any |
+| `an_end_is_not_said_to_be_free_before_it_is_known` | While the fixings are looked for |
+| `a_tie_that_is_pressed_leads_to_its_part` | The camera, what is lit, and the rope that stays chosen |
+| `a_rope_is_said_where_the_module_is_off` | And where nothing is said of it: the others are counted alone |
+| `a_place_on_two_bits_of_a_rope_is_said_in_the_window` | Under `Fixings`, then under `Rope` |
+| `the_mark_of_a_fixing_on_a_rope_is_on_its_line` | One on the skin of a thick rope is where one on its line is |
 | `the_ties_of_a_rope_are_there_without_the_module` | `destruction = false`: `ropes` and `ties` are there, `fixings` is not; with it, `fixings` is as it was |
 | `a_place_on_two_bits_of_a_rope_is_said` | A line that comes back on itself: the warning, and the first place. A corner of the line is one place |
 | `a_rope_that_is_cut_twice_keeps_its_metres` | 10 m, cut at 3 then at 7, by the numbers of a build: 3, 4 and 3, and the tie at 5 m on the middle one |

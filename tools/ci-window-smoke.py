@@ -2889,14 +2889,41 @@ end })
 """
 
 
+# Two masts on their ground, a stay, and a lamp in the middle of a slack cord whose other end is free.
+ROPED = """\
+local wood = ka.material('wood', { tint = '#8a5a3c' })
+local dark = ka.material('dark', { tint = '#23272c' })
+return ka.model({ version = 1, make = function()
+    local left, right = ka.point('cord_left'):move(-1.85, 3, 0), ka.point('cord_right'):move(1.85, 3, 0)
+    local middle = ka.point('cord_middle'):move(0, 2.4, 0)
+    local top, foot = ka.point('stay_top'):move(-2.15, 3, 0), ka.point('stay_foot'):move(-3.4, 0, 0)
+    local mast = ka.part('mast', { ka.box(0.3, 3.2, 0.3):move(0, 1.6, 0):paint(wood) })
+    local cord = ka.rope({ left:xyz(), middle:xyz(), right:xyz() }, { width = 0.04, length = 4 })
+    return ka.part('yard', {
+        ka.part('ground', { ka.box(8, 0.2, 3):move(0, -0.1, 0):paint(wood) }),
+        mast:move(-2, 0, 0):named('mast_left'),
+        ka.part('cord', { cord:paint(dark) }),
+        mast:move(2, 0, 0):named('mast_right'),
+        ka.part('stay', { ka.rope({ top:xyz(), foot:xyz() }, { width = 0.03 }):paint(dark) }),
+        ka.part('lamp', { ka.box(0.4, 0.5, 0.4):move(0, 2.15, 0):paint(dark) }),
+        left:holds('mast_left', 'cord'),
+        middle:holds('lamp', 'cord'),
+        top:holds('mast_left', 'stay'),
+        foot:holds('ground', 'stay'),
+    })
+end })
+"""
+
+
 def fixings(binary, folder, home, environment, mouse, theme=""):
     """Points at a line of `Fixings`, which lights the two parts it holds, goes near them, and has the
-    pieces that carry it lit once they are broken. Then the same model where `destruction` is off."""
+    pieces that carry it lit once they are broken. Then the same model where `destruction` is off, and what
+    a rope says there."""
     projects = {}
-    for says in ["true", "false"]:
-        opened = projects[says] = pathlib.Path(home, f"fixings-{says}")
+    for name, says, script in [("true", "true", HELD), ("false", "false", HELD), ("rope", "false", ROPED)]:
+        opened = projects[name] = pathlib.Path(home, f"fixings-{name}")
         opened.mkdir()
-        (opened / "gate.kasset").write_text(HELD)
+        (opened / "gate.kasset").write_text(script)
         (opened / "kassets.toml").write_text(f"[modules]\ndestruction = {says}\n")
         subprocess.check_call([binary, "trust", opened], env=environment, stdout=subprocess.DEVNULL)
     opened = projects["true"]
@@ -2942,6 +2969,14 @@ def fixings(binary, folder, home, environment, mouse, theme=""):
     with Kassets(binary, folder, environment, projects["false"], has_panel=True) as window:
         window.key("Down")
         window.model(f"fixings-off{theme}")
+        window.is_idle()
+    with Kassets(binary, folder, environment, projects["rope"], has_panel=True) as window:
+        window.key("Down")
+        window.model(f"fixings-ropes{theme}")
+        # The cord, in the fourth row of the list.
+        click(mouse, WIDTH - PANEL + 120, TABS + LINE + HEAD + 6 + 3 * 28 + 14)
+        mouse.move(WIDTH - 1, HEIGHT - 1)
+        window.shot(f"fixings-rope{theme}")
         window.is_idle()
     mouse.move(WIDTH - 1, HEIGHT - 1)
 

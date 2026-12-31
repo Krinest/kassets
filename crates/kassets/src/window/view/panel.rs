@@ -1077,7 +1077,7 @@ impl ModelView {
     }
 
     /// Those of the whole model, its settings first; for a part, the settings it was placed with, what it
-    /// breaks into, what holds it, then its look.
+    /// breaks into, what holds it, what it is when it only pulls, then its look.
     fn drawn_sections(
         &mut self,
         is_whole: bool,
@@ -1093,6 +1093,9 @@ impl ModelView {
         }
         drawn.extend(self.pieces_section(is_whole, window, cx));
         drawn.extend(self.fixings_section(is_whole, window, cx));
+        if !is_whole {
+            drawn.extend(self.rope_section(cx));
+        }
         drawn.push(self.look_section(is_whole, window, cx));
         if !is_whole {
             return drawn;

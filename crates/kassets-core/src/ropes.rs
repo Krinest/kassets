@@ -1,18 +1,26 @@
 //! What a rope is tied to: the fixings on it, and at how many metres of its line each one is. `docs/ropes.md` says it
 //! for whoever writes one.
 
-use glam::DVec3;
+use std::collections::HashMap;
+
+use glam::{DVec2, DVec3, Mat4};
 use serde::Serialize;
 
 use crate::Model;
 use crate::changes::Looks;
-use crate::fixings::{Judge, names};
-use crate::made_of::{Ends, Fixing, MadeOf};
+use crate::fixings::{FixingFacts, REACH, Reason};
+use crate::made_of::MadeOf;
 use crate::report::{Finding, FindingKind};
 use crate::solids::Rope;
 
 /// Two places on a line that are as near to a point, to this, in metres.
 const ALIKE: f64 = 1e-5;
+
+/// A rope that is no longer than its way by more than this is taut, in metres.
+const TAUT: f64 = 1e-5;
+
+/// Two ends whose places from above are nearer than this, in metres, are one over the other.
+const OVER: f64 = 1e-3;
 
 /// Where a point is along a rope.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -73,6 +81,34 @@ pub fn along(rope: &Rope, point: [f64; 3]) -> Along {
     }
 }
 
+/// How far a rope hangs under the straight line between its two ends, in metres, where `world` puts its part. Nothing
+/// for one that is taut from the one to the other.
+pub fn hangs(rope: &Rope, world: &Mat4) -> f64 {
+    let world = world.as_dmat4();
+    let at = |it: &[f64; 4]| world.transform_point3(DVec3::new(it[0], it[1], it[2]));
+    let (Some(first), Some(last)) = (rope.line.first(), rope.line.last()) else {
+        return 0.0;
+    };
+    let (from, to) = (at(first), at(last));
+    if last[3] - from.distance(to) <= TAUT {
+        return 0.0;
+    }
+    let above = |way: DVec3| DVec2::new(way.x, way.z);
+    let across = above(to - from);
+    let under = rope.line.iter().map(at).map(|it| {
+        let straight = match across.length() > OVER {
+            true => {
+                let share = above(it - from).dot(across) / across.length_squared();
+                from.y + (to.y - from.y) * share.clamp(0.0, 1.0)
+            }
+            // Under the lower one.
+            false => from.y.min(to.y),
+        };
+        straight - it.y
+    });
+    under.fold(0.0, f64::max)
+}
+
 /// What is said of a place that is as near to two bits of a rope. None when there is one.
 pub fn doubt(who: &str, rope: &str, along: &Along) -> Option<String> {
     let also = along.also?;
@@ -99,6 +135,9 @@ pub struct RopeFacts {
     pub line: Vec<[f64; 4]>,
     /// The fixings that hold it, in the order of their points.
     pub ties: Vec<TieFacts>,
+    /// Whether a fixing on it was not looked at: nobody knows then that one of its ends is free.
+    #[serde(skip)]
+    pub unseen: bool,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -112,84 +151,93 @@ pub struct TieFacts {
     pub other: Option<String>,
     #[serde(skip)]
     pub what: Option<String>,
+    /// The fixing, by its place among those of the model, and which of its ends is on the rope.
+    #[serde(skip)]
+    pub row: usize,
+    #[serde(skip)]
+    pub end: usize,
+    /// The place of the line that is at `along`, in the space of the part.
+    #[serde(skip)]
+    pub at: [f64; 3],
 }
 
 /// The ropes of a model that `looks` dresses, in the order of their parts, with what holds them. What a variant
-/// hides is not there, nor a fixing that does not hold.
-pub fn facts(model: &Model, made_of: &MadeOf, looks: &Looks) -> Vec<RopeFacts> {
-    let has_ropes = made_of.ropes.iter().any(Option::is_some);
-    if !has_ropes {
-        return Vec::new();
-    }
-    let identities = identities_of(model, made_of);
-    let holding = made_of.fixings.iter();
-    let holding: Vec<&Fixing> = holding.filter(|it| made_of.is_on_rope(it)).collect();
-    let all = holding.iter().copied();
-    let mut judge = Judge::new((model, made_of), Some(looks), &identities, all);
-    // Of one that takes too long to look at, nothing is known: the fixings say it.
-    let holds: Vec<bool> = (holding.iter())
-        .map(|fixing| judge.of(fixing).is_ok_and(|it| it.left_out.is_none()))
-        .collect();
-    let ropes = made_of.ropes.iter().enumerate();
-    let ropes = ropes.filter(|(part, _)| !looks.hides(*part));
-    let ropes = ropes.filter_map(|(part, rope)| Some((part, rope.as_deref()?)));
-    let facts = ropes.map(|(part, rope)| {
-        let ties = holding.iter().zip(&holds).filter(|(_, holds)| **holds);
-        let ties = ties.flat_map(|(fixing, _)| ties_of(fixing, part));
-        let ties = ties.map(|(fixing, end, other)| {
-            let along = along(rope, fixing.ends.all()[end].place.at());
-            let (who, name) = names(
-                (model, made_of),
-                &identities,
-                fixing,
-                &fixing.ends.all()[end],
-            );
-            TieFacts {
-                fixing: model.part_path(fixing.point),
-                along: along.metres,
-                also: along.also,
-                other: other.map(|other| model.part_path(other)),
-                what: doubt(&who, &name, &along),
-            }
-        });
-        RopeFacts {
+/// hides is not there, nor a fixing that does not hold. `fixings` is what
+/// [`fixings::facts`](crate::fixings::facts) says with the same looks, for nothing to be measured twice: none when
+/// they are not looked at. Once `go_on` says no, what this gives is for nobody.
+pub fn facts(
+    model: &Model,
+    made_of: &MadeOf,
+    looks: &Looks,
+    fixings: &[FixingFacts],
+    go_on: impl Fn() -> bool,
+) -> Vec<RopeFacts> {
+    let mut facts: Vec<RopeFacts> = Vec::new();
+    // The place of each among them, by its part.
+    let mut places: HashMap<usize, usize> = HashMap::new();
+    for (part, rope) in made_of.ropes.iter().enumerate() {
+        let Some(rope) = rope.as_deref().filter(|_| !looks.hides(part)) else {
+            continue;
+        };
+        places.insert(part, facts.len());
+        facts.push(RopeFacts {
             path: model.part_path(part),
             width: rope.width,
             length: rope.line.last().map_or(0.0, |it| it[3]),
             line: rope.line.clone(),
-            ties: ties.collect(),
+            ties: Vec::new(),
+            unseen: false,
+        });
+    }
+    if facts.is_empty() {
+        return facts;
+    }
+    for (row, fixing) in made_of.fixings.iter().enumerate() {
+        if !go_on() {
+            break;
         }
-    });
-    facts.collect()
-}
-
-/// The ends of a fixing that are on a part, each with the part at the other end: None for an anchor.
-pub(crate) fn ties_of(fixing: &Fixing, part: usize) -> Vec<(&Fixing, usize, Option<usize>)> {
-    match &fixing.ends {
-        Ends::Anchored(end) if end.part == part => vec![(fixing, 0, None)],
-        Ends::Anchored(_) => Vec::new(),
-        Ends::Between([one, other]) => {
-            let mut ties = Vec::new();
-            if one.part == part {
-                ties.push((fixing, 0, Some(other.part)));
+        let known = fixings.get(row);
+        let known = known.filter(|it| it.left_out != Some(Reason::NotLookedAt));
+        for (end, on) in fixing.ends.all().iter().enumerate() {
+            let rope = made_of.ropes.get(on.part).and_then(Option::as_deref);
+            let (Some(rope), Some(&at)) = (rope, places.get(&on.part)) else {
+                continue;
+            };
+            let Some(known) = known else {
+                facts[at].unseen = true;
+                continue;
+            };
+            if known.left_out.is_some() {
+                continue;
             }
-            if other.part == part {
-                ties.push((fixing, 1, Some(one.part)));
-            }
-            ties
+            let along = along(rope, on.place.at());
+            // An anchor has one end.
+            let other = known.ends.iter().enumerate().find(|(it, _)| *it != end);
+            facts[at].ties.push(TieFacts {
+                fixing: known.path.clone(),
+                along: along.metres,
+                also: along.also,
+                other: other.map(|(_, other)| other.path.clone()),
+                what: doubt(&known.who, &known.ends[end].name, &along),
+                row,
+                end,
+                at: along.at,
+            });
         }
     }
-}
-
-/// What an engine holds each part by, or their names when that takes too many bytes.
-fn identities_of(model: &Model, made_of: &MadeOf) -> Vec<String> {
-    let mut left = 16 << 20;
-    let identities = made_of.identities(model, &mut left);
-    let names = || model.parts.iter().map(|part| part.name.clone()).collect();
-    identities.unwrap_or_else(names)
+    facts
 }
 
 impl RopeFacts {
+    /// Whether nothing holds its start, and its end. An end is held by what is as near to it, along the line, as a
+    /// point may be to its part.
+    pub fn free(&self) -> [bool; 2] {
+        [0.0, self.length].map(|end| {
+            let mut ties = self.ties.iter();
+            !self.unseen && !ties.any(|tie| (tie.along - end).abs() <= REACH)
+        })
+    }
+
     /// What is said of the ties that are as near to two places.
     pub fn findings(&self) -> Vec<Finding> {
         let said = self.ties.iter().filter_map(|tie| {
@@ -204,8 +252,14 @@ impl RopeFacts {
 
 #[cfg(test)]
 mod tests {
+    use std::sync::Arc;
+
     use super::*;
-    use crate::solids::{Budget, Detail, RopeAsked, rope as made};
+    use crate::changes::{Changes, Places};
+    use crate::fixings;
+    use crate::made_of::{End, Ends, Fixing};
+    use crate::model::Part;
+    use crate::solids::{Budget, Detail, Place, RopeAsked, rope as made};
 
     /// What a game keeps of a bit of a rope: the metres where it starts and ends, as the rope was made.
     type Bit = [f64; 2];
@@ -300,5 +354,88 @@ mod tests {
         );
         // Nearer to one of them, nothing is said.
         assert_eq!(along(&back, [2.0, 0.0, 0.01]).also, None);
+    }
+
+    #[test]
+    fn a_rope_hangs_under_the_straight_line_between_its_ends() {
+        let hung = |to: [f64; 3], length: f64| {
+            let points = [[0.0, 4.0, 0.0], to];
+            let asked = RopeAsked {
+                points: &points,
+                width: 0.012,
+                lengths: &[length],
+            };
+            let shape = made(&asked, Detail::Fine, &mut Budget::default()).unwrap();
+            shape.rope().unwrap()
+        };
+        let level = hung([9.8, 4.0, 0.0], 10.0);
+        let under = hangs(&level, &Mat4::IDENTITY);
+        assert!((under - 0.863).abs() < 1e-3, "{under}");
+        // Laid on its side with its part, it does not hang any more.
+        let laid = Mat4::from_rotation_x(std::f32::consts::FRAC_PI_2);
+        assert!(hangs(&level, &laid) < 1e-3);
+        // From the line, and not from the lower end.
+        let steep = hung([4.0, 1.0, 0.0], 5.5);
+        let lowest = steep.line.iter().map(|it| it[1]).fold(f64::MAX, f64::min);
+        assert!(hangs(&steep, &Mat4::IDENTITY) > 1.0 - lowest);
+        assert_eq!(hangs(&hung([3.0, 0.0, 0.0], 5.0), &Mat4::IDENTITY), 0.0);
+        // Straight down, and one that comes back up to its start.
+        let down = rope(&[[0.0, 3.0, 0.0], [0.0, 1.0, 0.0]]);
+        assert_eq!(hangs(&down, &Mat4::IDENTITY), 0.0);
+        let back = rope(&[[0.0, 3.0, 0.0], [0.2, 1.0, 0.0], [0.0, 3.0, 0.0]]);
+        assert!((hangs(&back, &Mat4::IDENTITY) - 2.0).abs() < 1e-6);
+    }
+
+    #[test]
+    fn a_rope_whose_fixings_are_not_looked_at_is_not_said_to_be_free() {
+        // Its two ends are held to what is outside, and nothing of it is drawn: each is as far as can be.
+        let part = |name: &str, parent: Option<usize>| Part {
+            name: name.to_owned(),
+            rank: 1,
+            parent,
+            local: Mat4::IDENTITY,
+            world: Mat4::IDENTITY,
+            mesh: None,
+            volume: None,
+        };
+        let model = Model {
+            parts: vec![
+                part("yard", None),
+                part("cord", Some(0)),
+                part("start", Some(0)),
+                part("end", Some(0)),
+            ],
+            ..Model::default()
+        };
+        let held = [(2, 0.0), (3, 4.0)].map(|(point, x)| {
+            let place = Place::HERE.moved([x, 0.0, 0.0]).unwrap();
+            Fixing {
+                point,
+                ends: Ends::Anchored(End::of(1, &place, &Place::HERE).unwrap()),
+                line: None,
+            }
+        });
+        let cord = Arc::new(rope(&[[0.0, 0.0, 0.0], [4.0, 0.0, 0.0]]));
+        let made_of = MadeOf {
+            roles: vec![None; 4],
+            fixings: held.into(),
+            ropes: vec![None, Some(cord), None, None],
+            ..MadeOf::default()
+        };
+        let looks = Places::of(&model).looks(&Changes::default());
+        let (mut known, _) = fixings::facts(&model, &made_of, &looks, || true).unwrap();
+        let free = |known: &[FixingFacts]| {
+            let ropes = facts(&model, &made_of, &looks, known, || true);
+            (ropes[0].free(), ropes[0].ties.len())
+        };
+        // They hold nothing, and it is known.
+        assert_eq!(free(&known), ([true, true], 0));
+        known[0].left_out = None;
+        assert_eq!(free(&known), ([false, true], 1));
+        // Of a model that takes too long, whatever was found of the other one.
+        known[1].left_out = Some(Reason::NotLookedAt);
+        assert_eq!(free(&known), ([false, false], 1));
+        // Of all the models.
+        assert_eq!(free(&[]), ([false, false], 0));
     }
 }

@@ -12,7 +12,7 @@ use kassets_core::export::one::Drawn;
 use kassets_core::facts::{
     self, Facts, MaterialFacts, Memory, PartFacts, PiecesFacts, SourceFacts, TextureFacts,
 };
-use kassets_core::fixings::{self, Cut, FixingFacts, Near, REACH};
+use kassets_core::fixings::{self, Cut, FixingFacts, Near};
 use kassets_core::folder::FolderError;
 use kassets_core::glam::{DMat2, DVec2};
 use kassets_core::layout::{Picture, Signs, Texels};
@@ -470,7 +470,8 @@ fn inspect(asked: &Asked, noting: bool, breaking: bool) -> Result<Inspection, Fa
         Ok(known) => known,
         Err(what) => (Vec::new(), vec![fixings::not_looked_at(&what)]),
     };
-    let ropes = ropes_of(&opened.reading.model, &opened.made_of, &opened.changes);
+    let dressed = (&opened.reading.model, &opened.changes);
+    let ropes = ropes_of(dressed, &opened.made_of, &fixings);
     // As a build does, which goes by what the script says: a variant may hide all that asks.
     let mut holding = opened.made_of.fixings.iter();
     let has_fixings = holding.any(|it| !opened.made_of.is_on_rope(it));
@@ -706,14 +707,18 @@ fn fixings_of(
     fixings::facts(model, made_of, &looks, || true)
 }
 
-/// The ropes of a model, once the changes are put on it, as [`fixings_of`] finds its fixings.
-fn ropes_of(model: &Model, made_of: &MadeOf, changes: &Changes) -> Vec<RopeFacts> {
+/// The ropes of a model, once the changes are put on it, by what [`fixings_of`] found of its fixings.
+fn ropes_of(
+    (model, changes): (&Model, &Changes),
+    made_of: &MadeOf,
+    fixings: &[FixingFacts],
+) -> Vec<RopeFacts> {
     if made_of.ropes.iter().all(Option::is_none) {
         return Vec::new();
     }
     let (with_zones, _) = zones::on(model, changes);
     let looks = Places::of(&with_zones).looks(changes);
-    ropes::facts(model, made_of, &looks)
+    ropes::facts(model, made_of, &looks, fixings, || true)
 }
 
 /// Breaks the parts of a script, and says of each what it gives. The script is run again with the shapes of
@@ -1333,17 +1338,11 @@ fn ropes_listed(lines: &mut Vec<String>, ropes: &[RopeFacts]) {
             said
         }));
         // An end that nothing holds hangs free, which is right: it is said, and is no warning.
-        // As far from the end as a point may be from its part.
-        let is_held = |metres: f64| {
-            rope.ties
-                .iter()
-                .any(|tie| (tie.along - metres).abs() <= REACH)
-        };
-        let free = match (is_held(0.0), is_held(rope.length)) {
-            (false, false) => Some("free"),
-            (false, true) => Some("its start is free"),
-            (true, false) => Some("its end is free"),
-            (true, true) => None,
+        let free = match rope.free() {
+            [true, true] => Some("free"),
+            [true, false] => Some("its start is free"),
+            [false, true] => Some("its end is free"),
+            [false, false] => None,
         };
         row.extend(free.map(str::to_owned));
         row
