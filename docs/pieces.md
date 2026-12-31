@@ -116,9 +116,9 @@ for each piece, for each of its runs:
 
 ### Contacts
 
-A flat face that two pieces share, the lower number first. Two that meet in several places, around a hole, have one for
-each. The area is in square metres, the centre is that of the face, and the direction, of length 1, goes across it from the
-first piece to the second. The cracks of a contact follow each other.
+A flat face that two pieces share, the lower number first. Two that meet in several places, around a
+hole, or in several planes have one for each. The area is in square metres, the centre is that of the face, and the
+direction, of length 1, goes across it from the first piece to the second. The cracks of a contact follow each other.
 
 ### Cracks
 
