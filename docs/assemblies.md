@@ -435,6 +435,8 @@ repeat is a `for`.
 - **Points** exist: `ka.point("light")`, moved with what holds it, under a path that lasts.
 - **The pivot of a part is the origin it was made around**, and `:move` on the part takes it along. A shape
   that is moved inside its part leaves the pivot behind.
+- **A piece is placed on a point of another one** with `:point` and `:onto`: [a piece on a
+  point](scripts.md#a-piece-on-a-point). It stays an occurrence, and its key does not change.
 - **Both are seen in the window**, over the picture, [when it is asked](window.md#points-and-pivots).
 - **What comes off is a part with a name**, as `head` above: it has its node, its pivot, and what it holds.
   Kassets does not mark it: which parts come off is a rule of the game, and a list of names there says it.

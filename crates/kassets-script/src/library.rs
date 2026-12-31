@@ -1,6 +1,6 @@
 //! What the functions of `api.rs` do.
 
-use std::cell::Cell;
+use std::cell::{Cell, OnceCell};
 use std::collections::{BTreeMap, HashMap};
 use std::fs::File;
 use std::io::BufReader;
@@ -25,6 +25,7 @@ use crate::api::{DETAILS, FUNCTIONS, Function, On, TEXTURES, VERSION};
 use crate::check::{Bench, Call, each_of, number_of, text_of};
 use crate::error::{Said, ScriptErrorKind, place_in};
 use crate::files::Used;
+use crate::points;
 use crate::settings::{Given, Setting, SettingKind};
 use crate::shelf::Shelf;
 use crate::things::{
@@ -661,6 +662,7 @@ fn part_of(
             volume,
             is_point,
             role: role.map(Arc::from),
+            points: OnceCell::new(),
         };
         return give(
             lua,
@@ -708,6 +710,71 @@ pub fn named(lua: &Lua, desk: &Desk, call: Call) -> Answer {
             ..part
         },
     )
+}
+
+// The points of a part.
+
+/// A point of a part, with its place where the part is now.
+fn point_in<'a>(
+    desk: &Desk,
+    part: &'a Part,
+    written: &str,
+) -> std::result::Result<(&'a Part, Place), Said> {
+    let (point, place) = points::find(part, written, &desk.bench)?;
+    Ok((point, faced(&place, &point.name)?))
+}
+
+/// The place of a point, without the mirror and the size of what holds it.
+fn faced(place: &Place, name: &str) -> std::result::Result<Place, Said> {
+    place.as_point().ok_or_else(|| {
+        let name = quoted(name);
+        Said::failed(format!(
+            "the point {name} is flattened by what holds it: it faces no way"
+        ))
+    })
+}
+
+/// Another point, that nothing holds yet. It keeps what was said of the one it is read from, as a copy
+/// does.
+pub fn point_of(lua: &Lua, desk: &Desk, call: Call) -> Answer {
+    let part = held::<Part>(&call.this).ok_or_else(lost)?;
+    let (point, place) = point_in(desk, &part, call.text("path").unwrap_or_default())?;
+    // A name of a file has no end.
+    desk.bench.keep(point.name.len())?;
+    let named = (&*point.name, true, point.content.role.as_deref());
+    let made = part_of(lua, desk, named, Vec::new(), None, None)?;
+    let made = held::<Part>(&made).ok_or_else(lost)?;
+    give(
+        lua,
+        Part {
+            place,
+            label: point.label.clone(),
+            id: point.id.clone(),
+            ..made
+        },
+    )
+}
+
+pub fn onto(lua: &Lua, desk: &Desk, call: Call) -> Answer {
+    let (Some(part), Some(point)) = (held::<Part>(&call.this), held::<Part>(&call.value("point")))
+    else {
+        return Err(lost());
+    };
+    let (_, own) = point_in(desk, &part, call.text("name").unwrap_or_default())?;
+    let failed = |refusal: solids::Refusal| call.failed(refusal.into());
+    let mut on = faced(&point.place, &point.name)?;
+    if call.value("facing").as_boolean() == Some(true) {
+        let half = Place::HERE.turned(Axis::Y, 180.0).map_err(failed)?;
+        on = half.inside(&on);
+    }
+    let place = part.place.onto(&own, &on).map_err(failed)?;
+    give(lua, Part { place, ..part })
+}
+
+pub fn xyz(lua: &Lua, _: &Desk, call: Call) -> Answer {
+    let part = held::<Part>(&call.this).ok_or_else(lost)?;
+    let at = lua.create_sequence_from(part.place.at());
+    at.map(Value::Table).map_err(|error| Said::of(&error))
 }
 
 // The materials.

@@ -87,6 +87,8 @@ pub enum Gives {
     ShapeOrNil,
     /// A list of `{ x, y, z }`.
     Points,
+    /// One `{ x, y, z }`.
+    Place,
     Number,
     /// What it was called on, a shape or a part.
     Same,
@@ -103,6 +105,7 @@ impl Gives {
             Self::Shape => "a shape",
             Self::ShapeOrNil => "a shape, or nil when nothing is left",
             Self::Points => "a list of { x, y, z }",
+            Self::Place => "{ x, y, z }",
             Self::Number => "a number",
             Self::Same => "another shape, or another part",
         }
@@ -211,6 +214,8 @@ pub enum Kind {
     /// Files, by what they are for: see [`TEXTURES`].
     Textures,
     Material,
+    /// What `ka.point` or `:point` gives.
+    Point,
     /// A shape, or the first side of a box, in metres.
     ShapeOrSize {
         min: f64,
@@ -258,6 +263,7 @@ impl Kind {
             Self::Colours => "colours by word, as { oak = \"#b98f5d\" }",
             Self::Textures => "a list of files, as { color = \"./textures/oak.png\" }",
             Self::Material => "a material",
+            Self::Point => "a point",
             Self::ShapeOrSize { .. } => "a shape, or a number",
             Self::Function => "a function",
             Self::Values => "a list of settings, as { width = 0.5 }",
@@ -482,6 +488,7 @@ const ROUND: Entry = or(
 
 const SETTINGS_EXAMPLE: &str = include_str!("api/examples/settings.kasset");
 const PARTS_EXAMPLE: &str = include_str!("api/examples/parts.kasset");
+const POINTS_EXAMPLE: &str = include_str!("api/examples/points.kasset");
 const SKIN_EXAMPLE: &str = include_str!("api/examples/skin.kasset");
 const MATERIAL_EXAMPLE: &str = include_str!("api/examples/material.kasset");
 
@@ -1450,6 +1457,68 @@ pub const FUNCTIONS: &[Function] = &[
         ],
         example: PARTS_EXAMPLE,
         does: library::named,
+    },
+    Function {
+        name: "point",
+        on: On::Part,
+        group: Group::Things,
+        takes: &[needed(
+            "path",
+            Kind::Text,
+            "Its name, or the names from the part down to it, with \"/\" between them, when several have it",
+        )],
+        options: &[],
+        gives: Gives::Part,
+        says: "A point that the part holds, where the part is as it is placed. Moving the part later does not move what was read.",
+        errors: &[
+            mistake(
+                "ka.part(\"pipe\", { ka.point(\"out\") }):point(\"outt\")",
+                "the part \"pipe\" has no point \"outt\": \"out\"?",
+            ),
+            mistake(
+                "ka.part(\"rack\", { ka.part(\"left\", { ka.point(\"in\") }), ka.part(\"right\", { ka.point(\"in\") }) }):point(\"in\")",
+                "the part \"rack\" has 2 points \"in\": the path tells which, as \"left/in\" or \"right/in\"",
+            ),
+        ],
+        example: POINTS_EXAMPLE,
+        does: library::point_of,
+    },
+    Function {
+        name: "onto",
+        on: On::Part,
+        group: Group::Things,
+        takes: &[
+            needed("name", Kind::Text, "Its own point, as :point finds it"),
+            needed("point", Kind::Point, "Where it goes, as :point gives it"),
+        ],
+        options: &[may(
+            "facing",
+            Kind::Switch,
+            "true turns it by half a circle around the +Y of the point, for two faces that look at each other",
+        )],
+        gives: Gives::Part,
+        says: "Placed so that its own point is on the other: same place, same +Z, same +Y.",
+        errors: &[mistake(
+            "ka.part(\"tap\", { ka.point(\"in\") }):onto(\"in\", ka.part(\"pipe\", { ka.point(\"out\") }))",
+            "the point of :onto is a part: a point is asked for",
+        )],
+        example: POINTS_EXAMPLE,
+        does: library::onto,
+    },
+    Function {
+        name: "xyz",
+        on: On::Part,
+        group: Group::Things,
+        takes: &[],
+        options: &[],
+        gives: Gives::Place,
+        says: "The place of a point, to count with. Of another part, that of its pivot.",
+        errors: &[mistake(
+            "ka.point(\"out\").xyz()",
+            "xyz is called on a part, with \":\", as thing:xyz(…)",
+        )],
+        example: POINTS_EXAMPLE,
+        does: library::xyz,
     },
 ];
 impl Function {

@@ -612,6 +612,7 @@ fn file_part(
         volume,
         is_point: false,
         role: None,
+        points: OnceCell::new(),
     };
     Part {
         name,
