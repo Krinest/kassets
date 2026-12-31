@@ -426,7 +426,8 @@ impl Reader<'_> {
 
     fn report_what_is_not_read(&mut self) {
         let scene = self.scene;
-        if !scene.anim_curves.is_empty() {
+        // Those that Kassets wrote are the movements of a script, which is where they are read.
+        if !scene.anim_curves.is_empty() && !is_ours(scene) {
             let what = "animations are not read";
             // The word glTF uses: whoever sorts the findings asks for one.
             self.findings.add(FindingKind::NotRead, "animations", what);
