@@ -4,8 +4,9 @@
 //! places is known by that file and its place in it.
 //!
 //! None of these is held here: a picture or a shape leaves with the last model that has it. One whose pixels
-//! were let go, since they are on the card, is taken all the same. The boxes of the meshes, and what was
-//! checked of each, are kept beside them, within a number of them.
+//! were let go, since they are on the card, is taken all the same. What was found of the parts where they stand
+//! leaves with the last model that is looked at too. The boxes of the meshes, and what was checked of each, are kept
+//! beside them, within a number of them.
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -16,6 +17,7 @@ use std::time::SystemTime;
 use kassets_core::boxes::{Boxes, KnownBoxes};
 use kassets_core::checking::KnownMeshes;
 use kassets_core::coordinates::Coordinates;
+use kassets_core::known_parts::KnownParts;
 use kassets_core::model::Mesh;
 use kassets_core::{Folder, Model};
 use kassets_script::Inside;
@@ -39,6 +41,8 @@ pub(crate) struct Decoded {
     boxes: Mutex<KnownBoxes>,
     /// Shared with what is judged of a model after its picture.
     meshes: Arc<KnownMeshes>,
+    /// Held by the models that are looked at.
+    parts: Mutex<Weak<KnownParts>>,
     /// How many pictures were decoded.
     made: AtomicU64,
     /// How many meshes had their number looked for.
@@ -123,6 +127,17 @@ impl Decoded {
     /// What was checked of the meshes of the models before.
     pub fn meshes(&self) -> &Arc<KnownMeshes> {
         &self.meshes
+    }
+
+    /// What was found of the parts of the last model that was judged, for one more that is looked at to hold.
+    pub fn parts(&self) -> Arc<KnownParts> {
+        // Nothing that can panic is done while it is held.
+        let mut held = self.parts.lock().unwrap_or_else(PoisonError::into_inner);
+        held.upgrade().unwrap_or_else(|| {
+            let parts = Arc::default();
+            *held = Arc::downgrade(&parts);
+            parts
+        })
     }
 
     /// The [number](Mesh::number) of a mesh that nobody gave one.

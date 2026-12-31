@@ -8,6 +8,7 @@ use kassets_core::boxes::Boxes;
 use kassets_core::checking::{Checking, KnownMeshes};
 use kassets_core::facts::Facts;
 use kassets_core::glam::{Mat4, Vec3};
+use kassets_core::known_parts::KnownParts;
 use kassets_core::model::{Material, Mesh, Model, Part, Surface};
 use kassets_core::solids::{Budget, Detail, cuboid};
 use kassets_core::{Folder, Reading};
@@ -86,6 +87,7 @@ fn checked(model: &Model, known: &KnownMeshes) -> (String, u64) {
     let numbers: Vec<String> = model.meshes.iter().map(Mesh::number).collect();
     let checking = Checking {
         known,
+        parts: &KnownParts::default(),
         numbers: &numbers,
         still_wanted: &|| true,
     };
@@ -170,6 +172,7 @@ fn a_check_that_is_not_wanted_ends_between_two_meshes() {
     };
     let checking = Checking {
         known: &known,
+        parts: &KnownParts::default(),
         numbers: &numbers,
         still_wanted: &still_wanted,
     };

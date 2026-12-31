@@ -13,7 +13,7 @@ use serde_json::Value;
 
 use crate::boxes::Boxes;
 use crate::changes::Given;
-use crate::checking::{Checking, KnownMeshes};
+use crate::checking::Checking;
 use crate::engine::one_way;
 use crate::folder::Folder;
 use crate::made_of::{MadeOf, MadeWith, PartKind, Source, ValueFrom, path_from};
@@ -310,7 +310,7 @@ impl Facts {
 
     /// Adds to what was [counted](Self::counted) of `model` what is checked of it: `findings` are those of
     /// its reading. They are then the facts of [`Facts::of`] or of [`Facts::of_script`], to the last digit,
-    /// whatever was known of its meshes. None once it is given up: what is there is then of no use.
+    /// whatever was known of its meshes and of its parts. None once it is given up: what is there is then of no use.
     pub fn check(
         &mut self,
         model: &Model,
@@ -349,13 +349,11 @@ impl Facts {
             made_of,
             &Boxes::of(&reading.model),
         )?;
-        let checking = Checking {
-            known: &KnownMeshes::default(),
-            numbers: &[],
-            still_wanted: &|| true,
-        };
+        let findings = reading.findings.clone();
         // Nobody gives it up.
-        let _ = facts.check(&reading.model, reading.findings.clone(), folder, &checking);
+        let _ = Checking::from_nothing(|checking| {
+            facts.check(&reading.model, findings, folder, checking)
+        });
         Ok(facts)
     }
 

@@ -177,6 +177,14 @@ fn a_fixing_that_a_hand_put_too_far_is_said_at_once() {
         "{what}"
     );
 
+    // Of several pieces that go together too.
+    let yard = project(ON, "");
+    let both = [&["yard/crate_2"][..], &["--by", "0,0,1.5", "--json"]].concat();
+    let said = says_json(&yard, &place(&both), 0);
+    let undone = list(&said["undone"]).iter();
+    let undone: Vec<&Value> = undone.map(|it| &it["fixing"]).collect();
+    assert_eq!(undone, ["yard/strap", "yard/start"]);
+
     // A project that breaks nothing has the ropes alone.
     let yard = project(OFF, "");
     let said = says_json(&yard, &place(&["--at", "0,0,1.5", "--json"]), 0);

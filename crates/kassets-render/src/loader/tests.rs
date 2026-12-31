@@ -854,6 +854,7 @@ fn a_check_that_fails_is_told_and_ends_no_thread() {
     let judging = Judging {
         judged: OnceLock::new(),
         judge: Box::new(fails),
+        parts: None,
         counted: stool.facts.clone(),
         path: PathBuf::from("stool.gltf"),
     };
