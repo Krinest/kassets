@@ -37,6 +37,10 @@ const DOUBT: f64 = 1e-3;
 /// as many of its own.
 const MOST_NAMES: usize = 16 << 20;
 
+/// The most looks for all the models together. It is over what one alone may take, so it refuses nothing in a build,
+/// which has them one by one: it is for a command, that a script could keep for hours with many models.
+const MOST_LOOKS: usize = 2_000_000_000;
+
 /// What mends fixings that take too long to look at.
 const HOLD_LESS: &str = "hold parts of fewer triangles, or say fewer fixings on them";
 
@@ -414,6 +418,8 @@ pub(crate) struct Judge<'a> {
     known: HashMap<Drawn, Measured>,
     /// By the root of the model that says them.
     models: HashMap<usize, OfModel>,
+    /// For all that is really measured, whichever model says it.
+    all: Work,
 }
 
 impl<'a> Judge<'a> {
@@ -440,6 +446,7 @@ impl<'a> Judge<'a> {
             identities,
             known: HashMap::new(),
             models: models.collect(),
+            all: Work::of_most(MOST_LOOKS),
         }
     }
 
@@ -462,6 +469,9 @@ impl<'a> Judge<'a> {
             None => format!("its {what}"),
             Some(_) => format!("the {what} of {}", quoted(&self.model.part_path(root))),
         };
+        if self.all.is_over() {
+            return "the fixings are not looked at, as those of all that is placed take too long together, and a build may be refused: check the models one by one".to_owned();
+        }
         let heaviest = self.heaviest(of_model, fixing);
         format!(
             "{who} {are} not looked at, as that takes too long, and a build that has {them} is refused: {HOLD_LESS}{heaviest}"
@@ -599,7 +609,9 @@ impl<'a> Judge<'a> {
             Entry::Vacant(place) => {
                 let before = work.taken();
                 let far = near.far(point, work)?;
-                place.insert((far, work.taken() - before));
+                let looks = work.taken() - before;
+                place.insert((far, looks));
+                self.all.take(looks)?;
                 Ok(Some(far))
             }
         }
@@ -1292,6 +1304,20 @@ mod tests {
         let wanted = "the 1 fixing of \"street/west\" is not looked at, as that takes too long, and a build that has it is refused: ";
         assert!(what.starts_with(wanted), "{what}");
         assert!(what.ends_with("The heaviest is \"post\", of 12 triangles"));
+    }
+
+    #[test]
+    fn many_models_have_a_limit_together() {
+        let (model, made_of) = street();
+        let identities = identities_of(&model, &made_of);
+        let all = &made_of.fixings;
+        let mut judge = Judge::new((&model, &made_of), None, &identities, all.iter());
+        judge.all = Work::of_most(1);
+        assert!(judge.of(&all[0]).is_err());
+        let what = judge.not_looked_at(&all[0]);
+        assert!(what.contains("take too long together"), "{what}");
+        // One alone never reaches it: a run holds 2,000,000 triangles at the most.
+        const { assert!(20_000_000 + 400 * 2_000_000 < MOST_LOOKS) };
     }
 
     #[test]

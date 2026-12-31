@@ -507,6 +507,11 @@ impl Work {
         self.looks
     }
 
+    /// Whether more were asked for than it gives.
+    pub(crate) fn is_over(&self) -> bool {
+        self.looks > self.end
+    }
+
     /// Takes so many at once: those of what was looked at already.
     pub(crate) fn take(&mut self, looks: usize) -> Result<(), Cut> {
         self.looks += looks;
