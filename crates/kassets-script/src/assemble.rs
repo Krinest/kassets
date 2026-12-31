@@ -16,7 +16,7 @@ use kassets_core::model::{
     Part as ModelPart, Ranks, Surface, Texture, TextureSource, Transparency, Volume, VolumeShape,
     Wrap, convex,
 };
-use kassets_core::solids::{Axis, Budget, Place, Solid, sign_of};
+use kassets_core::solids::{Axis, Budget, Solid, sign_of};
 
 use crate::check::Bench;
 use crate::error::{Said, ScriptErrorKind};
