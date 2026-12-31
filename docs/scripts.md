@@ -1259,6 +1259,10 @@ were 580 ms, 330 ms and 3 s. A memory of shapes would save little there.
    next. `:warp` is left out, as its function cannot be compared, and so is what starts from another shape, as
    `:cut`. **Each `make` still runs, each time**: it may read what is around it, as a counter or a table of a module, and
    nothing says so from outside. The command line and the exports make all from nothing.
+   **A part whose shapes are all taken so is not laid again either**: when they are at the same places in it, with the
+   same materials and the same patterns, its mesh is that of the run before. It may be moved, turned, or there four
+   hundred times. One shape that is warped, cut, divided or signed, or whose pattern is laid with `:lay`, and its whole
+   part is laid again.
 5. The camera does not move while a setting is dragged. It steps back at the end, if the model left the
    picture.
 6. Small pictures of the library are made from the light one, once the project is trusted.

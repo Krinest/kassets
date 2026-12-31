@@ -161,6 +161,16 @@ impl Place {
         glam::DMat4::from_mat3_translation(self.turn, self.at).as_mat4()
     }
 
+    /// All its numbers, to the last bit.
+    pub(super) fn bits(&self) -> [u64; 12] {
+        let mut bits = [0; 12];
+        let numbers = self.turn.to_cols_array().into_iter();
+        for (bits, number) in bits.iter_mut().zip(numbers.chain(self.at.to_array())) {
+            *bits = number.to_bits();
+        }
+        bits
+    }
+
     pub(super) fn point(&self, point: DVec3) -> DVec3 {
         self.turn * point + self.at
     }

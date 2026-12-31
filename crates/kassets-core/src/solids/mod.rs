@@ -22,7 +22,8 @@ mod skin;
 
 use std::borrow::Cow;
 use std::fmt;
-use std::sync::Arc;
+use std::hash::{Hash, Hasher};
+use std::sync::{Arc, Weak};
 
 use glam::{DVec2, DVec3, Vec2, Vec3};
 use laid::Laid;
@@ -185,6 +186,36 @@ pub struct Sign {
     pub size: [f64; 2],
     /// In degrees, the other way to a clock as it is seen.
     pub turn: f64,
+}
+
+/// What tells the surfaces of a shape from those of any other: see [`Solid::told`].
+///
+/// It holds the block of memory of the geometry, and not what the shape has there: as long as it is there,
+/// no other geometry takes that address, even once the shape has left.
+#[derive(Clone, Debug)]
+pub struct Told {
+    geometry: Weak<Geometry>,
+    place: [u64; 12],
+}
+
+impl Told {
+    /// What one holds at most, in bytes, once the shape has left.
+    pub const WEIGHT: usize = size_of::<Self>() + size_of::<Geometry>();
+}
+
+impl PartialEq for Told {
+    fn eq(&self, other: &Self) -> bool {
+        self.geometry.ptr_eq(&other.geometry) && self.place == other.place
+    }
+}
+
+impl Eq for Told {}
+
+impl Hash for Told {
+    fn hash<H: Hasher>(&self, state: &mut H) {
+        self.geometry.as_ptr().hash(state);
+        self.place.hash(state);
+    }
 }
 
 impl Solid {
@@ -542,6 +573,19 @@ impl Solid {
         }
     }
 
+    /// Two that are told alike have the same [`Solid::surfaces`] with the same pattern, to the last bit. None
+    /// for a shape that was cut, signed, divided or bent, whose geometry nothing else has, and for one whose
+    /// pattern was laid.
+    pub fn told(&self) -> Option<Told> {
+        let is_as_made = matches!(self.geometry.source, Source::Skin(_))
+            && !self.made.is_bent
+            && self.made.laid.is_none();
+        is_as_made.then(|| Told {
+            geometry: Arc::downgrade(&self.geometry),
+            place: self.place.bits(),
+        })
+    }
+
     pub fn triangle_count(&self) -> usize {
         self.geometry.triangles.len()
     }
@@ -754,5 +798,19 @@ mod tests {
         let laid = shape.sign(asked, &mut Budget::default());
         assert!(laid.is_ok());
         assert!(FACES_MADE.with(std::cell::Cell::get) > before);
+    }
+
+    /// Each shape leaves before the next one is made, which would then be given its address.
+    #[test]
+    fn a_shape_that_left_is_never_taken_for_another() {
+        let mut known: Vec<Told> = Vec::new();
+        for width in 1..100 {
+            let size = [f64::from(width), 1.0, 1.0];
+            let shape = cuboid(size, 0.0, Detail::Fine, &mut Budget::default()).unwrap();
+            let told = shape.told().unwrap();
+            assert_eq!(shape.clone().told().as_ref(), Some(&told));
+            assert!(!known.contains(&told), "{width}");
+            known.push(told);
+        }
     }
 }

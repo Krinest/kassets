@@ -1,5 +1,5 @@
-//! What the shapes that the runs leave for the next ones hold: never more than they may. Alone in its
-//! file: it counts the bytes of the whole process.
+//! What the shapes and the meshes that the runs leave for the next ones hold: never more than they may.
+//! Alone in its file: it counts the bytes of the whole process.
 
 mod common;
 
@@ -72,7 +72,8 @@ const CRATE: &str = "return ka.model({ version = 1,
 
 #[test]
 fn the_memory_of_shapes_is_bounded() {
-    const MOST: u64 = 8 << 20;
+    // Four fifths of it are for the shapes.
+    const MOST: u64 = 10 << 20;
     let project = Project::new(&[("crate.kasset", CRATE)]);
     let script = project.script("crate.kasset").unwrap();
     let run = |width: f64, remembered: &Remembered| {
@@ -97,9 +98,10 @@ fn the_memory_of_shapes_is_bounded() {
         assert!(weight <= MOST, "{weight} bytes are counted");
         most = most.max(weight);
         // Those of the last run are there, whatever left for them.
-        let made = remembered.made();
+        let made = (remembered.made(), remembered.laid());
         run(width, &remembered);
-        assert_eq!(remembered.made(), made, "at {width}");
+        let after = (remembered.made(), remembered.laid());
+        assert_eq!(after, made, "at {width}");
     }
     let held = LIVE.load(Ordering::Relaxed).saturating_sub(before) as u64;
     println!("{held} bytes are held, and {most} were counted at most");

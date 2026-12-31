@@ -6,7 +6,7 @@ mod common;
 use std::collections::BTreeMap;
 use std::time::{Duration, Instant};
 
-use common::Project;
+use common::{Project, png};
 use kassets_core::report::FindingKind;
 use kassets_core::solids::{Budget, Detail};
 use kassets_script::{
@@ -110,6 +110,23 @@ fn a_wheel_is_not_made_again_when_the_back_leans() {
     assert_eq!(hand.remembered.made(), 3, "the back alone");
     hand.moves_well(&Asked::default()).unwrap();
     assert_eq!(hand.remembered.made(), 3, "the first one is still known");
+}
+
+#[test]
+fn a_part_that_did_not_change_is_not_laid_again() {
+    let hand = Hand::new(&[("main.kasset", CHAIR)]);
+    hand.moves_well(&Asked::default()).unwrap();
+    assert_eq!(hand.remembered.laid(), 2, "the wheel and the back");
+    hand.moves_well(&with(&[("lean", 25.0)])).unwrap();
+    assert_eq!(
+        hand.remembered.laid(),
+        2,
+        "a part that leans is laid as it was"
+    );
+    hand.moves_well(&with(&[("back", 0.7)])).unwrap();
+    assert_eq!(hand.remembered.laid(), 3, "the back alone");
+    hand.moves_well(&Asked::default()).unwrap();
+    assert_eq!(hand.remembered.laid(), 3, "the first one is still known");
 }
 
 const CRATE: &str = "return ka.model({ version = 1,
@@ -332,7 +349,6 @@ fn a_skin_that_is_not_sure_of_its_side_says_it_each_time() {
     assert_eq!(hand.remembered.made(), 1);
 }
 
-/// Shapes that are known take from what a run may make as if they were not.
 /// Each thing that a function is given, changed alone: a key that forgets it gives the shape of before.
 #[test]
 fn a_shape_is_made_again_for_each_thing_that_it_is_given() {
@@ -446,6 +462,99 @@ fn a_shape_is_made_again_for_each_thing_that_it_is_given() {
     }
 }
 
+/// Each thing that a mesh is laid from, changed alone, with how many are laid then in all: one that is not
+/// known again is not counted.
+#[test]
+fn a_part_is_laid_again_for_each_thing_that_it_is_laid_from() {
+    const PART: &str = "ka.part('crate', {
+        ka.box(1, 2, 3):move(0, 1, 0):paint(wood),
+        ka.box(1, 1, 1):move(0, 3, 0):paint(wood),
+    })";
+    // What is changed, in place of what, and by what.
+    let cases = [
+        ("the name", "'crate'", "'chest'", 2),
+        ("a shape", "ka.box(1, 2, 3)", "ka.box(1, 2, 4)", 2),
+        ("a place", "(0, 1, 0)", "(0, 1.5, 0)", 2),
+        ("a turn", "(0, 1, 0)", "(0, 1, 0):turn('y', 30)", 2),
+        ("a mirror", "(0, 1, 0)", "(0, 1, 0):mirror('z')", 2),
+        ("a mirror of the part", "    })", "    }):mirror('x')", 2),
+        (
+            "a shape less",
+            "ka.box(1, 1, 1):move(0, 3, 0):paint(wood),",
+            "",
+            2,
+        ),
+        (
+            "a material",
+            "(0, 3, 0):paint(wood)",
+            "(0, 3, 0):paint(iron)",
+            2,
+        ),
+        ("no material", "(0, 3, 0):paint(wood)", "(0, 3, 0)", 2),
+        ("the pattern", "pattern = 0.3", "pattern = 0.4", 2),
+        // The mesh holds the place of its material in the model, and not what it is.
+        ("the roughness", "roughness = 0.8", "roughness = 0.6", 1),
+        (
+            "where a pattern starts",
+            "(0, 1, 0)",
+            "(0, 1, 0):lay({ turn = 30 })",
+            1,
+        ),
+        (
+            "a cut",
+            "(0, 1, 0)",
+            "(0, 1, 0):cut({ 0, 1, 0 }, { 0, 1, 0 })",
+            1,
+        ),
+    ];
+    for (what, from, to, laid) in cases {
+        let hand = Hand::new(&[]);
+        hand.project.write("wood.png", &png(16, 16));
+        let text = format!(
+            "local wood = ka.material('wood', {{
+                texture = {{ color = './wood.png' }}, pattern = 0.3, roughness = 0.8 }})
+            local iron = ka.material('iron', {{ tint = '#8d9096' }})
+            return ka.model({{ version = 1, make = function() return {PART} end }})"
+        );
+        let other = text.replacen(from, to, 1);
+        assert_ne!(other, text, "{what}: {from} is not there");
+        for text in [&text, &other, &text] {
+            hand.project.write("main.kasset", text.as_bytes());
+            hand.moves_well(&Asked::default()).unwrap();
+        }
+        assert_eq!(hand.remembered.laid(), laid, "{what}: {to}");
+    }
+}
+
+/// One shape in many parts is made once, and laid in each of them.
+#[test]
+fn a_run_that_lays_too_much_is_refused_all_the_same() {
+    let mut hand = Hand::new(&[(
+        "main.kasset",
+        "return ka.model({ version = 1,
+            settings = { ka.whole('count', 1, { min = 1, max = 100 }) },
+            make = function(s)
+                local crate, all = ka.box(1, 1, 1), {}
+                for at = 1, s.count do
+                    table.insert(all, ka.part('crate', { crate }):move(2 * at, 0, 0))
+                end
+                return ka.part('yard', all)
+            end })",
+    )]);
+    hand.project.limits.shapes.triangles = 100;
+    for (count, is_made) in [(1.0, true), (100.0, false), (3.0, true), (100.0, false)] {
+        match hand.moves_well(&with(&[("count", count)])) {
+            Ok(_) => assert!(is_made, "{count} are laid"),
+            Err(error) => {
+                assert!(!is_made, "{count}: {error}");
+                assert_eq!(error.kind, ScriptErrorKind::TooMuchMemory);
+            }
+        }
+    }
+    assert_eq!(hand.remembered.laid(), 1);
+}
+
+/// Shapes that are known take from what a run may make as if they were not.
 #[test]
 fn a_run_that_makes_too_much_is_refused_all_the_same() {
     let mut hand = Hand::new(&[(
@@ -563,8 +672,10 @@ fn a_yard_is_timed() {
     ]);
     hand.project.limits.time = Duration::from_secs(60);
     let ms = |time: Duration| time.as_secs_f64() * 1e3;
-    println!("| gate | made | script, ms | shapes and meshes, ms | whole run, ms | shapes made |");
-    println!("|---|---|---|---|---|---|");
+    println!(
+        "| gate | made | script, ms | shapes and meshes, ms | whole run, ms | shapes made | meshes laid |"
+    );
+    println!("|---|---|---|---|---|---|---|");
     let line = |open: f64, how: &str, whole: Duration, (made, _): Answer, count: &str| {
         let took = made.unwrap().took;
         let (script, shapes, whole) = (ms(took.script), ms(took.shapes), ms(whole));
@@ -574,12 +685,15 @@ fn a_yard_is_timed() {
         let asked = with(&[("open", open)]);
         let start = Instant::now();
         let alone = hand.project.model_with("main.kasset", &asked);
-        line(open, "from nothing", start.elapsed(), alone, "all");
-        let (start, before) = (Instant::now(), hand.remembered.made());
+        line(open, "from nothing", start.elapsed(), alone, "all | all");
+        let before = (hand.remembered.made(), hand.remembered.laid());
+        let start = Instant::now();
         let after = hand.moves(&asked);
         let whole = start.elapsed();
-        let count = hand.remembered.made() - before;
-        line(open, "with the memory", whole, after, &count.to_string());
+        let made = hand.remembered.made() - before.0;
+        let laid = hand.remembered.laid() - before.1;
+        let count = format!("{made} | {laid}");
+        line(open, "with the memory", whole, after, &count);
     }
     let weight = hand.remembered.weight() as f64 / f64::from(1 << 20);
     println!("\nThe memory counts {weight:.1} MiB.");
