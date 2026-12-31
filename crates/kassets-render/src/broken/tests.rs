@@ -1,6 +1,7 @@
 //! On lavapipe: a yard with two walls and a lamp, whole and in its pieces. What the card moves is held
 //! against a model whose parts are the pieces themselves, each put where it has to go.
 
+use std::collections::HashSet;
 use std::io::{self, Write};
 
 use kassets_core::changes::Look;
