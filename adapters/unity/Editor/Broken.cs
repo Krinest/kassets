@@ -34,9 +34,9 @@ namespace Kassets
         string PiecesMadeOf(Output output)
         {
             var parts = new StringBuilder();
-            foreach (var node in output.Nodes.Where(n => n.MeshNode != null && n.Matter != null))
-                parts.Append(node.Id).Append('\n').Append(output.PathOf(node)).Append('\n').Append(node.Matter).Append('\n').Append(string.Join("\n", node.Materials)).Append("\n\n");
-            return "kassets pieces 3\n" + output.PiecesContent + "\n" + Hash(Encoding.UTF8.GetBytes(parts.ToString())) + FixingsMadeOf(output) + RopesMadeOf(output);
+            foreach (var node in output.OfMatter)
+                parts.Append(node.Id).Append('\n').Append(output.PathOf(node)).Append('\n').Append(node.Matter).Append('\n').Append(node.MeshNode == null ? "" : string.Join("\n", node.Materials)).Append("\n\n");
+            return "kassets pieces 4\n" + output.PiecesContent + "\n" + Hash(Encoding.UTF8.GetBytes(parts.ToString())) + FixingsMadeOf(output) + RopesMadeOf(output);
         }
 
         bool ArePieces(string path, Output output) => Fingerprint.Get(AssetImporter.GetAtPath(path)?.userData, MadeOf) == PiecesMadeOf(output);
@@ -75,8 +75,13 @@ namespace Kassets
                     found.Going.Add(Shown(output) + ": the pieces of " + Counted(before.Length, "part") + ": the project of Kassets has destruction = false");
                 else if (output.Pieces == null)
                     foreach (var part in before) found.Going.Add(Gone(output, part));
+                // A part that goes takes its matter with it, and one that was in pieces is told already.
+                var matters = (asset == null ? new MatterOfPart[0] : asset.matters)
+                    .Where(m => output.ById.TryGetValue(m.id, out var node) && node.Matter == null && before.All(p => p.id != m.id)).Select(m => Called(m.id)).ToList();
+                if (matters.Count > 0)
+                    found.Going.Add(Shown(output) + ": the matter of " + FewOf(matters) + ": its script does not say it any more, or the project of Kassets has destruction = false");
                 if (!output.IsForGame && bases.TryGetValue(output.Id, out var named) && AssetDatabase.LoadAssetAtPath<GameObject>(named).TryGetComponent<HasPieces>(out var has) && has.pieces == null)
-                    found.Going.Add(named + ": the file of its pieces, fixings or ropes, which is not there any more: the build has none for it");
+                    found.Going.Add(named + ": the file of its pieces, matters, fixings or ropes, which is not there any more: the build has none for it");
                 if (output.Pieces == null) continue;
 
                 try
@@ -85,7 +90,7 @@ namespace Kassets
                     foreach (var part in before)
                         if (!now.TryGetValue(part.id, out var other)) found.Going.Add(Gone(output, part));
                         else if (other.MadeFrom != part.madeFrom)
-                            found.Said.Add(Shown(output) + ": " + Called(part) + " breaks into other pieces now. What a game saved of them, by their numbers, is of the ones before");
+                            found.Said.Add(Shown(output) + ": " + Called(part.id) + " breaks into other pieces now. What a game saved of them, by their numbers, is of the ones before");
                 }
                 catch (Build.Error e)
                 {
@@ -94,9 +99,9 @@ namespace Kassets
             }
         }
 
-        static string Called(PartInPieces part) => part.id.Length == 0 ? "the root" : "the part \"" + part.id + "\"";
+        static string Called(string part) => part.Length == 0 ? "the root" : "the part \"" + part + "\"";
 
-        string Gone(Output output, PartInPieces part) => Shown(output) + ": the pieces of " + Called(part) + ": "
+        string Gone(Output output, PartInPieces part) => Shown(output) + ": the pieces of " + Called(part.id) + ": "
             + (output.NotBroken.Contains(part.id) ? "Kassets could not break it, and ka export says why"
                 : output.Nodes.Any(n => n.Id == part.id) ? "its script does not break it any more" : "it is not in the build any more");
 
@@ -117,6 +122,7 @@ namespace Kassets
                     made.fixings = FixingsOf(output);
                     made.ropes = RopesOf(output);
                     made.ties = TiesOf(output);
+                    made.matters = output.OfMatter.Select(n => new MatterOfPart { id = n.Id, path = output.PathOf(n), matter = n.Matter }).ToArray();
                     disk.Whole(made, path, guid, !Attribute.IsDefined(typeof(PiecesOfOutput), typeof(PreferBinarySerialization)));
                 }
                 finally
@@ -273,7 +279,7 @@ namespace Kassets
                     + " is not there, or is of a version that this one does not know. For a game to have them, install the one that goes with this one: " + PiecesInstall);
             foreach (var pair in bases.OrderBy(p => p.Value, StringComparer.Ordinal))
                 if (File.ReadAllText(pair.Value).Contains("guid: " + Ids.Guid("pieces", pair.Key)))
-                    found.Stops.Add(pair.Value + ": it names the pieces, the fixings or the ropes of \"" + pair.Key + "\", and the package that holds them, " + PiecesPackage + ", is not there any more, or is of a version that this one does not know. Install the one that goes with this one: "
+                    found.Stops.Add(pair.Value + ": it names the pieces, the matters, the fixings or the ropes of \"" + pair.Key + "\", and the package that holds them, " + PiecesPackage + ", is not there any more, or is of a version that this one does not know. Install the one that goes with this one: "
                         + PiecesInstall + ". Or take that base away with its .meta: it is made again without them, with the same ids");
         }
 

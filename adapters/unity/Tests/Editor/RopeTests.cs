@@ -88,6 +88,7 @@ namespace Kassets.Tests
                 Assert.That(pieces, Is.EqualTo(Pieces(name)).And.Not.Null, name);
                 Assert.That(pieces.parts, Is.Empty, name);
                 Assert.That(pieces.fixings, Is.Empty, name + ": the project has destruction = false");
+                Assert.That(pieces.matters, Is.Not.Null.And.Empty, name + ": and so no matter");
             }
             foreach (var name in new[] { "boat", "post" }) Assert.That(Load(Base(name)).GetComponent<HasPieces>(), Is.Null, name + " knows of no rope");
             Assert.That(Drawn("mast", "stay").isReadable, "a game sees how the picture lies on it");

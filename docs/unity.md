@@ -8,7 +8,7 @@ and look at the diff.
 
 It follows [the contract of #394](https://github.com/Krinest/kassets/issues/394): **Kassets computes the shapes and
 the places, the package makes the files of the engine, and what is built holds nothing of Kassets**, but
-[the pieces of what breaks, what holds them](#the-pieces-of-what-is-broken) and [the ropes](#the-ropes) for a game that asks for them.
+[the pieces of what breaks, what holds them](#the-pieces-of-what-is-broken), [the matters](#what-a-part-is-made-of) and [the ropes](#the-ropes) for a game that asks for them.
 
 ## Install and use
 
@@ -71,7 +71,7 @@ For each output of the build, one model, one base and one variant:
 | `<generated>/Pictures/<name>.png` | Kassets | Copied when its bytes change: the same file, the same `guid`. Only those that a material reads as its colour, normal or emission |
 | `<generated>/Pictures/<material> metal.png` | Kassets | [Made by Unity](#the-metal-the-roughness-and-the-occlusion) for a material that has an `orm` picture, again only when what it is made from changes |
 | `<generated>/Materials/<name>.mat` | Kassets | Made from the description, changed only where it changed |
-| `<generated>/Pieces/<name>.asset` | Kassets | Only for an output that has [pieces](#the-pieces-of-what-is-broken), [fixings](#what-holds-two-parts) or [ropes](#the-ropes), with the second package: written when they change |
+| `<generated>/Pieces/<name>.asset` | Kassets | Only for an output that has [pieces](#the-pieces-of-what-is-broken), [matters](#what-a-part-is-made-of), [fixings](#what-holds-two-parts) or [ropes](#the-ropes), with the second package: written when they change |
 | `<generated>/Bases/<name>.base.prefab`, **the base** | Kassets | Opened with `PrefabUtility.LoadPrefabContents`, changed in place, saved only when something changed |
 | `<variants>/<name>.prefab`, **the variant** | The project | **Made once, right after the first base, empty. Never written again, never made a second time, never taken away** |
 
@@ -82,7 +82,7 @@ its `.meta`.
 - **The base is a native prefab**, not a variant of the model: its objects refer to the meshes of the FBX and to the
   materials of the package. A part is an object with its mesh, a point or a volume an empty object, each with its name
   and its place, and [a volume for collisions](#movements-points-and-volumes) has a collider. No component of the
-  package is on any object, but one on the root of an output that has [pieces](#the-pieces-of-what-is-broken), [fixings](#what-holds-two-parts) or [ropes](#the-ropes).
+  package is on any object, but one on the root of an output that has [pieces](#the-pieces-of-what-is-broken), [matters](#what-a-part-is-made-of), [fixings](#what-holds-two-parts) or [ropes](#the-ropes).
 - **An assembly places variants.** The base of a yard holds an instance of the variant of the lamp for each lamp, at
   its place, in the order of the build; a place holds the variants of its yards, which hold their lamps. What the
   project puts on the variant of the lamp is on every lamp, in every yard, but [in a mirror](engine.md#in-a-mirror).
@@ -394,22 +394,23 @@ version that the first one does not know is as if it were not there.
 
 - **Without it, the export goes on as if nothing broke**, and says what to install, in a line for the pieces, one for the
   fixings and one for the ropes. A build that has none of them is to give the same files, to the byte, as before there were any.
+  Of one that has [matters](#what-a-part-is-made-of) alone, nothing is said.
 - **When it goes while a base names pieces, the export stops**: Unity would lose that name as it saves the base. Install
   it again, or take that base away with its `.meta`.
 
 | | |
 |---|---|
-| `<generated>/Pieces/<name>.asset`, a `PiecesOfOutput` | The pieces of one output, whatever places it. Its `guid` is derived from its output. It is written whole when they change, or the materials, the matter or the name of a part, or [what holds two](#what-holds-two-parts), and otherwise it is not written, and the file of the build is not read |
+| `<generated>/Pieces/<name>.asset`, a `PiecesOfOutput` | The pieces of one output, whatever places it. Its `guid` is derived from its output. It is written whole when they change, or the materials, [the matter](#what-a-part-is-made-of) or the name of a part, or [what holds two](#what-holds-two-parts), and otherwise it is not written, and the file of the build is not read |
 | `HasPieces`, on the root of the base | It names that file, brings it in the player, and does nothing. The variant shows it, and is not written |
 
-**`HasPieces` is on what breaks, and not on what only places it**: in a yard, on the root of its crate and of its wall. From what
+**`HasPieces` is on what has such a file, and not on what only places it**: in a yard, on the root of its crate and of its wall. From what
 was hit, it is `GetComponentInParent<HasPieces>()`; for all of a yard, `GetComponentsInChildren<HasPieces>()`.
 
 A game reads `GetComponent<HasPieces>().pieces.parts`, one entry for each part that breaks: `path` finds its object with
 `Transform.Find`, and is empty for the root itself, `matter` is the `id` of [what it is made of](scripts.md#what-a-part-is-made-of), `madeFrom` is to be kept
 beside the numbers of pieces that a game saves. All is in plain arrays, counted from the first of the part, and said in
-`Runtime/PiecesOfOutput.cs`. **A part that does not break is not in this list, and its matter is not in Unity**: a pane or a
-handle is found by its name, or by the role of what holds it.
+`Runtime/PiecesOfOutput.cs`. **A part that does not break is not in this list**: [its matter](#what-a-part-is-made-of) is in
+another one.
 
 - **It is in the axes of Unity already**, in the space of the object of the part, as its mesh: the export turns it once, as
   the importer turns the FBX. `[x, y, z]` becomes `(-x, y, z)`, and the corners `a, b, c` of a triangle `a, c, b`.
@@ -442,14 +443,51 @@ handle is found by its name, or by the role of what holds it.
 reason: `destruction = false`, Kassets could not break the part, or its script does not break it any more. When the base
 was lost, its variant is named. Without a window it stops, unless `-kassetsYes` is given. What refers to `HasPieces`, in a scene, a variant or an asset, stops it. After a yes,
 the base names them no more, and **their file stays**, said at each export until it is taken away by hand. When another part of
-the output still breaks, or a fixing holds one, the file is written without the one that goes.
+the output still breaks or is of a matter, or a fixing holds one, the file is written without the one that goes.
+
+### What a part is made of
+
+A script says [what a part is made of](scripts.md#what-a-part-is-made-of), as `ka.matter("glass")`, and a game finds its own
+numbers by it. It is in the same file, in `matters` of its `PiecesOfOutput`, for **every part that has one, whether it breaks or
+not**, in the order of the build. The list is **empty when there is none, and never `null`**. A model that has a matter and nothing
+that breaks, as a window, has a file too, whose `parts` is empty.
+
+```csharp
+using System.Linq;
+using Kassets;
+using UnityEngine;
+
+public sealed class Window : MonoBehaviour
+{
+    void Start()
+    {
+        var pane = GetComponent<HasPieces>().pieces.matters.First(part => part.matter == "glass");
+        // Empty for the root itself, which is not to be looked for.
+        var glass = pane.path.Length == 0 ? transform : transform.Find(pane.path);
+    }
+}
+```
+
+| | |
+|---|---|
+| `id`, `path` | What a game saves of the part, and its object, as those of a part that breaks. Both are empty for the root |
+| `matter` | The `id` of its matter, the same as in `parts` for a part that breaks |
+
+- **A part that holds others and draws nothing itself is there too**: the build says the matter of every part. What it holds has the same
+  one, unless the script says another, and is there with its own.
+- **An object that is not there takes the matter of the closest one above that is.** A point, a volume and a file that is placed have
+  none in the build: from what was hit, go up through its parents until one is in `matters`.
+- **A model that is placed says its own**, in the file that its own `HasPieces` names: what places it cannot say what it is made of.
+- **With `destruction = false` there is none**: the build has no matter then.
+- **A matter that goes is asked for**, as [pieces that go](#the-pieces-of-what-is-broken), when its part is still in the build. One that is another now
+  is written, and nothing is asked.
 
 ### What holds two parts
 
 A script says [what holds two parts together](fixings.md), and where. It is in the same file, in `fixings` of its
 `PiecesOfOutput`, which is **empty when the script says nothing of it, and never `null`**. An output that has fixings and no
 piece, as a trolley with its casters, has a file too, whose `parts` is empty. The first export with the version that has
-this list, or [that of the ropes](#the-ropes), writes each file of pieces once more, with the same `guid`, and never after.
+this list, [that of the ropes](#the-ropes) or [that of the matters](#what-a-part-is-made-of), writes each file of pieces once more, with the same `guid`, and never after.
 
 ```csharp
 foreach (var fixing in GetComponent<HasPieces>().pieces.fixings) …
@@ -600,7 +638,8 @@ Unity reads the asset. One case is left: a game that has the pieces in asset bun
 
 A pane of glass breaks around the point where it is hit, which only the game knows: a star made before, with the model,
 says that the blow was elsewhere. So Kassets makes no shards of glass, and the package gives a second sample to copy,
-**Break a pane**: one file, `BrokenPane`, a static class that needs nothing but `UnityEngine`.
+**Break a pane**: one file, `BrokenPane`, a static class that needs nothing but `UnityEngine`. Which part is the pane, a game knows by
+[its matter](#what-a-part-is-made-of).
 
 `BrokenPane.Break(outline, thickness, blow, size, seed)` takes an outline in the plane XY of the pane, either way round,
 with corners that go in and no hole, and gives a `Pane`: its `shards`, each with its outline, its mesh, those it touches
@@ -767,7 +806,7 @@ From the trials of the first package, in Unity 6000.5 and 6000.7, with the built
   Break a pane from the package, as the Package Manager gives it, and break a pane of 1 × 1.2 m and the window of a shed of
   five corners, one going in, by 1,000 blows. Those of #651, on the ropes, are on `Data~/tied`, a mast, a street and a quay
   that `Data~/make.sh tied` makes: they compile the sample Hang a rope from the package, and give it its time by `Step`,
-  without a game that is played.
+  without a game that is played. Those of #671, on the matters, are on `Data~/broken`, whose steps are of a matter and do not break.
   They ran in 6000.7.1f1, with the built-in pipeline for the project of the first package alone, and with URP 17.7
   for the one that has both. Those of #397, on the outline, want a graphics card; the one that is on two pictures of
   Kassets wants `Data~/outline`, which `Data~/make.sh outline` makes. They ran in both, on Linux with OpenGL and with Vulkan. The

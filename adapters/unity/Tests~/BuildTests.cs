@@ -369,6 +369,31 @@ namespace Kassets.Tests
             }
         }
 
+        // On a build that nothing breaks, whose lamp has no fixing and no rope either.
+        public static void a_matter_alone_is_for_a_game()
+        {
+            Check.That(Build.Read(Data("build")).Outputs.All(o => !o.IsForGame && !o.OfMatter.Any()), "nothing is, without a matter");
+            var folder = With("outputs/lamp.json", "{ \"id\": \"post\",", "{ \"id\": \"post\", \"matter\": \"timber\",");
+            try
+            {
+                var build = Build.Read(folder);
+                Check.Equal("parts/lamp", string.Join(",", build.Outputs.Where(o => o.IsForGame).Select(o => o.Id)), "what a game reads");
+                Check.Equal("post timber", string.Join(",", build.Outputs[0].OfMatter.Select(n => build.Outputs[0].PathOf(n) + " " + n.Matter)), "the parts whose matter is said");
+            }
+            finally
+            {
+                Directory.Delete(folder, true);
+            }
+        }
+
+        // Its steps are of a matter, and Kassets could not break them. Its floor is of none.
+        public static void the_matter_of_a_part_that_is_not_broken_is_read()
+        {
+            var yard = Build.Read(Data(Path.Combine("broken", "build"))).Outputs.Single(o => o.Id == "yard");
+            Check.Equal("steps", string.Join(",", yard.NotBroken), "what could not be broken");
+            Check.Equal("post/column,bench,steps", string.Join(",", yard.OfMatter.Select(n => n.Id)), "in the order of the description");
+        }
+
         public static void a_build_without_pieces_is_read_as_before()
         {
             foreach (var name in new[] { "build", Path.Combine("made", "build") })

@@ -47,8 +47,11 @@ namespace Kassets
         public List<Tie> Ties = new List<Tie>();
         public Dictionary<string, Node> ById = new Dictionary<string, Node>();
 
+        // The nodes that the build says the matter of, broken or not, in the order of the description.
+        public IEnumerable<Node> OfMatter => Nodes.Where(n => n.Matter != null);
+
         // Whether something of it is for a game to read.
-        public bool IsForGame => Pieces != null || Fixings.Count + Ropes.Count + Ties.Count > 0;
+        public bool IsForGame => Pieces != null || Fixings.Count + Ropes.Count + Ties.Count > 0 || OfMatter.Any();
 
         // The names from the root, which has none: those of the objects of the base.
         public string PathOf(Node node)

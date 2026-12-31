@@ -6,6 +6,9 @@ using UnityEngine;
 // How a game breaks a pane of glass where it is hit. Kassets cannot: it breaks before the game runs, and does not know
 // where the blow falls. Copy it, and change it.
 //
+// Which part is the pane, the game knows by its matter, and not by a name: of `GetComponent<HasPieces>().pieces.matters`, the
+// one whose `matter` is "glass", or the word of the script. Its `path` finds the object.
+//
 // The shards are on rays and rings around the blow, small near it and long far from it: each shard is the part of the
 // pane nearer to its point than to any other point, which is the outline cut by the half plane of each other point.
 // What falls, what stays in the frame, the sound and the crumbs are for the game: by `gone`, `frame` and `touches`.

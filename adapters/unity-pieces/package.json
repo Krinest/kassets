@@ -2,7 +2,7 @@
   "name": "com.kassets.unity.pieces",
   "version": "0.3.0",
   "displayName": "Kassets, the pieces",
-  "description": "A trial. The pieces of what Kassets broke before the game runs, what holds the parts together, and the ropes, as data that a game reads. The package com.kassets.unity makes them in the editor, once this one is installed. It breaks nothing by itself.",
+  "description": "A trial. The pieces of what Kassets broke before the game runs, what the parts are made of, what holds them together, and the ropes, as data that a game reads. The package com.kassets.unity makes them in the editor, once this one is installed. It breaks nothing by itself.",
   "unity": "6000.7",
   "license": "MIT",
   "documentationUrl": "https://github.com/Krinest/kassets/blob/main/docs/unity.md",

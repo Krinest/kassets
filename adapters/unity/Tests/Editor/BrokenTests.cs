@@ -31,7 +31,14 @@ namespace Kassets.Tests
             foreach (var file in new[] { "yard", "parts.wall", "parts-wall-mirrored-8c78c76c31" }) WithoutPieces("outputs/" + file + ".json");
         }
 
-        void WithoutPieces(string file) => Edit(file, t => Regex.Replace(t, "\"pieces\":\\s*\\{[^{}]*\\},\\s*", ""));
+        void WithoutPieces(string file)
+        {
+            MattersAlone(file);
+            Edit(file, t => Regex.Replace(t, "\"matter\":\\s*\"[^\"]*\",\\s*", ""));
+        }
+
+        // Its script says what its parts are made of, and has none of them break.
+        void MattersAlone(string file) => Edit(file, t => Regex.Replace(t, "\"pieces\":\\s*\\{[^{}]*\\},\\s*", ""));
 
 #if KASSETS_PIECES
         static bool HoldsPieces => true;
@@ -117,6 +124,101 @@ namespace Kassets.Tests
                     Assert.That(part.madeFrom, Does.Match("^[0-9a-f]{64}$"), part.id);
                 }
             }
+        }
+
+        static string[] Matters(string name) => Pieces(name).matters.Select(m => m.id + " | " + m.path + " | " + m.matter).ToArray();
+
+        // The steps are of concrete, and Kassets could not break them. The floor is of no matter.
+        [Test]
+        public void the_matter_of_a_part_that_does_not_break_is_in_unity()
+        {
+            Broken();
+            Export.Run(folders);
+            Assert.That(Matters("yard"), Is.EqualTo(new[] { "post/column | post/column | concrete", "bench | bench | concrete", "steps | steps | concrete" }), "in the order of the build");
+            Assert.That(Pieces("yard").parts.Select(p => p.id), Has.None.EqualTo("steps"));
+            Assert.That(Matters("wall"), Is.EqualTo(new[] { "body | body | concrete" }), "what is placed says its own");
+
+            // The root, and a part that draws nothing itself. The steps have another name, and the same id.
+            Edit(YardFile, t => t.Replace("\"name\":\"yard\",\"label\":null,\"kind\":\"part\",", "\"name\":\"yard\",\"label\":null,\"kind\":\"part\",\"matter\":\"earth\",")
+                .Replace("\"name\":\"post\",\"label\":null,\"kind\":\"part\",", "\"name\":\"post\",\"label\":null,\"kind\":\"part\",\"matter\":\"timber\",")
+                .Replace("\"name\":\"steps\"", "\"name\":\"stairs\""));
+            Assert.That(Export.Run(folders).Written, Does.Contain(Asset("yard")));
+
+            Assert.That(Matters("yard"), Is.EqualTo(new[]
+            {
+                " |  | earth", "post | post | timber", "post/column | post/column | concrete", "bench | bench | concrete", "steps | stairs | concrete",
+            }));
+            foreach (var part in Pieces("yard").matters.Where(m => m.path.Length > 0)) Assert.That(Load(Variant("yard")).transform.Find(part.path), Is.Not.Null, part.id + " is found by its path");
+        }
+
+        [Test]
+        public void a_model_with_a_matter_alone_has_it_in_unity()
+        {
+            Broken();
+            MattersAlone("outputs/parts.wall.json");
+
+            Export.Run(folders);
+
+            Assert.That(Pieces("wall"), Is.Not.Null, "it has its file");
+            Assert.That(AssetDatabase.AssetPathToGUID(Asset("wall")), Is.EqualTo(Ids.Guid("pieces", "parts/wall")), "its guid is derived");
+            Assert.That(Load(Base("wall")).GetComponent<HasPieces>().pieces, Is.EqualTo(Pieces("wall")), "its base names it");
+            Assert.That(Load(Variant("wall")).GetComponent<HasPieces>().pieces, Is.EqualTo(Pieces("wall")), "and so does its variant");
+            Assert.That(Pieces("wall").parts, Is.Empty);
+            Assert.That(Matters("wall"), Is.EqualTo(new[] { "body | body | concrete" }));
+            var files = Files();
+            Assert.That(Export.Run(folders).Written, Is.Empty);
+            NothingWritten(files);
+        }
+
+        // The build of a project that turns the module off says no matter.
+        [Test]
+        public void a_project_with_destruction_false_has_no_matter_in_unity()
+        {
+            Broken();
+            WithoutPieces();
+            Edit("index.json", t => t.Replace("\"version\": 1,", "\"version\": 1, \"left_out\": { \"destruction\": [\"yard\", \"parts/wall\", \"parts/wall~mirrored\"] },"));
+
+            Export.Run(folders);
+
+            foreach (var name in new[] { "yard", "wall", "wall, mirrored" }) Assert.That(Load(Base(name)).GetComponent<HasPieces>(), Is.Null, name);
+            Assert.That(Files().Keys, Has.None.Contain("/Pieces"), "no folder of pieces");
+        }
+
+        [Test]
+        public void pieces_that_go_leave_the_matter_of_their_part()
+        {
+            Broken();
+            Export.Run(folders);
+            var has = Bytes(Base("wall"));
+            MattersAlone("outputs/parts.wall.json");
+
+            var going = Export.Check(folders).Going;
+            Assert.That(going.Count, Is.EqualTo(1), string.Join("\n", going));
+            Assert.That(going[0], Does.Contain("the pieces of the part \"body\"").And.Contain("does not break it any more"));
+            Export.Run(folders, question => true);
+
+            Assert.That(Bytes(Base("wall")), Is.EqualTo(has), "the base names the same file");
+            Assert.That(Pieces("wall").parts, Is.Empty);
+            Assert.That(Matters("wall"), Is.EqualTo(new[] { "body | body | concrete" }));
+        }
+
+        [Test]
+        public void a_matter_does_not_go_in_silence()
+        {
+            Broken();
+            Export.Run(folders);
+            Edit(YardFile, t => t.Replace("\"name\":\"steps\",\"label\":null,\"kind\":\"part\",\"matter\":\"concrete\",", "\"name\":\"steps\",\"label\":null,\"kind\":\"part\","));
+            var files = Files();
+
+            var going = Export.Check(folders).Going;
+            Assert.That(going.Count, Is.EqualTo(1), string.Join("\n", going));
+            Assert.That(going[0], Does.Contain(Base("yard")).And.Contain("the matter of the part \"steps\""));
+            Assert.Throws<Build.Error>(() => Export.Run(folders, question => false));
+            NothingWritten(files);
+
+            Export.Run(folders, question => true);
+            Assert.That(Pieces("yard").matters.Select(m => m.id), Is.EqualTo(new[] { "post/column", "bench" }));
+            Assert.That(Export.Check(folders).Going, Is.Empty, "it is asked once");
         }
 
         [Test]
@@ -513,7 +615,7 @@ namespace Kassets.Tests
             var going = Export.Check(folders).Going;
 
             Assert.That(going.Count, Is.EqualTo(1), string.Join("\n", going));
-            Assert.That(going[0], Does.Contain(Base("wall")).And.Contain("the file of its pieces, fixings or ropes, which is not there any more"));
+            Assert.That(going[0], Does.Contain(Base("wall")).And.Contain("the file of its pieces, matters, fixings or ropes, which is not there any more"));
         }
 
         [Test]
@@ -615,6 +717,26 @@ namespace Kassets.Tests
             AssetDatabase.DeleteAsset(Root);
             WithoutPieces();
             Export.Run(folders);
+            NothingWritten(files);
+        }
+
+        // Nothing breaks there, and parts are of a matter: nobody is told to install what the project does not need.
+        [Test]
+        public void a_project_without_the_package_of_the_pieces_is_unchanged()
+        {
+            Broken();
+            foreach (var file in new[] { "yard", "parts.wall", "parts-wall-mirrored-8c78c76c31" }) MattersAlone("outputs/" + file + ".json");
+            var found = Export.Check(folders);
+            Assert.That(found.Stops.Concat(found.Said), Is.Empty);
+            Export.Run(folders);
+            var files = Files();
+            Assert.That(files.Keys, Has.None.Contain("/Pieces"), "no folder of pieces");
+
+            AssetDatabase.DeleteAsset(Root);
+            Broken();
+            WithoutPieces();
+            Export.Run(folders);
+
             NothingWritten(files);
         }
 #endif
