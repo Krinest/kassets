@@ -543,7 +543,12 @@ turn = 1.50e1
         };
         assert_eq!(piece.does, super::super::Does::Moves(still));
         assert_eq!(*piece.meant, ["air"]);
-        assert_eq!(read.wrong, vec![]);
+        // Nothing of it is wrong: only what the text had.
+        let before = super::super::read(TEXT).unwrap().wrong;
+        let what = |wrong: &[super::super::Wrong]| {
+            wrong.iter().map(|it| it.what.clone()).collect::<Vec<_>>()
+        };
+        assert_eq!(what(&read.wrong), what(&before));
         // So is the first one.
         let first = done("", "yard/crate_5", &gesture);
         assert_eq!(first, format!("version = 1\n\n{table}"));
