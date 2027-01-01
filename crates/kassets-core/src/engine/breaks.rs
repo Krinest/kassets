@@ -1665,13 +1665,14 @@ mod tests {
         let shape = block([3.0, 2.0, 0.2]);
         // Each changes one thing that the pieces are made from, alone.
         let longer = block([3.0, f64::from_bits(2.0_f64.to_bits() + 1), 0.2]);
+        // Long as they are, fewer of them: in the size of the one before, to be worth an entry.
         let splinters = Pieces {
-            size: 0.2,
+            size: 0.1,
             into: Some(Form::Splinters),
         };
         let others = [
             ("the seed", wall(2.0, 2), "one"),
-            ("the size", part_of(vec![shape.clone()], 0.21, 1), "one"),
+            ("the size", part_of(vec![shape.clone()], 0.1, 1), "one"),
             ("the way", broken_into(shape.clone(), splinters), "one"),
             (
                 "a point, by its last bit",
