@@ -181,18 +181,22 @@ impl All {
             let script = exports.whole(&export.script);
             let is_orphan =
                 entry.state == command::State::Unknown && fs::symlink_metadata(&script).is_err();
-            let state = match &entry.problem {
-                _ if is_orphan => {
-                    orphans.insert(export.record.clone());
-                    State::Untold(format!(
-                        "Its script, {}, is not in the project any more. Export it again from \
-                         where it went, or take its record away.",
-                        shown(&export.script)
-                    ))
+            // Its sentence offers to take the record away.
+            if is_orphan || checked.place == Place::Gone {
+                orphans.insert(export.record.clone());
+            }
+            // As the command judges it: the window does not count again.
+            let state = match entry.state {
+                _ if is_orphan => State::Untold(format!(
+                    "Its script, {}, is not in the project any more. Export it again from where \
+                     it went, or take its record away.",
+                    shown(&export.script)
+                )),
+                command::State::OutOfDate => State::Late,
+                command::State::UpToDate => State::Current,
+                command::State::ToLookAt | command::State::Unknown => {
+                    State::Untold(sentence(entry.problem.as_deref().unwrap_or_default()))
                 }
-                Some(problem) => State::Untold(sentence(problem)),
-                None if entry.is_to_make(checked) => State::Late,
-                None => State::Current,
             };
             let known = fs::metadata(exports.whole(&entry.file));
             Row {

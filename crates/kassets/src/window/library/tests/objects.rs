@@ -537,3 +537,31 @@ fn an_open_model_says_what_uses_it(cx: &mut TestAppContext) {
     });
     assert!(bench.tabs().0.contains(&"trolley".to_owned()));
 }
+
+#[gpui_kit::test]
+fn objects_are_counted_once_they_are_read(cx: &mut TestAppContext) {
+    let files = [
+        (TROLLEY, script(&["parts/wheel.kasset 4"])),
+        (WHEEL, format!("{}\n{UNREADABLE}", a_box("1"))),
+    ];
+    let (mut bench, folder) = opened(&files, None, cx);
+    let said = |bench: &Bench| {
+        let counts = |library: &Library| library.rows.counts().objects;
+        bench.read(|library| {
+            library
+                .count_said(Entry::Objects, counts(library))
+                .to_string()
+        })
+    };
+    // The wheel is among the objects as long as nobody knows that the trolley places it: a number
+    // would fall then.
+    assert_eq!(bench.rows_said(), ["trolley", "wheel"]);
+    assert_eq!(said(&bench), "");
+
+    let wheel = folder.join(WHEEL);
+    fs::write(&wheel, script(&[])).unwrap();
+    bench.changed(&saved(&wheel));
+    bench.knows(&wheel);
+    assert_eq!(bench.rows_said(), ["trolley"]);
+    assert_eq!(said(&bench), "1");
+}

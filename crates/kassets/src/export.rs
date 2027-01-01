@@ -528,6 +528,8 @@ struct Counts {
     exports: usize,
     up_to_date: usize,
     out_of_date: usize,
+    /// Whose file is gone, or is not as it was written.
+    to_look_at: usize,
     /// Nobody can tell whether they are.
     unknown: usize,
     /// How many of those that are up to date were written now.
@@ -554,6 +556,10 @@ struct NotRun {
 pub(crate) enum State {
     UpToDate,
     OutOfDate,
+    /// Its file is gone, or is not as it was written, or its record names a script of before: somebody
+    /// has to look at it, whatever its script.
+    ToLookAt,
+    /// What it was made from is not there.
     Unknown,
 }
 
@@ -614,17 +620,12 @@ impl Entry {
         let renamed = renamed(root, export);
         let is_renamed = renamed.is_some();
         let mut problems = Vec::from_iter(renamed);
-        let state = match &checked.is_current {
-            Ok(true) => State::UpToDate,
-            Ok(false) => State::OutOfDate,
-            Err(why) => {
-                // The new name says it all.
-                if !is_renamed {
-                    problems.push(format!("nobody can tell whether it is up to date: {why}"));
-                }
-                State::Unknown
-            }
-        };
+        if let Err(why) = &checked.is_current
+            && !is_renamed
+        {
+            // The new name says it all.
+            problems.push(format!("nobody can tell whether it is up to date: {why}"));
+        }
         let mut file = export.file.clone();
         let mut moved_from = None;
         match &checked.place {
@@ -640,6 +641,13 @@ impl Entry {
                 "it is nowhere in the project. Export it again, or take its record away".to_owned(),
             ),
         }
+        // A file that is gone is not up to date, whatever its script: the window counts from here.
+        let state = match &checked.is_current {
+            Err(_) => State::Unknown,
+            _ if !problems.is_empty() => State::ToLookAt,
+            Ok(true) => State::UpToDate,
+            Ok(false) => State::OutOfDate,
+        };
         Self {
             file,
             record: export.record_path(),
@@ -848,6 +856,7 @@ fn end(
         exports: entries.len(),
         up_to_date: count(&|it| it.state == State::UpToDate),
         out_of_date: count(&|it| it.state == State::OutOfDate),
+        to_look_at: count(&|it| it.state == State::ToLookAt),
         unknown: count(&|it| it.state == State::Unknown),
         written: count(&|it| it.written),
     };
@@ -921,11 +930,15 @@ fn end(
                 "{} out of date",
                 grouped(counts.out_of_date as u64)
             ));
-            if counts.unknown > 0 {
-                said.push(format!(
-                    "{} that nobody can tell",
-                    grouped(counts.unknown as u64)
-                ));
+            // In the words of the window, which lists both under `To look at`.
+            let look = counts.to_look_at + counts.unknown;
+            if look > 0 {
+                let mut words = format!("{} to look at", grouped(look as u64));
+                if counts.unknown > 0 {
+                    let unknown = grouped(counts.unknown as u64);
+                    words.push_str(&format!(" ({unknown} that nobody can tell)"));
+                }
+                said.push(words);
             }
             let noun = if all == 1 { "export" } else { "exports" };
             format!("{} {noun}: {}\n", grouped(all as u64), said.join(", "))
