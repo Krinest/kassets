@@ -892,7 +892,7 @@ fn count_pieces(
                                 });
                                 PiecesFacts::default()
                             }
-                            Err(Unbroken::Together(_)) => {
+                            Err(Unbroken::Together) => {
                                 let why = too_much(done, to_break);
                                 stopped = Some(PiecesStopped {
                                     at: part.path.clone(),

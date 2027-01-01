@@ -139,7 +139,8 @@ one](#what-the-next-command-takes).
 
 - **The runs go on the cores that are spare**, sixteen at most, one at a time in [the window](#a-moment-without-the-script).
   No more go at once than 4 GiB over the heaviest run so far, the model at rest included, and four before a run said
-  what it holds: a run is weighed by the bytes of the meshes of its model, not by the values that Luau held for it.
+  what it holds: a run is weighed by the meshes of its model, what its shapes took of their budget, and all that
+  Luau may hold for it, as what it held is not told once it ended. A run that gave no model does not say it.
   The models that a build makes at once share the 4 GiB. What a way asks for is run together, then looked at in the
   order above: what is noted, the moments, the refusal or the error and the value where it is, are the same to the
   bit on one core or many, and whatever run ends first. A run after one that gives no moment is not begun, and one

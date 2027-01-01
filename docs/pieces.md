@@ -197,10 +197,15 @@ are in: they may stop at a model that is built. The first counts what comes befo
 **The parts are broken on the cores that are spare**, two threads at most in the window, the longest first, and then
 counted in their order, as if they were broken one after the other: the pieces, the part that goes past the limit and
 the sentences are the same, to the byte, on one core as on sixteen. Each may take all that is left, and all of them
-take the triangles and the memory from that one limit as they go, what is kept included: one that finds too little
-left is broken again when it is counted, and one whose faces alone are more than what is left is not begun. So when
-the first part is already too much, the others have made for nothing no more than the limit holds; the first, broken
-again, takes as much again for a moment, as a part that is tried alone does.
+take the triangles and the memory from that one limit as they go, what is kept included. One that finds too little
+left, or whose faces alone are more than what is left, waits till another gives back what it took, and is begun again
+once; otherwise it is broken again when it is counted. Once one finds too little, the limit is likely past: the others
+are begun in their order, and what was made for those after it is given back, to be made again if there is room. A
+part that what was made ahead shows to go past the limit, or to be too much alone, is not broken again to be told so,
+and none after the ninth that is too much alone is begun. So what is made for nothing is, at any moment, no more than the
+limit holds, though it may be made again each time one finds too little. While the parts are counted, what was made
+ahead for those after a part that is broken again is held beside what is counted, and let go past what is left: twice
+the limit at most, as when a part is tried alone.
 
 What a command before broke is [taken from the cache of the user](broken.md#what-the-next-command-takes), and takes
 from the limit what breaking it took: the file is the same, to the byte.

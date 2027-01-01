@@ -66,7 +66,7 @@ fn break_all(folder: &Folder, model: &Model, made_of: &MadeOf, budget: &Budget) 
         match together.pieces(own, &|| true) {
             Ok(broken) => assert!(broken.pieces.iter().all(|piece| piece.volume > 0.0)),
             Err(Unbroken::Alone(refusal)) => assert!(!refusal.what.is_empty()),
-            Err(Unbroken::Together(_) | Unbroken::Heavy(_) | Unbroken::Stopped) => break,
+            Err(Unbroken::Together | Unbroken::Heavy(_) | Unbroken::Stopped) => break,
         }
     }
 }
