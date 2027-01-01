@@ -86,6 +86,8 @@ impl Workshop {
     fn run_from(&self, folder: &str, args: &[&str]) -> Output {
         let binary = Path::new(env!("CARGO_BIN_EXE_kassets"));
         let output = command(binary, &self.at(folder), &self.home)
+            // A movement that is noted in a moment is not worth keeping, but for a test.
+            .env("KASSETS_TEST_KEEP_ALL", "1")
             .args(args)
             .output()
             .unwrap();

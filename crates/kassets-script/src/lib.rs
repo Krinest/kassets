@@ -53,7 +53,7 @@ use mlua::InterruptHandle;
 pub use assemble::Inside;
 pub use by_hand::{PlacesText, PutByHand};
 pub use error::{ScriptError, ScriptErrorKind};
-pub use files::Files;
+pub use files::{Files, Stamp};
 pub use fixed::Fixed;
 pub use instead::{Again, Instead, Untried};
 pub use lines::{Calls, Line, Lines, RanScript};

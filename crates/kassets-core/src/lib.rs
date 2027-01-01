@@ -68,6 +68,7 @@ pub mod trust;
 pub mod typed;
 #[cfg(target_os = "linux")]
 pub mod unsaved;
+#[cfg(target_os = "linux")]
 pub mod user_cache;
 pub mod variants;
 pub mod views;

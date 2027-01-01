@@ -13,9 +13,9 @@ use std::fs;
 use std::io;
 use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::MetadataExt;
-use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, OnceLock, PoisonError};
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::path::{Component, Path, PathBuf};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use kassets_core::by_hand::is_by_hand;
 use kassets_core::content::{self, Number};
@@ -26,37 +26,49 @@ use kassets_core::user_cache::Store;
 use kassets_core::variants::VARIANTS;
 use kassets_core::{Folder, Model};
 use kassets_script::motions::{MOST_MOMENTS, MOST_PLACES};
-use kassets_script::{Asked, Files, Made};
+use kassets_script::{Asked, Files, Made, Stamp};
 
 /// The folder of the movements in the cache of the user.
 const KIND: &str = "motions";
 /// Raised when what an entry holds changes its meaning.
 const VERSION: u32 = 1;
 /// All the entries together: a hinge takes about a kilobyte, a crank some tens.
-const LIMIT: u64 = 256 << 20;
+const LIMIT: u64 = 64 << 20;
+/// So many files in one folder are counted in a moment.
+const MOST: u64 = 20_000;
 /// One entry: some four hundred thousand places of parts. A movement that moves more is noted each time.
 const LARGEST: u64 = 16 << 20;
 /// The dates of files follow a clock that is late by at most a hundredth of a second: a file that changed
 /// just before it was read may have changed just after.
 const LATE: i64 = 20_000_000;
+/// What is noted faster is noted again: it is not worth an entry.
+const QUICKEST: Duration = Duration::from_millis(50);
+/// The bytes of the files of a movement that are numbered in a second, at the least.
+const NUMBERED_A_SECOND: f64 = 1e9;
+/// Asks for every movement to be kept, in a build for tests alone: theirs are noted in a moment.
+const KEEP_ALL: &str = "KASSETS_TEST_KEEP_ALL";
 
 /// The movements kept for a script, with what tells this build of Kassets from another.
 pub struct Kept {
     store: Arc<Store>,
     program: Arc<[u8]>,
-    /// The numbers of the contents of the files, by their real paths, each read once in a command. None for
-    /// one that cannot be read.
-    numbers: Mutex<HashMap<PathBuf, Option<String>>>,
+    numbers: Arc<Numbers>,
+    /// Whether what is noted in a moment is kept too.
+    keeps_all: bool,
 }
+
+/// The numbers of the contents of the files, by their real paths, with the stamp each file had before it
+/// was read: each is read once in a command, for all its scripts, and again once it changed.
+type Numbers = Mutex<HashMap<PathBuf, (Stamp, String)>>;
 
 /// What a movement is, and what it was asked with.
 type Asking<'a> = (&'a Motion, &'a Asked);
 
 /// The store of the user, and this build. None without a home, or a program whose file can be told from another.
-type OfUser = Option<(Arc<Store>, Arc<[u8]>)>;
+type OfUser = Option<(Arc<Store>, Arc<[u8]>, Arc<Numbers>)>;
 
 fn store(folder: PathBuf) -> Store {
-    Store::new(folder, VERSION, (LIMIT, LARGEST), SystemTime::now)
+    Store::new(folder, VERSION, (LIMIT, LARGEST), SystemTime::now).at_most(MOST)
 }
 
 impl Kept {
@@ -74,13 +86,14 @@ impl Kept {
         let of_user = OF_USER.get_or_init(|| {
             let folder =
                 Store::folder(variable("XDG_CACHE_HOME").as_deref(), home.as_deref(), KIND)?;
-            Some((Arc::new(store(folder)), program()?.into()))
+            Some((Arc::new(store(folder)), program()?.into(), Arc::default()))
         });
-        let (store, program) = of_user.clone()?;
+        let (store, program, numbers) = of_user.clone()?;
         Some(Self {
             store,
             program,
-            numbers: Mutex::default(),
+            numbers,
+            keeps_all: cfg!(debug_assertions) && variable(KEEP_ALL).is_some(),
         })
     }
 
@@ -90,7 +103,8 @@ impl Kept {
         Self {
             store: Arc::new(store(folder)),
             program: program.into(),
-            numbers: Mutex::default(),
+            numbers: Arc::default(),
+            keeps_all: true,
         }
     }
 
@@ -107,43 +121,47 @@ impl Kept {
     }
 
     /// What was noted of a movement of `rest`, when all that it was made from is as it was, with the files
-    /// that its runs read. `used` is what the script read in this command so far: one that its runs did not
-    /// read, as another file that a link now leads to, makes it another movement.
+    /// that its runs read. `used` is what the script read in this command so far, since `began`: one that
+    /// its runs did not read, as another file that a link now leads to, makes it another movement.
     pub fn find(
         &self,
         folder: &Folder,
         script: &Path,
         asking: Asking,
         rest: &Made,
-        used: &Files,
+        (used, began): (&Files, SystemTime),
     ) -> Option<(Noted, Files)> {
         let bytes = self.store.find(&self.key(folder, script, asking))?;
         let mut left = Left(&bytes);
-        let proof = left.proof()?;
+        let proof = left.proof(folder.root())?;
         let noted = left.noted(&rest.reading.model)?;
         if !left.0.is_empty() || !is_within(used, &proof.files) {
             return None;
         }
         // The disk last: it is what costs.
-        let is_same =
-            |(file, number): (&PathBuf, &String)| self.number(file).as_ref() == Some(number);
+        let is_same = |(file, number): (&PathBuf, &String)| {
+            self.number_as_read(file, used, began).as_ref() == Some(number)
+        };
         let is_same = proof.files.read().zip(&proof.numbers).all(is_same);
         let is_missing = |(file, names): (&PathBuf, &String)| is_gone(folder, file, names);
         let is_missing = proof.files.missing.iter().zip(&proof.names).all(is_missing);
         (is_same && is_missing).then_some((noted, proof.files))
     }
 
-    /// Keeps what was noted whole of a movement of `rest`, with what the script read in this command, `used`,
-    /// all of it before `began`. Nothing is kept of a script that reads what cannot be proven.
+    /// Keeps what was noted whole of a movement of `rest`, in `noting`, with what its runs read, `used`,
+    /// all of it before `began`. Nothing is kept of a script that reads what cannot be proven, nor of a
+    /// movement that is noted again faster than it is proven.
     pub fn keep(
         &self,
         folder: &Folder,
         script: &Path,
         asking: Asking,
         rest: &Made,
-        (noted, used, began): (&Noted, &Files, SystemTime),
+        (noted, used, began, noting): (&Noted, &Files, SystemTime, Duration),
     ) {
-        if !is_proven(folder, used) {
+        let stamps = used.read().filter_map(|file| used.stamp_of(file).flatten());
+        let bytes = stamps.map(|it| it.size()).sum::<u64>();
+        if !is_proven(folder, used) || !(self.keeps_all || is_worth(bytes, noting)) {
             return;
         }
         let mut bytes = Vec::new();
@@ -151,7 +169,8 @@ impl Kept {
             put_count(&mut bytes, list.len());
             for file in list {
                 // One that changed while it was read may have been read either way.
-                let Some(number) = self.number(file).filter(|_| is_before(file, began)) else {
+                let number = self.number_as_read(file, used, began);
+                let Some(number) = number.filter(|_| used.stamp_of(file).is_some()) else {
                     return;
                 };
                 put(&mut bytes, file.as_os_str().as_bytes());
@@ -160,6 +179,10 @@ impl Kept {
         }
         put_count(&mut bytes, used.missing.len());
         for file in &used.missing {
+            // A link that leads out, or a folder, is noted with them, and cannot be proven so.
+            if !is_not_found(file) {
+                return;
+            }
             put(&mut bytes, file.as_os_str().as_bytes());
             put(&mut bytes, names_beside(folder, file).as_bytes());
         }
@@ -167,42 +190,82 @@ impl Kept {
         self.store.keep(&self.key(folder, script, asking), &bytes);
     }
 
-    fn number(&self, file: &Path) -> Option<String> {
-        let mut numbers = self.numbers.lock().unwrap_or_else(PoisonError::into_inner);
-        let number = numbers.entry(file.to_owned());
-        number
-            .or_insert_with(|| content::of_file(file).ok())
-            .clone()
+    /// The number of a file that is as it was since before `began`, and as the runs that read it in this
+    /// command, `used`, saw it. None for one that changed meanwhile.
+    fn number_as_read(&self, file: &Path, used: &Files, began: SystemTime) -> Option<String> {
+        let (stamp, number) = self.number(file)?;
+        let is_as_read = used.stamp_of(file).is_none_or(|read| read == Some(stamp));
+        (is_as_read && is_before(file, began)).then_some(number)
+    }
+
+    /// The number of the content of a plain file, with its stamp before it was read. None for anything
+    /// else, which may keep whoever opens it waiting, and for a file that changed while it was read.
+    fn number(&self, file: &Path) -> Option<(Stamp, String)> {
+        let stamp = Stamp::of(file)?;
+        let known = lock(&self.numbers).get(file).cloned();
+        if let Some(known) = known.filter(|(known, _)| *known == stamp) {
+            return Some(known);
+        }
+        let number = content::of_file(file).ok()?;
+        if Stamp::of(file)? != stamp {
+            return None;
+        }
+        lock(&self.numbers).insert(file.to_owned(), (stamp, number.clone()));
+        Some((stamp, number))
     }
 }
 
-/// This build: its version and its commit as CI gives them, and the size and the date of its file, which
-/// tell two builds of development apart. None when its file cannot be asked.
+fn lock<T>(it: &Mutex<T>) -> MutexGuard<'_, T> {
+    it.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// Whether a movement is worth an entry: not one that is noted in a moment, nor one whose files, of so
+/// many `bytes`, take longer to number than it takes to note it.
+fn is_worth(bytes: u64, noting: Duration) -> bool {
+    let numbering = Duration::from_secs_f64(bytes as f64 / NUMBERED_A_SECOND);
+    noting >= QUICKEST && numbering < noting
+}
+
+/// This build: its version and its commit as CI gives them, and the size, the dates and the place on the
+/// disk of its file, which tell two builds of development apart: a copy keeps the date of a change of
+/// its content, never that of its own writing. None when its file cannot be asked.
 pub fn program() -> Option<Vec<u8>> {
     let about = fs::metadata(std::env::current_exe().ok()?).ok()?;
     let mut program = Vec::new();
     for said in [
         option_env!("KASSETS_VERSION"),
         option_env!("KASSETS_COMMIT"),
+        Some(env!("CARGO_PKG_VERSION")),
     ] {
         put(&mut program, said.unwrap_or_default().as_bytes());
     }
-    program.extend(about.len().to_le_bytes());
-    program.extend(about.mtime().to_le_bytes());
-    program.extend(about.mtime_nsec().to_le_bytes());
+    for number in [about.dev(), about.ino(), about.len()] {
+        program.extend(number.to_le_bytes());
+    }
+    for number in [
+        about.mtime(),
+        about.mtime_nsec(),
+        about.ctime(),
+        about.ctime_nsec(),
+    ] {
+        program.extend(number.to_le_bytes());
+    }
     Some(program)
 }
 
 /// Whether all that the runs of a script depend on is in what it read: `ka.file` looks for pictures by their
 /// names, and for the records of the exports, in folders that are not listed there; the text of a variant or
-/// of places that is missing is said with what the others beside it hold.
+/// of places that is missing is said with what the others beside it hold. A variant that is a link is
+/// refused, but numbered by what it leads to: put a file in its place, and it is read.
 fn is_proven(folder: &Folder, used: &Files) -> bool {
     let variants = folder.root().join(VARIANTS);
     let is_said_of_others = |file: &PathBuf| is_by_hand(file) || file.starts_with(&variants);
+    let is_link = |file: &PathBuf| fs::symlink_metadata(file).is_ok_and(|it| it.is_symlink());
     used.models.is_empty()
         && used.project.is_none()
         && used.has_all_missing()
         && !used.missing.iter().any(is_said_of_others)
+        && !used.variants.iter().any(is_link)
 }
 
 /// Whether what the script read in this command is among what the runs of a movement read.
@@ -218,8 +281,12 @@ fn is_within(used: &Files, kept: &Files) -> bool {
 /// Whether a file that was looked for is still not there, with the same names beside it, which a script
 /// may be told.
 fn is_gone(folder: &Folder, file: &Path, names: &str) -> bool {
+    is_not_found(file) && names_beside(folder, file) == names
+}
+
+fn is_not_found(file: &Path) -> bool {
     let found = fs::canonicalize(file).map_err(|error| error.kind());
-    found == Err(io::ErrorKind::NotFound) && names_beside(folder, file) == names
+    found == Err(io::ErrorKind::NotFound)
 }
 
 /// A number for the names beside a file, as a script that does not find it is told of them.
@@ -249,7 +316,7 @@ fn is_before(file: &Path, began: SystemTime) -> bool {
 
 /// The moments, then the pieces that stay, then the tracks, each part with its path in the model at rest.
 /// Each number as its bits.
-fn put_noted(to: &mut Vec<u8>, model: &Model, noted: &Noted) {
+pub(crate) fn put_noted(to: &mut Vec<u8>, model: &Model, noted: &Noted) {
     put_count(to, model.parts.len());
     put_count(to, noted.times.len());
     to.extend(noted.times.iter().flat_map(|it| it.to_bits().to_le_bytes()));
@@ -304,14 +371,14 @@ fn put_count(to: &mut Vec<u8>, count: usize) {
 
 /// What the runs of a movement read, with the number of the content of each file in the order of
 /// [`Files::read`], and what they did not find, with the number of the names beside each.
-struct Proof {
+pub(crate) struct Proof {
     files: Files,
     numbers: Vec<String>,
     names: Vec<String>,
 }
 
 /// What is left to read of an entry.
-struct Left<'a>(&'a [u8]);
+pub(crate) struct Left<'a>(pub(crate) &'a [u8]);
 
 impl<'a> Left<'a> {
     fn some<const N: usize>(&mut self) -> Option<[u8; N]> {
@@ -331,9 +398,12 @@ impl<'a> Left<'a> {
         Some(text)
     }
 
-    fn path(&mut self) -> Option<PathBuf> {
+    /// A path in the project of `root`: nothing out of it is opened because an entry says so.
+    fn path(&mut self, root: &Path) -> Option<PathBuf> {
         let path = PathBuf::from(OsStr::from_bytes(self.text()?));
-        path.is_absolute().then_some(path)
+        let is_down = |it: Component| matches!(it, Component::RootDir | Component::Normal(_));
+        let is_inside = path.starts_with(root) && path.components().all(is_down);
+        is_inside.then_some(path)
     }
 
     fn number(&mut self) -> Option<String> {
@@ -350,18 +420,19 @@ impl<'a> Left<'a> {
         Some(all)
     }
 
-    fn proof(&mut self) -> Option<Proof> {
+    /// What the runs of a movement of the project of `root` read.
+    pub(crate) fn proof(&mut self, root: &Path) -> Option<Proof> {
         let mut numbers = Vec::new();
         let mut lists = [(); 4].map(|()| Vec::new());
         for list in &mut lists {
-            for (file, number) in self.list(|left| Some((left.path()?, left.number()?)))? {
+            for (file, number) in self.list(|left| Some((left.path(root)?, left.number()?)))? {
                 list.push(file);
                 numbers.push(number);
             }
         }
         let [scripts, textures, variants, placed] = lists;
         let (missing, names) = self
-            .list(|left| Some((left.path()?, left.number()?)))?
+            .list(|left| Some((left.path(root)?, left.number()?)))?
             .into_iter()
             .unzip();
         let files = Files {
@@ -397,7 +468,7 @@ impl<'a> Left<'a> {
 
     /// What was noted, of the parts of `model`, if it could be: as many moments as a noting makes at most,
     /// in their order, and the parts in theirs.
-    fn noted(&mut self, model: &Model) -> Option<Noted> {
+    pub(crate) fn noted(&mut self, model: &Model) -> Option<Noted> {
         if self.count()? != model.parts.len() {
             return None;
         }
@@ -448,10 +519,13 @@ impl<'a> Left<'a> {
 
 #[cfg(test)]
 mod tests {
+    use std::os::unix::fs::symlink;
+    use std::process::Command;
+    use std::sync::mpsc;
     use std::thread;
-    use std::time::Duration;
 
-    use kassets_script::motions::Runs;
+    use kassets_script::motions::{Runs, note};
+    use kassets_script::{Given, Stop};
 
     use super::*;
     use crate::script::Script;
@@ -465,13 +539,20 @@ mod tests {
             return ka.part('frame', { ka.part('post', { ka.box(0.1, 1, 0.1) }), arm:move(0, 1, 0) })
         end })";
 
-    /// A project with a crank, written long enough before it is run for its date to say so.
-    fn project() -> tempfile::TempDir {
+    /// A project with these files, written long enough before they are run for their dates to say so.
+    fn project_of(files: &[(&str, &str)]) -> tempfile::TempDir {
         let home = tempfile::tempdir().unwrap();
         fs::write(home.path().join("kassets.toml"), "").unwrap();
-        fs::write(home.path().join("crank.kasset"), CRANK).unwrap();
+        for (name, text) in files {
+            fs::write(home.path().join(name), text).unwrap();
+        }
         thread::sleep(Duration::from_millis(100));
         home
+    }
+
+    /// A project with a crank.
+    fn project() -> tempfile::TempDir {
+        project_of(&[("crank.kasset", CRANK)])
     }
 
     /// The crank as a command opens it, with its movement and its model at rest.
@@ -486,7 +567,57 @@ mod tests {
     fn found(script: &Script, motion: &Motion, rest: &Made) -> Option<(Noted, Files)> {
         let kept = script.kept()?;
         let asking = (motion, &Asked::default());
-        kept.find(script.folder(), script.path(), asking, rest, &script.used())
+        let used = script.used();
+        kept.find(
+            script.folder(),
+            script.path(),
+            asking,
+            rest,
+            (&used, SystemTime::now()),
+        )
+    }
+
+    /// The movement of the crank, noted without the cache.
+    fn noted(script: &Script, motion: &Motion, rest: &Made, asked: &Asked) -> Noted {
+        let run = |asked: &Asked| script.run(asked).map(|(made, _)| made);
+        let runs = &mut Runs::new(1);
+        note(motion, rest, asked, &Stop::default(), runs, run).unwrap()
+    }
+
+    /// Keeps for the movement of the crank an entry whose runs read the scripts of `read`, and nothing
+    /// else, with what was noted of it.
+    fn forge(script: &Script, motion: &Motion, rest: &Made, read: &[(&Path, String)]) {
+        let noted = noted(script, motion, rest, &Asked::default());
+        let mut bytes = Vec::new();
+        put_count(&mut bytes, read.len());
+        for (file, number) in read {
+            put(&mut bytes, file.as_os_str().as_bytes());
+            put(&mut bytes, number.as_bytes());
+        }
+        // No texture, variant, placed text nor missing file.
+        for _ in 0..4 {
+            put_count(&mut bytes, 0);
+        }
+        put_noted(&mut bytes, &rest.reading.model, &noted);
+        let kept = script.kept().unwrap();
+        let key = kept.key(script.folder(), script.path(), (motion, &Asked::default()));
+        assert!(kept.store.keep(&key, &bytes));
+    }
+
+    /// How many entries the cache holds.
+    fn entries(cache: &Path) -> usize {
+        let entries = fs::read_dir(cache.join(VERSION.to_string()))
+            .into_iter()
+            .flatten();
+        entries.count()
+    }
+
+    /// What files list, without how they were on the disk.
+    fn listed(files: &Files) -> Files {
+        Files {
+            stamps: Vec::new(),
+            ..files.clone()
+        }
     }
 
     #[test]
@@ -500,7 +631,7 @@ mod tests {
         // Another command.
         let (again, _, rest) = crank(home.path(), cache.path(), b"one");
         let (read, files) = found(&again, &motion, &rest).unwrap();
-        assert_eq!(files, again.used());
+        assert_eq!(listed(&files), listed(&again.used()));
         // To the bit: a zero under a minus is written so, and a NaN would not be equal.
         assert_eq!(format!("{read:?}"), format!("{noted:?}"));
         for step in 0..=250 {
@@ -533,5 +664,270 @@ mod tests {
         // What each one noted is kept beside the other.
         assert!(noted_by(b"two").0);
         assert!(noted_by(b"one").0);
+    }
+
+    #[test]
+    fn a_file_changed_while_it_was_noted_is_not_kept() {
+        let (home, cache) = (project(), tempfile::tempdir().unwrap());
+        let (script, motion, rest) = crank(home.path(), cache.path(), b"one");
+        let asked = Asked::default();
+        let noted = noted(&script, &motion, &rest, &asked);
+        let kept = script.kept().unwrap();
+        let keep = |used: &Files, began: SystemTime| {
+            let noting = (&noted, used, began, Duration::from_secs(1));
+            kept.keep(
+                script.folder(),
+                script.path(),
+                (&motion, &asked),
+                &rest,
+                noting,
+            );
+        };
+        // Read with one text, numbered with another of as many bytes, under dates that say nothing of it:
+        // a clock or a disk that is late.
+        let read = script.used();
+        fs::write(script.path(), CRANK.replace("0.3", "0.4")).unwrap();
+        thread::sleep(Duration::from_millis(100));
+        let later = SystemTime::now() + Duration::from_secs(3600);
+        keep(&read, later);
+        assert_eq!(entries(cache.path()), 0, "the stamp changed");
+
+        // Read and numbered as it is, but changed after the script first ran.
+        let (again, _, _) = crank(home.path(), cache.path(), b"one");
+        keep(&again.used(), UNIX_EPOCH + Duration::from_secs(1));
+        assert_eq!(entries(cache.path()), 0, "its date comes after");
+        keep(&again.used(), SystemTime::now());
+        assert_eq!(entries(cache.path()), 1);
+    }
+
+    #[test]
+    fn a_file_changed_since_the_model_at_rest_was_read_is_not_taken() {
+        let (home, cache) = (project(), tempfile::tempdir().unwrap());
+        // This command read it first.
+        let (early, motion, rest) = crank(home.path(), cache.path(), b"one");
+        let path = early.path().to_owned();
+        fs::write(&path, CRANK.replace("0.3", "0.4")).unwrap();
+        thread::sleep(Duration::from_millis(100));
+        // Another one keeps the movement of the new text.
+        let (late, _, late_rest) = crank(home.path(), cache.path(), b"one");
+        let noted = late.note(&motion, &late_rest, &Asked::default(), &mut Runs::new(1));
+        noted.unwrap();
+        assert_eq!(entries(cache.path()), 1);
+        assert!(found(&late, &motion, &late_rest).is_some());
+        // The first one's model at rest is of the old text: the movement of the new one is not its own.
+        assert!(found(&early, &motion, &rest).is_none());
+    }
+
+    #[test]
+    fn a_path_out_of_the_project_is_never_opened() {
+        let (home, cache) = (project(), tempfile::tempdir().unwrap());
+        let out = tempfile::tempdir().unwrap();
+        let away = out.path().canonicalize().unwrap().join("away.luau");
+        fs::write(&away, "return 1").unwrap();
+        thread::sleep(Duration::from_millis(100));
+        let (script, motion, rest) = crank(home.path(), cache.path(), b"one");
+        let number = |file: &Path| content::of_file(file).unwrap();
+        let read = [
+            (script.path(), number(script.path())),
+            (away.as_path(), number(&away)),
+        ];
+        forge(&script, &motion, &rest, &read);
+        let (again, _, rest) = crank(home.path(), cache.path(), b"one");
+        assert!(found(&again, &motion, &rest).is_none());
+        // The same entry, of what is in the project, is taken: only the path out refuses it.
+        forge(&script, &motion, &rest, &read[..1]);
+        assert!(found(&again, &motion, &rest).is_some());
+    }
+
+    #[test]
+    fn a_pipe_is_never_opened() {
+        let (home, cache) = (project(), tempfile::tempdir().unwrap());
+        let (script, motion, rest) = crank(home.path(), cache.path(), b"one");
+        let pipe = script.folder().root().join("pipe.luau");
+        let made = Command::new("mkfifo").arg(&pipe).status().unwrap();
+        assert!(made.success());
+        let number = content::of_file(script.path()).unwrap();
+        let read = [(script.path(), number), (pipe.as_path(), "0".repeat(64))];
+        forge(&script, &motion, &rest, &read);
+        let (home, cache) = (home.path().to_owned(), cache.path().to_owned());
+        let (said, heard) = mpsc::channel();
+        // Left to itself: one that waits for ever would keep the test waiting too.
+        thread::spawn(move || {
+            let (again, motion, rest) = crank(&home, &cache, b"one");
+            let _ = said.send(found(&again, &motion, &rest).is_none());
+        });
+        let is_none = heard.recv_timeout(Duration::from_secs(30));
+        assert_eq!(is_none, Ok(true), "a pipe was opened");
+    }
+
+    #[test]
+    fn a_link_turned_to_another_file_notes_it_again() {
+        let hinged = CRANK.replace("s.turn)", "s.turn * require('./hinge.luau'))");
+        let home = project_of(&[
+            ("crank.kasset", hinged.as_str()),
+            ("one.luau", "return 1.0"),
+            ("two.luau", "return 0.5"),
+        ]);
+        let cache = tempfile::tempdir().unwrap();
+        let hinge = home.path().join("hinge.luau");
+        symlink("one.luau", &hinge).unwrap();
+        let (script, motion, rest) = crank(home.path(), cache.path(), b"one");
+        script
+            .note(&motion, &rest, &Asked::default(), &mut Runs::new(1))
+            .unwrap();
+        let (again, _, rest) = crank(home.path(), cache.path(), b"one");
+        assert!(found(&again, &motion, &rest).is_some());
+        // Both files are as they were: only what the script read tells it.
+        fs::remove_file(&hinge).unwrap();
+        symlink("two.luau", &hinge).unwrap();
+        let (turned, _, rest) = crank(home.path(), cache.path(), b"one");
+        assert!(found(&turned, &motion, &rest).is_none());
+    }
+
+    #[test]
+    fn an_entry_holds_what_its_own_runs_read() {
+        let lamp = CRANK
+            .replace("settings = {", "settings = { ka.switch('lamp', false),")
+            .replace(
+                "make = function(s)",
+                "make = function(s)\n            if s.lamp then require('./lamp.luau') end",
+            );
+        let home = project_of(&[("crank.kasset", lamp.as_str()), ("lamp.luau", "return 1")]);
+        let cache = tempfile::tempdir().unwrap();
+        let (script, motion, rest) = crank(home.path(), cache.path(), b"one");
+        // Another run of the command, before the movement is noted, reads another file.
+        let lit = Asked {
+            settings: [("lamp".to_owned(), Given::Switch(true))].into(),
+            ..Asked::default()
+        };
+        script.run(&lit).unwrap();
+        script
+            .note(&motion, &rest, &Asked::default(), &mut Runs::new(1))
+            .unwrap();
+
+        let (again, _, rest) = crank(home.path(), cache.path(), b"one");
+        let (_, files) = found(&again, &motion, &rest).unwrap();
+        // As a command that notes it without the cache.
+        let (cold, _, rest) = crank(home.path(), tempfile::tempdir().unwrap().path(), b"one");
+        noted(&cold, &motion, &rest, &Asked::default());
+        assert_eq!(listed(&files), listed(&cold.used()));
+    }
+
+    #[test]
+    fn what_cannot_be_proven_is_not_kept() {
+        let home = project();
+        let folder = Folder::open(home.path()).unwrap();
+        let root = folder.root();
+        let variants = root.join(VARIANTS);
+        fs::create_dir_all(&variants).unwrap();
+        fs::write(variants.join("oak.toml"), "").unwrap();
+        symlink("oak.toml", variants.join("linked.toml")).unwrap();
+        let cases = [
+            (
+                "a variant",
+                true,
+                Files {
+                    variants: vec![variants.join("oak.toml")],
+                    ..Files::default()
+                },
+            ),
+            (
+                "a file placed",
+                false,
+                Files {
+                    models: vec![root.join("chair.glb")],
+                    ..Files::default()
+                },
+            ),
+            (
+                "a size of the project",
+                false,
+                Files {
+                    project: Some(root.join("kassets.toml")),
+                    ..Files::default()
+                },
+            ),
+            (
+                "a missing variant",
+                false,
+                Files {
+                    missing: vec![variants.join("elm.toml")],
+                    ..Files::default()
+                },
+            ),
+            (
+                "missing places",
+                false,
+                Files {
+                    missing: vec![root.join("yard.placed.toml")],
+                    ..Files::default()
+                },
+            ),
+            (
+                "a variant that is a link",
+                false,
+                Files {
+                    variants: vec![variants.join("linked.toml")],
+                    ..Files::default()
+                },
+            ),
+        ];
+        for (what, is, files) in cases {
+            assert_eq!(is_proven(&folder, &files), is, "{what}");
+        }
+        let all_missing = (0..1_000).map(|at| root.join(format!("{at}.luau")));
+        let all_missing = Files {
+            missing: all_missing.collect(),
+            ..Files::default()
+        };
+        assert!(!is_proven(&folder, &all_missing));
+    }
+
+    #[test]
+    fn a_part_under_another_path_is_another_model() {
+        let (home, cache) = (project(), tempfile::tempdir().unwrap());
+        let (script, motion, rest) = crank(home.path(), cache.path(), b"one");
+        let noted = noted(&script, &motion, &rest, &Asked::default());
+        let model = &rest.reading.model;
+        let mut bytes = Vec::new();
+        put_noted(&mut bytes, model, &noted);
+        assert_eq!(Left(&bytes).noted(model), Some(noted));
+        let mut renamed = model.clone();
+        let arm = renamed
+            .parts
+            .iter_mut()
+            .find(|it| it.name == "arm")
+            .unwrap();
+        arm.name = "lever".to_owned();
+        assert_eq!(Left(&bytes).noted(&renamed), None);
+    }
+
+    #[test]
+    fn the_key_tells_the_movement_and_the_project() {
+        let (home, cache) = (project(), tempfile::tempdir().unwrap());
+        let (script, motion, _) = crank(home.path(), cache.path(), b"one");
+        let kept = script.kept().unwrap();
+        let asked = Asked::default();
+        let key =
+            |folder: &Folder, motion: &Motion| kept.key(folder, script.path(), (motion, &asked));
+        let first = key(script.folder(), &motion);
+        let shorter = Motion {
+            to: 180.0,
+            ..motion.clone()
+        };
+        assert_ne!(key(script.folder(), &shorter), first);
+        let other = project();
+        assert_ne!(key(&Folder::open(other.path()).unwrap(), &motion), first);
+        assert_eq!(key(script.folder(), &motion), first);
+    }
+
+    #[test]
+    fn what_is_noted_in_a_moment_is_not_kept() {
+        let millis = Duration::from_millis;
+        assert!(!is_worth(0, millis(49)));
+        assert!(is_worth(0, millis(50)));
+        // A gigabyte a second.
+        assert!(!is_worth(100_000_000, millis(60)));
+        assert!(is_worth(10_000_000, millis(60)));
     }
 }

@@ -173,22 +173,41 @@ of it is as it was. The model at rest is run all the same: it takes a moment.
   did not find is still not there, with the same names beside it, which an error of the script says; what the
   command read so far is among what they read, so a link that leads to another file is another movement; and the
   model at rest has the parts that it moves, under the same paths. A movement is kept once for what it is asked: the
-  entry of another content of its files is replaced.
+  entry of another content of its files is replaced. An entry lists what the model at rest and the runs of its movement
+  read, nothing that other runs of the command did: an export that takes it records what one that notes it would.
+- **Nothing that an entry says leads it out of the project**: an entry that lists a path out of it is not read further,
+  and what is not a plain file, a pipe or a device, is never opened.
 - **What cannot be proven is not kept**: a script that places a file with `ka.file`, whose pictures are looked for by
   their names in folders that no run lists, one that looks for a variant or a text of places that is not there, whose
   error says what the others hold, and one that looks for more than a thousand files that are not there. Nor is a
-  movement that is refused, which a limit of time may say on one machine and not another, nor one whose files changed
-  while it was noted, nor one of texts that are typed and not saved.
+  script that looks for a file and finds a folder, or a link that leads out of the project, which may become a file
+  that is read; nor one that places a variant through a link, which is refused, but would be read once a file takes its
+  place. Nor is a movement that is refused, which a limit of time may say on one machine and not another, nor one of
+  texts that are typed and not saved.
+- **Nor is one whose files changed while it was noted.** Each file is stamped as it is read, by its place on the disk,
+  its size and the dates of its content and of its last change to the nanosecond, then stamped again before and after
+  its content is numbered: one stamp that differs keeps nothing, with no clock to believe. Its last change must also
+  come before the script first ran. What is left: a disk whose dates are coarse, as FAT, or that another machine dates,
+  as a network share, where a file written again to as many bytes within the same tick, in the same place, keeps its
+  stamp.
+- **Only what is worth it is kept**: nothing that is noted in less than 50 ms, nor a movement whose files would take
+  longer to number, at a gigabyte a second, than to note it again.
 - **A project that is not trusted gets nothing**: a script that is named runs as it would without a cache, and
   nothing is read or written for it.
 - **The cache may be deleted at any time.** An entry that is cut, changed, of another version or too large is as if it
   was not there, and is written again. An entry is written beside, then put in its place, so two commands at once
   keep one or the other whole. A folder that cannot be written, or a disk that is full, keeps nothing, silently.
-- **256 MiB at most**, the last used kept first, as [the thumbnails](thumbnails.md#where-they-are-kept) are: past it, the
-  ones used the longest ago go, down to nine tenths. An entry is 16 MiB at most: a hinge takes about a kilobyte, a crank
-  of 200 moments some tens, and one that moves more than some four hundred thousand places is noted each time.
-- **What it costs**: one file to read for each movement, the content of each file that its runs read, and a list of
-  the folder of each one that they did not find. On a network disk, a command that notes nothing writes nothing.
+- **64 MiB and 20,000 entries at most**, the last used kept first, as [the thumbnails](thumbnails.md#where-they-are-kept)
+  are: past either, the ones used the longest ago go, down to nine tenths. An entry is 16 MiB at most: a hinge takes about
+  a kilobyte, a crank of 200 moments some tens, and one that moves more than some four hundred thousand places is noted
+  each time. An entry of another user is not taken.
+- **What it costs**: one file to read for each movement, the content of each file that its runs read, once in a
+  command, and a list of the folder of each one that they did not find. On a network disk, a command that notes
+  nothing writes almost nothing: an entry that is taken is dated once a day.
+- **What is not proven**: a link in the project turned to another file, and read only by the runs of the movement,
+  away from the rest, which the command that takes the entry does not run. The text of an error that a script catches
+  may say what is not in its files: the variants of another model when it asks for one that is not its own, or where
+  the project begins.
 - [The window](#a-moment-without-the-script) notes as it did: it neither takes nor keeps.
 
 ## On the command line
