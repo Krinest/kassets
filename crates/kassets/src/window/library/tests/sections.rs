@@ -157,21 +157,19 @@ fn focused(bench: &mut Bench, names: &[String]) -> Option<String> {
     })
 }
 
-/// Those of `names` that `key` goes to, one after the other, until it is back at the first.
-fn walk(bench: &mut Bench, key: &str, names: &[String]) -> Vec<String> {
+/// Those of `names` that `key` goes to, one after the other, until there are `count` of them.
+fn walk(bench: &mut Bench, key: &str, names: &[String], count: usize) -> Vec<String> {
     let mut went: Vec<String> = Vec::new();
     for _ in 0..300 {
         bench.tap(key);
-        bench.pass(0);
-        let Some(name) = focused(bench, names) else {
-            continue;
-        };
-        if went.first() == Some(&name) {
+        // What is further down is drawn once the panel came to what has the keyboard.
+        bench.settle();
+        went.extend(focused(bench, names));
+        if went.len() == count {
             return went;
         }
-        went.push(name);
     }
-    panic!("{key} never comes back to the first: {went:?}");
+    panic!("{key} goes to {} of the {count}: {went:?}", went.len());
 }
 
 #[gpui_kit::test]
@@ -179,24 +177,13 @@ fn the_tab_key_goes_through_the_whole_panel_and_back(cx: &mut TestAppContext) {
     let mut bench = opened(cx);
     let titles = titles(&mut bench);
     assert!(titles.contains(&"fixings".to_owned()), "{titles:?}");
-    let sliders: Vec<String> = (1..=14)
-        .map(|at| format!("setting-length_{at}-track"))
-        .collect();
-    let names: Vec<String> = titles.iter().chain(&sliders).cloned().collect();
-    let forth = walk(&mut bench, "tab", &names);
-    assert_eq!(forth.len(), names.len(), "{forth:?}");
-    // From the first title, each in its order.
-    let mut from_top = forth.clone();
-    let first = from_top.iter().position(|name| *name == titles[0]);
-    from_top.rotate_left(first.expect("the first title"));
-    let among = |these: &[String]| -> Vec<String> {
-        let kept = from_top.iter().filter(|name| these.contains(name));
-        kept.cloned().collect()
-    };
-    assert_eq!(among(&titles), titles, "{forth:?}");
-    assert_eq!(among(&sliders), sliders, "{forth:?}");
-    let back = walk(&mut bench, "shift-tab", &names);
-    let mut reversed = forth.clone();
-    reversed.reverse();
+    // What the panel holds, then the titles, which are drawn over it.
+    let sliders = (1..=14).map(|at| format!("setting-length_{at}-track"));
+    let names: Vec<String> = sliders.chain(titles).collect();
+    let forth = walk(&mut bench, "tab", &names, names.len());
+    assert_eq!(forth, names);
+    // It is on the last one.
+    let back = walk(&mut bench, "shift-tab", &names, names.len() - 1);
+    let reversed: Vec<String> = names.iter().rev().skip(1).cloned().collect();
     assert_eq!(back, reversed);
 }

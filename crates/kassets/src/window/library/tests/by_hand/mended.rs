@@ -221,6 +221,25 @@ fn a_piece_repeated_twice_goes_on_from_the_last(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
+fn two_copies_asked_while_the_first_is_made_are_two(cx: &mut TestAppContext) {
+    let (mut bench, folder) = placing(cx);
+    picks(&mut bench, "yard/crate_2");
+    // The window is given no answer of the loader between the two: the first copy is still being made.
+    bench.press("ctrl-d");
+    bench.tap("ctrl-d");
+    assert_eq!(told(&bench), "");
+    bench.wait("the first run", |bench| crates_put_down(bench).len() == 1);
+    bench.rests();
+    bench.wait("the second run", |bench| crates_put_down(bench).len() == 2);
+    bench.rests();
+    // The second goes on from the first, as two that are far apart do.
+    let text = unsaved(&bench, &folder).expect("two more");
+    let mut along: Vec<f64> = places(&text).iter().map(|(_, at, _)| at[0]).collect();
+    along.sort_by(f64::total_cmp);
+    assert_eq!(along, [-0.2, 0.6], "{text}");
+}
+
+#[gpui_kit::test]
 fn a_run_under_the_pointer_takes_the_piece_again(cx: &mut TestAppContext) {
     let (mut bench, folder) = placing(cx);
     chooses(&mut bench, NEW);
@@ -468,6 +487,15 @@ fn ctrl_turns_the_light_while_the_pieces_are_made_ready(cx: &mut TestAppContext)
     bench.cx.simulate_mouse_up(to, MouseButton::Left, held);
     bench.settle();
     assert_ne!(bench.looks().1, light);
+}
+
+#[gpui_kit::test]
+fn ctrl_d_while_the_pieces_are_made_ready_says_so(cx: &mut TestAppContext) {
+    let (mut bench, _) = yard_with(None, cx);
+    // Nothing is made away from the window before the key, and a click would choose nothing.
+    bench.cx.update(|window, cx| window.press("g", cx));
+    bench.cx.update(|window, cx| window.press("ctrl-d", cx));
+    assert_eq!(told(&bench), "The pieces are being made ready.");
 }
 
 #[gpui_kit::test]

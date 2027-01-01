@@ -331,20 +331,19 @@ warning: c.gltf
     assert_eq!(text(&output.stdout), expected);
 }
 
-/// Crates whose two shapes flicker, more of them than all the lines of a model, and steps in more pieces than are
-/// made.
+/// Crates whose two shapes flicker, more of them than all the lines of a model, and a step smaller than the pieces that
+/// it is asked for.
 const FLICKERS: &str = "\
 local red = ka.material('red', { tint = '#a03028' })
 local blue = ka.material('blue', { tint = '#2840a0' })
-local stone = ka.matter('stone', { pieces = 0.01 })
+local stone = ka.matter('stone', { pieces = 2 })
 return ka.model({ version = 1, make = function()
 	local all = {}
 	for at = 1, 45 do
 		local one = ka.box(1, 1, 1)
 		all[at] = ka.part('crate_' .. at, { one:paint(red), one:paint(blue) }):move(at * 2, 0, 0)
 	end
-	all[46] = ka.part('steps', { ka.box(1, 0.2, 1), ka.box(0.8, 0.2, 0.5):move(0, 0.2, 0) }, { matter = stone })
-		:move(0, 0, 5)
+	all[46] = ka.part('steps', { ka.box(1, 0.2, 1) }, { matter = stone }):move(0, 0, 5)
 	return ka.part('yard', all)
 end })
 ";
