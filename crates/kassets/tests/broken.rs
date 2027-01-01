@@ -1659,11 +1659,8 @@ return ka.model({ version = 1,
 })
 ";
 
-#[test]
-fn a_large_building_says_what_rests_in_each_of_its_models() {
-    let workshop = Workshop::new(ON);
-    workshop.put("block.kasset", CAPPED);
-    let yard = "\
+/// Twenty of [`CAPPED`], each a model of its own, in a `block.kasset`.
+const LARGE: &str = "\
 local block = require('./block.kasset')
 return ka.model({ version = 1, make = function()
 	local blocks = {}
@@ -1673,7 +1670,12 @@ return ka.model({ version = 1, make = function()
 	return ka.part('yard', blocks)
 end })
 ";
-    workshop.put("yard.kasset", yard);
+
+#[test]
+fn a_large_building_says_what_rests_in_each_of_its_models() {
+    let workshop = Workshop::new(ON);
+    workshop.put("block.kasset", CAPPED);
+    workshop.put("yard.kasset", LARGE);
     // Each is an output of its own in a build, with all of the limit.
     let found = workshop.says(&["inspect", "yard.kasset", "--pieces", "--json"]);
     assert_eq!(
@@ -1700,6 +1702,26 @@ end })
     );
     let said = text(&workshop.run(&["inspect", "yard.kasset", "--pieces"]).stdout);
     assert!(said.contains("rests      "), "{said}");
+}
+
+#[test]
+fn a_large_building_is_drawn_broken_by_a_command() {
+    let workshop = Workshop::new(ON);
+    workshop.put("block.kasset", CAPPED);
+    workshop.put("yard.kasset", LARGE);
+    let found = workshop.says(&["inspect", "yard.kasset", "--pieces", "--json"]);
+    assert_eq!(found["pieces_stopped"], Value::Null);
+    let parts = found["parts"].as_array().unwrap().iter();
+    let counts = parts.filter_map(|it| it["pieces"]["count"].as_u64());
+    let counts: Vec<u64> = counts.collect();
+    // The stone and the cap of each block.
+    assert_eq!(counts.len(), 40);
+    // Each is an output of its own, with all of the limit, as in a build.
+    let (picture, said) = workshop.draws(&["--broken", "0.5"]);
+    assert_eq!(said["broken"]["pieces"], counts.iter().sum::<u64>());
+    let whole = drawn_findings(&said, "cannot_break");
+    assert!(whole.is_empty(), "{whole:?}");
+    assert!(picture.pixels().any(|pixel| pixel.0[3] == 255));
 }
 
 #[test]

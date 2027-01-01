@@ -384,6 +384,7 @@ mod tests {
         Breaks {
             parts: (0..count).map(part).collect(),
             breaks: vec![own],
+            outputs: vec![0; count],
         }
     }
 
@@ -468,6 +469,7 @@ mod tests {
     fn what_is_hidden_is_not_said_to_be_unbreakable() {
         let why = |parts: Vec<Option<Result<OfPart, String>>>| {
             let all = Breaks {
+                outputs: vec![0; parts.len()],
                 parts,
                 breaks: Vec::new(),
             };

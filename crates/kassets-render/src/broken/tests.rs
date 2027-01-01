@@ -614,6 +614,7 @@ fn parts_that_share_a_break_share_their_pieces() {
         ],
         // The second has far too many pieces.
         breaks: vec![to_break(0.5), to_break(0.002)],
+        outputs: vec![0; 6],
     };
     let shattered = Shattered::of(&all, &|| true, None).unwrap();
     let [(0, one), (4, other), (5, iron)] = &shattered.parts[..] else {
@@ -639,23 +640,41 @@ fn parts_that_share_a_break_share_their_pieces() {
 }
 
 #[test]
-fn what_is_shown_has_one_limit_and_can_be_stopped() {
-    let of_one = InPieces::of(&to_break(0.5)).unwrap().triangles();
-    let enough = (MOST / of_one) as usize;
+fn what_is_too_much_for_the_card_is_said() {
+    let own = InPieces::of(&to_break(0.5)).unwrap();
+    let enough = (MOST / own.triangles()) as usize;
     let mut parts = vec![of_part(0, PAINT); enough + 1];
     // Nothing looks for this one, which has no break.
     parts.push(of_part(1, PAINT));
     let all = Breaks {
+        outputs: vec![0; parts.len()],
         parts,
         breaks: vec![to_break(0.5)],
     };
-    let refused = Shattered::of(&all, &|| true, None).unwrap_err();
-    let Unshattered::TooMuch { part, why } = refused else {
-        panic!("nobody stopped it");
-    };
-    assert_eq!(part, enough);
-    assert!(why.over_budget && why.what.contains("are shown at most"));
+    let shattered = Shattered::of(&all, &|| true, None).expect("what fits is drawn");
+    assert_eq!(shattered.parts.len(), enough);
+    assert!(check(&shattered.parts).is_ok());
+    let whole: Vec<usize> = shattered.whole.iter().map(|(part, _)| *part).collect();
+    assert_eq!(whole, [enough, enough + 1]);
+    let drawn = solids::grouped((enough * own.broken.pieces.len()) as u64);
+    for (_, why) in &shattered.whole {
+        assert!(why.contains("10,000,000 are shown at most"), "{why}");
+        assert!(
+            why.contains(&format!(
+                "the {drawn} pieces of the parts before it are drawn"
+            )),
+            "{why}"
+        );
+    }
+}
 
+#[test]
+fn what_is_broken_for_the_picture_can_be_stopped() {
+    let all = Breaks {
+        parts: vec![of_part(0, PAINT)],
+        breaks: vec![to_break(0.5)],
+        outputs: vec![0],
+    };
     // Inside a break too.
     let calls = Cell::new(0);
     let stopped = Shattered::of(
