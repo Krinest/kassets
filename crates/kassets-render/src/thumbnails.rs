@@ -23,7 +23,7 @@ use kassets_core::{Folder, Limits, Sources};
 
 use crate::freed;
 use crate::loader::{panicked, spawn};
-use crate::{Filter, Picture, Scripts};
+use crate::{Filter, Picture, Scripts, Shadows};
 
 mod cache;
 mod drawing;
@@ -394,9 +394,11 @@ impl Thumbnails {
 
     /// The device that draws the windows now, or none while a lost one is being replaced: whoever
     /// has it says so each time it changes, and never gives one that is lost. The same one again
-    /// costs nothing. What was asked for is not lost with a device.
-    pub fn draw_with(&self, device: Option<(&wgpu::Device, &wgpu::Queue)>) {
-        let device = device.map(|(device, queue)| (device.clone(), queue.clone()));
+    /// costs nothing. What was asked for is not lost with a device. A light is drawn as finely as
+    /// the window draws it.
+    pub fn draw_with(&self, device: Option<(&wgpu::Device, &wgpu::Queue, Shadows)>) {
+        let device =
+            device.map(|(device, queue, shadows)| (device.clone(), queue.clone(), shadows));
         let drawable = device.is_some();
         let mut held = self.device.lock().unwrap_or_else(PoisonError::into_inner);
         let is_same = held.as_ref().map(|held| &held.0) == device.as_ref().map(|new| &new.0);

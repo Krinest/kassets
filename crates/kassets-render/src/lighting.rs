@@ -24,13 +24,31 @@ use crate::scene::{Piece, Scene, bind};
 use crate::studio::{self, AROUND, MAIN, RAYS, Ray};
 use still::Still;
 
-/// The pixels along a side of a depth map.
-pub(crate) const MAP_SIDE: u32 = 512;
+/// How finely the light of a model is drawn: the pixels along a side of each of its depth maps, and
+/// of the picture of its ground.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Shadows {
+    pub maps: u32,
+    pub ground: u32,
+}
+
+impl Shadows {
+    /// What the window and the command line draw with.
+    pub const EXACT: Self = Self {
+        maps: 512,
+        ground: 768,
+    };
+    /// For a test whose light is not compared with the one of the command line: without a card, the
+    /// exact light is a third of what a test of the window takes.
+    pub const COARSE: Self = Self {
+        maps: 64,
+        ground: 96,
+    };
+}
+
 /// A map is a little wider than the model, so that nothing touches its edges.
 const MAP_AIR: f32 = 1.02;
-/// The pixels along a side of the picture of the ground, and how far it goes, in times the radius
-/// of the model.
-const GROUND_SIDE: u32 = 768;
+/// How far the picture of the ground goes, in times the radius of the model.
 pub(crate) const GROUND_REACH: f32 = 6.0;
 /// Maps drawn in one go, and triangles. The card is shared: it must not be held for a whole large
 /// model.
@@ -99,11 +117,11 @@ pub(crate) fn casters(prepared: &Prepared) -> (Vec<u32>, usize) {
     (casters, draws)
 }
 
-/// The bytes it takes on the card with maps of this side, of 16 bits a pixel, then the ground, of 64
-/// and of 16.
-pub(crate) const fn memory(side: u32, few: usize, kept: usize) -> u64 {
+/// The bytes it takes on the card with maps of this side, of 16 bits a pixel, then the ground of
+/// this side, of 64 and of 16.
+pub(crate) const fn memory(side: u32, ground: u32, few: usize, kept: usize) -> u64 {
     side as u64 * side as u64 * (RAYS + 2 * few + kept) as u64 * 2
-        + GROUND_SIDE as u64 * GROUND_SIDE as u64 * 10
+        + ground as u64 * ground as u64 * 10
 }
 
 pub(crate) struct Lighting {
@@ -297,7 +315,7 @@ impl Lighting {
         };
         let maps = texture("depth maps", side, layers, MAP_FORMAT, copied);
         let [hidden, ground] = [LIGHT_FORMAT, GROUND_FORMAT].map(|format| {
-            let ground = texture("ground", GROUND_SIDE, 1, format, no_more);
+            let ground = texture("ground", common.shadows.ground, 1, format, no_more);
             ground.create_view(&Default::default())
         });
         let resources = vec![wgpu::BindingResource::TextureView(&hidden)];

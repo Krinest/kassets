@@ -5,7 +5,7 @@ use std::cell::Cell;
 use kassets_core::read_model;
 
 use super::*;
-use crate::lighting::{self, MAP_SIDE, TRIANGLES_AN_IMAGE};
+use crate::lighting::{self, Shadows, TRIANGLES_AN_IMAGE};
 use crate::prepared::{PLACE_FLOATS, VERTEX_FLOATS};
 use crate::sending::{STEP, Stop};
 use crate::wearing::Change;
@@ -109,7 +109,12 @@ fn a_model_of_five_million_triangles_holds_in_its_memory() {
         true
     };
     // Not lit: without a card, 192 maps of so many triangles take far longer than all the rest.
-    let scene = Scene::new(&renderer.common, &loaded.prepared, MAP_SIDE, &still_wanted);
+    let scene = Scene::new(
+        &renderer.common,
+        &loaded.prepared,
+        Shadows::EXACT.maps,
+        &still_wanted,
+    );
     let scene = match scene {
         Ok(scene) => scene,
         Err(Stop::Failed(error)) => panic!("{error}"),
@@ -124,7 +129,10 @@ fn a_model_of_five_million_triangles_holds_in_its_memory() {
     let usual: u64 = scene.pictures.iter().map(|picture| picture.memory).sum();
     // Its place, its number among those whose shadows are drawn, then among those in sight, its change.
     let piece = (PLACE_FLOATS * 4 + 4 + 4 + size_of::<Change>()) as u64;
-    let expected = geometry + lighting::memory(MAP_SIDE, few, few) + usual + piece;
+    let expected = geometry
+        + lighting::memory(Shadows::EXACT.maps, Shadows::EXACT.ground, few, few)
+        + usual
+        + piece;
     assert_eq!(scene.memory, expected);
     assert!(scene.memory <= ON_CARD, "{} bytes", scene.memory);
     // The window never waits behind more than one of them.

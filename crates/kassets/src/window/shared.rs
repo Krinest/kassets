@@ -3,7 +3,7 @@
 
 use gpui_kit::{Bounds, DevicePixels, Pixels, Window, size};
 use gpui_renderer_wgpu::{WgpuContext, WgpuDynamicTexture, wgpu_context};
-use kassets_render::Error;
+use kassets_render::{Error, Shadows};
 
 /// A device shared with a window. The tests have their own: one that belongs to GPUI only exists
 /// with a real window.
@@ -17,6 +17,12 @@ pub trait Shared {
     /// light of a model needs.
     fn without_vulkan(&self) -> Option<String>;
     fn texture(&self, width: u32, height: u32) -> Result<Box<dyn Shown>, String>;
+
+    /// How finely the light of a model is drawn: as on the command line, but in a test that says
+    /// otherwise.
+    fn shadows(&self) -> Shadows {
+        Shadows::EXACT
+    }
 }
 
 /// A texture that is drawn in, then shown in the window.

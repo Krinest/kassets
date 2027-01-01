@@ -568,7 +568,7 @@ fn what_is_kept_is_counted_on_the_card() {
     assert_eq!(kept_of(TRIANGLES_AN_IMAGE / FEWEST + 1, 1), FEWEST);
     assert_eq!(kept_of(1_000, DRAWS_AN_IMAGE / FEWEST + 1), FEWEST);
     // Eight maps of 512 x 512, of two bytes a pixel.
-    assert_eq!(memory(512, 8, 8) - memory(512, 8, 0), 4 << 20);
+    assert_eq!(memory(512, 768, 8, 8) - memory(512, 768, 8, 0), 4 << 20);
 }
 
 /// Moves the yard, which has to change the ball around it, and checks that what comes from around is seen

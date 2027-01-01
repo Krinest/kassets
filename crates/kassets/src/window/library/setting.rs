@@ -5,7 +5,7 @@
 use std::collections::{BTreeSet, HashMap};
 use std::mem;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use gpui_kit::{App, AppContext, AsyncApp, Context, RenderImage, SharedString, Task};
@@ -14,7 +14,7 @@ use kassets_core::scripts::is_script;
 use kassets_core::solids::Detail;
 use kassets_core::typed::Typed;
 use kassets_core::{Folder, Limits};
-use kassets_render::{Filter, Noting, Portrait, Scripts, Unread, With};
+use kassets_render::{Filter, Noting, Portrait, Renderer, Scripts, Shadows, Unread, With};
 use kassets_script::Sleeping;
 
 use super::Library;
@@ -492,6 +492,9 @@ pub struct Artist {
     /// The texts that are not saved: a picture is of the model that is seen.
     pub typed: Typed,
     pub textures: Filter,
+    pub shadows: Shadows,
+    /// What draws its portraits, one after the other.
+    pub renderer: Arc<Mutex<Option<Renderer>>>,
 }
 
 impl Artist {
@@ -543,6 +546,8 @@ impl Artist {
             folder: &self.folder,
             limits: Limits::default(),
             filter: self.textures,
+            shadows: self.shadows,
+            renderer: &self.renderer,
         }
     }
 }

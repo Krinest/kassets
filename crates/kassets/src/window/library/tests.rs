@@ -90,7 +90,7 @@ use kassets_core::facts::Facts;
 use kassets_core::glam::{Mat4, Vec3};
 use kassets_core::model::{Mesh, Part, Surface};
 use kassets_core::{Limits, Model as Geometry, ReadError, ReadErrorKind, Reading, Sources, state};
-use kassets_render::{Camera, Light, Prepared, Ready, Scripted, Thumbnails, View};
+use kassets_render::{Camera, Light, Prepared, Ready, Scripted, Shadows, Thumbnails, View};
 use tempfile::TempDir;
 
 use super::super::card::SEEN;
@@ -122,16 +122,28 @@ fn bench_of(loader: Loader, thumbnails: Option<Thumbnails>, cx: &mut TestAppCont
     bench_at(tempfile::tempdir().unwrap(), loader, thumbnails, cx)
 }
 
-/// A window whose home may hold what another one left.
+/// A window whose home may hold what another one left. Its light is coarse: see [`bench_lit`].
 fn bench_at(
     home: TempDir,
     loader: Loader,
     thumbnails: Option<Thumbnails>,
     cx: &mut TestAppContext,
 ) -> Bench {
+    bench_lit(home, loader, thumbnails, Shadows::COARSE, cx)
+}
+
+/// The same with the exact light, for a test that compares its picture with one of the command line,
+/// or counts the memory of the card.
+fn bench_lit(
+    home: TempDir,
+    loader: Loader,
+    thumbnails: Option<Thumbnails>,
+    shadows: Shadows,
+    cx: &mut TestAppContext,
+) -> Bench {
     let keeper = Arc::new(Keeper::new(state_in(&home)));
     let (keeps, kept) = (keeper.clone(), keeper.window());
-    let screen = Screen::default();
+    let screen = Screen::lit(shadows);
     screen.plug_a_card();
     let current = screen.current();
     let pictures = thumbnails.map(|thumbnails| Pictures::new(thumbnails, screen.current()));
@@ -870,7 +882,9 @@ fn a_model_that_fails_leaves_the_window_usable(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 fn the_memory_of_the_models_seen_is_bounded(cx: &mut TestAppContext) {
     let (loader, reader) = reader();
-    let mut bench = bench_with(loader, cx);
+    cx.update(|cx| gpui_design_system::init(Identity::new("Kassets"), cx));
+    let home = tempfile::tempdir().unwrap();
+    let mut bench = bench_lit(home, loader, None, Shadows::EXACT, cx);
     let names = ["a", "b", "c", "d", "e", "f", "g"];
     let files = names.map(|name| format!("{name}.glb"));
     let files: Vec<_> = files.iter().map(String::as_str).collect();

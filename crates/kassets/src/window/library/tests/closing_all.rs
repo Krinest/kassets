@@ -104,6 +104,34 @@ fn closing_all_the_tabs_asks_once_and_says_how_many_hold_a_trial(cx: &mut TestAp
     assert_eq!(bench.asked_of_all().as_deref(), Some(title));
 }
 
+/// Tab goes to Cancel first, then to what throws the trials away, which Return takes.
+#[gpui_kit::test]
+fn the_keyboard_reaches_cancel_then_what_throws_the_trials_away(cx: &mut TestAppContext) {
+    let (mut bench, folder) = chairs_named(&["lamp"], cx);
+    bench.opens("lamp", Some(0.5));
+    bench.press("ctrl-shift-w");
+    assert!(bench.asked_of_all().is_some());
+    bench.press("tab");
+    bench.press("tab");
+    bench.press("enter");
+    assert_eq!(bench.asked_of_all(), None);
+    assert!(bench.tabs().0.is_empty() && !bench.is_dotted(&folder.join("lamp.glb")));
+}
+
+/// The menu of a tab has the keyboard: Escape closes it, and not the tab under it.
+#[gpui_kit::test]
+fn escape_closes_the_menu_of_a_tab_and_not_the_tab(cx: &mut TestAppContext) {
+    let (mut bench, _) = chairs_named(&["lamp"], cx);
+    bench.opens("lamp", Some(0.5));
+    let all = bench.tabs();
+    let at = bench.at_tab(1);
+    bench.right_clicks(at);
+    assert!(bench.sees("tab-close-all"));
+    bench.press("escape");
+    assert!(!bench.sees("tab-close-all"));
+    assert_eq!((bench.tabs(), bench.is_asked()), (all, false));
+}
+
 #[gpui_kit::test]
 fn closing_the_others_keeps_the_tab_that_was_clicked(cx: &mut TestAppContext) {
     let (mut bench, _) = chairs_named(&["bench", "lamp"], cx);

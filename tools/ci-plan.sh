@@ -20,8 +20,8 @@ json() { jq -cnR '[inputs]'; }
 case "${1:-}" in
   shares)
     case "${2:-}" in
-      window) shares 5 ;;
-      scenes) shares 6 ;;
+      window) shares 9 ;;
+      scenes) shares 7 ;;
       *) refuse "no shares of \"${2:-}\"" ;;
     esac
     exit ;;
