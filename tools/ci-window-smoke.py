@@ -4923,11 +4923,16 @@ def met(binary, folder, home, environment, mouse, theme=""):
             return (first + last) // 2
 
         def opens():
-            """Whether the gate opens, in the second that its movement takes."""
-            end = time.monotonic() + 1.5
+            """Whether the gate opens, in the second that its movement takes. Once it began, it is waited for:
+            one image may take a second, and another click would close it."""
+            start = time.monotonic()
+            end = start + 1.5
             while time.monotonic() < end:
-                if moved(window.now(f"met-seen{theme}")) > 200:
+                count = moved(window.now(f"met-seen{theme}"))
+                if count > 200:
                     return True
+                if count:
+                    end = start + 15
             return False
 
         # `See it` is the first button at the right of the words. Its colours are those of the theme, so it is
