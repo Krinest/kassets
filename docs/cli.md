@@ -32,7 +32,7 @@ ka variants duplicate <name or file> [<new name>]
 ka variants delete <name or file>
 ka variants give <model> [<other model>]
 ka variants give <model> [--object <gone> <new>] [--material <gone> <new>]
-ka variants keep <model> [<name>] [--variant <name or file>] [--replace]
+ka variants keep <model> [<name>] [--variant <name or file>] [--replace] [--set <name>=<value>]…
 ka variants reset <model> [--variant <name or file>] [--check]
 ka references [<model>] [--folder <path>] [--json]
 ka references add <model> <picture> [--name <name>] [--view <name> | --camera <json or file>] [--over [--opacity <0 to 1>] [--move <right>,<down>] [--scale <n>]]
@@ -838,6 +838,7 @@ of each. `ka variant` is the same command.
 | `give <model> --object <gone> <new>` | What was set on an object that the model [does not have any more](changes.md#a-part-that-is-gone) goes to one that it has, in every variant. `--material` does so for a material, and with both, for the material of that object alone |
 | `keep <model> <name>` | What is [tried](#what-is-tried) on the model and not kept goes in a new variant of that name, as `Keep` does in the window |
 | `keep <model> --variant <name or file>` | What is tried on that variant is written over it. With a name, it goes in a new variant, and the one it was tried on stays as it is, as `As new` does |
+| `keep <model> <name> --set <name>=<value>…` | The settings that are given, and [zones](#a-zone), go in the variant over what is tried, as `render --set` comes over `--trial`: see [what is tried](#what-is-tried) |
 | `reset <model>` | What is tried on the model is given up, and each thing is said, as `All as opened` does. With `--variant`, what is tried on that variant, as `All as kept` does |
 
 `give` writes the trials of the model too, and all the files or none. The parts are named as
@@ -848,7 +849,7 @@ does not take it back, Git may.
 A variant is given by its name, or by its file, with or without `.toml`. When several have the name, of one model
 or not, the command is wrong, and the message gives their files with their models. The project is the one of the
 current folder, or of `--folder`, [from it up](variants.md#the-root-of-the-project). No model is read
-but by `give`, and a variant whose model is gone can be changed too.
+but by `give`, and by `keep --set`, which runs a script for its settings; a variant whose model is gone can be changed too.
 
 A name that another variant of the same model has, whatever the case and the accents, is a wrong command. A file
 that is not understood is a warning, and does not stop the rest. It is never written over.
@@ -908,6 +909,14 @@ $ ka variants reset yard.kasset --json | jq -c '{error, action, variant, tried}'
 {"error":null,"action":"given_up","variant":null,"tried":["yard/lamp_2: high = 4"]}
 ```
 
+- **`--set` gives settings without a trial**, as [`render`](#render) takes them: `ka variants keep bench.kasset Narrow
+  --set width=0.62 --set back=false`, and `--set zone.Seat='{ … }'` for [a zone](#a-zone), on any model. They come over
+  what is tried, on the model or on the variant of `--variant`, and all of it is kept; without a trial, over the model
+  as opened or over that variant. The variant is what `Keep` writes for the same settings in the window, to the byte:
+  only what differs from the script, and the script's own value takes back the one that is tried. A setting that the script
+  does not take, or a value out of its limits, is a wrong command in the words of `render`, and so is a setting of one
+  piece, `--set yard/lamp_2:high=4`, which [`ka place --setting`](#place) keeps. What is given that changes nothing is a
+  wrong command too. Refused, it writes nothing: neither the variant nor the trial.
 - **The model is as it was opened again** once what is tried on it is kept, and the variant is as it was kept once
   what is tried on it is kept over it. A model made by a script and a file are the same here. A texture from outside the
   project is copied in it, as the window copies it, and its folder is said: `copied: kassets/textures/wood/`.
@@ -1238,8 +1247,8 @@ ka render chair.glb --set zone.Seat='{ object = "chair", steps = [{ region = [0,
 ```
 
 - `ka inspect --json` gives the `box` of each part, in the coordinates that the places are in.
-- Once it is right, the same keys go in the file of a [variant](variants.md), under
-  `on = { object = "chair", zone = "Seat" }`. The command does not write one.
+- Once it is right, [`ka variants keep <model> <name> --set zone.Seat='{ … }'`](#what-is-tried) keeps it in a
+  [variant](variants.md), under `on = { object = "chair", zone = "Seat" }`.
 - It comes over those of `--variant` or `--trial`, in place of one of the same name.
 - A key that is not known, or a value that is wrong, is a wrong command.
 - `ka export` does not take it: a zone is exported with the variant that holds it.

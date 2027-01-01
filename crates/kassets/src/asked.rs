@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 
 use clap::{Args, ValueEnum};
 use kassets_core::changes::text::read_zone;
-use kassets_core::changes::{Changes, Choices, Given, Known, Places, TriedVariant};
+use kassets_core::changes::{Changes, Choices, Given, Known, Places, Trial, TriedVariant};
 use kassets_core::layout;
 use kassets_core::made_of::{MadeOf, ModelKind};
 use kassets_core::motions::Motion;
@@ -15,7 +15,7 @@ use kassets_core::sizes::Correction;
 use kassets_core::solids::Detail;
 use kassets_core::variants::Variant;
 use kassets_core::{Folder, Limits, Reading};
-use kassets_script::{Again, Chosen, Instead, Lines, PutByHand, Sleeping, Untried};
+use kassets_script::{Again, Chosen, Instead, Lines, PutByHand, Sleeping, Untried, choose};
 
 use crate::inspect::{not_misnamed, open, read};
 use crate::named;
@@ -91,6 +91,14 @@ pub fn piece_variant(text: &str) -> Result<(String, String), String> {
 }
 
 impl Making {
+    /// The settings and the zones that were typed, alone.
+    pub fn of_settings(settings: Vec<(String, String)>) -> Self {
+        Self {
+            settings,
+            ..Self::default()
+        }
+    }
+
     /// What a record says: nobody typed it.
     pub fn of(given: Choices, detail: Detail) -> Self {
         Self {
@@ -463,8 +471,53 @@ impl Asked<'_> {
     /// [`Self::warn`].
     pub fn open_script_unsaid(&self, script: &Script) -> Result<(Opened, Vec<String>), Failure> {
         self.making.check(self.model)?;
+        let (variant, changes) = self.changes(script.folder(), script.path())?;
+        self.open_script_on(script, variant, changes)
+    }
+
+    /// What is kept of these changes with what was typed over them, as `--set` comes over `--trial`: the
+    /// zones, and the settings of a script as the window gives them, so that the same ones write the same
+    /// variant. A file is not read, and a script runs only for its settings.
+    pub fn over(&self, variant: Option<Variant>, mut changes: Changes) -> Result<Changes, Failure> {
+        let settings = self.making.settings.iter();
+        let mut pieces = settings.filter_map(|(name, value)| Some((of_occurrence(name)?, value)));
+        if let Some(((key, name), value)) = pieces.next() {
+            let what = format!(
+                "no variant keeps a setting of one piece: `ka place {} {key} --setting {name}={value}` \
+                 keeps it beside its place",
+                named::typed_path(self.model)
+            );
+            return Err(Failure::usage_of(self.model, what));
+        }
+        self.making.check(self.model)?;
+        let typed = self.making.typed();
+        if typed.is_empty() {
+            self.making.put_zones(&mut changes)?;
+            return Ok(changes);
+        }
+        let script = Script::named(self.model, self.folder)?;
+        let (opened, unmet) = self.open_script_on(&script, variant, changes)?;
+        for unmet in &unmet {
+            self.warn(unmet);
+        }
+        let mut trial = Trial::new(opened.changes);
+        for chosen in &opened.settings {
+            if typed.contains_key(&chosen.setting.name) {
+                let name = &chosen.setting.name;
+                choose(&mut trial, &opened.settings, name, chosen.value.clone());
+            }
+        }
+        Ok(trial.changes().clone())
+    }
+
+    /// The same, on these changes.
+    fn open_script_on(
+        &self,
+        script: &Script,
+        variant: Option<Variant>,
+        mut changes: Changes,
+    ) -> Result<(Opened, Vec<String>), Failure> {
         let (folder, real) = (script.folder().clone(), script.path().to_owned());
-        let (variant, mut changes) = self.changes(&folder, &real)?;
         self.making.put_zones(&mut changes)?;
         let asked = kassets_script::Asked {
             kept: changes.choices().clone(),
