@@ -16,11 +16,20 @@ fn drawn(line: &str, folder: &Path, output: &Path) -> Picture {
     let words = words_of(line);
     assert_eq!(words[..2], ["ka", "render"], "{line}");
     let mut options = words[3..].to_vec();
+    // It goes out of the project: here, where the test looks.
+    let at = options.iter().position(|it| it == "--output").unwrap();
+    let asked: Vec<String> = options.drain(at..at + 3).collect();
+    assert_eq!(asked[1..], [in_temp("plate.png"), "--force".to_owned()]);
     if let Some(at) = options.iter().position(|it| it == "--folder") {
         options[at + 1] = folder.join(&options[at + 1]).display().to_string();
     }
     let options: Vec<&str> = options.iter().map(String::as_str).collect();
     rendered(&folder.join(&words[2]), output, &options)
+}
+
+/// Where the line writes a picture of this name.
+fn in_temp(name: &str) -> String {
+    std::env::temp_dir().join(name).display().to_string()
 }
 
 /// The value given to an option of the line.
@@ -64,7 +73,11 @@ fn the_copied_command_draws_the_pixels_of_the_window(cx: &mut TestAppContext) {
     };
 
     // As it opens, with nothing that the command does not do by itself.
-    assert_eq!(same(&mut cx), "ka render plate.gltf --size 400x300");
+    let output = crate::named::typed(&in_temp("plate.png"));
+    assert_eq!(
+        same(&mut cx),
+        format!("ka render plate.gltf --size 400x300 --output {output} --force")
+    );
     cx.simulate_keystrokes("2");
     settle(&mut cx);
     assert_eq!(value_of(&words_of(&same(&mut cx)), "--view"), Some("front"));

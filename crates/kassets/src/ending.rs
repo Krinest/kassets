@@ -220,11 +220,11 @@ fn unwritten(model: &Path, why: &TrialError) -> Failure {
 
 /// The settings that the script of a model does not have any more, by their names. None are known of a file,
 /// nor of a script that does not run: `ka validate` says them then.
-fn not_in_script(model: &Path, changes: &Changes) -> BTreeSet<String> {
+fn not_in_script(model: &Path, folder: Option<&Path>, changes: &Changes) -> BTreeSet<String> {
     if changes.choices().is_empty() || !is_script(model) {
         return BTreeSet::new();
     }
-    let Ok(script) = Script::named(model, None) else {
+    let Ok(script) = Script::named(model, folder) else {
         return BTreeSet::new();
     };
     let asked = kassets_script::Asked {
@@ -377,7 +377,7 @@ pub fn keep(asked: &Keep, project: &Project) -> Result<(Variant, Besides), Failu
         (true, Some(before)) => changed_in_words(&Changes::default(), &before.changes),
         _ => Vec::new(),
     };
-    let gone = not_in_script(model, &changes);
+    let gone = not_in_script(model, project.given, &changes);
     let kept_words = changed_in_words(&Changes::default(), &changes).into_iter();
     let not_in_script = kept_words.filter_map(|(about, what)| match about {
         About::Setting(name) if gone.contains(&name) => Some(what),

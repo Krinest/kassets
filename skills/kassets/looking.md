@@ -31,8 +31,8 @@ ka render bench.kasset --camera '{"target":[0.5,0.45,0],"yaw":30,"pitch":15,"dis
 
 When the person says "look, there", ask them for the line of the window: `Copy the command`, in the menu at the end of
 the bar under the picture. It is the `ka render` line that draws what they see, with their camera, their light and what
-they try. Run it in the folder that the window has opened, with an `--output` of yours. The window says, as it copies
-it, what the line does not draw: ask for that too.
+they try. Run it in the folder that the window has opened, and look at the picture that its `--output` names. The window
+says, as it copies it, what the line does not draw: ask for that too.
 
 ## What to look for
 

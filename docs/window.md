@@ -1152,14 +1152,17 @@ changes nothing in what is seen.
 that draws what is seen. It is for an agent, who is shown that way where the person looks:
 
 ```text
-ka render props/crate.glb --folder . --size 1840x1106 --camera '{"target":[0.0,0.42,0.1],"yaw":28.5,"pitch":12.25,"distance":2.1,"field_of_view":40.0}' --light 3,50 --trial
+ka render props/crate.glb --folder . --size 1840x1106 --output /tmp/crate.png --force --camera '{"target":[0.0,0.42,0.1],"yaw":28.5,"pitch":12.25,"distance":2.1,"field_of_view":40.0}' --light 3,50 --trial
 ```
 
 - **It is run in the opened folder**, which the model is given from. `--folder .` comes when the model is in a
   folder under it: its textures, its project and its trial are found there, as in the window. A name is quoted for a
   shell, whatever it holds.
-- **It says only what differs from what the command does by itself.** A model as it opens is
-  `ka render crate.glb --size 1840x1106`: the size is always that of the picture, in pixels of the screen.
+- **The picture goes in the folder of the system for what is temporary**, over the one before: nothing is left in the
+  project, and the line may be run again.
+- **Beside that, it says only what differs from what the command does by itself.** A model as it opens is
+  `ka render crate.glb --size 1840x1106 --output /tmp/crate.png --force`: the size is always that of the picture, in
+  pixels of the screen.
 - **The camera is the one of the user.** A view of the bar is said by its name, and any other camera as `--camera`, each
   number with as many digits as it needs for the same pixels, and no more. A model that [glides](#beside-the-list)
   beside what covers the picture is drawn in the middle of it.

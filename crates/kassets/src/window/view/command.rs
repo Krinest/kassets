@@ -44,6 +44,11 @@ impl ModelView {
             option("--folder", Some(".".to_owned()));
         }
         option("--size", Some(format!("{width}x{height}")));
+        // Nothing is left in the project, and the line draws again each time that it is pasted.
+        let picture = file.with_extension("png");
+        let picture = std::env::temp_dir().join(picture.file_name().unwrap_or_default());
+        option("--output", Some(picture.to_string_lossy().into_owned()));
+        option("--force", None);
         // The camera of the user: the picture slides beside what covers it, and the camera stays.
         let camera = self.pose.camera(now);
         let named = self.pose.named().filter(|view| {

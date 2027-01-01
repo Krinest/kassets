@@ -854,7 +854,7 @@ A variant is given by its name, or by its file, with or without `.toml`. Of one 
 the one that is the same without its case and accents, when only one is. When several have the name, of one model
 or not, the command is wrong, and the message gives their files with their models. The project is the one of the
 current folder, or of `--folder`, [from it up](variants.md#the-root-of-the-project). No model is read
-but by `give`, and by `keep --set`, which runs a script for its settings; a variant whose model is gone can be changed too.
+but by `give`, and by `keep`, which runs a script to know its settings; a variant whose model is gone can be changed too.
 
 A name that another variant of the same model has, whatever the case and the accents, is a wrong command. A file
 that is not understood is a warning, and does not stop the rest. It is never written over.
