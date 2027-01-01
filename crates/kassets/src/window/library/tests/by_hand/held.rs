@@ -165,10 +165,13 @@ ka.point('strap'):move(2.4, 0.2, 2.5):holds('two', 'post'),
     assert!((0.05..0.35).contains(&metres), "{said}");
     assert_eq!(far, format!("{holds}, {}", sentence(said)));
 
-    // What was said before the run is what it says.
+    // What was said before the run is what it says, with how far the part is now that it is measured.
     bench.press("ctrl-s");
     runs_again(&mut bench, &folder.join("yard.kasset"));
-    assert_eq!(said_of(&mut bench, line), (met, far));
+    let (after, measured) = said_of(&mut bench, line);
+    assert_eq!(after, met);
+    assert!(measured.contains("mirrored/two, ") && measured.contains(" cm away, "));
+    assert!(measured.ends_with(&sentence(said)), "{measured}");
 }
 
 #[gpui_kit::test]
