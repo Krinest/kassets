@@ -146,7 +146,7 @@ pub(super) fn of(
             of_piece.push((rank, number));
         }
     }
-    let found = rests(&resting, ran.go_on).map_err(|why| match why {
+    let found = rests(&resting, false, ran.go_on).map_err(|why| match why {
         Unrested::Stopped => EngineError::Stopped,
         Unrested::TooLong(most) => {
             let names = most.map(|two| two.map(|rank| model.part_path(parts[rank as usize].part)));

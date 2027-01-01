@@ -120,6 +120,9 @@ struct Inspection {
     /// What goes too deep into another part to rest on it, then.
     #[serde(skip_serializing_if = "Option::is_none")]
     sunk: Option<SunkFacts>,
+    /// What nearly touches another part, and rests on nothing, then.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    near: Option<NearFacts>,
     #[serde(flatten)]
     facts: Facts,
     /// On a graphics card.
@@ -193,11 +196,23 @@ struct SunkFacts {
     depth: f64,
 }
 
-/// What the pieces of two parts rest on, and what goes too deep to rest.
+/// The two parts whose pieces nearly touch and rest on nothing: described in `docs/cli.md`.
+#[derive(Serialize)]
+struct NearFacts {
+    /// How many two parts.
+    count: usize,
+    /// The paths of the two that are the nearest, the first one first.
+    nearest: [String; 2],
+    /// How far apart, in metres.
+    gap: f64,
+}
+
+/// What the pieces of two parts rest on, what goes too deep to rest, and what nearly touches.
 #[derive(Default)]
 struct Rests {
     rests: Vec<RestFacts>,
     sunk: Option<SunkFacts>,
+    near: Option<NearFacts>,
 }
 
 /// Two pieces: their numbers in their parts, the area, the centre and the direction from the first to the second, in
@@ -663,6 +678,7 @@ fn inspect(asked: &Asked, noting: bool, breaking: bool) -> Result<Inspection, Fa
         pieces_stopped,
         rests: rests.rests,
         sunk: rests.sunk,
+        near: rests.near,
         facts,
         memory_bytes,
         variants: of_model.variants,
@@ -985,8 +1001,15 @@ fn count_pieces(
         let what = fixings::no_carriers(fixings.len());
         findings.push(Finding::new(FindingKind::NotRead, "pieces", what));
     }
+    // A leaf is hung a few millimetres from its post: two parts that a fixing holds are not said to nearly touch.
+    let joined = made.made_of.fixings.iter();
+    let joined = joined.filter_map(|fixing| match fixing.ends.all() {
+        [one, other] => Some([one.part.min(other.part), one.part.max(other.part)]),
+        _ => None,
+    });
+    let joined: HashSet<[usize; 2]> = joined.collect();
     let rests = match stopped {
-        None => rests_of(model, &broken_parts, &envelopes, parts, findings),
+        None => rests_of(model, &broken_parts, &envelopes, &joined, parts, findings),
         Some(_) => Rests::default(),
     };
     Ok((stopped, rests))
@@ -994,11 +1017,13 @@ fn count_pieces(
 
 /// What the pieces of two parts rest on, as a build finds it, in the whole model: each occurrence of a model has its
 /// own. `broken` has the parts that have pieces, in their order, each as it is in `model` and in `parts`, with its
-/// break. What takes too long is said in `findings`.
+/// break. What takes too long is said in `findings`. `joined` has the parts of `model` that a fixing holds together,
+/// the lower first.
 fn rests_of(
     model: &Model,
     broken: &[(usize, usize, usize)],
     envelopes: &HashMap<usize, Vec<Surface>>,
+    joined: &HashSet<[usize; 2]>,
     parts: &[PartFacts],
     findings: &mut Vec<Finding>,
 ) -> Rests {
@@ -1016,7 +1041,7 @@ fn rests_of(
         }
     }
     let path = |rank: u32| parts[broken[rank as usize].1].path.as_str();
-    let found = match rests(&resting, &|| true) {
+    let found = match rests(&resting, true, &|| true) {
         Ok(found) => found,
         Err(Unrested::TooLong(most)) => {
             let what = too_many_at_one_place(most.map(|two| two.map(path)));
@@ -1058,9 +1083,28 @@ fn rests_of(
         deepest: two.map(|rank| path(rank).to_owned()),
         depth: said(depth),
     });
+    let of_model = |rank: u32| broken[rank as usize].0;
+    let nearly = found.nearly.iter().filter(|&(two, _)| {
+        let [one, other] = two.map(of_model);
+        !joined.contains(&[one.min(other), one.max(other)])
+    });
+    // The first of those that are as near, in the order of the parts.
+    let nearest = nearly.clone().fold(
+        None,
+        |best: Option<(&[u32; 2], f64)>, (two, &gap)| match best {
+            Some((_, least)) if least <= gap => best,
+            _ => Some((two, gap)),
+        },
+    );
+    let near = nearest.map(|(two, gap)| NearFacts {
+        count: nearly.count(),
+        nearest: two.map(|rank| path(rank).to_owned()),
+        gap: said(gap),
+    });
     Rests {
         rests: rests.collect(),
         sunk,
+        near,
     }
 }
 
@@ -1227,6 +1271,21 @@ fn text(inspection: &Inspection) -> String {
             shown(one),
             shown(other),
             (depth * 1e4).round() / 10.0
+        ));
+    }
+    if let Some(NearFacts {
+        count,
+        nearest: [one, other],
+        gap,
+    }) = &inspection.near
+    {
+        lines.push(format!(
+            "near       {} two parts nearly touch and rest on nothing, the nearest {} and {}, \
+             {} mm apart",
+            grouped(*count as u64),
+            shown(one),
+            shown(other),
+            (gap * 1e4).round() / 10.0
         ));
     }
 

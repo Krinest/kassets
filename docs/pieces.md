@@ -197,6 +197,11 @@ The numbers are only an example.
   other, or corners, nothing. A piece that touches several pieces is in a row for each. They are found in the space of the
   output as it is made: where it is placed, and how far from the origin of what places it, changes nothing of them, to the
   byte.
+- **A strip narrower than 2 mm is no rest where one of its two pieces rests by more on the other part.** Two shapes of a
+  part that go into each other, as the blocks of a course laid a millimetre into the next ones, share a strip, and the
+  first of the two keeps it: a lintel that ends over such a joint would stand on the strip at one end, and not at the
+  other. So each end stands on the block under it alone, in a mirror too. A thing that narrow that rests by nothing else,
+  as a plate on its edge or a round log, keeps it.
 - **Two pieces that go into each other rest only where the way out is no guess.** Up to 1 mm, always. Deeper, up to 25 mm,
   as a course laid in its mortar or a log sunk in a floor, only where every way out that is more than 30° aside from the
   shallowest is at least 3 times as deep. Past that, nothing. A block sunk 2 cm in a course 25 cm wide rests on it; sunk 2 cm
@@ -204,7 +209,13 @@ The numbers are only an example.
   a beam sunk 2 cm in a wall from a block sunk 2 cm in a slab: the beam rests along its length, which no game takes for up,
   and sunk 10 cm, on nothing. Say what holds a beam in a wall or in a notch [with a fixing](fixings.md). The build says
   nothing of what is left out so, as a building with its beams in its walls is right; [`ka inspect
-  --pieces`](cli.md#inspect) says how many two parts go too deep, and the deepest.
+  --pieces`](cli.md#inspect) says how many two parts go too deep, and the deepest. **In lumps, each two pieces are judged
+  alone**: where a joint of the lumps meets the face, the way out is a guess, and a course in lumps that is sunk loses some
+  of its area there, up to about a tenth, by estimate, at 2 cm.
+- **Two parts that nearly touch rest on nothing**: a block laid 2 mm too high falls in a game. The build says nothing of
+  it, as a gap is right in most models; `ka inspect --pieces` says how many two parts are from 1 to 5 mm apart across a
+  face, where they would rest once brought together, and the nearest. Two parts that rest on each other elsewhere, that a
+  fixing holds, or that go too deep into each other somewhere, are not counted.
 - **Only between two parts that both break.** Inside a part, it is a contact, and holds. A part that does not break is one
   body, whose collider the engine rests on what is under it; its hull would lie too, as that of a table fills the space
   under its top. Two parts that touch by nothing that is broken have no entry.

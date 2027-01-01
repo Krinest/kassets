@@ -324,6 +324,9 @@ whole model, as it is placed: each occurrence of a model has its own, where a bu
 take too long, it is a warning, `not_read`, with the sentence that stops a build. Two parts whose pieces [go too deep into
 each other](pieces.md#what-rests-on-another-part) to rest, which a build does not say, have a line, with the two that go the
 deepest: `sunk       2 two parts go too deep into each other to rest, the deepest house/wall and house/beam, 100 mm in`.
+Two parts whose pieces [nearly touch](pieces.md#what-rests-on-another-part), from 1 to 5 mm apart across a face, and that
+rest on each other nowhere, are held by no fixing and are not sunk, have a line too, with the two that are the nearest:
+`near       1 two parts nearly touch and rest on nothing, the nearest wall/course_0 and wall/course_1, 2 mm apart`.
 
 All the parts have [one limit](pieces.md#what-is-not-broken) together. Past it, the line of the pieces says how many were
 counted, how many of the parts fit, and from which part on they are not. Those that were not say `not counted`. The code
@@ -1730,6 +1733,7 @@ not UTF-8 in a file name is replaced by `U+FFFD`.
 | `pieces_stopped` | With `--pieces`, when all the parts together are more than [the limit](pieces.md#what-is-not-broken): `at` (the `path` of the part where it stopped) and `why`. The counts are then not all there. `null` otherwise |
 | `rests` | With `--pieces`, [what the pieces of two parts rest on](pieces.md#what-rests-on-another-part), once all the parts are counted: `between` (the `path` of the two parts, the first one first) and `pieces`, the rows of a build. Each occurrence of a model has its own. Not there when there is none |
 | `sunk` | With `--pieces`, the two parts whose pieces [go too deep into each other](pieces.md#what-rests-on-another-part) to rest: `count`, how many two parts, `deepest`, the `path` of the two that go the deepest, the first one first, and `depth`, how deep, in metres, to the micrometre. Not there when there is none |
+| `near` | With `--pieces`, the two parts whose pieces [nearly touch](pieces.md#what-rests-on-another-part) and rest on nothing: `count`, how many two parts, `nearest`, the `path` of the two that are the nearest, the first one first, and `gap`, how far apart, in metres, to the micrometre. Not there when there is none |
 | `size_m` | The corrected one: `width`, `depth` and `height` in metres, to the micrometre; `null` when nothing is shown |
 | `triangles` | Those that are shown: a mesh counts for each part that shows it |
 | `unique_triangles` | The same with each mesh once, as the file holds it. With `--variant`, the file that would be written |
