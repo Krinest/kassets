@@ -471,7 +471,7 @@ fn too_many_questions_to_github_is_said() {
         assert!(message.contains(words), "{message}");
         assert_eq!(code, 1);
         if words != said {
-            assert_eq!(message, format!("The releases cannot be read: {words}"));
+            assert_eq!(message, format!("the releases cannot be read: {words}"));
             assert!(detail.unwrap().contains(said));
         }
         assert_eq!(home.installed(), "old");

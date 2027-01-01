@@ -612,8 +612,11 @@ fn what_a_look_that_is_asked_for_finds_is_said_by_the_next_window(cx: &mut TestA
     bench.is_told_it_runs(github.here(RUNS), true);
     assert_eq!(looked(&github), 2);
     assert_eq!(bench.label("version"), "1.2.0 is out");
-    // A look that finds nothing takes it away, for the window after it too.
+    // A look that finds nothing takes it away, for the window after it too: one that did not read
+    // the day, and is quiet, asks by a hand.
     fs::write(github.path("releases-1.json"), "[]").unwrap();
+    bench.is_told_it_runs(github.here(RUNS), false);
+    assert_eq!(bench.label("version"), RUNS);
     bench.click("version");
     bench.click("version-look");
     assert_eq!(looked(&github), 3);
@@ -700,7 +703,8 @@ fn a_setting_that_is_tried_is_said_so_once_a_version_is_installed(cx: &mut TestA
 #[gpui_kit::test]
 fn what_is_tried_on_a_variant_is_counted_too(cx: &mut TestAppContext) {
     let (mut bench, file) = chair(cx);
-    // On the model, and on one of its variants: the model alone would say one part.
+    // On the model, and on one of its variants, whose parts are not known: the model alone would not
+    // say them.
     bench.tries_twice(&file);
     let mut github = Home::new("old");
     github.publish("1.2.0");
@@ -708,7 +712,7 @@ fn what_is_tried_on_a_variant_is_counted_too(cx: &mut TestAppContext) {
     bench.click("version");
     bench.click("version-install");
     let said = bench.label("version-kept-0");
-    assert!(said.ends_with("some parts, 1 part tried"), "{said}");
+    assert_eq!(said, "chair.glb, some parts, 2 parts tried");
 }
 
 #[gpui_kit::test]
