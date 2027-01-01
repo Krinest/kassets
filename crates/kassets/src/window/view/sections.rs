@@ -511,6 +511,7 @@ impl ModelView {
             .aria_label(label.unwrap_or_else(|| title.into()))
             .aria_expanded(is_open)
             .track_focus(focus)
+            .tab_index(0)
             .relative()
             .flex_1()
             .min_w_0()
