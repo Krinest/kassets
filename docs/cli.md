@@ -1464,6 +1464,20 @@ at by somebody: its script or its variant is not there any more, its script is [
 else, or a record is not understood. One that was only moved is right, and an FBX that lacks one of its pictures is
 out of date.
 
+Each export is one of four, and the window counts the same: **out of date**, **to look at** (its file is gone, was
+changed by something else, is there twice, or its record names a script of before 1.4), **up to date**, and those that
+**nobody can tell**, whose script or variant is gone. A file that is gone or changed is to look at whatever its
+script: it is never up to date, nor made again. The text counts those that nobody can tell among those to look at, as
+the window lists them, and says how many they are:
+
+```text
+$ ka export --all --check
+warning: furniture/stool.glb: it is nowhere in the project. Export it again, or take its record away
+warning: furniture/bench.glb: nobody can tell whether it is up to date: …
+
+4 exports: 2 up to date, 0 out of date, 2 to look at (1 that nobody can tell)
+```
+
 **`--engine` writes what an engine needs of the scripts that are named**, and of all that they place, in one folder:
 [the build](engine.md), in `kassets/build/` or where [`kassets.toml`](kassets-toml.md#engine) says. It takes several
 scripts, as their files write them, `--folder`, and none of the other options. With `--all` in the place of the scripts,
@@ -2133,13 +2147,13 @@ With `--all`:
 |---|---|
 | `project` | The same |
 | `exports` | By file, as they are once the command ends: see below |
-| `counts` | `exports`, then `up_to_date`, `out_of_date` and `unknown`, and `written`: those written now |
+| `counts` | `exports`, then `up_to_date`, `out_of_date`, `to_look_at` and `unknown`, as the states below, and `written`: those written now. Before 1.12, a file that is gone or changed was in `up_to_date` or `out_of_date` |
 | `unread_records` | The records that are not understood: `file` (from the root of the project) and `message` |
 | `complete` | `false` when a record was not read |
 | `scripts_not_run` | `null`, or the scripts of a project that is not trusted: `scripts` (from its root) and `why` (it cannot be, or `null` when nobody said that it is) |
 | `exports[].file`, `record`, `script` | From the root of the project. `file` is where it is now |
 | `exports[].variant` | The file of its variant, or `null` |
-| `exports[].state` | `up_to_date`, `out_of_date`, or `unknown` when what it was made from is not there |
+| `exports[].state` | `up_to_date`, `out_of_date`, `to_look_at` when its file is gone, was changed by something else, is there twice or its record names a script of before 1.4, whatever its script, or `unknown` when what it was made from is not there. Before 1.12, such a file was `up_to_date` or `out_of_date` by its script |
 | `exports[].written` | Whether it was written now |
 | `exports[].moved_from` | Where it was before somebody moved it, or `null` |
 | `exports[].problem` | What is to be looked at, a sentence, or `null` |

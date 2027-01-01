@@ -797,6 +797,56 @@ fn check_only_says_and_ends_with_1() {
     assert_eq!(text(&output.stdout), "no export in the project\n");
 }
 
+/// What `--all --check` says of the only export of a project: its text, its code, and its state and
+/// counts in `--json`. The window counts from the same judgment, under the same words.
+#[track_caller]
+fn checked_alike(workshop: &Workshop, line: &str) {
+    let before = workshop.files();
+    let output = workshop.run(&["export", "--all", "--check"]);
+    ended(&output, 3);
+    let said = format!("{line}\n\n1 export: 0 up to date, 0 out of date, 1 to look at\n");
+    assert_eq!(text(&output.stdout), said);
+    let output = workshop.run(&["export", "--all", "--check", "--json"]);
+    ended(&output, 3);
+    let all = document(&output);
+    let counts = json!({
+        "exports": 1,
+        "up_to_date": 0,
+        "out_of_date": 0,
+        "to_look_at": 1,
+        "unknown": 0,
+        "written": 0
+    });
+    assert_eq!(all["counts"], counts, "{all}");
+    assert_eq!(workshop.files(), before, "nothing is written");
+    assert_eq!(all["exports"][0]["state"], "to_look_at", "{all}");
+}
+
+#[test]
+fn a_file_that_is_gone_is_counted_alike_by_the_window_and_the_command() {
+    let line = "warning: furniture/stool.glb: it is nowhere in the project. Export it again, or \
+                take its record away";
+    let workshop = Workshop::exported();
+    fs::remove_file(workshop.at(FILE)).unwrap();
+    checked_alike(&workshop, line);
+    // Whatever its script: it is not made again.
+    workshop.put("furniture/feet.kasset", format!("{FEET}\n-- more\n"));
+    checked_alike(&workshop, line);
+}
+
+#[test]
+fn a_file_changed_by_hand_is_counted_alike_by_the_window_and_the_command() {
+    let line = "warning: furniture/stool.glb: something else has written it since it was \
+                exported: it is left";
+    let workshop = Workshop::exported();
+    let mut bytes = fs::read(workshop.at(FILE)).unwrap();
+    bytes.push(b'x');
+    workshop.put(FILE, bytes);
+    checked_alike(&workshop, line);
+    workshop.put("furniture/feet.kasset", format!("{FEET}\n-- more\n"));
+    checked_alike(&workshop, line);
+}
+
 /// A project of before 1.4: its record was written when a model was a `.luau` file.
 #[test]
 fn all_says_the_new_name_of_a_model_of_before() {

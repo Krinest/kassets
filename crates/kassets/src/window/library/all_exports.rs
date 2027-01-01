@@ -12,9 +12,9 @@ use gpui_design_system::{
     Button, Icon, KeyList, Progress, TreeRow, Type, fade, icon, palette, presence,
 };
 use gpui_kit::{
-    AnyElement, App, AppContext, ClickEvent, Context, ElementId, FocusHandle, FontWeight,
-    InteractiveElement, IntoElement, ParentElement, Role, ScrollHandle, SharedString,
-    StatefulInteractiveElement, Styled, TestSupportExt, Window, div, px,
+    AnyElement, App, AppContext, ClickEvent, Context, FocusHandle, FontWeight, InteractiveElement,
+    IntoElement, ParentElement, Role, ScrollHandle, SharedString, StatefulInteractiveElement,
+    Styled, TestSupportExt, Window, div, px,
 };
 use kassets_core::exports::Numbers;
 use kassets_core::solids::grouped;
@@ -57,7 +57,7 @@ pub struct AllExports {
     /// Those that are up to date are listed.
     is_unfolded: bool,
     /// The key of the chosen line.
-    chosen: Option<SharedString>,
+    pub(super) chosen: Option<SharedString>,
     scroll: ScrollHandle,
     /// The buttons that take a record away, by record.
     away: HashMap<String, FocusHandle>,
@@ -234,7 +234,8 @@ impl Library {
         let lines = all.lines();
         let on =
             (all.chosen.as_ref()).and_then(|key| lines.iter().position(|it| all.key(*it) == *key));
-        let is_back = on.is_some_and(|on| at < on);
+        // `End` gives the last line, which is the heading of those up to date when they are folded.
+        let is_back = on.is_some_and(|on| at < on) || at + 1 == lines.len();
         let at = match lines.get(at) {
             Some(Line::Heading(..)) if is_back => at.checked_sub(1).unwrap_or(at + 1),
             Some(Line::Heading(..)) => at + 1,
@@ -513,20 +514,17 @@ impl Library {
         }
         let keys: Vec<SharedString> = lines.iter().map(|line| all.key(*line)).collect();
         let on = (all.chosen.as_ref()).and_then(|chosen| keys.iter().position(|key| key == chosen));
-        let [drawn, goes, opens] = [(); 3].map(|()| cx.weak_entity());
-        let row = move |at: usize, window: &mut Window, cx: &mut App| {
-            // It is what is drawn: it is there.
-            let row = drawn.update(cx, |this, cx| this.export_line(at, window, cx));
-            row.ok()
-                .flatten()
-                .unwrap_or_else(|| div().into_any_element())
-        };
-        let count = keys.len();
-        let key = move |at: usize| ElementId::Name(keys.get(at).cloned().unwrap_or_default());
+        // A reason is read whole, on as many lines as it takes: the rows are not all as high, and
+        // only those that are not folded are built.
+        let rows = lines.iter().enumerate();
+        let rows: Vec<AnyElement> = rows
+            .map(|(at, line)| self.export_line(at, *line, cx))
+            .collect();
+        let [goes, opens] = [(); 2].map(|()| cx.weak_entity());
         let list = KeyList::new(
             "exports-list",
             "The exports of the project",
-            &all.scroll,
+            &self.all_exports.scroll,
             None,
         )
         // The keyboard is where it is among the models.
@@ -542,28 +540,15 @@ impl Library {
                 this.open_chosen(window, cx);
             });
         })
-        .uniform_rows(count, px(ROW), key, row);
+        .children(rows);
         div().size_full().px(px(SIDE)).child(list)
     }
 
-    fn export_line(
-        &mut self,
-        at: usize,
-        _window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> Option<AnyElement> {
+    fn export_line(&mut self, at: usize, line: Line, cx: &mut Context<Self>) -> AnyElement {
         let colors = palette(cx);
         let all = &self.all_exports;
-        let line = *all.lines().get(at)?;
         let id = all.key(line);
         let is_on = all.chosen.as_ref() == Some(&id);
-        let place = div().size_full().flex().items_center();
-        let on_click = cx.listener(move |this, event: &ClickEvent, window, cx| {
-            this.go_to_export(at, cx);
-            if event.click_count() == 2 {
-                this.open_chosen(window, cx);
-            }
-        });
         let row = match line {
             Line::Heading(name, count) => {
                 let count = grouped(count as u64);
@@ -579,24 +564,25 @@ impl Library {
                             cx.notify();
                         }))
                 });
-                return Some(
-                    place
-                        .id(id)
-                        .role(Role::Heading)
-                        .aria_label(format!("{name}, {count}"))
-                        .gap(px(8.0))
-                        .px(px(10.0))
-                        .pt(px(8.0))
-                        .ui_text()
-                        .text_size(px(12.5))
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .text_color(colors.text)
-                        .child(name)
-                        .child(div().mono(11.0).text_color(colors.mute).child(count))
-                        .child(div().flex_1())
-                        .children(fold)
-                        .into_any_element(),
-                );
+                return div()
+                    .id(id)
+                    .role(Role::Heading)
+                    .aria_label(format!("{name}, {count}"))
+                    .h(px(ROW))
+                    .flex()
+                    .items_center()
+                    .gap(px(8.0))
+                    .px(px(10.0))
+                    .pt(px(8.0))
+                    .ui_text()
+                    .text_size(px(12.5))
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .text_color(colors.text)
+                    .child(name)
+                    .child(div().mono(11.0).text_color(colors.mute).child(count))
+                    .child(div().flex_1())
+                    .children(fold)
+                    .into_any_element();
             }
             Line::Row(row) => &all.known.rows[row],
         };
@@ -604,15 +590,15 @@ impl Library {
         let work = self.exporting.work.as_ref();
         let is_now = work.is_some_and(|work| work.now.as_ref() == Some(&record));
         let failed = self.exporting.failed.get(&record);
-        let (glyph, said, ink) = match (&row.state, failed) {
-            _ if is_now => ("refresh-cw", "Exporting".to_owned(), colors.mute),
+        let (glyph, why, ink) = match (&row.state, failed) {
+            _ if is_now => ("refresh-cw", Some("Exporting".to_owned()), colors.mute),
             (State::Late, Some(why)) => {
                 let said = format!("Not exported: {why}");
-                ("triangle-alert", said, colors.fail)
+                ("triangle-alert", Some(said), colors.fail)
             }
-            (State::Late, None) => ("refresh-cw", LATE.to_owned(), colors.wait),
-            (State::Untold(why), _) => ("triangle-alert", why.clone(), colors.mute),
-            (State::Current, _) => ("check", current_words(row), colors.faint),
+            (State::Late, None) => ("refresh-cw", None, colors.wait),
+            (State::Untold(why), _) => ("triangle-alert", Some(why.clone()), colors.mute),
+            (State::Current, _) => ("check", None, colors.faint),
         };
         let away = all.known.orphans.contains(&record).then(|| {
             let row = row.clone();
@@ -621,6 +607,8 @@ impl Library {
                 .track_focus(&all.away[&record])
                 .on_click(cx.listener(move |this, _, _, cx| this.take_record_away(&row, cx)))
         });
+        // Each line says where it is, with what, and when, whatever its state.
+        let said = current_words(row);
         let said = div()
             .id(SharedString::from(format!("exports-said-{record}")))
             .role(Role::Label)
@@ -630,19 +618,45 @@ impl Library {
             .overflow_hidden()
             .whitespace_nowrap()
             .text_ellipsis()
-            .text_color(ink)
+            .text_color(colors.faint)
             .child(said)
             .test_support();
+        let why = why.map(|why| {
+            div()
+                .id(SharedString::from(format!("exports-why-{record}")))
+                .role(Role::Label)
+                .aria_label(why.clone())
+                .pl(px(34.0))
+                .pr(px(10.0))
+                .pb(px(6.0))
+                .text_size(px(11.5))
+                .line_height(px(16.0))
+                .text_color(ink)
+                .child(why)
+                .on_click(cx.listener(move |this, event: &ClickEvent, window, cx| {
+                    this.go_to_export(at, cx);
+                    if event.click_count() == 2 {
+                        this.open_chosen(window, cx);
+                    }
+                }))
+                .test_support()
+        });
         let glyph = icon(Icon::Lucide(glyph)).flex_none().size(px(14.0));
         let mut line = TreeRow::new(id, shown(name_of(&row.file)))
             .selected(is_on)
             .leading(glyph.text_color(ink))
             .second(said)
-            .on_click(on_click);
+            .on_click(cx.listener(move |this, event: &ClickEvent, window, cx| {
+                this.go_to_export(at, cx);
+                if event.click_count() == 2 {
+                    this.open_chosen(window, cx);
+                }
+            }));
         if let Some(away) = away {
             line = line.trailing(away);
         }
-        Some(place.child(line).into_any_element())
+        let place = div().w_full().flex().flex_col().py(px(3.0));
+        place.child(line).children(why).into_any_element()
     }
 }
 
