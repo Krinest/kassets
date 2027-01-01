@@ -62,8 +62,10 @@ impl Library {
         let models = self.on_line();
         let row = self.wanted().cloned();
         let row = row.as_ref();
+        // The picture and the panel are of the one before until the next one is made: so is its name.
+        let before = self.view.read(cx).name_before().cloned();
         let title = row.map(|row| match models.len() {
-            0 | 1 => row.name.clone(),
+            0 | 1 => before.unwrap_or_else(|| row.name.clone()),
             many => format!("{} models", grouped(many as u64)).into(),
         });
         let title = title.unwrap_or_default();

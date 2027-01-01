@@ -25,7 +25,8 @@ The list has the keyboard when a folder opens, and Tab goes from it to the pictu
 line. Shift Tab goes to `New script`, the search, then to the column of the categories.
 
 The one before stays, and can be turned, until the next one is ready. It is dimmed, and the name of
-the next one is said, only when that takes more than 120 ms. With a key held down, the models that are
+the next one is said, only when that takes more than 120 ms. The line over the picture keeps the name of the one
+before until then, as the panel keeps what it holds. With a key held down, the models that are
 ready in time are seen on the way, and the others are given up. With none before, the name is in the
 middle, until the first picture. A script is said as a file is.
 
