@@ -1,0 +1,111 @@
+{
+ "asset": {
+  "version": "2.0",
+  "generator": "made for the tests of Kassets"
+ },
+ "scene": 0,
+ "scenes": [
+  {
+   "nodes": [
+    0
+   ]
+  }
+ ],
+ "nodes": [
+  {
+   "name": "crate",
+   "mesh": 0,
+   "scale": [
+    2,
+    1,
+    1
+   ]
+  }
+ ],
+ "meshes": [
+  {
+   "name": "crate",
+   "primitives": [
+    {
+     "attributes": {
+      "POSITION": 0,
+      "NORMAL": 1
+     },
+     "indices": 2,
+     "material": 0
+    }
+   ]
+  }
+ ],
+ "materials": [
+  {
+   "name": "oak",
+   "pbrMetallicRoughness": {
+    "baseColorFactor": [
+     0.25,
+     0.125,
+     0.0625,
+     1
+    ],
+    "metallicFactor": 0,
+    "roughnessFactor": 0.8
+   }
+  }
+ ],
+ "accessors": [
+  {
+   "bufferView": 0,
+   "componentType": 5126,
+   "count": 24,
+   "type": "VEC3",
+   "min": [
+    -0.30000001192092896,
+    0.0,
+    -0.30000001192092896
+   ],
+   "max": [
+    0.30000001192092896,
+    0.6000000238418579,
+    0.30000001192092896
+   ]
+  },
+  {
+   "bufferView": 1,
+   "componentType": 5126,
+   "count": 24,
+   "type": "VEC3"
+  },
+  {
+   "bufferView": 2,
+   "componentType": 5123,
+   "count": 36,
+   "type": "SCALAR"
+  }
+ ],
+ "bufferViews": [
+  {
+   "buffer": 0,
+   "byteOffset": 0,
+   "byteLength": 288,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 288,
+   "byteLength": 288,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 576,
+   "byteLength": 72,
+   "target": 34963
+  }
+ ],
+ "buffers": [
+  {
+   "byteLength": 648,
+   "uri": "data:application/octet-stream;base64,mpmZPgAAAACamZm+mpmZPpqZGT+amZm+mpmZPpqZGT+amZk+mpmZPgAAAACamZk+mpmZvgAAAACamZk+mpmZvpqZGT+amZk+mpmZvpqZGT+amZm+mpmZvgAAAACamZm+mpmZvpqZGT+amZm+mpmZvpqZGT+amZk+mpmZPpqZGT+amZk+mpmZPpqZGT+amZm+mpmZPgAAAACamZm+mpmZPgAAAACamZk+mpmZvgAAAACamZk+mpmZvgAAAACamZm+mpmZvgAAAACamZk+mpmZPgAAAACamZk+mpmZPpqZGT+amZk+mpmZvpqZGT+amZk+mpmZvpqZGT+amZm+mpmZPpqZGT+amZm+mpmZPgAAAACamZm+mpmZvgAAAACamZm+AACAPwAAAAAAAAAAAACAPwAAAAAAAAAAAACAPwAAAAAAAAAAAACAPwAAAAAAAAAAAACAvwAAAAAAAAAAAACAvwAAAAAAAAAAAACAvwAAAAAAAAAAAACAvwAAAAAAAAAAAAAAAAAAgD8AAAAAAAAAAAAAgD8AAAAAAAAAAAAAgD8AAAAAAAAAAAAAgD8AAAAAAAAAAAAAgL8AAAAAAAAAAAAAgL8AAAAAAAAAAAAAgL8AAAAAAAAAAAAAgL8AAAAAAAAAAAAAAAAAAIA/AAAAAAAAAAAAAIA/AAAAAAAAAAAAAIA/AAAAAAAAAAAAAIA/AAAAAAAAAAAAAIC/AAAAAAAAAAAAAIC/AAAAAAAAAAAAAIC/AAAAAAAAAAAAAIC/AAABAAIAAAACAAMABAAFAAYABAAGAAcACAAJAAoACAAKAAsADAANAA4ADAAOAA8AEAARABIAEAASABMAFAAVABYAFAAWABcA"
+  }
+ ]
+}

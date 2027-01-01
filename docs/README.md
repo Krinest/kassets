@@ -27,6 +27,7 @@ when to come here. To use the window, begin with [its page](window.md). To work 
 | [The build](engine.md) | What an engine gets of a project, and its format |
 | [Unity](unity.md) | The package that reads it, a trial |
 | [What breaks](broken.md) | How a shape is broken into pieces, and [the file](pieces.md) that holds them |
+| [Fixings](fixings.md), [ropes](ropes.md) | What holds two parts together, and what only pulls |
 | [One picture](one-picture.md) | A model and its settings in one picture and one material |
 
 ## What a project keeps

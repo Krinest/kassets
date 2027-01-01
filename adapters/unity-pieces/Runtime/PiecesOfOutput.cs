@@ -4,16 +4,25 @@ using UnityEngine;
 
 namespace Kassets
 {
-    // The pieces of what breaks in one output, written by the export (docs/unity.md). It is data alone, as a Mesh
-    // takes it: metres, in the space of the object of the part, turned to the axes of Unity already. A game reads it
-    // and never writes it.
+    // The pieces of what breaks in one output, what holds its parts, its ropes, and what its parts are made of, written by the export
+    // (docs/unity.md). It is data alone, as a Mesh takes it: metres, in the space of the object of the part, turned to the axes of
+    // Unity already. A game reads it and never writes it.
     //
     // A file in binary is a quarter of the same one in text, that nobody would read. The export follows this
     // attribute: without it, the file is in text, once something else has it written again.
     [PreferBinarySerialization]
     public sealed class PiecesOfOutput : ScriptableObject
     {
+        // Empty when nothing of it breaks.
         public PartInPieces[] parts;
+        // Empty when its script says nothing of what holds its parts, and never null: given here, a file that was written
+        // before there were any has it empty too.
+        public FixingOfOutput[] fixings = new FixingOfOutput[0];
+        // The same: the parts that only pull, and what they are tied to.
+        public RopeOfOutput[] ropes = new RopeOfOutput[0];
+        public TieOfOutput[] ties = new TieOfOutput[0];
+        // The same: every part whose matter the build says, those that do not break too.
+        public MatterOfPart[] matters = new MatterOfPart[0];
     }
 
     // Every number of a piece, a run, a contact or a material is its rank in the arrays of this part.
@@ -65,7 +74,8 @@ namespace Kassets
         public float volume;
         public Vector3 centre;
         public RowsOfPart runs;
-        // A convex form of 255 triangles at most, as a MeshCollider takes it.
+        // A convex form of 255 triangles at most, as a MeshCollider takes it. In a part of several shapes, the piece may
+        // stand out of it.
         public RowsOfPart envelopePoints, envelopeTriangles;
     }
 
@@ -77,11 +87,12 @@ namespace Kassets
         // A rank in ranks and in materials.
         public int material;
         // The contact that it is the face of, not to be drawn while both of its pieces are in one mesh. -1 when it is on
-        // the outside, -2 when it is inside and too thin to be a contact: both are always drawn.
+        // the outside, -2 when it is inside and no contact, too thin or between two bits of the piece: both are always
+        // drawn.
         public int contact;
     }
 
-    // A flat face that two pieces share.
+    // A flat face that two pieces share. Between two shapes of a part, no run is of it and it has no crack.
     [Serializable]
     public struct ContactOfPart
     {

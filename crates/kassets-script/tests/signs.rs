@@ -130,7 +130,7 @@ fn an_image_too_large_is_refused() {
     project.write("wide.png", &png(8193, 1));
     match project.model("main.kasset") {
         Ok(_) => panic!("laid"),
-        Err(error) => assert!(error.what.contains("8192 on a side at most"), "{error}"),
+        Err(error) => assert!(error.what.contains("8,192 on a side at most"), "{error}"),
     }
 }
 
@@ -139,7 +139,7 @@ fn signs_are_counted_before_they_are_made() {
     let lines = "for _ = 1, 1001 do
 		local _ = ka.box(0.1, 0.1, 0.1):sign('./number.png', { 0, 0, 0.05 }, { 0, 0, 1 }, 0.05)
 	end";
-    refused(lines, "a run lays 1000 signs at most");
+    refused(lines, "a run lays 1,000 signs at most");
 }
 
 #[test]
@@ -538,7 +538,9 @@ fn an_image_too_large_for_one_picture_is_refused() {
     match project.model("main.kasset") {
         Ok(_) => panic!("laid"),
         Err(error) => assert!(
-            error.what.contains("8184 on a side at most in one picture"),
+            error
+                .what
+                .contains("8,184 on a side at most in one picture"),
             "{error}"
         ),
     }

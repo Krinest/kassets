@@ -8,11 +8,13 @@
 pub mod breaks;
 mod cut;
 mod disk;
+mod held;
 pub mod parts;
 mod pieces;
 pub mod plan;
 mod same;
 mod text;
+mod tied;
 mod worn;
 
 use std::collections::btree_map::Entry;
@@ -29,11 +31,16 @@ pub(crate) use self::cut::{end_of, flipped};
 pub(crate) use self::disk::is_build;
 pub use self::disk::{BUILD, Place, Written};
 
-use self::breaks::{Together, Unbroken, broken_as, changed_in, is_gone, is_symmetric, too_much};
+use self::breaks::{
+    Together, Unbroken, broken_as, changed_in, hardly_breaks, in_several, is_gone, is_symmetric,
+    may_be_its_own_mirror, too_much,
+};
 use self::cut::{Cut, cut, is_occurrence, with_textures};
+use self::held::Held;
 use self::pieces::{Breaking, Pieces};
 use self::same::{Worn, number_of};
 use self::text::{Field, Holds, Number, document, line, numbers};
+use self::tied::Tied;
 use self::worn::{Described, Laid, Picture, described};
 use crate::changes::{Changes, Given, Looks, Piece, Places};
 use crate::content;
@@ -44,12 +51,13 @@ use crate::glb::WriteError;
 use crate::glb::pictures::Images;
 use crate::layout::Signs;
 use crate::made_of::{MadeOf, PartKind, Source, encoded_path, own_identity, path_from};
-use crate::matters::NotBroken;
+use crate::matters::{NotBroken, SameSize};
 use crate::model::{Material, Mesh, Part, Volume, Volumes};
 use crate::motions::{Clip, Noted, Place as Placed, Track};
 use crate::own_file::refusal;
 use crate::report::quoted;
 use crate::scripts::is_script;
+use crate::solids::grouped;
 use crate::{Limits, Model, fbx, project};
 
 /// What the identity of a configuration ends with when its shapes are those of a mirror. No other key has
@@ -211,6 +219,8 @@ struct Made {
     matters: BTreeMap<String, String>,
     /// Whether it has something to break, in a project that turns `destruction` off.
     is_left_out: bool,
+    /// The same of a point that holds something.
+    leaves_fixings: bool,
     /// Those that it places, each once.
     places: Vec<String>,
     /// The same, for each node that places one.
@@ -583,7 +593,8 @@ impl<'a> Building<'a> {
         }
         cutting.around.pop();
 
-        let is_symmetric = source.motions == 0 && self.is_symmetric(&shown, &placed);
+        let is_symmetric = may_be_its_own_mirror(source, made_of, shown.whole.iter().copied())
+            && self.is_symmetric(&shown, &placed);
         let is_folded = is_mirrored && is_symmetric;
         let id = if is_folded { key.clone() } else { asked_as };
         let identities = &cutting.identities;
@@ -599,6 +610,19 @@ impl<'a> Building<'a> {
         let (breaking, mut not_broken) =
             to_break(ran, &cut, &looks, &mut shown, identities, is_folded);
         let is_left_out = !ran.destruction && leaves_out(ran, &cut, &mut shown);
+        let mut held = match ran.destruction {
+            true => Held::of(cutting, &cut, at, &of, &mut shown.lost)?,
+            false => Held::default(),
+        };
+        let left_out = match ran.destruction {
+            true => None,
+            false => held::left_out(cutting, &cut, at),
+        };
+        let leaves_fixings = left_out.is_some();
+        shown.lost.extend(left_out);
+        let mut said = Vec::new();
+        let tied = Tied::of(cutting, (&cut, at), (&shown, &placed[..]), &of, &mut said)?;
+        shown.lost.extend(said);
         let is_said = |part: usize| ran.destruction && placed[part].is_none();
         let matters = shown.whole.iter().enumerate();
         let matters = matters.filter(|(part, _)| is_said(*part));
@@ -616,11 +640,20 @@ impl<'a> Building<'a> {
             ("nodes", Field::List(nodes)),
             ("movements", Field::List(movements)),
         ];
-        let mut text = document(&fields);
-        if text.len() > MOST_TEXT {
-            let what = format!("{of}its description takes more than {MOST_TEXT} bytes");
-            return Err(EngineError::Model(what));
-        }
+        held.say(&mut fields)?;
+        tied.say(&mut fields);
+        let described = |fields: &[(&str, Field)]| {
+            let text = document(fields);
+            if text.len() > MOST_TEXT {
+                let what = format!(
+                    "{of}its description takes more than {} bytes",
+                    grouped(MOST_TEXT as u64)
+                );
+                return Err(EngineError::Model(what));
+            }
+            Ok(text)
+        };
+        let mut text = described(&fields)?;
 
         let mut own_number = content::Number::default();
         own_number.add(text.as_bytes());
@@ -662,11 +695,30 @@ impl<'a> Building<'a> {
             let after = after.unwrap_or(fields.len());
             fields.insert(after, ("pieces", Field::One(said)));
         }
+        if held.is_there() {
+            let of_nodes = shown.whole.iter().zip(&placed);
+            let of_nodes = of_nodes.filter_map(|(&whole, output)| {
+                Some((cutting.identities[whole].as_str(), output.as_deref()?))
+            });
+            let of_nodes: HashMap<&str, &str> = of_nodes.collect();
+            let own = pieces.as_deref();
+            held.carry(self, cutting, own, &of_nodes, &of, &mut shown.lost)?;
+            held.say(&mut fields)?;
+            tied.say(&mut fields);
+        }
         if !not_broken.is_empty() {
+            // In the order of the nodes: those refused as they are broken were added after the others.
+            let ranks = shown.whole.iter().enumerate();
+            let ranks = ranks.map(|(at, &whole)| match at {
+                0 => ("", at),
+                _ => (identities[whole].as_str(), at),
+            });
+            let ranks: HashMap<&str, usize> = ranks.collect();
+            not_broken.sort_by_key(|id| ranks.get(id.as_str()).copied());
             fields.push(("not_broken", Field::One(line(&not_broken)?)));
         }
-        if pieces.is_some() || !not_broken.is_empty() {
-            text = document(&fields);
+        if pieces.is_some() || held.is_there() || !not_broken.is_empty() {
+            text = described(&fields)?;
         }
         let fbx = if has_model {
             flatten(&mut shown.model);
@@ -698,6 +750,7 @@ impl<'a> Building<'a> {
             pieces,
             matters,
             is_left_out,
+            leaves_fixings,
             places,
             nodes,
             source: self.path_of(source),
@@ -715,6 +768,18 @@ impl<'a> Building<'a> {
             cutting.known.insert(number, id.clone());
         }
         Ok(id)
+    }
+
+    /// What a node of an output places, by their identities.
+    fn placed_by(&self, output: &str, node: &str) -> Option<&str> {
+        let nodes = &self.outputs.get(output)?.nodes;
+        let found = nodes.iter().find(|(id, _)| id == node);
+        found.map(|(_, output)| output.as_str())
+    }
+
+    /// The file of the pieces of an output that was made.
+    fn pieces_of(&self, output: &str) -> Option<&[u8]> {
+        self.outputs.get(output)?.pieces.as_deref()
     }
 
     /// The path of what a source was made from, and whether it is what that file gives back.
@@ -897,6 +962,8 @@ impl<'a> Building<'a> {
     ) -> Result<Option<Vec<u8>>, EngineError> {
         let (mut pieces, mut together) = (Pieces::default(), Together::default());
         let mut done = 0;
+        // By what is said of those that are in several, or that hardly break: the first of them, and how many.
+        let mut several_ones: BTreeMap<String, (String, usize)> = BTreeMap::new();
         // Those that the output has inside alone: no variant changes them.
         let mut alone: BTreeMap<Option<usize>, pieces::Worn> = BTreeMap::new();
         for part in breaking {
@@ -921,30 +988,44 @@ impl<'a> Building<'a> {
                 }
             };
             done += 1;
-            let breakable = &part.made.breakable;
-            let materials = breakable.faces.iter().map(|it| it.material);
-            let inside = breakable.inside.or(breakable.paint);
-            let mut worn = Vec::with_capacity(breakable.faces.len() + 1);
-            for (at, material) in materials.chain([inside]).enumerate() {
-                let is_said = at == breakable.faces.len() && breakable.inside.is_some();
-                let mut seen = part.worn.iter().filter(|_| !is_said);
-                if let Some(&(_, own)) = seen.find(|(of, _)| *of == material) {
-                    worn.push((shown.worn[own].0.clone(), shown.laid[own]));
-                    continue;
-                }
-                let known = match alone.entry(material) {
-                    Entry::Occupied(known) => known.into_mut(),
-                    Entry::Vacant(place) => {
-                        place.insert(self.alone(ran, material, &mut shown.lost, from)?)
-                    }
-                };
-                worn.push(known.clone());
+            let several = in_several(&broken).map(|it| format!("is {it}"));
+            for said in several.into_iter().chain(hardly_breaks(&broken)) {
+                let first = several_ones.entry(said);
+                first.or_insert_with(|| (quoted(&part.path), 0)).1 += 1;
             }
-            let Some((inside, faces)) = worn.split_last() else {
-                continue;
-            };
-            pieces.add(part, (&broken, drawn), faces, inside);
+            let breakable = &part.made.breakable;
+            let mut worn = Vec::with_capacity(breakable.shapes.len());
+            for own in &breakable.shapes {
+                let materials = own.faces.iter().map(|it| it.material);
+                let inside = breakable.inside.or(own.paint);
+                let mut faces = Vec::with_capacity(own.faces.len() + 1);
+                for (at, material) in materials.chain([inside]).enumerate() {
+                    let is_said = at == own.faces.len() && breakable.inside.is_some();
+                    let mut seen = part.worn.iter().filter(|_| !is_said);
+                    if let Some(&(_, own)) = seen.find(|(of, _)| *of == material) {
+                        faces.push((shown.worn[own].0.clone(), shown.laid[own]));
+                        continue;
+                    }
+                    let known = match alone.entry(material) {
+                        Entry::Occupied(known) => known.into_mut(),
+                        Entry::Vacant(place) => {
+                            place.insert(self.alone(ran, material, &mut shown.lost, from)?)
+                        }
+                    };
+                    faces.push(known.clone());
+                }
+                if let Some(inside) = faces.pop() {
+                    worn.push(pieces::WornShape { faces, inside });
+                }
+            }
+            pieces.add(part, (&broken, drawn), &worn);
         }
+        let several_ones = several_ones.into_iter();
+        shown
+            .lost
+            .extend(several_ones.map(|(several, (path, count))| {
+                in_places(format!("the part {path} {several}"), count)
+            }));
         Ok((!pieces.is_empty()).then(|| pieces.bytes()))
     }
 
@@ -1189,7 +1270,7 @@ impl<'a> Building<'a> {
     fn take(&mut self, bytes: usize) -> Result<(), EngineError> {
         self.left = self.left.checked_sub(bytes as u64).ok_or_else(|| {
             let most = Limits::default().memory;
-            EngineError::Model(format!("the build takes more than {most} bytes"))
+            EngineError::Model(format!("the build takes more than {} bytes", grouped(most)))
         })?;
         Ok(())
     }
@@ -1218,7 +1299,7 @@ impl<'a> Building<'a> {
         };
         let (mut outputs, mut output_lines) = (Vec::new(), Vec::new());
         let mut matters: BTreeMap<String, String> = BTreeMap::new();
-        let mut left_out: Vec<String> = Vec::new();
+        let (mut left_out, mut left_fixings): (Vec<String>, Vec<String>) = Default::default();
         for id in order {
             let Some(made) = self.outputs.remove(&id) else {
                 continue;
@@ -1269,6 +1350,9 @@ impl<'a> Building<'a> {
             }
             if made.is_left_out {
                 left_out.push(output.id.clone());
+            }
+            if made.leaves_fixings {
+                left_fixings.push(output.id.clone());
             }
             outputs.push(output);
         }
@@ -1330,15 +1414,19 @@ impl<'a> Building<'a> {
             let lines = lines.collect::<Result<Vec<String>, _>>()?;
             fields.push(("matters", Field::List(lines)));
         }
-        if !left_out.is_empty() {
+        if !left_out.is_empty() || !left_fixings.is_empty() {
             let said = line(&text::LeftOutLine {
                 destruction: &left_out,
+                fixings: &left_fixings,
             })?;
             fields.push(("left_out", Field::One(said)));
         }
         let index = document(&fields);
         if index.len() > MOST_TEXT {
-            let what = format!("the index of the build takes more than {MOST_TEXT} bytes");
+            let what = format!(
+                "the index of the build takes more than {} bytes",
+                grouped(MOST_TEXT as u64)
+            );
             return Err(EngineError::Model(what));
         }
         Ok(Build {
@@ -1411,7 +1499,7 @@ fn to_break<'a>(
     let made_of = ran.made_of;
     let (mut breaking, mut refused) = (Vec::new(), Vec::new());
     // By the size of the pieces that are too large: the first of the parts that they leave whole, and how many.
-    let mut whole_ones: BTreeMap<u64, (String, usize)> = BTreeMap::new();
+    let mut whole_ones: BTreeMap<SameSize, (String, usize)> = BTreeMap::new();
     if !ran.destruction {
         return (breaking, refused);
     }
@@ -1445,12 +1533,14 @@ fn to_break<'a>(
             Some(Ok(made)) => made,
             Some(Err(said)) => {
                 refused.push(id);
-                match why {
-                    Some(NotBroken::Whole(size)) => {
-                        let first = whole_ones.entry(size.to_bits());
+                match why.and_then(NotBroken::same_size) {
+                    Some(same) => {
+                        let first = whole_ones.entry(same);
                         first.or_insert((not_broken(&path, &said), 0)).1 += 1;
                     }
-                    _ => shown.lost.push(not_broken(&path, &said)),
+                    // A game cuts it where it chooses: nothing is lost.
+                    None if why == Some(NotBroken::Rope) => {}
+                    None => shown.lost.push(not_broken(&path, &said)),
                 }
                 continue;
             }
@@ -1478,11 +1568,16 @@ fn to_break<'a>(
     let whole_ones = whole_ones.into_values();
     shown
         .lost
-        .extend(whole_ones.map(|(what, count)| match count {
-            1 => what,
-            count => format!("{what} (in {count} places)"),
-        }));
+        .extend(whole_ones.map(|(what, count)| in_places(what, count)));
     (breaking, refused)
+}
+
+/// What is said once for so many parts, at the first of them.
+fn in_places(what: String, count: usize) -> String {
+    match count {
+        1 => what,
+        count => format!("{what} (in {} places)", grouped(count as u64)),
+    }
 }
 
 /// Whether an output has something to break, for a project that turns `destruction` off: it is said.
@@ -1502,7 +1597,7 @@ fn leaves_out(ran: &Ran, cut: &Cut, shown: &mut Shown) -> bool {
     let first = quoted(&shown.model.part_path(first));
     let count = match parts.count() {
         0 => format!("the part {first} is"),
-        more => format!("{} parts, {first} first, are", more + 1),
+        more => format!("{} parts, {first} first, are", grouped(more as u64 + 1)),
     };
     let what = format!(
         "{count} not broken into pieces, as {} says destruction = false",
@@ -1518,7 +1613,8 @@ fn identities_of(model: &Model, made_of: &MadeOf) -> Result<Vec<String>, EngineE
     let identities = made_of.identities(model, &mut left);
     identities.ok_or_else(|| {
         EngineError::Model(format!(
-            "the identities of its parts take more than {MOST_NAMES} bytes"
+            "the identities of its parts take more than {} bytes",
+            grouped(MOST_NAMES as u64)
         ))
     })
 }
@@ -1625,7 +1721,7 @@ fn changed_from_above(cutting: &Cutting, first: usize) -> EngineError {
     let named: Vec<String> = named.map(|&at| quoted(&model.part_path(at))).collect();
     let more = match pieces.len() - named.len() {
         0 => String::new(),
-        more => format!(" and {more} more"),
+        more => format!(" and {} more", grouped(more as u64)),
     };
     let (are, them, place) = match pieces.len() {
         1 => ("is", "it", "place it"),

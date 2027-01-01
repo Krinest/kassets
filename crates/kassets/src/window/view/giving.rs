@@ -19,6 +19,7 @@ use gpui_kit::{
 };
 use kassets_core::changes::{Changes, Lost, PieceTried, Target, TriedVariant};
 use kassets_core::scripts::is_script;
+use kassets_core::solids::grouped;
 use kassets_render::PieceKey;
 use kassets_script::{Again, Untried};
 
@@ -411,7 +412,7 @@ impl ModelView {
             // Alone, they are what the card is about.
             let own = match (there.len(), unfound.len()) {
                 (0, 1) => "1 zone is not all there".into(),
-                (0, many) => format!("{many} zones are not all there").into(),
+                (0, many) => format!("{} zones are not all there", grouped(many as u64)).into(),
                 _ => own,
             };
             (own, lines, there)
@@ -444,7 +445,8 @@ impl ModelView {
                 .child(what)
         };
         let more = rows.len().saturating_sub(MOST_LINES);
-        let more = (more > 0).then(|| sentence(format!("And {more} more.").into()));
+        let more =
+            (more > 0).then(|| sentence(format!("And {} more.", grouped(more as u64)).into()));
         let how =
             "Click on the part that takes it, in the picture or in the list. Escape gives up.";
         let how = sentence(how.into()).pt(space::XS);
@@ -685,7 +687,7 @@ impl ModelView {
         let colors = palette(cx);
         let stay = match adrift.variants {
             1 => "Its variant stays".to_owned(),
-            many => format!("Its {many} variants stay"),
+            many => format!("Its {} variants stay", grouped(many as u64)),
         };
         let files: Vec<&str> = adrift.found.iter().map(|it| it.file.as_ref()).collect();
         let found = match &files[..] {
@@ -697,7 +699,10 @@ impl ModelView {
             [one] => format!("The same model is now {one}."),
             [first, second] => format!("Two models are the same: {first} and {second}."),
             [first, rest @ ..] => {
-                format!("{first} and {} other models are the same.", rest.len())
+                format!(
+                    "{first} and {} other models are the same.",
+                    grouped(rest.len() as u64)
+                )
             }
         };
         let title = div()
@@ -800,9 +805,13 @@ const LINE: f32 = 42.0;
 fn title(count: usize, file: &str) -> SharedString {
     match (is_script(Path::new(file)), count) {
         (true, 1) => "1 changed part not in the script".into(),
-        (true, many) => format!("{many} changed parts not in the script").into(),
+        (true, many) => format!("{} changed parts not in the script", grouped(many as u64)).into(),
         (false, 1) => "1 changed part not in the file any more".into(),
-        (false, many) => format!("{many} changed parts not in the file any more").into(),
+        (false, many) => format!(
+            "{} changed parts not in the file any more",
+            grouped(many as u64)
+        )
+        .into(),
     }
 }
 

@@ -8,14 +8,14 @@ and look at the diff.
 
 It follows [the contract of #394](https://github.com/Krinest/kassets/issues/394): **Kassets computes the shapes and
 the places, the package makes the files of the engine, and what is built holds nothing of Kassets**, but
-[the pieces of what breaks](#the-pieces-of-what-is-broken) for a game that asks for them.
+[the pieces of what breaks, what holds them](#the-pieces-of-what-is-broken), [the matters](#what-a-part-is-made-of) and [the ropes](#the-ropes) for a game that asks for them.
 
 ## Install and use
 
 In Unity 6000.7 or later: **Window › Package Manager › + › Install package from git URL**, then
 `https://github.com/Krinest/kassets.git?path=adapters/unity`. It is for the editor only, under
-[MIT](licence.md#the-adapters-for-engines), and never starts Kassets. A game that breaks things
-[installs a second one](#the-pieces-of-what-is-broken).
+[MIT](licence.md#the-adapters-for-engines), and never starts Kassets. A game that breaks things, or
+whose ropes sway, [installs a second one](#the-pieces-of-what-is-broken).
 
 1. **`ka export --all --engine`**, in the project of Kassets, writes [the build](engine.md), by default in its
    `kassets/build`. Git does not keep it: each clone makes its own.
@@ -45,7 +45,7 @@ In Unity 6000.7 or later: **Window › Package Manager › + › Install package
    Read what the check says first: what the project added on a variant does not follow by itself.
 
    From a script of the editor: `Kassets.Export.Run(Kassets.Settings.instance.Folders)`, and
-   `Kassets.Export.Check(…)`, whose `Stops`, `Said`, `Asked` and `Going`, the pieces of what breaks that go, are the lines, and `First` what a first export would make, `null` after one. `Run` takes a second argument, which is given the question
+   `Kassets.Export.Check(…)`, whose `Stops`, `Said`, `Asked` and `Going`, the pieces of what breaks, the fixings and the ropes that go, are the lines, and `First` what a first export would make, `null` after one. `Run` takes a second argument, which is given the question
    and gives the answer: `Run(folders, question => true)`.
 
 ### The two projects
@@ -71,7 +71,7 @@ For each output of the build, one model, one base and one variant:
 | `<generated>/Pictures/<name>.png` | Kassets | Copied when its bytes change: the same file, the same `guid`. Only those that a material reads as its colour, normal or emission |
 | `<generated>/Pictures/<material> metal.png` | Kassets | [Made by Unity](#the-metal-the-roughness-and-the-occlusion) for a material that has an `orm` picture, again only when what it is made from changes |
 | `<generated>/Materials/<name>.mat` | Kassets | Made from the description, changed only where it changed. One that nothing but [the pieces](#the-pieces-of-what-is-broken) wears, that of their inside, only with the second package |
-| `<generated>/Pieces/<name>.asset` | Kassets | Only for an output [that has pieces](#the-pieces-of-what-is-broken), with the second package: written when they change |
+| `<generated>/Pieces/<name>.asset` | Kassets | Only for an output that has [pieces](#the-pieces-of-what-is-broken), [matters](#what-a-part-is-made-of), [fixings](#what-holds-two-parts) or [ropes](#the-ropes), with the second package: written when they change |
 | `<generated>/Bases/<name>.base.prefab`, **the base** | Kassets | Opened with `PrefabUtility.LoadPrefabContents`, changed in place, saved only when something changed |
 | `<variants>/<name>.prefab`, **the variant** | The project | **Made once, right after the first base, empty. Never written again, never made a second time, never taken away** |
 
@@ -82,7 +82,7 @@ its `.meta`.
 - **The base is a native prefab**, not a variant of the model: its objects refer to the meshes of the FBX and to the
   materials of the package. A part is an object with its mesh, a point or a volume an empty object, each with its name
   and its place, and [a volume for collisions](#movements-points-and-volumes) has a collider. No component of the
-  package is on any object, but one on the root of an output [that has pieces](#the-pieces-of-what-is-broken).
+  package is on any object, but one on the root of an output that has [pieces](#the-pieces-of-what-is-broken), [matters](#what-a-part-is-made-of), [fixings](#what-holds-two-parts) or [ropes](#the-ropes).
 - **An assembly places variants.** The base of a yard holds an instance of the variant of the lamp for each lamp, at
   its place, in the order of the build; a place holds the variants of its yards, which hold their lamps. What the
   project puts on the variant of the lamp is on every lamp, in every yard, but [in a mirror](engine.md#in-a-mirror).
@@ -174,8 +174,10 @@ Unity first reads again what changed on the disk, by Git or by another program.
 | A base whose output is not in the build | Said. It stays, with its variant. The build may be of some scripts only: `ka export --all --engine` builds all |
 | A material or a picture of the package that is not in the build | Said, with the files that refer to it. Its file stays, and they do not follow the script: put the new one there. When nothing refers to it, it can be taken away by hand, with its `.meta`. A material whose script gives it [the `id` it had](assemblies.md#the-identity) keeps its file when it is renamed |
 | A piece that places another output now, because two configurations parted or became one | **Asked, once**: both variants are named, with what the project added on the one of before, which is not on the new one. **The variant of before stays**, and is not written |
-| Pieces of a part that breaks, which the build has no more | **Asked, once**, [with the reason](#the-pieces-of-what-is-broken). **Stops** what refers to the component that names them. Their file stays, and is said |
+| Pieces of a part that breaks, [a fixing](#what-holds-two-parts), or [a rope](#the-ropes) or what it is tied to, which the build has no more | **Asked, once**, [with the reason](#the-pieces-of-what-is-broken). When the output has others left, its file is written without them. Else the component that names them goes, which **stops** what refers to it, and their file stays, and is said |
 | A part that breaks into other pieces than before | Said: the numbers that a game saved of its pieces are of the ones before |
+| A fixing of the script that does not hold | Said at each export, with its reason: the game does not have it |
+| A fixing that names a piece of another build | **Stops**, for all of them: [what was there stays](#what-holds-two-parts) |
 
 - **A piece is known by its identity**, which is the path of its identities in the build: two pieces of one name under
   two holders are two, and a piece put under another holder is one that goes and one that comes.
@@ -372,7 +374,8 @@ the names from the root, which the model and the base share, the root being the 
   it, as **Is Trigger** or a material, stays.
 - A volume whose role is `collision` no more loses its collider, and the check looks first at what refers to it.
 - **A role that the package does not know**, `collision` on a point, and a volume without a role do nothing: the object is
-  empty. Each export says in the Console which roles did nothing, and on how many points and volumes.
+  empty. That of a point that holds a part, or a rope, is for the game, in [its fixing](#what-holds-two-parts) or its tie.
+  Each export says in the Console which roles did nothing, and on how many points and volumes.
 
 **Nothing of Kassets is in what is built**, unless [the second package](#the-pieces-of-what-is-broken) is installed: this one is
 for the editor only, and puts no component of its own on any object. The script of the second one is then in every player
@@ -385,27 +388,33 @@ over.
 
 What [a build holds of what breaks](pieces.md) is for a game, so it is in a player. **It asks for a second package**,
 `com.kassets.unity.pieces`, installed beside the first one in the same way, with
-`https://github.com/Krinest/kassets.git?path=adapters/unity-pieces`: it has the two types below, a sample, and nothing for
-the editor. The first package sees that it is there, and the next export makes the files. A version that the
-first one does not know is as if it were not there.
+`https://github.com/Krinest/kassets.git?path=adapters/unity-pieces`: it has the types below, four samples, and nothing for
+the editor. The first package sees that it is there, and the next export makes the files. **Update both together**: a
+version that the first one does not know is as if it were not there.
 
-- **Without it, the export goes on as if nothing broke**, and says in one line what to install. A build that has no pieces
-  is to give the same files, to the byte, as before there were any.
+- **Without it, the export goes on as if nothing broke**, and says what to install, in a line for the pieces, one for the
+  fixings and one for the ropes. A build that has none of them is to give the same files, to the byte, as before there were any.
+  Of one that has [matters](#what-a-part-is-made-of) alone, nothing is said.
 - **When it goes while a base names pieces, the export stops**: Unity would lose that name as it saves the base. Install
   it again, or take that base away with its `.meta`.
 
 | | |
 |---|---|
-| `<generated>/Pieces/<name>.asset`, a `PiecesOfOutput` | The pieces of one output, whatever places it. Its `guid` is derived from its output. It is written whole when they change, or the materials, the matter or the name of a part, and otherwise it is not written, and the file of the build is not read |
+| `<generated>/Pieces/<name>.asset`, a `PiecesOfOutput` | The pieces of one output, whatever places it. Its `guid` is derived from its output. It is written whole when they change, or the materials, [the matter](#what-a-part-is-made-of) or the name of a part, or [what holds two](#what-holds-two-parts), and otherwise it is not written, and the file of the build is not read |
 | `HasPieces`, on the root of the base | It names that file, brings it in the player, and does nothing. The variant shows it, and is not written |
+
+**`HasPieces` is on what has such a file, and not on what only places it**: in a yard, on the root of its crate and of its wall. From what
+was hit, it is `GetComponentInParent<HasPieces>()`; for all of a yard, `GetComponentsInChildren<HasPieces>()`.
 
 A game reads `GetComponent<HasPieces>().pieces.parts`, one entry for each part that breaks: `path` finds its object with
 `Transform.Find`, and is empty for the root itself, `matter` is the `id` of [what it is made of](scripts.md#what-a-part-is-made-of), `madeFrom` is to be kept
 beside the numbers of pieces that a game saves. All is in plain arrays, counted from the first of the part, and said in
-`Runtime/PiecesOfOutput.cs`.
+`Runtime/PiecesOfOutput.cs`. **A part that does not break is not in this list**: [its matter](#what-a-part-is-made-of) is in
+another one.
 
 - **It is in the axes of Unity already**, in the space of the object of the part, as its mesh: the export turns it once, as
   the importer turns the FBX. `[x, y, z]` becomes `(-x, y, z)`, and the corners `a, b, c` of a triangle `a, c, b`.
+- **No collider is on a part**: put a `MeshCollider` on the variant, on each part that is to be hit.
 - **The outside wears what the part does.** For each material of the pieces, `ranks` is its place among the materials of the
   `MeshRenderer` while the part is intact: one that a variant puts there is on the pieces too. It is `-1` for what the
   intact part does not wear, the inside, which is then in `materials`.
@@ -434,7 +443,174 @@ beside the numbers of pieces that a game saves. All is in plain arrays, counted 
 reason: `destruction = false`, Kassets could not break the part, or its script does not break it any more. When the base
 was lost, its variant is named. Without a window it stops, unless `-kassetsYes` is given. What refers to `HasPieces`, in a scene, a variant or an asset, stops it. After a yes,
 the base names them no more, and **their file stays**, said at each export until it is taken away by hand. When another part of
-the output still breaks, the file is written without the one that goes.
+the output still breaks or is of a matter, or a fixing holds one, the file is written without the one that goes.
+
+### What a part is made of
+
+A script says [what a part is made of](scripts.md#what-a-part-is-made-of), as `ka.matter("glass")`, and a game finds its own
+numbers by it. It is in the same file, in `matters` of its `PiecesOfOutput`, for **every part that has one, whether it breaks or
+not**, in the order of the build. The list is **empty when there is none, and never `null`**. A model that has a matter and nothing
+that breaks, as a window, has a file too, whose `parts` is empty.
+
+```csharp
+using System.Linq;
+using Kassets;
+using UnityEngine;
+
+public sealed class Window : MonoBehaviour
+{
+    void Start()
+    {
+        var pane = GetComponent<HasPieces>().pieces.matters.First(part => part.matter == "glass");
+        // Empty for the root itself, which is not to be looked for.
+        var glass = pane.path.Length == 0 ? transform : transform.Find(pane.path);
+    }
+}
+```
+
+| | |
+|---|---|
+| `id`, `path` | What a game saves of the part, and its object, as those of a part that breaks. Both are empty for the root |
+| `matter` | The `id` of its matter, the same as in `parts` for a part that breaks |
+
+- **A part that holds others and draws nothing itself is there too**: the build says the matter of every part. What it holds has the same
+  one, unless the script says another, and is there with its own.
+- **An object that is not there takes the matter of the closest one above that is.** A point, a volume and a file that is placed have
+  none in the build: from what was hit, go up through its parents until one is in `matters`.
+- **A model that is placed says its own**, in the file that its own `HasPieces` names: what places it cannot say what it is made of.
+- **Without [`destruction = true`](kassets-toml.md) there is none**, and nothing says it: the build has no matter then.
+- **A matter that goes is asked for**, as [pieces that go](#the-pieces-of-what-is-broken), when its part is still in the build. One that is another now
+  is written, and nothing is asked.
+
+### What holds two parts
+
+A script says [what holds two parts together](fixings.md), and where. It is in the same file, in `fixings` of its
+`PiecesOfOutput`, which is **empty when the script says nothing of it, and never `null`**. An output that has fixings and no
+piece, as a trolley with its casters, has a file too, whose `parts` is empty. The first export with the version that has
+this list, [that of the ropes](#the-ropes) or [that of the matters](#what-a-part-is-made-of), writes each file of pieces once more, with the same `guid`, and never after.
+
+```csharp
+foreach (var fixing in GetComponent<HasPieces>().pieces.fixings) …
+```
+
+| | |
+|---|---|
+| `id`, `path`, `role` | What a game saves of it, the object of its point, and the word of the script, as `hinge` |
+| `between` | The two ends of a fixing, in the order of the script. **Empty for an anchor**: to ask for the second end of one is an error, and never a wrong part |
+| `anchored` | The one end of an anchor, which holds a part to what is outside, as the ground. Empty for a fixing |
+| `ids`, `path` of an end | The part. `path` finds its object from the root with `Transform.Find`, in what is placed there too, and `ids` is what a game saves of that end. **Never its rank in `between`**: an author may write the two names the other way round. `path` has the names of the build: it does not find an object that the project renamed on a variant, that of the output or of what it places |
+| `position`, `rotation` of an end | The place on that part, in the space of its object, in the axes of Unity: as the points of its pieces, in a mirror too. The place on the other part says the same until one of them moves |
+| `piece`, `madeFrom` of an end | The piece that carries it once the part is broken, `-1` when that part does not break. For a part of what is placed, the pieces are those that the closest `HasPieces` names, from its object up. Compare `madeFrom` with that of the part there: when the project took the `HasPieces` of a wall off its variant, the closest one is that of the yard |
+
+- **The game decides all the rest**: the package puts no joint, no body and no component for it on any object, and says
+  nothing of what a fixing bears nor of what falls. The sample **Free a part** says which fixings go with the pieces that
+  come off, or with a part that goes whole, and whether a fixing is still on a part, `IsFree`. **That is not whether it stands**: a
+  gutter and its clamps hold each other in the air. `Standing` says what does, from the anchors, and `StandingGroups` once a
+  part is in several bodies: let the rest fall.
+- **A fixing on a rope holds no bar**: the part only pulls, and is in [`ropes`](#the-ropes) too. Never make a stiff body of it.
+- **What names a piece of another build is refused whole**, before anything is written: the number would be that of another
+  piece. It is so when the pieces of a wall are of one build, and the yard that bolts it of another.
+- **A fixing that does not hold is not there**, and each export says it with [the reason that the build
+  gives](fixings.md#what-is-left-out). One that a game has, and that the build has no more, is asked for as [pieces that
+  go](#the-pieces-of-what-is-broken): the first three by their names, and how many more.
+
+### The ropes
+
+A script says that [a part only pulls](ropes.md): a cable, a stay, a cord. Its object has its mesh at rest, as any. The line to bend
+and [what it is tied to](ropes.md#what-a-rope-is-tied-to) are in the same file, in `ropes` and `ties` of its `PiecesOfOutput`,
+**empty when there is none, and never `null`**. They are there with `destruction = false` too: a cord sways in a game that
+breaks nothing. An output that has a rope and neither piece nor fixing has a file, whose `parts` and `fixings` are empty.
+
+| Of a rope | |
+|---|---|
+| `id`, `path` | What a game saves of it, and its object, as those of a part that breaks |
+| `width` | Across it, in metres |
+| `line`, `metres` | Its points at rest, in the space of its object and in the axes of Unity, as those of its mesh, and how many metres of rope there are before each: the last has the length. **A game notes a place by its metres**, never by the rank of a point |
+
+| Of a tie | |
+|---|---|
+| `id`, `path`, `role` | As those of [a fixing](#what-holds-two-parts), whose `id` it has: when both are there, a game makes one constraint of the two |
+| `ids`, `rope`, `along` | The rope, which may be in what is placed: what a game saves of it, the `path` of its object from this root, and at how many metres it is held |
+| `other` | What is at the other end, one or none: its `ids`, its `path`, and the `position` and `rotation` there, as the end of a fixing. **Empty for what is outside**, as the ground: the place is that of the object at `path`. Two ropes that are tied to each other have a tie each, with one `id` |
+
+- **A rope that goes, or what one is tied to, is asked for** as [a fixing that goes](#what-holds-two-parts).
+- **The model of an output that has a rope is imported with Read/Write on**, all of it: how a picture lies on a rope is only
+  known by its mesh at rest, which a player could not read otherwise. The meshes of that model are then in the memory of a player
+  twice. No other model is changed. It stays on once the rope is gone: a clone that was made after has it off, and its `.meta` differs.
+- **A build made by a Kassets of before is read as one of now.** One of now adds `position` to the rope of a tie, which is not read:
+  `along` says the same place. Its index does not name any more, in `left_out`, an output whose fixings are all on ropes: a fixing
+  that goes while its tie stays is said to go by `destruction = false`, in both.
+
+#### Hang a rope
+
+The sample **Hang a rope** is two files, `HangingRope`, and `RopeTube` that draws it. They need nothing but `UnityEngine` and the types above. All that a game writes:
+
+```csharp
+using System.Linq;
+using UnityEngine;
+
+public sealed class Mast : MonoBehaviour
+{
+    HangingRope stay;
+
+    void Start()
+    {
+        // Every rope of the instance, and of what it places. Each moves by itself from here on.
+        foreach (var rope in HangingRope.Hang(gameObject)) rope.ground = 0;
+        stay = transform.Find("stay").GetComponent<HangingRope>();
+    }
+
+    // The pole breaks: it is a body now, that the stay holds back.
+    public void Fall()
+    {
+        var pole = transform.Find("pole").gameObject;
+        // Without one it falls through the ground: only a volume has a collider already.
+        pole.AddComponent<BoxCollider>();
+        pole.AddComponent<Rigidbody>().mass = 40;
+        stay.Tighten();
+    }
+
+    // The stake is pulled out: the stay falls from that end.
+    public void PullOut() => stay.LetGo(stay.ties.Single(tie => tie.id == "stay_foot"));
+
+    // At 2.5 m of the rope as it was made. What is below is another rope, with its own ties.
+    public HangingRope Cut() => stay.Cut(2.5f);
+}
+```
+
+- **It is points along the line, 0.1 m apart**, moved by Verlet's steps: a point goes on as far as it just went, and down.
+  Then two points that are farther apart than the rope between them are brought nearer. **Two that are nearer are left alone**, and
+  that is all that makes a rope of it. Points that are 64 apart are put right as those that follow each other are, down to these: else
+  a cable of 10 m stretches by some 20 cm.
+- **A step is 0.02 s, whatever the images** and whatever the fixed step of the project: `Step(seconds)`, which `FixedUpdate` calls,
+  takes as many as there are in that time. It is smooth up to a fixed step of 0.02 s: with a longer one, as 1/30 s, it moves in jerks.
+- **It starts on the line at rest.** By the same rule run outside of Unity, with places in 32 bits, the farthest that a point is
+  from the line after five seconds: 0 for the taut stay of 6.5 m of the tests, 7 mm for their mooring line of 7 m, 9 mm for a cord of 6.1 m with a lamp in
+  its middle, 12 mm for a cable of 10 m whose ends are 9.8 m apart, after 18 mm at most on the way. The first image is 2 mm off.
+  **A rope that is drawn through a place where nothing but another rope holds it goes farther**, 10 cm for the cord of the tests:
+  Kassets [does not know what weighs there](ropes.md#its-shape-at-rest).
+- **A tie holds its point where its other end is, at each step.** Two ropes that are tied to each other share that point, and
+  move together, when one of them is disabled too.
+- **`Hang` is called once, when the instance has its size**: a rope whose size is 0 does not hang, and one that changes later is not
+  followed. What the project renamed or took away is passed over, and the others hang. One warning says all of it.
+- **What is tied outside stays in the world where it was at `Hang`.** For a mast on a ship: `tie.isOutside = false; tie.to = deck;
+  tie.place = deck.InverseTransformPoint(tie.place);`, then `Tighten`. For a pool, make a new instance: a rope does not go back to its rest.
+- **A body that is tied is held by a joint, and not by the points**: a `ConfigurableJoint` that the sample makes, whose
+  `linearLimit` is the metres of rope between two ties that follow each other. It lets the body come nearer, and stops it when the rope is
+  taut. The points know neither the mass of the body nor what it lies on: put back by its place at each step, it would lose its
+  speed or be thrown, and a heavy one would stretch the rope. **Call `Tighten` once something that is tied gets a `Rigidbody`, or
+  loses it.** The points weigh nothing for the body. A body that hangs from a rope, itself tied to another rope and to nothing else, has no joint.
+- **A piece that comes off with the end of a rope**: give `tie.to` the object of that piece, whose space is that of the part, then call
+  `Tighten`. The [fixing](#what-holds-two-parts) of the same `id` says which piece carries it. What is destroyed lets go by itself. What is
+  disabled does not, and a rope that is disabled still holds the bodies that are tied to it.
+- **`Cut(metres)` is in the metres of the rope as it was made**, whatever was cut since. It gives the bit that goes from there to the
+  end, and `null` when that bit has not this place: ask each bit, whose `From` and `To` say what it has. A tie that is right there stays on the first. The new
+  ends are closed. The new bit has the materials, the shadows and the layers of the first, and not its property block.
+- **Its tube takes the place of the mesh at rest once a point has moved by 1 mm**, with what the `MeshRenderer` wears and the picture
+  where it was. Nothing is allocated at an image after the first one. A rope that is still for a second sleeps, until something that
+  holds it moves, or `Wake`. `PlaceAt(metres)` is where it is now.
+- **Left to the game**: what a rope bears and when it gives way, what it hits but for a flat ground, `ground`, which is a height and
+  nothing by default, the wind, and a rope whose object has three sizes that differ. The object of a rope is not to be `Static`.
 
 ### In a player
 
@@ -453,10 +629,63 @@ desktop processor of 8 cores of 2021, on the yard of the tests made again by Kas
 
 The assembly of the package adds 6.5 KB, once.
 
-**IL2CPP was not run.** What it could break was looked for in what goes into a player, the two types and the sample: no
+**IL2CPP was not run.** What it could break was looked for in what goes into a player, the types and the samples: no
 reflection, no generic type made while the game runs, no `unsafe`, no `Marshal`, and no byte read by the package, since
 Unity reads the asset. One case is left: a game that has the pieces in asset bundles alone, with a stripping above
 `Minimal`, may have to keep `HasPieces` and `PiecesOfOutput` with a `link.xml`. That was not tried.
+
+### Break a pane
+
+A pane of glass breaks around the point where it is hit, which only the game knows: a star made before, with the model,
+says that the blow was elsewhere. So Kassets makes no shards of glass, and the package gives a second sample to copy,
+**Break a pane**: one file, `BrokenPane`, a static class that needs nothing but `UnityEngine`. Which part is the pane, a game knows by
+[its matter](#what-a-part-is-made-of).
+
+`BrokenPane.Break(outline, thickness, blow, size, seed)` takes an outline in the plane XY of the pane, either way round,
+with corners that go in and no hole, and gives a `Pane`: its `shards`, each with its outline, its mesh, those it touches
+and how long, and which of its edges are on the frame.
+
+- **The shards are on rings and rays around the blow.** The blow is the first point. Around it, `N` rays and
+  `ceil(N / 8)` rings, ring `k` of `R` at `reach × (k / R)^1.5`, where `reach` goes to the farthest corner: the same rays
+  from a ring to the next, each point off its ring and its ray by up to 0.15 of their spacing. `N` is the fewest, by
+  fours, that puts inside as many points as the pane has squares of `size`. Small shards near the blow, long ones far
+  from it.
+- **Each shard is the part of the pane nearer to its point than to the others**: the outline cut by the half plane of
+  each other point, the nearest first, until one is more than twice as far as the farthest corner left. Measured in a
+  player, cutting by all of them takes twice the time at `size` 0.1, and five times the memory. Where the outline goes
+  in, the part of one point may be in two pieces: each is a shard.
+- **On a line nearer than 0.01 mm, a corner is on it**, as for [a cut](scripts.md#a-cut): a line through a corner or
+  along an edge leaves no sliver. Two corners nearer than that are one. A bit of less than 1 mm² is left out, as dust:
+  the pane loses it.
+- **What touches what is by the cut they share**, with its length, the same from both sides. `frame[i]` is the edge of
+  the outline, as it was given, that the edge `i` of the shard lies on, or `-1` for a cut. The triangles are made at the
+  end, for the mesh alone, and their edges are none of these.
+- **The mesh**: both faces, then the sides, in two sub-meshes, with flat normals, and tangents for a normal map. The
+  picture of the pane is laid in metres across the faces, as Kassets lays one, and along the outline on the sides.
+  `envelopes` are for `MeshCollider`s that are convex: the mesh itself for a convex shard; for one that is not, which holds
+  a corner that goes in, the prism of each triangle of its face.
+- **A second blow**, `BrokenPane.BreakAgain(pane, blow, seed)`: the shards that are not `gone` and come within `size` of
+  it are cut again around it, each inside its own outline, and are then `gone`. The new ones are put after the others,
+  with the number of the shard they were cut from. The others keep their meshes, their numbers and their places, and touch
+  the new ones where they touched the old: a long edge then touches several small ones. A shard that the game let fall is
+  `gone` too, is never cut, and nothing new touches it; what touched it is left as it was. A crumb, a shard of less than
+  a hundredth of `size` by `size`, is not cut again: in a game that lets nothing fall, blows at one place would make more
+  and more of them.
+- **The same arguments give the same shards**, to the bit, on one machine. The chance is a SplitMix64 of the sample, not
+  that of Unity; `Math.Cos` and `Math.Sin` of the system come after it, and their last bit may differ from one to another.
+
+What falls, what stays in the frame, the sound and the crumbs are for the game. Measured in the same player as above,
+on a pane of 1 × 1.2 m hit in its middle, then beside the hole of what fell within 18 cm, the median of six calls after a
+first one:
+
+| `size` | First blow | Its time | Its managed memory | Second blow | Its time | Its managed memory |
+|---|---|---|---|---|---|---|
+| 0.2 | 41 shards | 1.7 ms | 0.34 MB | 5 cut into 16 | 0.33 ms | 0.10 MB |
+| 0.1 | 136 shards | 11 ms | 1.6 MB | 11 cut into 39 | 1.3 ms | 0.30 MB |
+
+The first call of all took 17 ms, the code being compiled then. The memory is what the managed heap grew by, the
+collector held during the call: lists of points and pieces, and for each shard its arrays; the meshes are made in memory
+of their own, not counted. The time is the cut and the meshes together.
 
 ## The same outline as in Kassets
 
@@ -508,6 +737,8 @@ written. With `-kassetsMost 0.5`, it is 1 when more than 0.5 % differs.
 
 ## Not there yet
 
+- What the sample **Hang a rope** costs in a player: it was not measured. Its joint was tested by its numbers, not by a body that falls.
+  To try it in play: hang a lamp that has a `Rigidbody`, wait until it sleeps, then `LetGo` or `Cut`. It is to fall at once.
 - The tangents of the pieces: the game has Unity compute them. A test compares them with those of the intact mesh, in a
   mirror too.
 - [The pieces in a player](#in-a-player) with IL2CPP: it was not run.
@@ -572,7 +803,13 @@ From the trials of the first package, in Unity 6000.5 and 6000.7, with the built
   system of the editor, Linux with Mono there, and the test is passed over without its build support. Those of
   #624, on the pieces, are on `Data~/broken`, which Kassets makes by `Data~/make.sh broken`, and want a project that has both
   packages; `pieces_without_their_package_are_said` and `a_player_holds_nothing_of_kassets` want one that has the first
-  alone. They ran in 6000.7.1f1, with the built-in pipeline for the project of the first package alone, and with URP 17.7
+  alone. Those of #646, on what holds two parts, are on `Data~/held` and on `Data~/joined`, a street that places the yard of
+  `Data~/made`, which Kassets makes by `Data~/make.sh held` and `Data~/make.sh joined`. Those of #653 compile the sample
+  Break a pane from the package, as the Package Manager gives it, and break a pane of 1 × 1.2 m and the window of a shed of
+  five corners, one going in, by 1,000 blows. Those of #651, on the ropes, are on `Data~/tied`, a mast, a street and a quay
+  that `Data~/make.sh tied` makes: they compile the sample Hang a rope from the package, and give it its time by `Step`,
+  without a game that is played. Those of #671, on the matters, are on `Data~/broken`, whose steps are of a matter and do not break.
+  They ran in 6000.7.1f1, with the built-in pipeline for the project of the first package alone, and with URP 17.7
   for the one that has both. Those of #397, on the outline, want a graphics card; the one that is on two pictures of
   Kassets wants `Data~/outline`, which `Data~/make.sh outline` makes. They ran in both, on Linux with OpenGL and with Vulkan. The
   editor was killed by hand on Linux at four moments of a first export of 520 outputs, and at four of a second one: each

@@ -13,6 +13,7 @@ use kassets_core::facts::{self, Facts};
 use kassets_core::glb::{self, WriteError};
 use kassets_core::motions::Clip;
 use kassets_core::scripts::{SCRIPT, is_script};
+use kassets_core::solids::grouped;
 use kassets_core::trust::Trusted;
 use kassets_core::{Finding, Folder, Limits, changes::Places, fbx, is_fbx, is_model, zones};
 use kassets_script::Shown;
@@ -317,7 +318,8 @@ impl Made {
                 1 => "1 of its textures is out of the project: nothing will say that it changed"
                     .to_owned(),
                 count => format!(
-                    "{count} of its textures are out of the project: nothing will say that they changed"
+                    "{} of its textures are out of the project: nothing will say that they changed",
+                    grouped(count as u64)
                 ),
             };
             asked.warn(&what);
@@ -888,16 +890,25 @@ fn end(
     text.push_str(&match counts.exports {
         0 => "no export in the project\n".to_owned(),
         all => {
-            let mut said = vec![format!("{} up to date", counts.up_to_date)];
+            let mut said = vec![format!("{} up to date", grouped(counts.up_to_date as u64))];
             if counts.written > 0 {
-                said[0].push_str(&format!(" ({} written now)", counts.written));
+                said[0].push_str(&format!(
+                    " ({} written now)",
+                    grouped(counts.written as u64)
+                ));
             }
-            said.push(format!("{} out of date", counts.out_of_date));
+            said.push(format!(
+                "{} out of date",
+                grouped(counts.out_of_date as u64)
+            ));
             if counts.unknown > 0 {
-                said.push(format!("{} that nobody can tell", counts.unknown));
+                said.push(format!(
+                    "{} that nobody can tell",
+                    grouped(counts.unknown as u64)
+                ));
             }
             let noun = if all == 1 { "export" } else { "exports" };
-            format!("{all} {noun}: {}\n", said.join(", "))
+            format!("{} {noun}: {}\n", grouped(all as u64), said.join(", "))
         }
     });
     output::print(&text, code)

@@ -8,8 +8,9 @@ use kassets_core::Model;
 use kassets_core::by_hand::read;
 use kassets_core::by_hand::repeating::{Assembly, repeated};
 use kassets_core::by_hand::standing::{NotPut, Placer, Puts};
-use kassets_core::by_hand::writing::written;
-use kassets_core::changes::{Choices, Given};
+use kassets_core::by_hand::writing::{Gesture, to_millimetre, written, written_all};
+use kassets_core::changes::{Choices, Given, PieceTried};
+use kassets_core::report::FindingKind;
 use kassets_script::{Asked, Instead, Made};
 
 use common::Project;
@@ -223,6 +224,109 @@ fn what_is_more_than_a_place_asks_for_a_run() {
     let made = run(&project, ADDED, &asked);
     let higher = ADDED.replace("high = 0.5", "high = 0.6");
     assert_eq!(put(&made, &higher), Err(NotPut::Runs));
+}
+
+#[test]
+fn a_piece_that_keeps_its_settings_goes_where_a_run_puts_it() {
+    let project = project();
+    let asked = Asked::default();
+    let kept = "[[placed]]\nkey = 'yard/crate'\nsettings = { high = 0.4 }\n";
+    // Only a run makes it again, one way and the other.
+    let plain = run(&project, NOTHING, &asked);
+    assert_eq!(put(&plain, kept), Err(NotPut::Runs));
+    let made = run(&project, kept, &asked);
+    assert_eq!(put(&made, NOTHING), Err(NotPut::Runs));
+    let higher = kept.replace("0.4", "0.5");
+    assert_eq!(put(&made, &higher), Err(NotPut::Runs));
+    // It is moved without one, and taken away.
+    let moved = format!("{kept}at = [0.4, 0.05, -1.234]\nturn = 33.3\n");
+    let truth = run(&project, &moved, &asked).reading.model;
+    let mut model = made.reading.model.clone();
+    put(&made, &moved).unwrap().swap(&mut model);
+    assert_eq!(places(&model), places(&truth));
+    let away = "[[placed]]\nkey = 'yard/crate'\ngone = true\n";
+    assert_eq!(put(&made, away).unwrap().gone.len(), 3);
+}
+
+/// Keeps a height that is tried on a piece. It is then where it was seen, and its script did not move it.
+#[track_caller]
+fn keeps_where_it_is_seen(project: &Project, text: &str, key: &str) {
+    let mut with = PieceTried::default();
+    with.settings
+        .put("high", Some(Given::Number(0.5)), &["high"]);
+    let tried = Asked {
+        placed: BTreeMap::from([(key.to_owned(), Instead::from(&with))]),
+        ..Asked::default()
+    };
+    let seen = run(project, text, &tried);
+    let placer = Placer::new(&seen.reading.model, seen.stands.clone());
+    let stays = placer.stays(key, &read(text).unwrap().pieces);
+    let was = placer.given_with(key);
+    let gestures = [Some(Gesture::Keeps { with, was }), stays];
+    let gestures = gestures.into_iter().flatten();
+    let gestures: Vec<(String, Gesture)> = gestures.map(|it| (key.to_owned(), it)).collect();
+    let kept = written_all(text, &gestures).unwrap();
+    let made = run(project, &kept, &Asked::default());
+    let world = |made: &Made| {
+        let model = &made.reading.model;
+        model.parts[model.part_at(key).unwrap()].world
+    };
+    let (now, before) = (world(&made), world(&seen));
+    // A place is written to the millimetre.
+    assert!(
+        now.abs_diff_eq(before, 1e-3),
+        "{kept}: {now}, and not {before}"
+    );
+    let mut findings = made.reading.findings.iter();
+    let moved = findings.find(|it| it.kind == FindingKind::MovedSince);
+    assert!(moved.is_none(), "{kept}: {moved:?}");
+}
+
+#[test]
+fn a_piece_stays_where_it_is_seen_once_what_is_tried_is_kept() {
+    let project = project();
+    // Its height moves its root, up and sideways.
+    let crate_ = CRATE.replace(
+        "move(0, s.high / 3, 0.017)",
+        "move(s.high / 4, s.high / 3, 0.017)",
+    );
+    assert_ne!(crate_, CRATE);
+    project.write("crate.kasset", crate_.as_bytes());
+    let at = "at = [0.4, 0.05, -1.234]\n";
+    for (key, says) in [
+        ("yard/crate", at.to_owned()),
+        ("yard/crate", format!("{at}turn = 33.3\n")),
+        // Without a place, it is turned around another one.
+        ("yard/row/crate_2", "turn = 40\n".to_owned()),
+        ("yard/back/crate_1", format!("{at}turn = -72.5\n")),
+        (
+            "yard/back/crate_k7m2",
+            format!("model = './crate.kasset'\n{at}turn = 12.5\n"),
+        ),
+        // Where the script puts it, it goes with its settings.
+        ("yard/crate", "settings = { high = 0.4 }\n".to_owned()),
+    ] {
+        let text = format!("version = 1\n\n[[placed]]\nkey = '{key}'\n{says}");
+        keeps_where_it_is_seen(&project, &text, key);
+    }
+
+    // It had other settings as it was moved: where it was then is no place of its script any more.
+    let text = "version = 1\n\n[[placed]]\nkey = 'yard/crate'\nsettings = { high = 0.4 }\n";
+    let given = run(&project, text, &Asked::default()).placed[0].given;
+    let was = to_millimetre(given.unwrap());
+    let text = format!("{text}{at}was = {was:?}\n");
+    keeps_where_it_is_seen(&project, &text, "yard/crate");
+    // So was one that nobody moved.
+    let text = text.replace(at, "");
+    keeps_where_it_is_seen(&project, &text, "yard/crate");
+
+    // One that is only turned stays by itself as its root goes up, and the same is so of it.
+    project.write("crate.kasset", CRATE.as_bytes());
+    let text = "version = 1\n\n[[placed]]\nkey = 'yard/row/crate_2'\nsettings = { high = 0.4 }\n";
+    let given = run(&project, text, &Asked::default()).placed[0].given;
+    let was = to_millimetre(given.unwrap());
+    let text = format!("{text}turn = 15\nwas = {was:?}\n");
+    keeps_where_it_is_seen(&project, &text, "yard/row/crate_2");
 }
 
 #[test]

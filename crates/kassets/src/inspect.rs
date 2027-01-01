@@ -1,17 +1,20 @@
 //! `ka inspect`: what a model contains.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 
 use clap::Args;
 use kassets_core::changes::{Changes, Known, Places};
 use kassets_core::distances::{self, Distances};
-use kassets_core::engine::breaks::{Breaks, Together, Unbroken, too_much};
+use kassets_core::engine::breaks::{
+    Breaks, Together, Unbroken, hardly_breaks, in_several, too_much,
+};
 use kassets_core::export::one::Drawn;
 use kassets_core::facts::{
     self, Facts, MaterialFacts, Memory, PartFacts, PiecesFacts, SourceFacts, TextureFacts,
 };
+use kassets_core::fixings::{self, Cut, FixingFacts, Near};
 use kassets_core::folder::FolderError;
 use kassets_core::glam::{DMat2, DVec2};
 use kassets_core::layout::{Picture, Signs, Texels};
@@ -19,6 +22,7 @@ use kassets_core::made_of::{MadeOf, ModelKind, PartKind, own_identity};
 use kassets_core::matters;
 use kassets_core::model::Material;
 use kassets_core::project;
+use kassets_core::ropes::{self, RopeFacts};
 use kassets_core::same::Same;
 use kassets_core::scripts::{self, is_script};
 use kassets_core::sizes::Correction;
@@ -34,7 +38,7 @@ use crate::export;
 use crate::named::Named;
 use crate::output::{self, Code, Failure, bytes, length, shown};
 use crate::script::{self, Row, Script, SettingFacts};
-use crate::tried::TriedFacts;
+use crate::tried::{KeptFacts, TriedFacts, kept_in_words};
 use crate::tries;
 use crate::variants::{self, Entry, Unread};
 
@@ -95,8 +99,16 @@ struct Inspection {
     variant: Option<Named>,
     /// What is tried on it was asked for.
     trial: bool,
-    /// Whether the project turns on the module that its matters ask for. None when they ask for none.
+    /// Whether the project turns on the module that its matters, or its fixings, ask for. None when nothing asks.
     destruction: Option<bool>,
+    /// What its points hold, in their order.
+    fixings: Vec<FixingFacts>,
+    /// Its ropes, in the order of their parts, with what they are tied to.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    ropes: Vec<RopeFacts>,
+    /// Whether they hold something but a rope: it may not have been looked at.
+    #[serde(skip)]
+    has_fixings: bool,
     /// Where the pieces stopped being counted. None when they all were, or when it was not asked.
     pieces_stopped: Option<PiecesStopped>,
     #[serde(flatten)]
@@ -121,6 +133,12 @@ struct PlacedFacts {
     /// Where the script puts it.
     given: Option<[f64; 3]>,
     model: Option<String>,
+    /// What the text makes it with: that is not of the script.
+    #[serde(flatten)]
+    kept: KeptFacts,
+    /// The same, for the text.
+    #[serde(skip)]
+    made_with: String,
 }
 
 impl PlacedFacts {
@@ -132,6 +150,8 @@ impl PlacedFacts {
             turn: put.turn,
             given: put.given,
             model: put.model.clone(),
+            kept: KeptFacts::of(&put.with),
+            made_with: kept_in_words(&put.with),
         }
     }
 }
@@ -493,6 +513,18 @@ fn inspect(asked: &Asked, noting: bool, breaking: bool) -> Result<Inspection, Fa
         let model = &opened.reading.model;
         signs_of(&opened.folder, model, &opened.signs, by_pixel)
     });
+    // Before a variant takes parts away: what it hides is said.
+    let fixings = fixings_of(&opened.reading.model, &opened.made_of, &opened.changes);
+    let (mut fixings, unseen) = match fixings {
+        Ok(known) => known,
+        Err(what) => (Vec::new(), vec![fixings::not_looked_at(&what)]),
+    };
+    let dressed = (&opened.reading.model, &opened.changes);
+    let ropes = ropes_of(dressed, &opened.made_of, &fixings);
+    // As a build does, which goes by what the script says: a variant may hide all that asks.
+    let mut holding = opened.made_of.fixings.iter();
+    let has_fixings = holding.any(|it| !opened.made_of.is_on_rope(it));
+    let by_fixings = has_fixings.then(|| destruction(&opened.folder, &opened.made_of));
     let tried = script.as_ref().map(|_| TriedFacts::of(&opened));
     let placed = opened.placed.iter().map(PlacedFacts::of);
     let placed = script.is_some().then(|| placed.collect());
@@ -525,8 +557,19 @@ fn inspect(asked: &Asked, noting: bool, breaking: bool) -> Result<Inspection, Fa
         None => Facts::of(model, &reading, &opened.folder)?,
     };
     facts.findings.extend(of_motions);
-    let destruction = made_of.asks_for_destruction().then(|| {
-        let (is_on, found) = destruction(&opened.folder, &made_of);
+    facts
+        .findings
+        .extend(ropes.iter().flat_map(RopeFacts::findings));
+    // A rope falls in the game that breaks nothing too.
+    let is_said = |fixing: &FixingFacts| fixing.on_rope && fixing.left_out.is_some();
+    let of_ropes = fixings.iter().filter(|it| is_said(it));
+    facts
+        .findings
+        .extend(of_ropes.flat_map(FixingFacts::findings));
+    facts.findings.extend(unseen);
+    let by_parts = || destruction(&opened.folder, &made_of);
+    let asked_for = by_fixings.or_else(|| made_of.asks_for_destruction().then(by_parts));
+    let destruction = asked_for.map(|(is_on, found)| {
         facts.findings.extend(found);
         is_on
     });
@@ -540,8 +583,12 @@ fn inspect(asked: &Asked, noting: bool, breaking: bool) -> Result<Inspection, Fa
         if let (Some(true), Some(script), Some(run_with)) = (destruction, &script, &opened.run_with)
         {
             let changed = (&opened.changes, became.as_deref());
-            let parts = &mut facts.parts;
-            pieces_stopped = count_pieces(script, run_with, &opened.folder, changed, parts)?;
+            let into = (&mut facts.parts[..], &mut fixings[..], &mut facts.findings);
+            pieces_stopped = count_pieces(script, run_with, &opened.folder, changed, into)?;
+            let others = fixings.iter().filter(|it| !is_said(it));
+            facts
+                .findings
+                .extend(others.flat_map(FixingFacts::findings));
         }
     }
     // What its export takes, in its one picture when it is laid.
@@ -570,6 +617,9 @@ fn inspect(asked: &Asked, noting: bool, breaking: bool) -> Result<Inspection, Fa
         trial: asked.trial,
         same: Groups::of(&same, became.as_deref(), &facts.parts),
         destruction,
+        fixings,
+        ropes,
+        has_fixings,
         pieces_stopped,
         facts,
         memory_bytes,
@@ -698,15 +748,45 @@ pub(crate) fn breaks_of(
     })
 }
 
+/// What the points of a model hold, once the changes are put on it, and what is said of those that are not looked at.
+/// The model is as its run gave it, without its zones. An error is the sentence that says that none is.
+fn fixings_of(
+    model: &Model,
+    made_of: &MadeOf,
+    changes: &Changes,
+) -> Result<(Vec<FixingFacts>, Vec<Finding>), String> {
+    if made_of.fixings.is_empty() {
+        return Ok((Vec::new(), Vec::new()));
+    }
+    let (with_zones, _) = zones::on(model, changes);
+    let looks = Places::of(&with_zones).looks(changes);
+    fixings::facts(model, made_of, &looks, || true)
+}
+
+/// The ropes of a model, once the changes are put on it, by what [`fixings_of`] found of its fixings.
+fn ropes_of(
+    (model, changes): (&Model, &Changes),
+    made_of: &MadeOf,
+    fixings: &[FixingFacts],
+) -> Vec<RopeFacts> {
+    if made_of.ropes.iter().all(Option::is_none) {
+        return Vec::new();
+    }
+    let (with_zones, _) = zones::on(model, changes);
+    let looks = Places::of(&with_zones).looks(changes);
+    ropes::facts(model, made_of, &looks, fixings, || true)
+}
+
 /// Breaks the parts of a script, and says of each what it gives. The script is run again with the shapes of
 /// those parts, which a model does not keep. `became` is what each part is now, once the changes are put on it.
-/// All of them have one limit: it gives where it stopped.
+/// All of them have one limit: it gives where it stopped. The fixings get the pieces that carry them, or `findings`
+/// says why they do not.
 fn count_pieces(
     script: &Script,
     run_with: &kassets_script::Asked,
     folder: &Folder,
     (changes, became): (&Changes, Option<&[Option<usize>]>),
-    parts: &mut [PartFacts],
+    (parts, fixings, findings): (&mut [PartFacts], &mut [FixingFacts], &mut Vec<Finding>),
 ) -> Result<Option<PiecesStopped>, Failure> {
     let asked = kassets_script::Asked {
         breaks: true,
@@ -717,6 +797,24 @@ fn count_pieces(
     let all = breaks_of(script.given(), folder, (model, &made.made_of), changes)?;
     // The first part of each break, with what is said of it.
     let mut known: Vec<Option<(String, PiecesFacts)>> = vec![None; all.breaks.len()];
+    // The breaks that a fixing is on, by the parts that it holds, and their pieces once they are known. Those of one
+    // that is left out would allow more looks than a build does.
+    let holding = made.made_of.fixings.iter().zip(fixings.iter());
+    let holding = holding.filter(|(_, facts)| facts.left_out.is_none());
+    let held = holding.flat_map(|(fixing, _)| fixing.ends.all().iter().map(|end| end.part));
+    let break_of: HashMap<usize, usize> = held
+        .filter_map(|part| match &all.parts[part] {
+            Some(Ok(own)) => Some((part, own.at)),
+            _ => None,
+        })
+        .collect();
+    let on_fixings: HashSet<usize> = break_of.values().copied().collect();
+    let mut near: HashMap<usize, Near> = HashMap::new();
+    // The breaks that are in several that touch nowhere, or that hardly break, each with the places in `findings` of
+    // what is said of it, and those places by what is said: a hundred benches may be broken each in its own way, and
+    // are said once.
+    let mut apart: HashMap<usize, Vec<usize>> = HashMap::new();
+    let mut said_apart: HashMap<String, usize> = HashMap::new();
     let (mut together, mut stopped) = (Together::default(), None);
     let to_break = all.parts.iter().flatten().filter(|it| it.is_ok()).count();
     let mut done = 0;
@@ -734,6 +832,9 @@ fn count_pieces(
             Ok(own) => match &known[own.at] {
                 Some((first, said)) => {
                     done += usize::from(said.count.is_some());
+                    for &at in apart.get(&own.at).into_iter().flatten() {
+                        findings[at].count += 1;
+                    }
                     PiecesFacts {
                         same_as: said.count.map(|_| first.clone()),
                         ..said.clone()
@@ -744,6 +845,25 @@ fn count_pieces(
                     let said = match together.pieces(&all.breaks[own.at], &|| true) {
                         Ok(broken) => {
                             done += 1;
+                            if on_fixings.contains(&own.at) {
+                                near.extend(Near::of_broken(&broken).ok().map(|it| (own.at, it)));
+                            }
+                            let several = in_several(&broken)
+                                .map(|it| (FindingKind::InSeveral, format!("it is {it}")));
+                            let hardly = hardly_breaks(&broken)
+                                .map(|it| (FindingKind::HardlyBreaks, format!("it {it}")));
+                            for (kind, what) in several.into_iter().chain(hardly) {
+                                let path = part.path.clone();
+                                let next = findings.len();
+                                let at = *said_apart.entry(what.clone()).or_insert(next);
+                                apart.entry(own.at).or_default().push(at);
+                                if at < next {
+                                    findings[at].count += 1;
+                                } else {
+                                    let finding = Finding::new(kind, path.clone(), what);
+                                    findings.push(finding.about(Some(path), None));
+                                }
+                            }
                             PiecesFacts {
                                 count: Some(broken.pieces.len()),
                                 mean: Some((broken.mean_size() * 1e6).round() / 1e6),
@@ -778,6 +898,31 @@ fn count_pieces(
                 }
             },
         });
+    }
+    let (mut work, mut is_cut) = (fixings::work_on(near.values()), false);
+    for (fixing, facts) in made.made_of.fixings.iter().zip(fixings.iter_mut()) {
+        if facts.left_out.is_some() {
+            continue;
+        }
+        for (end, facts) in fixing.ends.all().iter().zip(&mut facts.ends) {
+            let near = break_of.get(&end.part).and_then(|at| near.get(at));
+            match near.map(|near| near.carrier(end, &mut work)) {
+                Some(Ok(Some(carrier))) => {
+                    (facts.piece, facts.beside) = (Some(carrier.piece), carrier.beside);
+                    facts.is_cut = carrier.is_cut;
+                }
+                Some(Err(Cut)) => is_cut = true,
+                Some(Ok(None)) | None => {}
+            }
+        }
+    }
+    if is_cut {
+        // Which ones were found goes by their order alone.
+        for end in fixings.iter_mut().flat_map(|fixing| &mut fixing.ends) {
+            (end.piece, end.beside) = (None, None);
+        }
+        let what = fixings::no_carriers(fixings.len());
+        findings.push(Finding::new(FindingKind::NotRead, "pieces", what));
     }
     Ok(stopped)
 }
@@ -831,7 +976,7 @@ pub(crate) fn open(
 pub(crate) fn counted(finding: &Finding) -> String {
     match finding.count {
         1 => finding.what.clone(),
-        count => format!("{} (in {count} places)", finding.what),
+        count => format!("{} (in {} places)", finding.what, grouped(count as u64)),
     }
 }
 
@@ -929,8 +1074,15 @@ fn text(inspection: &Inspection) -> String {
     let mut findings = facts.findings.iter();
     let is_warned = findings.any(|finding| finding.kind == FindingKind::ModuleNotSaid);
     if inspection.destruction == Some(false) && !is_warned {
+        let breaks = facts.matters.iter().any(|matter| !matter.breaks.is_empty());
+        // Those of a rope are kept, as what it is tied to.
+        let what = match (breaks, inspection.has_fixings) {
+            (false, true) => "no fixing is kept",
+            (true, true) => "no part is broken into pieces, and no fixing is kept",
+            (_, false) => "no part is broken into pieces",
+        };
         lines.push(format!(
-            "modules    destruction is off in {}: no part is broken into pieces",
+            "modules    destruction is off in {}: {what}",
             project::FILE
         ));
     }
@@ -962,6 +1114,8 @@ fn text(inspection: &Inspection) -> String {
     placed_said(&mut lines, inspection.placed.as_deref().unwrap_or_default());
     let rows = tree(&facts.parts, &inspection.same);
     section(&mut lines, "parts", facts.parts.len(), rows);
+    fixings_listed(&mut lines, &inspection.fixings);
+    ropes_listed(&mut lines, &inspection.ropes);
     // Every material of an FBX is double sided: it is only worth a word when some are not.
     let materials = &facts.materials;
     let sides_differ = materials
@@ -1023,7 +1177,7 @@ fn islands_of(lines: &mut Vec<String>, picture: &PictureFacts) {
         let [width, height] = island.size;
         let count = match island.islands {
             1 => "1 island".to_owned(),
-            count => format!("{count} islands"),
+            count => format!("{} islands", grouped(count as u64)),
         };
         vec![
             shown(&island.material),
@@ -1052,7 +1206,7 @@ fn signs_listed(lines: &mut Vec<String>, signs: &[SignFacts]) {
             shown(&sign.part),
             shown(&sign.image),
             format!("{} × {}", length(across), length(down)),
-            format!("{wide} × {high} texels"),
+            format!("{} × {} texels", grouped(wide.into()), grouped(high.into())),
         ]
     });
     section(lines, "signs", signs.len(), table(rows.collect()));
@@ -1107,7 +1261,7 @@ fn motions_said(lines: &mut Vec<String>, motions: &[MotionFacts]) {
             None => {
                 let parts = match noted.parts.len() {
                     1 => "1 part".to_owned(),
-                    count => format!("{count} parts"),
+                    count => format!("{} parts", grouped(count as u64)),
                 };
                 format!("{parts} in {} moments", noted.moments)
             }
@@ -1166,14 +1320,18 @@ fn tried_said(lines: &mut Vec<String>, inspection: &Inspection) {
     lines.push(format!("  only there: {model} does not follow"));
 }
 
-/// Each piece that a hand placed, with where its script puts it. Nothing without any.
+/// Each piece that a hand placed, with where its script puts it, and what the text makes it with. Nothing without any.
 fn placed_said(lines: &mut Vec<String>, placed: &[PlacedFacts]) {
     if placed.is_empty() {
         return;
     }
     let place = |[x, y, z]: [f64; 3]| format!("{}, {}, {}", plain(x), plain(y), plain(z));
-    let titles = ["part", "at", "turn", "in place of"];
-    let mut rows = vec![titles.map(str::to_owned).to_vec()];
+    let titles = ["part", "at", "turn", "in place of", "made with"];
+    let mut titles = titles.map(str::to_owned).to_vec();
+    if placed.iter().all(|it| it.made_with.is_empty()) {
+        titles.pop();
+    }
+    let mut rows = vec![titles];
     rows.extend(placed.iter().take(MOST_ROWS).map(|it| {
         let turn = Some(it.turn).filter(|turn| *turn != 0.0);
         let before = match &it.model {
@@ -1186,6 +1344,7 @@ fn placed_said(lines: &mut Vec<String>, placed: &[PlacedFacts]) {
             at,
             turn.map(plain).unwrap_or_default(),
             before,
+            shown(&it.made_with),
         ]
     }));
     section(lines, "placed by hand", placed.len(), table(rows));
@@ -1201,14 +1360,17 @@ fn variants_of(lines: &mut Vec<String>, variants: &[Entry]) {
     let mut rows = variants::lines(variants);
     let more = cut(&mut rows);
     lines.push(String::new());
-    lines.push(format!("variants ({})", variants.len()));
+    lines.push(format!("variants ({})", grouped(variants.len() as u64)));
     for (row, variant) in table(rows).into_iter().zip(variants) {
         lines.push(row);
         let gone = variant.lost.iter().take(MOST_ROWS);
         lines.extend(gone.map(|gone| format!("    {}", variants::line(gone))));
         let left = variant.lost.len().saturating_sub(MOST_ROWS);
         if left > 0 {
-            lines.push(format!("    … {left} more, all listed with --json"));
+            lines.push(format!(
+                "    … {} more, all listed with --json",
+                grouped(left as u64)
+            ));
         }
         let alone = variant.patterns_alone.iter().take(MOST_ROWS);
         lines.extend(alone.map(|part| {
@@ -1217,7 +1379,10 @@ fn variants_of(lines: &mut Vec<String>, variants: &[Entry]) {
         }));
         let left = variant.patterns_alone.len().saturating_sub(MOST_ROWS);
         if left > 0 {
-            lines.push(format!("    … {left} more, all listed with --json"));
+            lines.push(format!(
+                "    … {} more, all listed with --json",
+                grouped(left as u64)
+            ));
         }
     }
     lines.extend(more);
@@ -1236,12 +1401,12 @@ fn cut<T>(rows: &mut Vec<T>) -> Option<String> {
 /// The line that says how much of a list of so many rows is left out.
 fn left_out(count: usize) -> Option<String> {
     let left = count.saturating_sub(MOST_ROWS);
-    (left > 0).then(|| format!("  … {left} more, all listed with --json"))
+    (left > 0).then(|| format!("  … {} more, all listed with --json", grouped(left as u64)))
 }
 
 fn section(lines: &mut Vec<String>, title: &str, count: usize, rows: Vec<String>) {
     lines.push(String::new());
-    lines.push(format!("{title} ({count})"));
+    lines.push(format!("{title} ({})", grouped(count as u64)));
     lines.extend(rows);
 }
 
@@ -1264,6 +1429,81 @@ pub(crate) fn table(rows: Vec<Vec<String>>) -> Vec<String> {
         line.trim_end().to_owned()
     };
     rows.into_iter().map(line).collect()
+}
+
+/// What the points hold: each with its parts, how far they are and, once they are broken, the pieces that carry it.
+fn fixings_listed(lines: &mut Vec<String>, fixings: &[FixingFacts]) {
+    if fixings.is_empty() {
+        return;
+    }
+    let rows = fixings.iter().map(|fixing| {
+        let ends = fixing.ends.iter().map(|end| {
+            let mut said = shown(&end.path);
+            // Under half a millimetre, it is written as none.
+            if let Some(far) = end.distance.filter(|far| *far >= 5e-4) {
+                said.push_str(&format!(", {} away", length(far)));
+            }
+            if let Some(piece) = end.piece {
+                said.push_str(&format!(", piece {piece}"));
+            }
+            said
+        });
+        let mut row = vec![
+            shown(&fixing.path),
+            fixing.role.as_deref().map(shown).unwrap_or_default(),
+        ];
+        row.extend(ends);
+        if fixing.outside {
+            row.push("outside".to_owned());
+        }
+        let away = fixing.taken_away.iter();
+        row.extend(away.map(|path| format!("{}, taken away", shown(path))));
+        match fixing.left_out {
+            None => {}
+            Some(fixings::Reason::NotLookedAt) => row.push("not looked at".to_owned()),
+            Some(_) => row.push("holds nothing".to_owned()),
+        }
+        row
+    });
+    let mut rows: Vec<_> = rows.collect();
+    let more = cut(&mut rows);
+    section(lines, "fixings", fixings.len(), table(rows));
+    lines.extend(more);
+}
+
+/// The ropes: each with its width, its length, and the fixings on it at so many metres.
+fn ropes_listed(lines: &mut Vec<String>, ropes: &[RopeFacts]) {
+    if ropes.is_empty() {
+        return;
+    }
+    let rows = ropes.iter().map(|rope| {
+        let mut row = vec![
+            shown(&rope.path),
+            format!("{} wide", length(rope.width)),
+            format!("{} long", length(rope.length)),
+        ];
+        row.extend((rope.hangs > 0.0).then(|| format!("hangs {}", length(rope.hangs))));
+        row.extend(rope.ties.iter().map(|tie| {
+            let mut said = format!("{} at {}", shown(&tie.fixing), length(tie.along));
+            if let Some(also) = tie.also {
+                said.push_str(&format!(" or {}", length(also)));
+            }
+            said
+        }));
+        // An end that nothing holds hangs free, which is right: it is said, and is no warning.
+        let free = match rope.free() {
+            [true, true] => Some("free"),
+            [true, false] => Some("its start is free"),
+            [false, true] => Some("its end is free"),
+            [false, false] => None,
+        };
+        row.extend(free.map(str::to_owned));
+        row
+    });
+    let mut rows: Vec<_> = rows.collect();
+    let more = cut(&mut rows);
+    section(lines, "ropes", ropes.len(), table(rows));
+    lines.extend(more);
 }
 
 /// The parts, each one under its parent. One that is the same as another one beside it has no row
@@ -1345,7 +1585,7 @@ fn tree(parts: &[PartFacts], same: &Groups) -> Vec<String> {
         if some_have_the_same {
             let same = match part.same_corners {
                 Some(0) => String::new(),
-                Some(count) => count.to_string(),
+                Some(count) => grouped(count as u64),
                 None => "not counted".to_owned(),
             };
             row.insert(2, same);
@@ -1465,7 +1705,7 @@ fn pieces<'a>(
     };
     let said = format!("{}, {mean:.2} m", grouped(count as u64));
     match times.get(part.path.as_str()) {
-        Some(&times) if times > 1 => format!("{said}, ×{times}"),
+        Some(&times) if times > 1 => format!("{said}, ×{}", grouped(times as u64)),
         _ => said,
     }
 }
@@ -1496,9 +1736,9 @@ fn others(parts: &[PartFacts], twins: &[Twin], at: usize, is_inside: &[bool]) ->
     names.extend(more.map(|more| more.trim_start().to_owned()));
     let count = twins.len();
     if names.is_empty() {
-        return format!("×{count}");
+        return format!("×{}", grouped(count as u64));
     }
-    format!("×{count}: {}", names.join(", "))
+    format!("×{}: {}", grouped(count as u64), names.join(", "))
 }
 
 /// Its width, height and depth, as a script gives them: those of the box around another shape, which
@@ -1510,12 +1750,12 @@ fn volume(part: &PartFacts) -> String {
     let sides = sides.map(length).join(" × ");
     let triangles = match part.volume_triangles {
         Some(1) => format!("{sides}, 1 triangle"),
-        Some(count) => format!("{sides}, {count} triangles"),
+        Some(count) => format!("{sides}, {} triangles", grouped(count as u64)),
         None => sides,
     };
     match part.volume_corners {
         Some(1) => format!("{triangles}, 1 corner"),
-        Some(count) => format!("{triangles}, {count} corners"),
+        Some(count) => format!("{triangles}, {} corners", grouped(count as u64)),
         None => triangles,
     }
 }
@@ -1600,8 +1840,9 @@ fn textures(lines: &mut Vec<String>, textures: &[TextureFacts]) {
     let missing = of("missing").count();
     lines.push(String::new());
     lines.push(format!(
-        "textures: {} found, {missing} missing",
-        textures.len() - missing
+        "textures: {} found, {} missing",
+        grouped((textures.len() - missing) as u64),
+        grouped(missing as u64)
     ));
 
     let lost = of("missing").map(|texture| {

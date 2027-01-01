@@ -538,7 +538,7 @@ fn a_picture_too_large_halves_its_density() {
     assert!(layout(&picture).width <= 8192);
     assert_eq!(
         picture.halved("board").as_deref(),
-        Some("board: painted at 256 texels by metre, not 512: 8192 is the most on a side")
+        Some("board: painted at 256 texels by metre, not 512: 8,192 is the most on a side")
     );
     let fits = Picture::of(&model, asked(256), &Signs::new());
     assert_eq!(fits.halved_from, None);

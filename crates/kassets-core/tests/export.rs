@@ -956,7 +956,7 @@ fn a_texture_that_cannot_be_read_is_not_exported() {
     for (name, why) in [
         ("gone.png", ""),
         ("cut.png", ""),
-        ("huge.png", "30000 x 30000 pixels"),
+        ("huge.png", "30,000 x 30,000 pixels"),
     ] {
         let oak = worn([
             (Role::Colour, "textures/oak_color.png"),
@@ -989,7 +989,7 @@ fn a_huge_picture_is_not_tinted() {
         panic!("{:?}", seen.lost);
     };
     assert!(
-        said.contains("\"huge\"") && said.contains("30000 x 30000 pixels"),
+        said.contains("\"huge\"") && said.contains("30,000 x 30,000 pixels"),
         "{said}"
     );
     let own = first(&seen.model, "chair/seat");

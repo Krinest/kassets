@@ -8,6 +8,7 @@ use crate::Folder;
 use crate::changes::text::number_of;
 use crate::changes::{Changes, TextureFile};
 use crate::folder::FolderError;
+use crate::solids::grouped;
 
 /// What a script has of a variant. It reaches nothing out of the project, whatever the file says: it is
 /// the script that asks, and nobody has looked at that file.
@@ -60,7 +61,10 @@ impl Variant {
                 1 => ("picture is", "it is"),
                 _ => ("pictures are", "they are"),
             };
-            let what = format!("{count} {are} out of the project: {they} not worn");
+            let what = format!(
+                "{} {are} out of the project: {they} not worn",
+                grouped(count as u64)
+            );
             placed.left.push(what);
         }
         if self.changes.zones().next().is_some() {

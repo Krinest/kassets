@@ -79,7 +79,7 @@ return ka.model({
 ## Parts and names
 
 - **A part is what somebody would point at**: a seat, a leg, a door, a drawer. What is never alone is a shape in it.
-- **What it is made of, and breaks into, is not its paint**: that is `ka.matter`, [for a game](engine.md#what-breaks).
+- **What it is made of, and breaks into, is not its paint**: that is `ka.matter`, [for a game](breaking.md).
 - **Names last.** A tint that is put on a part, and what a game attaches to it, are found by its name. Do not rename a
   part of a script that is used, and never give a name that was used to something else.
 - `ka.point("light")` is a place without a shape, where a game will attach something, and `ka.volume("reach", 0.6, 1.2, 0.5)`

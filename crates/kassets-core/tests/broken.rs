@@ -3,13 +3,14 @@
 
 use std::cell::Cell;
 use std::collections::{HashMap, HashSet};
+use std::f64::consts::TAU;
 use std::time::{Duration, Instant};
 
-use kassets_core::glam::{DVec3, Vec3};
+use kassets_core::glam::{DVec2, DVec3, Vec3};
 use kassets_core::model::Surface;
 use kassets_core::solids::{
-    Axis, Broken, Budget, Contact, Detail, Open, Outline, Piece, Solid, cuboid, extruded, ring,
-    skin, turned,
+    Axis, Broken, Budget, Contact, Detail, Form, Open, Outline, PartPiece, Piece, Pieces, Refusal,
+    Solid, cuboid, extruded, ring, skin, turned,
 };
 use sha2::{Digest, Sha256};
 
@@ -37,9 +38,10 @@ fn inside(piece: &Piece) -> Surface {
         .unwrap_or_default()
 }
 
-fn broken(solid: &Solid, size: f64, seed: u64) -> Broken {
-    let broken = solid.broken(size, seed, INSIDE, &mut Budget::default());
-    broken.unwrap_or_else(|refusal| panic!("{size} {seed}: {refusal}"))
+fn broken(solid: &Solid, pieces: impl Into<Pieces>, seed: u64) -> Broken {
+    let pieces = pieces.into();
+    let broken = solid.broken(pieces, seed, INSIDE, &mut Budget::default());
+    broken.unwrap_or_else(|refusal| panic!("{pieces:?} {seed}: {refusal}"))
 }
 
 fn triangles(surface: &Surface) -> impl Iterator<Item = [Vec3; 3]> + '_ {
@@ -288,12 +290,12 @@ fn a_cell_in_two_bits_makes_two_pieces() {
 
 /// Pieces that are none of them a crumb, by six numbers of chance, and are still pieces: closed, the whole
 /// side by side, and each contact on both its pieces.
-fn no_splinter(solid: &Solid, size: f64) {
+fn no_splinter(solid: &Solid, asked: impl Into<Pieces> + Copy) {
     let whole = seen(solid);
     let near = 2e-5 * area(triangles(&whole));
     let all = volume(&whole).0;
     for seed in 0..6 {
-        let Broken { pieces, contacts } = broken(solid, size, seed);
+        let Broken { pieces, contacts } = broken(solid, asked, seed);
         let volumes: Vec<f64> = pieces
             .iter()
             .enumerate()
@@ -328,21 +330,26 @@ fn no_splinter(solid: &Solid, size: f64) {
 #[test]
 fn a_chimney_has_no_splinter() {
     no_splinter(&chimney(), 0.2);
+    no_splinter(&chimney(), splinters(0.2));
 }
 
 #[test]
 fn an_l_has_no_splinter() {
     no_splinter(&corner_wall(), 0.2);
+    no_splinter(&corner_wall(), splinters(0.2));
 }
 
 #[test]
 fn a_pipe_has_no_splinter() {
     no_splinter(&tube(1.0, 0.8), 0.2);
+    // At 0.2 m, no cell of it has a crumb.
+    no_splinter(&tube(1.0, 0.8), splinters(0.1));
 }
 
 #[test]
 fn a_wall_with_a_window_has_no_splinter() {
     no_splinter(&wall_with_a_window(), 0.25);
+    no_splinter(&wall_with_a_window(), splinters(0.25));
 }
 
 /// What is small is told from what the cells hold, not from their squares: no bit of this pipe has a
@@ -351,6 +358,7 @@ fn a_wall_with_a_window_has_no_splinter() {
 fn a_thin_pipe_is_still_broken() {
     let pipe = tube(1.0, 0.99);
     no_splinter(&pipe, 0.2);
+    no_splinter(&pipe, splinters(0.1));
     let count = broken(&pipe, 0.2, 1).pieces.len();
     assert!(count > 60, "{count}");
 }
@@ -514,9 +522,12 @@ fn a_last_bit_that_breaks_otherwise_changes_the_number() {
 
 #[test]
 fn an_envelope_holds_its_piece() {
-    for (what, solid, size) in each() {
-        for (index, piece) in broken(&solid, size, 2).pieces.iter().enumerate() {
-            let what = format!("{what} {index}");
+    let ways = each().into_iter().flat_map(|(what, solid, size)| {
+        [Pieces::from(size), splinters(size)].map(|asked| (what, solid.clone(), asked))
+    });
+    for (what, solid, asked) in ways {
+        for (index, piece) in broken(&solid, asked, 2).pieces.iter().enumerate() {
+            let what = format!("{what} {asked:?} {index}");
             let envelope = &piece.envelope;
             assert_eq!(open_sides(envelope), 0, "{what}");
             let corners: HashSet<Place> = envelope.positions.iter().copied().map(name).collect();
@@ -544,10 +555,11 @@ fn an_envelope_holds_its_piece() {
 fn a_piece_is_outlined_where_its_faces_meet() {
     let slab = cuboid([2.0, 1.5, 0.2], 0.0, Detail::Fine, &mut Budget::default());
     // One piece in its depth.
-    for piece in &broken(&slab.unwrap(), 0.5, 1).pieces {
+    for piece in broken(&slab.unwrap(), 0.5, 1).pieces {
+        let piece = PartPiece::from(piece);
         let lines = piece.outline(INSIDE);
         // The sides that are inside of a flat face are left out.
-        let all = piece.shape.triangle_count() * 3 / 2;
+        let all = piece.triangle_count() * 3 / 2;
         assert!((6..all).contains(&lines.len()), "{} of {all}", lines.len());
         // The lines go all around: none ends alone.
         let mut ends: HashMap<Place, usize> = HashMap::new();
@@ -793,4 +805,285 @@ fn a_breaking_that_is_stopped_gives_nothing() {
             assert!(!refusal.over_budget);
         }
     }
+}
+
+/// Splinters as wide as this.
+fn splinters(size: f64) -> Pieces {
+    let into = Some(Form::Splinters);
+    Pieces { size, into }
+}
+
+fn in_splinters(solid: &Solid, size: f64, seed: u64) -> Broken {
+    broken(solid, splinters(size), seed)
+}
+
+fn board(sides: [f64; 3]) -> Solid {
+    cuboid(sides, 0.0, Detail::Fine, &mut Budget::default()).unwrap()
+}
+
+/// 2 m along X, 20 cm wide and 3 cm thick: at 5 cm, five rows of four splinters.
+fn plank() -> Solid {
+    board([2.0, 0.2, 0.03])
+}
+
+/// Whether each piece is more than twice as long along an axis as along the two others.
+fn is_along(broken: &Broken, axis: usize) -> bool {
+    broken.pieces.iter().all(|piece| {
+        let size = PartPiece::from(piece.clone()).size();
+        let mut others = (0..3).filter(|&other| other != axis);
+        others.all(|other| size[axis] > 2.0 * size[other])
+    })
+}
+
+#[test]
+fn a_plank_breaks_along_its_grain() {
+    let plank = plank();
+    let all = volume(&seen(&plank)).0;
+    for seed in 0..8 {
+        let broken = in_splinters(&plank, 0.05, seed);
+        assert_eq!(broken.pieces.len(), 20, "{seed}");
+        assert!(is_along(&broken, 0), "{seed}");
+        let mut sum = 0.0;
+        for (index, piece) in broken.pieces.iter().enumerate() {
+            let surface = seen(&piece.shape);
+            assert_eq!(open_sides(&surface), 0, "{seed} {index}");
+            sum += volume(&surface).0;
+        }
+        assert!((sum - all).abs() < 1e-5, "{seed}: {sum} of {all}");
+        // The way of a contact is across it, and no more from the middle of a splinter to that of the next.
+        let first = |contact: &Contact| at_contacts(&broken.pieces[contact.pieces[0] as usize]);
+        for (index, contact) in (0_u32..).zip(&broken.contacts) {
+            let way = DVec3::from_array(contact.way);
+            let mut out = DVec3::ZERO;
+            for [a, b, c] in &first(contact)[&index] {
+                let [a, b, c] = [a, b, c].map(|place| place.as_dvec3());
+                out += (b - a).cross(c - a) / 2.0;
+            }
+            assert!((out.dot(way) - contact.area).abs() < 1e-5, "{seed} {index}");
+        }
+    }
+    // In lumps, the same size gives squares.
+    let lumps = broken(&plank, 0.05, 1);
+    assert_eq!(lumps.pieces.len(), 160);
+    assert!(!is_along(&lumps, 0));
+}
+
+/// The planes between splinters are not half way as those between lumps: all that is closed breaks by them too.
+#[test]
+fn any_shape_breaks_into_splinters() {
+    for (what, solid, size) in each() {
+        let whole = seen(&solid);
+        let near = 2e-5 * area(triangles(&whole));
+        for seed in 0..4 {
+            let mut sum = 0.0;
+            for (index, piece) in in_splinters(&solid, size, seed).pieces.iter().enumerate() {
+                let surface = seen(&piece.shape);
+                assert_eq!(open_sides(&surface), 0, "{what} {seed} {index}");
+                sum += volume(&surface).0;
+            }
+            let all = volume(&whole).0;
+            assert!((sum - all).abs() < near, "{what} {seed}: {sum} of {all}");
+        }
+    }
+}
+
+#[test]
+fn the_ends_of_splinters_are_not_in_one_plane() {
+    for seed in 0..12 {
+        let Broken { pieces, contacts } = in_splinters(&plank(), 0.05, seed);
+        assert_eq!(pieces.len(), 20, "{seed}");
+        let column = |piece: u32| piece % 5;
+        let row = |piece: u32| piece / 5;
+        // Where the plank opens across, between two columns of splinters.
+        for before in 0..4 {
+            let open = contacts.iter().filter(|contact| {
+                let [one, other] = contact.pieces.map(|piece| column(piece) <= before);
+                one != other
+            });
+            let ends = open.flat_map(|contact| contact.cracks.iter().flatten());
+            let ends = ends.map(|end| end.x);
+            let around = (f32::INFINITY, f32::NEG_INFINITY);
+            let (low, high) = ends.fold(around, |(low, high), x| (low.min(x), high.max(x)));
+            // 0.33 m in the middle case. In lumps as wide, it is 0.03 m.
+            assert!(high - low > 0.05, "{seed} {before}: {low} to {high}");
+        }
+        // Between two that follow each other: a saw, straight across, would give 1.
+        let ends = contacts.iter().filter(|contact| {
+            let [one, other] = contact.pieces.map(row);
+            one == other
+        });
+        let mut lean: Vec<f64> = ends.map(|contact| contact.way[0].abs()).collect();
+        lean.sort_by(f64::total_cmp);
+        let middle = lean[lean.len() / 2];
+        assert!(middle < 0.85, "{seed}: {middle}");
+    }
+}
+
+/// On a grid, a wide board would open along clear bands across it.
+#[test]
+fn the_ends_of_splinters_are_not_in_rows() {
+    // 38 columns of five splinters, each in a square 0.4 m long.
+    let board = board([2.0, 1.9, 0.03]);
+    for seed in 0..10 {
+        let Broken { pieces, contacts } = in_splinters(&board, 0.05, seed);
+        assert_eq!(pieces.len(), 190, "{seed}");
+        // Where each splinter ends and the next one of its column starts, as a way around a circle that a square goes
+        // round once: the mean way is of length 1 when all are at one place of their square, and near 0 when they are
+        // anywhere.
+        let (mut sum, mut count) = (DVec2::ZERO, 0.0);
+        for contact in &contacts {
+            let [one, other] = contact.pieces.map(|piece| piece / 5);
+            if one == other {
+                sum += DVec2::from_angle(TAU * contact.centre[0] / 0.4);
+                count += 1.0;
+            }
+        }
+        // 0.28 at the most, and 0.69 at the least when all the columns start together.
+        let together = sum.length() / count;
+        assert!(together < 0.5, "{seed}: {together}");
+    }
+}
+
+#[test]
+fn a_turned_plank_has_the_same_splinters() {
+    let plank = plank();
+    let turned = plank.turned(Axis::Y, 37.0).unwrap();
+    let placed = turned.turned(Axis::Z, 37.0).unwrap();
+    let placed = placed.moved([3.0, 1.0, -2.0]).unwrap();
+    let mirrored = placed.mirrored(Axis::X);
+    let before = in_splinters(&plank, 0.05, 1);
+    for (what, solid) in [
+        ("turned", turned),
+        ("placed", placed),
+        ("mirrored", mirrored),
+    ] {
+        let after = in_splinters(&solid, 0.05, 1);
+        assert_eq!(after.pieces.len(), before.pieces.len(), "{what}");
+        for (one, other) in before.pieces.iter().zip(&after.pieces) {
+            assert_eq!(one.volume.to_bits(), other.volume.to_bits(), "{what}");
+        }
+        // As far from each other as they were.
+        let far = |broken: &Broken| -> Vec<f64> {
+            let centres = broken.pieces.iter().map(|piece| piece.centre);
+            let centres: Vec<DVec3> = centres.map(DVec3::from_array).collect();
+            let sides = centres.windows(2);
+            sides.map(|both| both[0].distance(both[1])).collect()
+        };
+        for (one, other) in far(&before).into_iter().zip(far(&after)) {
+            assert!((one - other).abs() < 1e-9, "{what}: {one} and {other}");
+        }
+        let areas = |broken: &Broken| -> Vec<([u32; 2], u64)> {
+            let contacts = broken.contacts.iter();
+            let said = contacts.map(|contact| (contact.pieces, contact.area.to_bits()));
+            said.collect()
+        };
+        assert_eq!(areas(&before), areas(&after), "{what}");
+    }
+}
+
+#[test]
+fn the_longest_side_is_the_grain_and_a_tie_is_x() {
+    for (what, sides, size, axis) in [
+        ("a post along Y", [0.12, 1.2, 0.12], 0.04, 1),
+        ("a square panel", [1.0, 0.05, 1.0], 0.05, 0),
+        ("a thousandth longer", [1.0, 0.05, 1.001], 0.05, 0),
+        ("a fiftieth longer", [1.0, 0.05, 1.02], 0.05, 2),
+        ("a panel that stands", [0.05, 1.0, 1.0], 0.05, 1),
+    ] {
+        for seed in 0..4 {
+            let broken = in_splinters(&board(sides), size, seed);
+            assert!(is_along(&broken, axis), "{what} {seed}");
+        }
+    }
+}
+
+#[test]
+fn a_cut_and_a_warp_have_the_grain_of_what_they_leave() {
+    let budget = &mut Budget::default();
+    let is_so = |solid: &Solid, size: f64, axis: usize| {
+        (0..4).all(|seed| is_along(&in_splinters(solid, size, seed), axis))
+    };
+    let mut cut = |x: f64| {
+        let left = plank().cut([x, 0.0, 0.0], [1.0, 0.0, 0.0], 0, budget);
+        left.unwrap().unwrap()
+    };
+    // 1 m of it, then 10 cm, which is less than its width.
+    assert!(is_so(&cut(0.0), 0.05, 0));
+    assert!(is_so(&cut(-0.9), 0.03, 1));
+
+    // It stands, then is made wider: its points are along Y from there on.
+    let standing = plank().turned(Axis::Z, 90.0).unwrap();
+    let widen = |[x, y, z]: [f64; 3]| Ok::<_, Refusal>([1.5 * x, y, z]);
+    let wider = standing.warped(&mut Budget::default(), widen).unwrap();
+    assert!(is_so(&wider, 0.05, 1));
+}
+
+#[test]
+fn what_it_breaks_into_changes_what_it_was_made_from() {
+    let plank = plank();
+    let lumps = plank.broken_from(0.05, 1);
+    let into_nothing = Pieces {
+        size: 0.05,
+        into: None,
+    };
+    assert_eq!(plank.broken_from(into_nothing, 1), lumps);
+    let wood = plank.broken_from(splinters(0.05), 1);
+    assert_eq!(plank.broken_from(splinters(0.05), 1), wood);
+    let numbers = HashSet::from([
+        lumps,
+        wood,
+        plank.broken_from(splinters(0.04), 1),
+        plank.broken_from(splinters(0.05), 2),
+    ]);
+    assert_eq!(numbers.len(), 4);
+}
+
+/// The same as `other_pieces_have_another_number`, for splinters: how much a length counts along the grain is told
+/// from their pieces.
+#[test]
+fn other_splinters_have_another_number() {
+    let mut hash = Sha256::new();
+    for (_, solid, size) in each() {
+        hash.update(solid.broken_from(splinters(size), 1));
+        let broken = in_splinters(&solid, size, 1);
+        for piece in &broken.pieces {
+            for place in triangles(&seen(&piece.shape)).flatten() {
+                hash.update(name(place).map(u32::to_le_bytes).as_flattened());
+            }
+        }
+        for contact in &broken.contacts {
+            hash.update(contact.pieces.map(u32::to_le_bytes).as_flattened());
+        }
+    }
+    let now: String = hash
+        .finalize()
+        .iter()
+        .map(|it| format!("{it:02x}"))
+        .collect();
+    assert_eq!(
+        now, "44471ab55d24f99fb0169d80db00134f81c59cc3c7ebc296ae007d0bec2d53ed",
+        "the splinters are others: unless LONG alone changed, the word that broken_from adds for them changes in \
+         solids/broken/mod.rs, then this number is written"
+    );
+}
+
+#[test]
+fn a_shape_in_one_splinter_is_known_without_breaking_it() {
+    for (sides, size) in [
+        ([2.0, 0.2, 0.03], 0.2),
+        ([2.0, 0.2, 0.03], 0.1),
+        ([2.0, 0.2, 0.03], 0.15),
+        ([0.5, 0.05, 0.05], 0.05),
+        ([0.7, 0.05, 0.05], 0.05),
+    ] {
+        let board = board(sides);
+        let is_one = in_splinters(&board, size, 1).pieces.len() == 1;
+        assert_eq!(
+            board.stays_whole(splinters(size)),
+            is_one,
+            "{sides:?} {size}"
+        );
+    }
+    assert!(plank().stays_whole(splinters(0.2)));
+    assert!(!plank().stays_whole(0.2));
 }

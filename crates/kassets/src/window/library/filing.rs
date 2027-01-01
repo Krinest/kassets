@@ -11,6 +11,7 @@ use gpui_kit::{App, AsyncApp, Context, SharedString, WeakEntity, Window};
 use kassets_core::Folder;
 use kassets_core::categories::{Categories, Category, Change, Rules};
 use kassets_core::project::{self, Done, ProjectError};
+use kassets_core::solids::grouped;
 
 use super::Library;
 use super::shelf::Shelf;
@@ -143,7 +144,7 @@ impl Known {
                 let what = match name {
                     Some(name) => quoted_title(name),
                     None if moved == 1 => "1 model".to_owned(),
-                    None => format!("{moved} models"),
+                    None => format!("{} models", grouped(moved as u64)),
                 };
                 format!("{what}: {}", shown(&to.unwrap_or_default()))
             }
@@ -260,7 +261,7 @@ impl Filing {
         (!all.is_empty()).then(|| Said {
             options: self.shelf.options().to_vec(),
             at,
-            word: format!("{} categories", all.len()).into(),
+            word: format!("{} categories", grouped(all.len() as u64)).into(),
         })
     }
 

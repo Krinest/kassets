@@ -1,6 +1,6 @@
 {
   "name": "com.kassets.unity",
-  "version": "0.1.0",
+  "version": "0.3.0",
   "displayName": "Kassets",
   "description": "A trial. Reads a build of Kassets and makes native files of it: for each output a base, changed in place at each export, and a variant that is the project's, made once and never written again. For the editor only.",
   "unity": "6000.7",

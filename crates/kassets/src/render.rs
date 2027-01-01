@@ -16,6 +16,7 @@ use kassets_core::model::{Bounds, TextureSource};
 use kassets_core::project;
 use kassets_core::report::in_two;
 use kassets_core::scripts::is_script;
+use kassets_core::solids::grouped;
 use kassets_core::views::{Views, taken};
 use kassets_core::{Finding, FindingKind, Folder, Limits, Model, zones};
 use kassets_render::{
@@ -173,7 +174,12 @@ fn size(text: &str) -> Result<(u32, u32), String> {
     };
     text.split_once('x')
         .and_then(|(width, height)| Some((side(width)?, side(height)?)))
-        .ok_or_else(|| format!("a size is WIDTHxHEIGHT, each from 1 to {LONGEST_SIDE} pixels"))
+        .ok_or_else(|| {
+            format!(
+                "a size is WIDTHxHEIGHT, each from 1 to {} pixels",
+                grouped(LONGEST_SIDE.into())
+            )
+        })
 }
 
 /// How far from each other the pieces are.
@@ -827,7 +833,9 @@ fn break_up(
     // A zone is said with what it is on.
     let zones = model.zones.iter().flatten().map(|zone| zone.part);
     let left_out: HashSet<usize> = zones.chain(broken.iter().copied()).collect();
-    let coloured = (0..model.parts.len()).filter(|part| has_colours && !left_out.contains(part));
+    let is_drawn = |part: usize| model.parts[part].mesh.is_some();
+    let coloured = (0..model.parts.len())
+        .filter(|part| has_colours && is_drawn(*part) && !left_out.contains(part));
     let coloured: Vec<usize> = coloured.collect();
     for (what, parts) in [
         (
@@ -839,11 +847,11 @@ fn break_up(
             coloured,
         ),
     ] {
+        let all = parts.len();
         let bare = parts.into_iter().filter(has_more);
-        let bare = bare.map(|part| format!("{:?}", model.part_path(part)));
-        let bare: Vec<String> = bare.collect();
+        let bare: Vec<String> = bare.map(|part| model.part_path(part)).collect();
         if !bare.is_empty() {
-            let what = format!("{what}: {}", bare.join(", "));
+            let what = format!("{what}: {}", unbroken::which(&bare, all));
             let finding = Finding::new(FindingKind::NotRead, "pieces", what);
             prepared.findings.push(finding);
         }
@@ -922,7 +930,8 @@ fn changed(
         gone.extend(lost.into_iter().map(part_gone));
     } else if waiting > 0 {
         asked.warn(&format!(
-            "{waiting} of its changes are for places the model does not have"
+            "{} of its changes are for places the model does not have",
+            grouped(waiting as u64)
         ));
     }
     gone.extend(unfound.iter().map(|unfound| {
@@ -933,7 +942,8 @@ fn changed(
     if !looks.too_many_layers().is_empty() {
         let count = looks.too_many_layers().len();
         asked.warn(&format!(
-            "{count} of its parts have more than {MOST_LAYERS} layers: the lowest ones are not drawn"
+            "{} of its parts have more than {MOST_LAYERS} layers: the lowest ones are not drawn",
+            grouped(count as u64)
         ));
     }
     Ok((looks, gone))

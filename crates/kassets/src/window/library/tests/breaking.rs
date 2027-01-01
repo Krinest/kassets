@@ -5,6 +5,7 @@ use std::collections::BTreeSet;
 
 use kassets_core::Role;
 use kassets_core::changes::{LayerChange, Said, Setting, Target, Worn};
+use kassets_core::engine::breaks::{hardly_breaks, in_several};
 use kassets_core::watch::Changes;
 use kassets_render::{Breaking, InPieces, Noting, Shards};
 
@@ -18,8 +19,8 @@ use crate::window::trials::{Change, Way};
 
 const ON: &str = "[modules]\ndestruction = true\n";
 
-/// A wall whose pieces have the size that a setting gives, its coping of another matter, steps of two
-/// shapes, and a lamp that is only named.
+/// A wall whose pieces have the size that a setting gives, its coping of another matter, steps of which
+/// one shape of two is open, and a lamp that is only named.
 const YARD: &str = "\
 local raw = ka.material('raw', { tint = '#c01010', roughness = 1 })
 local plaster = ka.material('plaster', { tint = '#b0b0b0', roughness = 1 })
@@ -32,7 +33,8 @@ local concrete = ka.matter('concrete', { pieces = s.piece, inside = raw })
 return ka.part('yard', {
 ka.part('wall', { ka.box(2, 1.5, 0.2):move(0, 0.75, 0):paint(plaster) }, { matter = concrete }),
 ka.part('coping', { ka.box(2.1, 0.1, 0.3):move(0, 1.55, 0):paint(plaster) }, { matter = stone }),
-ka.part('steps', { ka.box(0.8, 0.2, 0.6):move(0, 0.1, 0.5), ka.box(0.8, 0.2, 0.3):move(0, 0.3, 0.4) },
+ka.part('steps', { ka.box(0.8, 0.2, 0.6):move(0, 0.1, 0.5),
+ka.skin({ ka.ring(0.8, 0.3, 0), ka.ring(0.8, 0.3, 0.2) }, { open = 'end' }):move(0, 0.2, 0.4) },
 { matter = concrete }),
 ka.part('lamp', { ka.box(0.1, s.high, 0.1):move(1.5, s.high / 2, 0.3) }, { matter = steel }) })
 end })
@@ -301,7 +303,8 @@ fn a_part_that_cannot_be_broken_says_why(cx: &mut TestAppContext) {
     let (mut bench, _) = yard(ON, cx);
     // It is known before anything is broken.
     bench.chooses_row(STEPS);
-    let why = "It holds 2 shapes, and one is broken at a time. Give each its own part.";
+    let why = "One of its 2 shapes is open, and has no inside. Close it, as ka.skin does without \"open\", or \
+               give it its own part.";
     assert_eq!(bench.label("pieces-why"), why);
     assert_eq!(bench.label("pieces"), "Pieces, Cannot be broken");
     assert!(!bench.sees("pieces-apart-track"));
@@ -324,6 +327,83 @@ fn a_part_that_cannot_be_broken_says_why(cx: &mut TestAppContext) {
     assert!(said.starts_with(&format!("wall, {count} pieces")), "{said}");
     assert!(bench.label("pieces-1").starts_with("coping, "));
     assert_eq!(bench.label("pieces-2"), format!("steps, {why}"));
+}
+
+#[gpui_kit::test]
+fn the_window_says_a_part_in_several_that_touch_nowhere(cx: &mut TestAppContext) {
+    const SEAT: usize = 1;
+    // The seat of a bench: three slats 12 mm apart, then a board across them, 1 mm into each.
+    let seat = |more: &str| {
+        format!(
+            "\
+local timber = ka.matter('timber', {{ pieces = 3 }})
+return ka.model({{ version = 1, make = function()
+return ka.part('bench', {{ ka.part('seat', {{
+ka.box(1.4, 0.022, 0.06):move(0, 0, -0.072),
+ka.box(1.4, 0.022, 0.06),
+ka.box(1.4, 0.022, 0.06):move(0, 0, 0.072),
+{more}
+}}, {{ matter = timber }}) }})
+end }})
+"
+        )
+    };
+    let (mut bench, _) = of_script(&seat(""), ON, cx);
+    bench.chooses_row(SEAT);
+    // Nothing is broken to say it.
+    assert!(!bench.sees("pieces-several"));
+    bench.breaks();
+    let made = bench.pieces_made()[0].clone();
+    let core = in_several(&made.broken).expect("they touch nowhere");
+    assert!(core.starts_with("in 3 that touch nowhere: "), "{core}");
+    let said = format!("It is {core}.");
+    assert_eq!(bench.label("pieces-several"), said);
+    // On its line in the list of the whole model too.
+    bench.chooses_whole();
+    let line = bench.label("pieces-0");
+    assert!(line.starts_with("seat, 3 pieces, "), "{line}");
+    assert!(line.ends_with(&format!(" on average, {said}")), "{line}");
+
+    let across = seat("ka.box(0.06, 0.022, 0.24):move(0, -0.021, 0),");
+    let (mut bench, _) = of_script(&across, ON, cx);
+    bench.breaks();
+    let line = bench.label("pieces-0");
+    assert!(line.ends_with(" on average"), "{line}");
+    bench.chooses_row(SEAT);
+    assert!(!bench.sees("pieces-several"));
+}
+
+#[gpui_kit::test]
+fn the_window_says_a_part_that_hardly_breaks(cx: &mut TestAppContext) {
+    const CRATE: usize = 1;
+    // Five boards, each through three battens: they are one piece.
+    let script = "\
+local timber = ka.matter('timber', { pieces = 0.1, into = 'splinters' })
+return ka.model({ version = 1, make = function()
+local t = {}
+for j = -2, 2 do table.insert(t, ka.box(0.96, 0.174, 0.8):move(0, 0.5 + j * 0.186, 0)) end
+for i = -1, 1 do table.insert(t, ka.box(0.09, 0.984, 0.844):move(i * 0.413, 0.5, 0)) end
+return ka.part('yard', { ka.part('crate', t, { matter = timber }) })
+end })
+";
+    let (mut bench, _) = of_script(script, ON, cx);
+    bench.chooses_row(CRATE);
+    assert!(!bench.sees("pieces-hardly"));
+    bench.breaks();
+    let made = bench.pieces_made()[0].clone();
+    let core = hardly_breaks(&made.broken).expect("one piece is most of it");
+    assert!(
+        core.ends_with(
+            " of its shapes go through each other. Make them touch, or give each a part of its own"
+        ),
+        "{core}"
+    );
+    let said = format!("It {core}.");
+    assert_eq!(bench.label("pieces-hardly"), said);
+    bench.chooses_whole();
+    let line = bench.label("pieces-0");
+    assert!(line.starts_with("crate, "), "{line}");
+    assert!(line.ends_with(&format!(" on average, {said}")), "{line}");
 }
 
 #[gpui_kit::test]

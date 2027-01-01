@@ -14,6 +14,7 @@ use gpui_kit::{App, AppContext, Context, SharedString, Task};
 use kassets_core::Folder;
 use kassets_core::changes::Changes;
 use kassets_core::changes::text::{At, Wrong};
+use kassets_core::solids::grouped;
 use kassets_core::trials::{Listed, TrialError};
 
 use super::variants::Came;
@@ -632,7 +633,10 @@ fn title_of(name: &str, all: &[Wrong]) -> String {
     };
     match all.len() {
         1 => format!("1 {what} of {name} is not understood"),
-        many => format!("{many} {what}s of {name} are not understood"),
+        many => format!(
+            "{} {what}s of {name} are not understood",
+            grouped(many as u64)
+        ),
     }
 }
 

@@ -10,7 +10,7 @@
   "autoReferenced": true,
   "defineConstraints": [],
   "versionDefines": [
-    { "name": "com.kassets.unity.pieces", "expression": "[0.1.0,0.2.0)", "define": "KASSETS_PIECES" }
+    { "name": "com.kassets.unity.pieces", "expression": "[0.3.0,0.4.0)", "define": "KASSETS_PIECES" }
   ],
   "noEngineReferences": false
 }

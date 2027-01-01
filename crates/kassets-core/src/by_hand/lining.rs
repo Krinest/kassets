@@ -48,6 +48,8 @@ pub struct Near {
     own: Option<([DVec3; 2], Sides)>,
     /// The middle of the foot of the piece alone: what is under that holds it.
     foot: DVec3,
+    /// How deep the piece is in that.
+    depth: f64,
     others: Vec<Other>,
 }
 
@@ -68,7 +70,8 @@ pub struct LinedUp {
     pub lines: [Option<Line>; 2],
 }
 
-/// The line that is drawn between a piece and what it is lined up with, at the height of its foot.
+/// The line that is drawn between a piece and what it is lined up with, at the height of its foot, or where it
+/// comes out of what it is sunk in.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Line {
     /// The path of what it is lined up with.
@@ -158,8 +161,15 @@ impl Near {
             bounds: load.around()?,
             own: axes.map(|axes| (axes, sides(&chosen, axes))),
             foot: ((min + max) / 2.0).with_y(min.y),
+            depth: 0.0,
             others: others.collect(),
         })
+    }
+
+    /// The same for a piece that is [so deep](super::sliding::Slide::depth) in what holds it, in metres: that is
+    /// not what it lines up with, and the lines are over it.
+    pub fn sunk(self, depth: f64) -> Self {
+        Self { depth, ..self }
     }
 
     /// Where the piece goes from `at`, a place that [`Slide`](super::sliding::Slide) gives, when a side or
@@ -168,7 +178,7 @@ impl Near {
     pub fn line_up(&self, at: [f64; 3], within: f64) -> LinedUp {
         let by = self.forth * (DVec3::from_array(at) - DVec3::from_array(self.at));
         let bounds = self.bounds.map(|corner| corner + by);
-        let foot = self.foot + by;
+        let foot = self.foot + by + DVec3::Y * self.depth;
         let whole = Frame {
             axes: [DVec3::X, DVec3::Z],
             is_own: false,
@@ -222,7 +232,8 @@ impl Near {
             sides: moved(frame.sides, ways),
             ..frame
         };
-        let line = |axis: usize| Some(self.line(&frame, axis, best[axis]?, bounds[0].y));
+        let line =
+            |axis: usize| Some(self.line(&frame, axis, best[axis]?, bounds[0].y + self.depth));
         LinedUp {
             at: to_millimetre((DVec3::from_array(at) + self.back * way).to_array()),
             lines: [line(0), line(1)],

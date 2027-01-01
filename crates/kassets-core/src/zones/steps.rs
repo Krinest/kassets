@@ -50,7 +50,7 @@ impl Steps {
         let places = steps.iter().map(|step| step.places().len());
         if steps.len() > MOST_STEPS || places.sum::<usize>() > MOST_PLACES {
             return Err(
-                "a zone has more than 1000 steps or 20000 places, so it is kept and changes \
+                "a zone has more than 1,000 steps or 20,000 places, so it is kept and changes \
                  nothing",
             );
         }

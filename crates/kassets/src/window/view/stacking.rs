@@ -16,6 +16,7 @@ use gpui_kit::{
     Styled, Task, Window, div, px,
 };
 use kassets_core::changes::{LayerId, MOST_LAYERS, Target};
+use kassets_core::solids::grouped;
 
 use super::changing::{colour_of, eye};
 use super::texturing::Trouble;
@@ -402,9 +403,9 @@ impl ModelView {
             .on_click(cx.listener(|view, _, window, cx| view.add_layer(window, cx)));
         let note = match (stack.left_out, stack.others) {
             (0, 0) => None,
-            (0, others) => Some(format!("{others} more on some parts")),
+            (0, others) => Some(format!("{} more on some parts", grouped(others as u64))),
             (1, _) => Some("The lowest is not drawn".to_owned()),
-            (many, _) => Some(format!("The {many} lowest are not drawn")),
+            (many, _) => Some(format!("The {} lowest are not drawn", grouped(many as u64))),
         };
         let is_noted = note.is_some();
         if let Some(note) = note {

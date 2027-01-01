@@ -22,6 +22,7 @@ use gpui_kit::{
     StatefulInteractiveElement, Styled, TestSupportExt, Window, div, px,
 };
 use kassets_core::engine::plan::{Plan, Wanted};
+use kassets_core::solids::grouped;
 use kassets_render::Untrusted;
 
 use super::Library;
@@ -494,7 +495,7 @@ impl Library {
         let waits = engine.plan.as_ref().map_or(0, engine::to_write);
         let label = match waits {
             0 => "Export".to_owned(),
-            waits => format!("Export {waits}"),
+            waits => format!("Export {}", grouped(waits as u64)),
         };
         let export = Button::primary(EXPORT, label)
             .track_focus(&go)
@@ -822,7 +823,7 @@ impl Library {
                 let heading = place
                     .id(SharedString::from(format!("engine-heading-{name}")))
                     .role(Role::Heading)
-                    .aria_label(format!("{name}, {count}"))
+                    .aria_label(format!("{name}, {}", grouped(*count as u64)))
                     .gap(px(8.0))
                     .px(px(8.0))
                     .pt(px(10.0))
@@ -835,7 +836,7 @@ impl Library {
                             .mono(11.5)
                             .font_weight(FontWeight::NORMAL)
                             .text_color(colors.faint)
-                            .child(count.to_string()),
+                            .child(grouped(*count as u64)),
                     )
                     .children(fold);
                 Some(heading.test_support().into_any_element())
@@ -915,7 +916,7 @@ impl Library {
                     let keys = self.engine.stop(&id, cx);
                     let label = match is_open {
                         true => "Hide".to_owned(),
-                        false => format!("Show {more} more"),
+                        false => format!("Show {} more", grouped(more as u64)),
                     };
                     let of = output.clone();
                     let fold = Button::quiet(id, label)

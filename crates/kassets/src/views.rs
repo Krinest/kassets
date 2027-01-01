@@ -5,13 +5,14 @@ use std::path::{Path, PathBuf};
 use clap::{Args, Subcommand, ValueEnum};
 use kassets_core::Folder;
 use kassets_core::eyes::{self, EyeLevel};
+use kassets_core::solids::grouped;
 use kassets_core::views::{KeptError, TAKEN, VIEWS, View, ViewError, Views, name_of};
 use kassets_render::View as Side;
 use serde::Serialize;
 
 use crate::categories::by_folder;
 use crate::inspect::table;
-use crate::named::{ENDING, is_file, matching, some_of, word};
+use crate::named::{ENDING, is_file, listing, matching, some_of, word};
 use crate::output::{self, Code, Failure, shown};
 use crate::render::INSIDE;
 use crate::validate::listable;
@@ -306,7 +307,7 @@ impl Change {
                     }
                     _ => Err(Failure::usage(format!(
                         "{} views are called `{}` already: rename or delete one by its file, {}",
-                        same.len(),
+                        grouped(same.len() as u64),
                         same[0].name,
                         files(&same).join(" or ")
                     ))),
@@ -347,7 +348,10 @@ pub fn find(folder: &Folder, views: &Views, given: &str) -> Result<View, Failure
         [] => {}
         _ => {
             let (count, files) = (found.len(), files(&found).join(" or "));
-            let what = format!("{count} views are `{given}`: give one by its file, {files}");
+            let what = format!(
+                "{} views are `{given}`: give one by its file, {files}",
+                grouped(count as u64)
+            );
             return Err(Failure::usage(what));
         }
     }
@@ -371,7 +375,9 @@ pub fn find(folder: &Folder, views: &Views, given: &str) -> Result<View, Failure
     if !listed.unread.is_empty() {
         let count = listed.unread.len();
         what.push_str(&format!(
-            ". Files that are not understood: {count}, and `ka views` says them"
+            ". Files that are not understood: {}, and {} says them",
+            grouped(count as u64),
+            listing("views", views.root())
         ));
     }
     Err(Failure::usage(what))

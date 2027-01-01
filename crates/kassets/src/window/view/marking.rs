@@ -39,6 +39,8 @@ const HALO: f32 = 4.5;
 /// The width of a point, and of the ring that is a pivot.
 const DOT: f32 = 8.0;
 const RING: f32 = 16.0;
+/// The frame around a point that holds something, which leaves room for the dot of a point.
+const FRAME: f32 = 14.0;
 /// How far from a mark the pointer is on it.
 const REACH: f32 = 10.0;
 /// From a point down to its name, and from a name to the edges of the picture.
@@ -78,6 +80,8 @@ pub struct Marking {
     is_on: bool,
     /// How much of them is there.
     shown: f32,
+    /// How much of the frames of those that hold something is there: they come with their list.
+    pub held: f32,
     /// The object whose pivot is seen, which goes away after the choice, and how much of it is there.
     pivot: (Option<usize>, f32),
     /// The row of the point that is under the pointer, or was, and how much of its name is there.
@@ -117,6 +121,8 @@ pub struct Drawn {
     pub pivot: Option<Point<Pixels>>,
     /// The row of each volume that is outlined, with its edges that are in the picture, in the window.
     pub outlines: Vec<(usize, Vec<[Point<Pixels>; 2]>)>,
+    /// Whether each frame is that of what is lit, in the order they are painted.
+    pub frames: Vec<bool>,
 }
 
 #[cfg(test)]
@@ -125,11 +131,15 @@ pub struct DrawnPoint {
     pub row: usize,
     /// None when it is not read.
     pub name: Option<String>,
-    /// In the window, with the end of each of its axes.
+    /// In the window, with the end of each of its axes. That of what holds a rope is on its line.
     pub at: Point<Pixels>,
+    /// Where its dot is, which may be beside its line.
+    pub dot: Point<Pixels>,
     pub axes: [Option<Point<Pixels>>; 3],
     /// None for a volume.
     pub face: Option<Face>,
+    /// Whether it has the frame of what holds something.
+    pub is_held: bool,
 }
 
 /// What shows the way a point faces.
@@ -198,6 +208,8 @@ fn facing(seen: &Seen, place: Vec3, z: Vec3) -> Option<Facing> {
 /// Placed in the window, ready to be painted.
 pub struct Marks {
     points: Vec<Mark>,
+    /// The points that hold something, each with whether it is lit, and how much of them is there.
+    held: (Vec<(Vec2, bool)>, f32),
     /// The edges of the volumes that are in the picture, whether their points are or not.
     outlines: Vec<[Vec2; 2]>,
     pivot: Option<(Mark, f32)>,
@@ -235,17 +247,19 @@ impl ModelView {
         div().flex_none().child(button).into_any_element()
     }
 
-    /// Says, before each image, how much of them is there.
-    pub(super) fn settle_marks(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    /// Whether a mark has its place over the picture.
+    pub(super) fn can_be_marked(&self, cx: &App) -> bool {
         // They are where the model has its parts, which its pieces leave. By the time of this image: no other
         // one may come after it.
         let is_apart = self.breaking.is_apart(moment(cx).now);
         // Nothing is around what is compared, and a zone is chosen on the shape alone.
-        let is_there = self.marking.is_on
-            && self.shown.is_some()
-            && !is_apart
-            && !self.comparing.is_on()
-            && !self.choosing.is_open();
+        self.shown.is_some() && !is_apart && !self.comparing.is_on() && !self.choosing.is_open()
+    }
+
+    /// Says, before each image, how much of them is there.
+    pub(super) fn settle_marks(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let is_apart = self.breaking.is_apart(moment(cx).now);
+        let is_there = self.marking.is_on && self.can_be_marked(cx);
         let on = self.parts.on().filter(|_| !is_apart);
         let object = on.and_then(|row| self.parts.tree().object_of(row));
         let over = self.marking.at(window.mouse_position());
@@ -304,8 +318,8 @@ impl ModelView {
         }
         // They are where the moment of this image puts the parts, not the one of the image before.
         self.pose_card();
-        let shown = self.marking.shown;
-        let model = self.shown.as_ref().filter(|_| shown > 0.0)?;
+        let (shown, held) = (self.marking.shown, self.marking.held);
+        let model = self.shown.as_ref().filter(|_| shown.max(held) > 0.0)?;
         self.card.as_ref().filter(|card| card.has(model.id()))?;
         let read = model.read.as_ref()?.model.clone();
 
@@ -368,8 +382,11 @@ impl ModelView {
         let looks = self.trials.looks();
         let (pivot, over) = (self.marking.pivot, self.marking.over);
         let is_few = tree.points().len() <= MOST_NAMED;
+        let (are_few_held, lit) = (self.fixings.count() <= MOST_NAMED, self.lit_point());
         let in_window = |at: Vec2| bounds.origin + point(px(at.x), px(at.y));
-        let mut points: Vec<(Mark, usize, f32)> = Vec::new();
+        // Each with its row, how much of its name is there, and where that is.
+        let mut points: Vec<(Mark, usize, f32, Vec2)> = Vec::new();
+        let mut frames: Vec<(Vec2, bool)> = Vec::new();
         let mut outlines = Vec::new();
         for row in tree.points() {
             let Some(object) = tree.object_of(*row) else {
@@ -382,12 +399,17 @@ impl ModelView {
             let is_point = part.mesh.is_none();
             let is_hidden = looks.is_some_and(|looks| looks.hides(object))
                 || !self.lonely.sees(*row, |row, of| tree.is_in(row, of));
-            if !is_point || is_hidden {
+            let fixing = self.fixing_marked(object).filter(|_| held > 0.0);
+            let is_held = fixing.is_some();
+            if !is_point || is_hidden || (shown <= 0.0 && !is_held) {
                 continue;
             }
             // Its edges are drawn on their own: a large volume may cross the picture far from its
             // point. They count in no limit of the names, and take no click.
-            let edges = outline(object, part, &mut left);
+            let edges = match shown > 0.0 {
+                true => outline(object, part, &mut left),
+                false => Vec::new(),
+            };
             #[cfg(test)]
             {
                 let drawn: Vec<_> = edges.iter().map(|edge| edge.map(in_window)).collect();
@@ -406,42 +428,70 @@ impl ModelView {
                 mark.face = facing(&seen, place, world.z_axis.truncate());
             }
             let of = |is_it: bool, shown: f32| if is_it { shown } else { 0.0 };
+            let pointed = of(over.0 == Some(*row), over.1);
             let named = match is_few {
                 true => 1.0,
-                false => of(pivot.0 == Some(object), pivot.1).max(of(over.0 == Some(*row), over.1)),
+                false => of(pivot.0 == Some(object), pivot.1).max(pointed),
             };
-            points.push((mark, *row, named));
+            let mut named = named * shown;
+            // What holds a rope is at its place on the line of it: the point may be beside.
+            let on_rope = fixing.and_then(|at| self.place_on_rope(at));
+            let on_rope = on_rope.and_then(|(rope, place)| {
+                let world = world_of(rope, read.parts.get(rope)?);
+                seen.at(grown(world.transform_point3(place)))
+            });
+            let at = on_rope.unwrap_or(mark.at);
+            if is_held {
+                let is_lit = lit == Some(object);
+                let own = if are_few_held || is_lit { 1.0 } else { pointed };
+                named = named.max(own * held);
+                frames.push((at, is_lit));
+            }
+            points.push((mark, *row, named, at));
+        }
+        // The one that is lit is over the others.
+        frames.sort_by_key(|(_, is_lit)| *is_lit);
+        #[cfg(test)]
+        {
+            self.marking.drawn.frames = frames.iter().map(|(_, is_lit)| *is_lit).collect();
         }
         // The nearest one is over the others.
         points.sort_by(|one, other| other.0.depth.total_cmp(&one.0.depth));
-        let pivot = pivot.0.filter(|_| pivot.1 > 0.0).and_then(mark);
+        let is_seen = shown > 0.0 && pivot.1 > 0.0;
+        let pivot = pivot.0.filter(|_| is_seen).and_then(mark);
         let pivot = pivot.map(|mark| (mark, self.marking.pivot.1));
 
         // A part takes what another one had: the points are not for that.
         let is_taken = !self.giving.is_taking();
         let (mut names, mut of_names, mut of_marks) = (Vec::new(), Vec::new(), Vec::new());
-        for (mark, row, named) in &points {
-            if mark.at.x <= free && is_taken {
+        for one in &points {
+            let (mark, row, named, at) = one;
+            // With the points, the dot of what holds a rope takes a click too, where it is beside the line.
+            let dot = Some(mark.at).filter(|dot| shown > 0.0 && dot != at);
+            let spots = [Some(*at), dot].into_iter().flatten();
+            for spot in spots.filter(|spot| spot.x <= free && is_taken) {
                 let around = size(px(REACH * 2.0), px(REACH * 2.0));
-                of_marks.push((Bounds::centered_at(in_window(mark.at), around), *row));
+                of_marks.push((Bounds::centered_at(in_window(spot), around), *row));
             }
             let part = tree.get(*row).filter(|_| *named > 0.0);
             #[cfg(test)]
             self.marking.drawn.points.push(DrawnPoint {
                 row: *row,
                 name: part.map(|part| part.read_shortly().to_string()),
-                at: in_window(mark.at),
-                axes: mark.axes.map(|end| end.map(in_window)),
-                face: mark.face.map(|face| face.drawn(in_window(mark.at))),
+                at: in_window(*at),
+                dot: in_window(one.0.at),
+                axes: one.0.axes.map(|end| end.map(in_window)),
+                face: one.0.face.map(|face| face.drawn(in_window(one.0.at))),
+                is_held: frames.iter().any(|(place, _)| place == at),
             });
             let Some(part) = part else { continue };
-            let name = name_of(part.read_shortly(), cx).opacity(named * shown);
+            let name = name_of(part.read_shortly(), cx).opacity(*named);
             let mut name = name.into_any_element();
             let any = size(AvailableSpace::MaxContent, AvailableSpace::MaxContent);
             let room = name.layout_as_root(any, window, cx);
             let half = Vec2::new(room.width.into(), room.height.into()) / 2.0;
             let edge = half + EDGE;
-            let middle = mark.at + Vec2::Y * (NAME_UNDER + half.y);
+            let middle = *at + Vec2::Y * (NAME_UNDER + half.y);
             let middle = middle.min(Vec2::new(free, height) - edge).max(edge);
             let origin = in_window(middle - half);
             window.with_content_mask(Some(ContentMask { bounds: mask }), |window| {
@@ -465,8 +515,11 @@ impl ModelView {
                 .map(|(spot, _)| window.insert_hitbox(*spot, HitboxBehavior::Normal))
                 .collect()
         });
+        // Those that only hold something have their frame, and nothing else.
+        points.retain(|_| shown > 0.0);
         Some(Marks {
             points: points.into_iter().map(|(mark, ..)| mark).collect(),
+            held: (frames, held),
             outlines,
             pivot,
             names,
@@ -514,6 +567,11 @@ impl Marks {
             // The axes are over the arrow that goes along one of them.
             faces(&self.points, self.shown, picture.origin, window, cx);
             axes(&self.points, self.shown, picture.origin, window);
+            let (frames, held) = &self.held;
+            for (at, is_lit) in frames {
+                let at = picture.origin + point(px(at.x), px(at.y));
+                frame(at, *is_lit, *held, window, cx);
+            }
             for mark in &self.points {
                 let at = picture.origin + point(px(mark.at.x), px(mark.at.y));
                 disc(at, DOT + 3.0, white().opacity(0.9 * self.shown), window);
@@ -695,6 +753,34 @@ fn axes(marks: &[Mark], shown: f32, from: Point<Pixels>, window: &mut Window) {
     }
 }
 
+/// What fills the frame of a point that holds something, and its line. The dot of the point hides most of the fill:
+/// the line has the colour of what is lit too.
+fn colours_of_frame(is_lit: bool, lit: Hsla) -> [Hsla; 2] {
+    match is_lit {
+        true => [lit, lit],
+        false => [transparent_black(), black()],
+    }
+}
+
+/// Around a point that holds something: square, where all that is around the others is round. It is filled for
+/// the one that is lit.
+fn frame(at: Point<Pixels>, is_lit: bool, shown: f32, window: &mut Window, cx: &App) {
+    let mut square = |wide: f32, thick: f32, fill: Hsla, color: Hsla| {
+        window.paint_quad(quad(
+            Bounds::centered_at(at, size(px(wide), px(wide))),
+            px(2.0),
+            fill,
+            px(thick),
+            color,
+            BorderStyle::default(),
+        ));
+    };
+    let colours = colours_of_frame(is_lit, palette(cx).acc);
+    let [fill, line] = colours.map(|colour| colour.opacity(shown));
+    square(FRAME + 3.0, 5.0, fill, white().opacity(0.9 * shown));
+    square(FRAME, 2.0, fill, line);
+}
+
 fn disc(at: Point<Pixels>, wide: f32, color: Hsla, window: &mut Window) {
     ring(at, wide, wide / 2.0, color, window);
 }
@@ -727,6 +813,14 @@ mod tests {
         let camera = Camera::named(View::Right, &bounds, 1.5);
         let picture = size(px(900.0), px(600.0));
         Seen::new(&Framing::new((camera, 0.0), picture, 0.0))
+    }
+
+    #[test]
+    fn the_frame_that_is_lit_is_told_by_its_line() {
+        let lit = Hsla::from(rgb(0x0026_5c96));
+        assert_eq!(colours_of_frame(true, lit), [lit, lit]);
+        let [fill, line] = colours_of_frame(false, lit);
+        assert!(fill.a == 0.0 && line != lit);
     }
 
     #[test]

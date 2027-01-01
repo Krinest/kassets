@@ -1,5 +1,5 @@
 //! One more piece, `Put down`: a model of the folder is chosen in a list, follows the pointer on what looks up,
-//! and a click puts it down.
+//! and a click puts it down. The arrows move it too, and Enter puts it down where it is.
 //!
 //! Only a run of the script makes a piece. It runs once, as soon as the model is chosen, with a text of the
 //! places that no draft has: what follows the pointer is then a piece as any other, that is taken without a
@@ -60,6 +60,8 @@ pub struct Found {
 /// The one that is put down, from the list to the click.
 pub struct New {
     name: SharedString,
+    /// Where the arrows left it, as the text says it.
+    pushed: Option<[f64; 3]>,
     /// None while its model is read.
     made: Option<Made>,
 }
@@ -86,6 +88,10 @@ impl New {
     /// Whether the script has to run with it, or did.
     pub(super) fn is_made(&self) -> bool {
         self.made.is_some()
+    }
+
+    pub(super) fn leave_at(&mut self, at: [f64; 3]) {
+        self.pushed = Some(at);
     }
 }
 
@@ -153,7 +159,11 @@ impl ModelView {
         if let Err(why) = self.can_add() {
             return self.say_by_hand(why, None, cx);
         }
-        self.by_hand.new = Some(New { name, made: None });
+        self.by_hand.new = Some(New {
+            name,
+            pushed: None,
+            made: None,
+        });
         self.say_new_comes(None, cx);
         cx.emit(PutDown::Model(file));
     }
@@ -270,13 +280,25 @@ impl ModelView {
             return;
         }
         match taken {
-            Ok(held) => {
-                self.by_hand.held = Some(held);
+            Ok(mut held) => {
                 let at = self.by_hand.pointer;
-                let at = at.filter(|at| self.hand.picture.contains(at));
-                self.lead_piece(at.unwrap_or_else(|| self.zone_middle()), false);
+                let pushed = self.by_hand.new.as_ref().and_then(|new| new.pushed);
+                match pushed.filter(|_| at.is_none()) {
+                    // The script ran again since.
+                    Some(pushed) => {
+                        held.put(pushed);
+                        self.by_hand.held = Some(held);
+                    }
+                    None => {
+                        self.by_hand.held = Some(held);
+                        let at = at.filter(|at| self.hand.picture.contains(at));
+                        self.lead_piece(at.unwrap_or_else(|| self.zone_middle()), false);
+                    }
+                }
                 let name = self.new_name();
-                let what = format!("{name}: click where it goes. Escape gives it up");
+                let what = format!(
+                    "{name}: click where it goes, or the arrows and Enter. Escape gives it up"
+                );
                 self.say_by_hand(what, None, cx);
             }
             Err(why) => self.refuse_new(why.into(), cx),
@@ -340,11 +362,11 @@ impl ModelView {
         true
     }
 
-    /// A click, while there is one: it is put down there, or is said to be on its way. Whether there is one.
+    /// A click, while there is one: it is put down there, where it lines up with nothing when that `is_free`, or is
+    /// said to be on its way. Enter is no click, and puts it down where it is. Whether there is one.
     pub(super) fn press_new(
         &mut self,
-        at: Point<Pixels>,
-        is_free: bool,
+        click: Option<(Point<Pixels>, bool)>,
         cx: &mut Context<Self>,
     ) -> bool {
         if self.by_hand.new.is_none() {
@@ -357,19 +379,14 @@ impl ModelView {
         match self.by_hand.held.is_some() {
             true => {
                 // The pointer may not have moved since the piece came, nor since the camera did.
-                self.lead_piece(at, is_free);
+                if let Some((at, is_free)) = click {
+                    self.lead_piece(at, is_free);
+                }
                 self.put_down(cx);
             }
-            false => self.say_new_comes(Some(at), cx),
+            false => self.say_new_comes(click.map(|(at, _)| at), cx),
         }
         true
-    }
-
-    /// Enter puts it down in the middle of the picture.
-    pub(super) fn put_in_the_middle(&mut self, cx: &mut Context<Self>) {
-        self.by_hand.pointer = None;
-        let middle = self.zone_middle();
-        self.press_new(middle, false, cx);
     }
 
     fn put_down(&mut self, cx: &mut Context<Self>) {
@@ -437,7 +454,8 @@ impl ModelView {
                         });
                     });
                 }
-                let focus = toggle.focus().clone();
+                // The list gives its trigger a focus that the Tab key passes by.
+                let focus = toggle.focus().clone().tab_stop(true);
                 let button =
                     Button::choice(SharedString::from(format!("{id}-open")), "Put down", is_new)
                         .icon_only(is_small)

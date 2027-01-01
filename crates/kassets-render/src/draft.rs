@@ -6,6 +6,7 @@
 
 use kassets_core::Model;
 use kassets_core::model::Cover;
+use kassets_core::solids::grouped;
 use wgpu::util::DeviceExt;
 
 use crate::gpu::with_memory;
@@ -36,7 +37,10 @@ impl Uploader {
         }
         let device = &self.0.device;
         if size_of_val(&*corners) as u64 > device.limits().max_buffer_size {
-            return Err(Error::Memory(format!("{} triangles", corners.len() / 3)));
+            return Err(Error::Memory(format!(
+                "{} triangles",
+                grouped(corners.len() as u64 / 3)
+            )));
         }
         let buffer = || {
             device.create_buffer_init(&wgpu::util::BufferInitDescriptor {

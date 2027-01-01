@@ -44,6 +44,7 @@ use crate::model::{
     DEEPEST, Mesh, Model, Part, RawPart, WRONG_VOLUME, take_volumes, too_deep, tree, volume_of,
 };
 use crate::report::{About, FindingKind, Findings, Named, Problem, ReadErrorKind, quoted};
+use crate::solids::grouped;
 use crate::textures::Draft;
 
 /// The library asks for memory by large pieces: a file that needs more of them is a trap.
@@ -380,7 +381,7 @@ impl Reader<'_> {
     fn check_triangles(&self, count: u64, place: &str) -> Result<(), Problem> {
         let most = self.limits.triangles;
         if count > most {
-            let what = format!("the model has more than {most} triangles");
+            let what = format!("the model has more than {} triangles", grouped(most));
             return Err(Problem::new(ReadErrorKind::TooLarge, place, what));
         }
         Ok(())

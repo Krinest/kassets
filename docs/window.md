@@ -613,6 +613,9 @@ They are drawn in place of the model: with its cracks, then away from each other
   many times it is there, its pieces and their mean size. A part that is hidden is not counted, nor broken. After them
   comes what cannot be broken, with why, then, folded, what nothing asks to break. For a part it says its own, its
   matter and what it has inside, or why it is not broken.
+- **A part whose pieces are in several groups that touch nowhere is said**, with what to do, once they are there: on its
+  line, and for the part, in the words of [`ka inspect --pieces`](broken.md#several-shapes). So is one whose shapes go
+  through each other into a piece that is most of it.
 - **A click on a piece chooses its part, and the piece in it.** The piece has a thick line around it, and those that
   touch it a thin one, over the picture and seen through the model; no colour changes. The section of the part says its
   number, [as a build has it](pieces.md), from 0, its size along the axes of the part, its volume and how many pieces it
@@ -621,7 +624,8 @@ They are drawn in place of the model: with its cracks, then away from each other
   triangles together, are counted and not outlined. A click on the same piece again goes to what holds the part, as it
   does on a whole model.
 - **A piece is a place, and no identity**: it is let go of with the look, with its part, and once the pieces are made
-  again. Escape lets go of it before anything else, then does what it does without one.
+  again. Escape first gives up [what waits for a click](#a-part-that-is-gone) and stops a movement, then lets go of the
+  piece, then of [a fixing](#what-holds-two-parts-together), then does what it does without them.
 - **Nothing is broken before somebody asks to see it.** Which parts there are to break, and why some cannot be, is known
   without it. The script then runs once more, away from the window, and the section says how far the breaking is. It
   stops once nobody waits for it, inside a shape too: when they are let go of, a hand takes a setting, or another model
@@ -632,12 +636,94 @@ They are drawn in place of the model: with its cracks, then away from each other
   gone along by hand, puts the model together first, and lets go of the pieces.
 - **A script that is saved with its pieces apart is seen whole at once**, without a fade: two models are not held for it.
   The new pieces then go away from each other as the first ones did.
-- **The layers and the zones of a part are not drawn on its pieces**, and the section says of which parts.
+- **The layers and the zones of a part are not drawn on its pieces**, and the section says of which parts: the first ones,
+  or how many when it is all of them.
 - **It is looked at, and never kept**: no trial, no dot on the tab, no history, nothing written. Nothing falls: what
   a wall resists is known by the game alone. Another model, or another tab, lets go of it.
 - **Without a line for `destruction`** in `kassets.toml`, the section only has the lines to write, and a button that copies
   them. With `false`, there is nothing at all.
 - [`ka render --broken`](cli.md#a-model-in-its-pieces) makes the same picture, and `ka inspect --pieces` counts the same.
+
+### What holds two parts together
+
+**[What the points of a script hold together](fixings.md) is under `Fixings`**, in the panel: a line for each, with its
+name, its `role` and its two ends, `outside` for that of an anchor. For the whole model they are all there; for a part,
+an occurrence or a group, those that it or anything that it holds is in, those that hold it to something else first and
+those whose two ends are inside it after them; for a point its own. The title counts what is listed.
+
+| | Mouse | Keys |
+|---|---|---|
+| See what it holds | Point at its line | |
+| Choose it, and go near it | Click on its line | Tab, then Enter |
+| Choose it in the picture | Click on its mark | |
+| Go to its line in the script | `<>`, at the end of its line | Tab, then Enter |
+| Let go of it | Choose something else | Escape |
+
+- **One that holds nothing comes first, with why**, in the words of [`ka validate`](fixings.md#what-is-checked): it is too
+  far from a part. So does one that is left out as its part is hidden, by hand or by a variant, or as a hand took it away: the title counts it apart. So
+  does one that [a hair ties to a piece](fixings.md#which-piece-carries-it) and not to its neighbour, once the pieces are
+  seen.
+- **The line under the pointer lights both its parts**, with the outline of what is pointed at. The one that is chosen
+  stays lit, and no part is chosen by it.
+- **As long as the section is open, each of them has a mark at its point**: a square frame, with its name. It needs no
+  [`Points`](#points-and-pivots); with them, the dot of the point is in its frame, or beside it on [a
+  rope](#what-only-pulls), where it takes a click as the frame does. That of the line that is lit has the colour of what is
+  chosen, and is over the others. With more than 12, only the name of the one under the pointer and of the one that is lit
+  are read. A mark goes as that of a point does: with a part that is hidden, and while the pieces are
+  apart.
+- **Once [the parts are broken](#what-a-model-breaks-into), the piece that carries each end is lit** in the place of its
+  part, and the line has its number, as `ka inspect --pieces` says it. Until the pieces are made, it has the parts alone.
+- **What a hand moves or takes away is said there before the script runs again**, as soon as it is over the picture, in the
+  words of the run to come: a part is now too far, or is not there any more. One that was too far and is not says nothing
+  more, and one whose point went, or all that it held, is not listed. It goes with the gesture that is taken back. The
+  pieces that carry the ends, and what is tied to a rope, are those of the last run.
+- **With `destruction = false`, they are listed all the same**, with those that hold nothing, of which `ka validate` then
+  says nothing, and one line says that a build leaves them out. Where `kassets.toml` says nothing of it, the lines to
+  write are there, as for the pieces. Those that hold [a rope](#what-only-pulls) do not wait for it: they are listed, and
+  what is said is of the others alone.
+- **With more than 12, the section comes folded.** It is decided once for a model: nothing folds under a hand that gives
+  it more of them. A model without any has no section.
+- **Their names and their ends are there at once.** How far each is from its parts, and the pieces, are looked for away
+  from the window, only while the section is open and once a hand rests: a ring in the title says it. When they take [too
+  long to look at](hostile-files.md#what-bounds-a-reading), a sentence over the lines says so, as `ka validate` does. When
+  it is those of some models that are placed, their lines say `not looked at`, three of the models are named, and the others
+  are counted.
+- It is looked at: nothing here writes. The script says what holds.
+
+### What only pulls
+
+**A part that is [a rope](ropes.md) has a section `Rope`**, under its `Fixings`, and so has a part that holds one or that
+one is tied to, or what it holds: each rope is then under its name, in the order of the parts, twenty at the most, then
+`and 12 more ropes`. Each says how long it is, how wide, and how far it hangs from the straight line between its two
+ends, across that line, or under its lower end where it goes deeper: a stay with 1 cm of slack, 10 m up and 1 m across,
+hangs 0.18 m. That is not there for one that is taut from one end to the other.
+It says nothing of what is between two points of the script: a rope over a post hangs from the line between its two ends,
+and not from each of its halves, and one that is taut over a post 1 m lower than its ends hangs 1 m. Then what it is tied
+to, from its start to its end: at how many metres, and the part at the other end, or `outside`. Forty ties are listed at
+the most, for all the ropes together, then `and 3 more, under Fixings` under each rope that has more.
+
+| | Mouse | Keys |
+|---|---|---|
+| See what is tied there | Point at its line | |
+| Go near what it is tied to | Click on its line | Tab, then Enter |
+| Let go of it | Choose something else | Escape |
+
+- **A tie that a hand undid says `was tied to`**, as soon as `Fixings` says that it is left out.
+- **A line does what that of `Fixings` does**, whether that list is folded or not: it lights the rope and what is tied to
+  it, and the one that is pressed has the background of what is chosen, until Escape. A click goes near what is at the
+  other end alone, as a rope may be as long as the model, and the rope stays chosen.
+- **An end that nothing holds is said**, `Free at its start` or `Free at its end`, as what is only known: it is right for a
+  rope that hangs, and for one that is tied by what places its model. It is not said when the fixings [take too long to look
+  at](hostile-files.md#what-bounds-a-reading): nobody knows then. Nor of a rope that no build has, as each of its materials
+  is hidden. While they are looked for again in a model that changed, the ties of the one before stay, and no end is said to
+  be free.
+- **The mark of a fixing on a rope is on its line**, where [the build](ropes.md#what-a-rope-is-tied-to) says its `position`:
+  the point may be beside it, on the skin of a thick one. Between two ropes, it is on the one that is chosen, or on the
+  first in the order of the parts.
+- **A place that is as near to two bits of the rope** is said on its line under `Fixings`, in the words of `ka inspect`, and
+  comes first there. Under `Rope`, it has both numbers: `2.00 m or 6.03 m`.
+- The length, the width and how it hangs are there at once. What holds it comes with what is found for `Fixings`, by the same
+  look at the model. With more than 40 ties, the others are counted: `Fixings` has them all.
 
 ### The script beside its model
 
@@ -1009,7 +1095,8 @@ and past a million triangles of shapes in one model, a shape has the box around 
 the window slow.
 
 They are seen through the model. A click on a mark, or on its name, chooses the point, as its row in the panel does;
-with Ctrl it is one more. A part that is hidden takes its points with it.
+with Ctrl it is one more. A part that is hidden takes its points with it. One that [holds two
+parts](#what-holds-two-parts-together) has its line chosen in place of its row, while that is listed.
 
 **Up to 12 points in the model, all have their names.** With more, the names would hide it: only the one under the
 pointer and the one that is chosen are read.
@@ -1053,12 +1140,16 @@ model that is shown, from a file or from a script, in the library and in a tab.
   a window of 1100 px. The button opens it all the same.
 - **What is chosen is in sections, one under the other**: for the whole model `Settings`,
   [`Animations`](#the-movements) when its script declares movements, [`Placed by hand`](#placing-the-pieces-by-hand)
-  when a hand placed some of its pieces or in that mode, [`Pieces`](#what-a-model-breaks-into) when it breaks, `Look`, `Numbers` and `Made of`, the look folded at first; for a part, its `Look`, after its `Pieces` and the
+  when a hand placed some of its pieces or in that mode, [`Pieces`](#what-a-model-breaks-into) when it breaks,
+  [`Fixings`](#what-holds-two-parts-together) when it says some, `Look`, `Numbers` and `Made of`, the look folded at
+  first; for a part, its `Look`, after its `Pieces`, its `Fixings`, [`Rope`](#what-only-pulls) when it is one, and the
   [`Settings`](#the-occurrences-of-an-assembly) it was made with when it is an occurrence, and
   [`Place`](#placing-the-pieces-by-hand) before them when it is placed by hand or in that mode.
   They scroll together under the name of what is
   chosen. The title of each stays in sight: at the foot of the panel while what it holds is further down, at
-  its top while that is scrolled through. A click on a title goes there, or folds it once it is there. Each
+  its top while that is scrolled through. A click on a title goes there, or folds it once it is there. One that
+  a hand unfolds, by its title or by the keyboard, comes into sight: the panel glides until its title is at its place and
+  as many of its first lines as fit are seen. One that unfolds by itself moves nothing. Each
   stays folded or unfolded as the hand left it, until another model is shown. The list keeps about a third of
   the panel for the whole model, and gives way to the look of a part, down to a row; in a window too low for
   that row, the look is whole and the list goes until the part is let go, but for a colour that unfolds.
@@ -1297,7 +1388,16 @@ place](assemblies.md#other-settings-tried-on-one), under the hand, and all the r
   history](#taking-it-back) for a gesture, that of the whole model; and it waits with the model from one start to the next.
   The arrow at the end of a line, or Delete, gives one value back, `As placed` in the menu of the title all those of the
   piece. The mark of a slider is at the value that it gives back.
-- **Nothing keeps it but the trial.** The line to write is under the settings,
+- **`Keep beside its place` writes it in [the text of the places](assemblies.md#its-settings-and-its-variant)**, for a piece
+  that a hand can move: what is tried goes over what was kept there, one setting at a time, and is not tried any more. The
+  piece stays where it is seen. It is one step of the history, for both. As a move, it is not on the disk before `Save`, and the script is not touched, but for
+  the line that asks for that text, the first time. A value that is kept says `kept in yard.placed.toml` in the place of the
+  script that gave it, the value of the script too, and `As the script says`, beside `Place`, takes the whole table back.
+  The arrow of its line, `As the script says (Delete)`, takes that setting alone out of the text, as `ka place --setting
+  high=` does: one step, not saved before `Save`. Over a value that is tried, it gives back what is kept first. A setting that
+  its model does not have any more has a line of its own, after the others, with its value as the text writes it and `not in
+  lamp.kasset any more`, and is counted with the others: its arrow takes it out.
+- **The line for the script is under it**, for who wants it there,
   `lamp:make({ high = 4 }, { variant = "worn-2k4p" })`, with a button that copies it and the place where it goes. The
   message of the copy says when that line of the script places others too: the piece then needs a line of its own. The value
   is the one that is seen: `s.high` is to be put back by hand.
@@ -1328,24 +1428,35 @@ it. The script is not touched, but for the line that asks for that text, the fir
 
 | | Mouse | Keys |
 |---|---|---|
-| The mode, or no longer | `Place`, in the bar | G; Escape leaves it |
+| The mode, or no longer | `Place`, in the bar | G; Escape leaves it, from the picture |
+| Choose a piece | Click on it | P, or Tab when the panel is there, then ↑ ↓ in [the list](#the-parts); Escape goes back to the picture |
 | Move a piece, with what stands on it | Drag it | ← → ↑ ↓, by 10 cm; with Alt, by 1 cm |
 | Move it alone, from under a pile too | Drag it, with Ctrl | Ctrl and the arrows; with Alt too, by 1 cm |
-| Move several together | Choose them, with Ctrl and a click, then drag one of them | The same keys as for one |
-| Line it up with nothing | Alt, while it is dragged | |
+| Move several together | Choose them, with Ctrl and a click, then drag one of them | Shift and ↑ ↓ in the list choose those that follow each other, then the same keys as for one |
+| Line it up with nothing | Alt, while it is dragged | The keys line up nothing |
 | Raise it, lower it | `Y`, in the panel | Page Up, Page Down, by the same |
-| Turn it, or several around their middle | The handle of the ring at the foot, by 5° | R, by 15°; Alt R, the other way |
+| Turn it, or several around the mean of their pivots | The handle of the ring at the foot, by 5° | R, by 15°; Alt R, the other way |
 | Take away what is chosen | `Take away`, in the panel | Delete |
-| Put one more model down | `Put down`, in the bar, or in the panel with nothing chosen; then a click | Enter, in the middle of the picture |
-| Repeat what is chosen | `Repeat`, in the panel: how many, how far apart, and which way | Ctrl D: one more, against it, along X; again, one more after that |
-| Give up what is held | | Escape: it is where it was |
-| Where its script puts it | The arrow beside `Place`, in the panel | |
-| Type where it is | `X`, `Y`, `Z` and `Turn`, in the panel | |
+| Put one more model down | `Put down`, in the bar, or in the panel with nothing chosen; then a click | Tab to `Put down`, then Enter, and the same in its list. ← → ↑ ↓ move it, by 10 cm, or by 1 cm with Alt; Enter puts it down |
+| Repeat what is chosen | `Repeat`, in the panel: how many, how far apart, and which way | Ctrl D: one more, against it, along X; again, one more after that. Tab to the fields, and to `Along X` or `Along Z`, then Enter |
+| Give up what is held, or what is not put down yet | | Escape: it is where it was, or is not there |
+| Where its script puts it | The arrow beside `Place`, in the panel | Tab to it, then Enter |
+| Put back one that was taken away | `Put it back`, in the panel | Tab to it, then Enter |
+| Type where it is | `X`, `Y`, `Z` and `Turn`, in the panel | Tab to them |
+| Save the places | `Save`, at the foot of the panel | Ctrl S |
+| Give them up | `Give up`, beside it | Tab to it, then Enter |
+| The places that another tool wrote, or those of the hand | `Take it`, `Keep mine`, over the picture | Tab to it, then Enter |
 | Turn the camera, move it | As always, beside the pieces | Shift and the arrows |
 
+- **A piece that has [settings of its own](#trying-other-settings-on-one) in the text keeps them** wherever it is moved, back
+  where its script puts it too. One that is taken away loses them.
 - **What is dragged follows the pointer, and rests on what is under its middle and looks up**: the ground, a slab, the lid
   of another crate. Nobody has to think of a height. [The ground](assemblies.md#what-a-piece-put-by-hand-meets) is as low as
   the model, which no hand lowers. Seen from under 10° over the ground, a piece moves across only.
+- **A piece that is sunk in something as it is taken goes as deep in what it is dragged on**: a post 40 cm in the ground, a
+  plant in its pot.
+- **Escape goes back one step at a time**: from what is on the panel to its list, from the list to the picture with what is
+  chosen, then out of the mode.
 - **Brought to the side of something, a wall or a crate that hides the place, a piece stands against it**, and none of
   it goes in: turned, by its corner. It slides along that side, and does not jump as the pointer goes from the floor up
   to it. Only its own shape is looked at, not what goes with it. Where another side is behind it, nearer than it is wide,
@@ -1378,6 +1489,8 @@ it. The script is not touched, but for the line that asks for that text, the fir
   ready. Beside the pieces, a drag with Ctrl turns the light, as out of the mode.
 - **`Put down` lists the models of the folder**, those that were looked at last first: 60 at most. The one that is chosen
   is made away from the window, then follows the pointer as a piece that is dragged, until a click. Escape gives it up.
+  Without a pointer, it comes in the middle of the picture. It then stays there, or where an arrow moves it, when the
+  camera moves, until the pointer does. Enter puts it down where it is seen.
   The model is put down as it is written.
 - Up to 15 of the 60 are files, and an export is none of them. A model that is not in the list is there, first, once it
   was looked at in the library.
@@ -1445,7 +1558,8 @@ What does not move says why, where the hand is:
 #### What a placed piece meets
 
 Once the hand lets go, the window says [what `ka validate` would](assemblies.md#what-a-piece-put-by-hand-meets), in the same
-words: that a piece goes through another one, touches nothing, or is in the way of a door. **Nothing is refused**: the piece
+words: that a piece goes through another one, touches nothing, is in the way of a door, or is too far from [what holds
+it](fixings.md#how-far-a-part-may-be), and that one that was taken away has left a fixing without a part. **Nothing is refused**: the piece
 stays where it was put.
 
 | | Mouse | Keys |
@@ -1454,15 +1568,15 @@ stays where it was put.
 | Back at rest | `Back at rest`, in its place | Escape, before it leaves the mode |
 | It is right, and is not said again | `It is right so`, or `crate_4 is right so` when several pieces are chosen | Tab to it, Enter |
 
-- **One line over the picture, the worst first**: what goes through, what is in the way, what touches nothing, what does not
-  go along a movement any more, then what could not be looked at. When something is said of the pieces that are chosen, the
-  line is about the worst of theirs,
+- **One line over the picture, the worst first**: what goes through, what is in the way, what touches nothing, what
+  its fixing does not hold any more, what a piece that was taken away was held to, what does
+  not go along a movement any more, then what could not be looked at. When something is said of the pieces that are chosen, the line is about the worst of theirs,
   whatever the others have. `2 more to know.` says that there are others.
 - **Of several that are chosen, those that hang over nothing are counted**: `2 of the 4 that are chosen hang over nothing.`
   `It is right so` is for the one piece that the line names.
 - **It is said of the model that is seen**, with its settings, its variant and what is tried on it. `ka validate` looks at the
   script as it is written, and may say something else: a gate that is tried open has another way to go.
-- **The piece has a colour**: red when it goes through another one, amber for the rest. It is a way of looking, and not a
+- **The piece has a colour**: red when it goes through another one, amber for the rest, and none for a fixing. It is a way of looking, and not a
   change: nothing is to be kept, and the model as it was opened is seen without it.
 - **It is said soon after a gesture**, a drag, a key, a number or a step of the history, and never while a piece is held: a
   hand that takes one again stops what was looked at. What was said of a piece goes as soon as it moves, and all of it once
@@ -1933,7 +2047,8 @@ same dot is on the model in the list and in the grid.
 of a part that is not in the file any more are not lost. They are said over the picture, where they
 can be [given to another part](#a-part-that-is-gone), and they come back with the part. A model
 that is renamed or moved does not find its trial again; the file of the trial stays, and goes with its
-[variants](#a-model-that-is-gone) when they are given.
+[variants](#a-model-that-is-gone) when they are given. Without any, [a command](cli.md#a-model-with-another-name)
+gives it.
 
 **What cannot be written is said once**, with why: the disk is full, or it is not allowed there. The
 file that was there is whole, and the trial goes on in the window. It is tried again by itself after two

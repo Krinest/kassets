@@ -83,9 +83,9 @@ pub struct Trial {
     gesture: Option<Gesture>,
     done: VecDeque<Step>,
     undone: Vec<Step>,
-    /// The gesture on the text that may still go on is back where it began: it is no step, and the one
-    /// before it is another gesture.
-    is_text_back: bool,
+    /// The next gesture on the text is another one than the last step, even when it goes on: that one is back
+    /// where it began, and is no step, or it kept what was tried on a piece.
+    is_text_apart: bool,
     /// The text of the places that the steps lead to, once one has it.
     text: Option<Arc<str>>,
     /// See [`Self::over`].
@@ -439,15 +439,15 @@ impl Trial {
     pub fn place(&mut self, was: &Arc<str>, is: &Arc<str>, goes_on: bool) {
         self.end();
         self.follow_text(was);
-        let is_back = std::mem::take(&mut self.is_text_back);
-        let goes_on = goes_on && !is_back;
+        let is_apart = std::mem::take(&mut self.is_text_apart);
+        let goes_on = goes_on && !is_apart;
         let after = self.joins.len();
         let last = self.done.back_mut().and_then(|step| step.text.as_mut());
         // What another tool wrote since the last time is not one step with the gesture.
         if let Some(last) = last.filter(|it| goes_on && it.after == after && it.is == *was) {
             last.is = is.clone();
-            self.is_text_back = last.was == last.is;
-            if self.is_text_back {
+            self.is_text_apart = last.was == last.is;
+            if self.is_text_apart {
                 self.done.pop_back();
             }
             self.undone.clear();
@@ -461,6 +461,25 @@ impl Trial {
                 ..Step::default()
             });
         }
+        self.text = Some(is.clone());
+    }
+
+    /// What is tried on a piece is kept in that text, which was `was` and is `is`: nothing is tried on it any
+    /// more, and both are one step.
+    pub fn keep_placed(&mut self, key: &str, was: &Arc<str>, is: &Arc<str>) {
+        self.end();
+        self.follow_text(was);
+        self.is_text_apart = true;
+        let tried = self.changes.placed.remove(key).unwrap_or_default();
+        self.push(Step {
+            placed: BTreeMap::from([(key.to_owned(), (tried, PieceTried::default()))]),
+            text: (was != is).then(|| Texts {
+                was: was.clone(),
+                is: is.clone(),
+                after: self.joins.len(),
+            }),
+            ..Step::default()
+        });
         self.text = Some(is.clone());
     }
 
@@ -553,6 +572,12 @@ impl Trial {
         self.done.retain(|step| step.text.is_none());
         self.undone.retain(|step| step.text.is_none());
         self.joins.clear();
+        self.text = Some(now.clone());
+    }
+
+    /// The text that the steps lead to is written in other words, with the same places: a file that says nothing for
+    /// one that is not there. Unlike [`Self::follow_text`], no step is forgotten.
+    pub fn written_as(&mut self, now: &Arc<str>) {
         self.text = Some(now.clone());
     }
 
@@ -892,5 +917,21 @@ mod tests {
             .iter()
             .map(|step| step.text.as_ref().unwrap().after);
         assert!(after.eq(0..MOST_STEPS));
+    }
+
+    #[test]
+    fn a_text_that_says_nothing_in_other_words_keeps_the_steps() {
+        let [none, nothing, moved]: [Arc<str>; 3] =
+            ["", "version = 1\n", "version = 1\n# moved\n"].map(Arc::from);
+        let mut trial = Trial::default();
+        trial.place(&none, &moved, false);
+        assert!(trial.undo());
+        assert_eq!(trial.text(), Some(&none));
+        // What the window writes where a file is there.
+        trial.written_as(&nothing);
+        assert_eq!(trial.text(), Some(&nothing));
+        // The next gesture starts from the same text, and what was taken back can still be done again.
+        assert!(trial.redo());
+        assert_eq!(trial.text(), Some(&moved));
     }
 }

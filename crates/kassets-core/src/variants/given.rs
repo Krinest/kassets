@@ -66,8 +66,8 @@ pub struct Given {
     pub unread: Vec<(PathBuf, VariantError)>,
     /// What was wrong in the changes, as [`Variant::wrong`] says it.
     pub wrong: Vec<(PathBuf, Vec<Wrong>)>,
-    /// The trials that stay with the model that is gone: the other one has its own.
-    pub stayed: Vec<PathBuf>,
+    /// The trials that stay with the model that is gone, by their variants: the other one has its own.
+    pub stayed: Vec<Option<String>>,
 }
 
 /// Why nothing was given, or taken back.
@@ -262,8 +262,8 @@ impl Variants {
     }
 
     /// Gives all the variants of a model, by the path they say, to another one of the project, with
-    /// their trials and the one of the model as opened. All these files are written, or none. In
-    /// the variants, only the lines of the model change.
+    /// their trials and the one of the model as opened. All these files are written, or none. Only the
+    /// lines of the model change in them.
     ///
     /// A window first writes the trials it holds, and opens them again after.
     pub fn give_model(&self, trials: &Trials, from: &Path, to: &Path) -> Result<Given, GiveError> {
@@ -305,19 +305,26 @@ impl Variants {
             {
                 continue;
             }
-            let new = trials.path_of(whole, variant.as_deref());
-            if fs::symlink_metadata(&new).is_ok() {
-                given.stayed.push(path);
-                continue;
-            }
             let text = found.with_model(whole);
             let text = text.map_err(|why| GiveError::File(path.clone(), why.into()))?;
+            let new = trials.path_of(whole, variant.as_deref());
+            // It was given already when a machine stopped before the old one went.
+            let is_there = fs::symlink_metadata(&new).is_ok();
+            let is_given =
+                is_there && !new.is_symlink() && rewrite::holds(&new, Some(text.as_slice()))?;
+            if is_there && !is_given {
+                given.stayed.push(variant);
+                continue;
+            }
+            given.wrong_in(&new, found.read.wrong);
             // In this order: a machine that stops between the two leaves the trial twice.
-            given.steps.push(Step {
-                path: new,
-                before: None,
-                after: Some(text),
-            });
+            if !is_given {
+                given.steps.push(Step {
+                    path: new,
+                    before: None,
+                    after: Some(text),
+                });
+            }
             given.steps.push(Step {
                 path,
                 before: Some(found.bytes),

@@ -84,7 +84,18 @@ end })
 
 #[test]
 fn the_machine_of_a_run_that_tries_something_is_freed() {
-    let mut project = Project::new(&[("yard.kasset", YARD), ("lamp.kasset", LAMP)]);
+    // So does a yard whose lamp has settings that a hand kept.
+    let kept = YARD.replace(
+        "version = 1,",
+        "version = 1, placed = './kept.placed.toml',",
+    );
+    let places = "[[placed]]\nkey = 'yard/lamp_2'\nsettings = { way = 0 }\n";
+    let mut project = Project::new(&[
+        ("yard.kasset", YARD),
+        ("lamp.kasset", LAMP),
+        ("kept.kasset", &kept),
+        ("kept.placed.toml", places),
+    ]);
     project.limits.memory = 96 << 20;
     let script = project.script("yard.kasset").unwrap();
     let run = |way: &str, time: Duration, stop: &Stop| {
@@ -111,10 +122,19 @@ fn the_machine_of_a_run_that_tries_something_is_freed() {
         thread.join().unwrap();
         made
     };
+    let kept = project.script("kept.kasset").unwrap();
+    let run_kept = || {
+        let mut limits = project.limits.clone();
+        limits.time = long;
+        let (asked, stop) = (Asked::default(), Stop::default());
+        let made = model(&kept, &asked, &limits, &stop, &mut Files::default());
+        made.map(|_| ()).map_err(|error| error.kind)
+    };
     // What a first run leaves for all the others is not counted.
     run("0", long, &Stop::default()).unwrap();
     for _ in 0..2 {
-        let ways: [(&dyn Fn() -> Result<(), ScriptErrorKind>, _); 6] = [
+        let ways: [(&dyn Fn() -> Result<(), ScriptErrorKind>, _); 7] = [
+            (&run_kept, Ok(())),
             (&|| run("0", long, &Stop::default()), Ok(())),
             (
                 &|| run("9", long, &Stop::default()),

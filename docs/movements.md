@@ -63,6 +63,16 @@ the movement open makes frame/bolt come at open = 67.5
 the movement open renames frame/lock as lock_open at open = 67.5
 ```
 
+**A point that only holds may come and go**: a latch is there [while the door is closed](fixings.md#the-place-from-each-side),
+`if s.open == 0`, and nothing is noted of it. What an engine gets are the fixings of the model at rest. One that holds
+[a rope](ropes.md#what-a-rope-is-tied-to) is to be there all along, and so is a point that holds nothing. Two latches of one
+part each have a name, `ka.point('latch_low')`: the parts are paired by their paths, and once one goes the other would take
+its path, `makes frame/latch jump`.
+
+[A rope](ropes.md#what-changes-it) that a movement pulls is refused in a sentence of its own, as only its line at rest is
+written: `the movement open pulls the rope frame/hose at open = 22.5: a movement that changes a rope is not noted yet. Hold
+the rope to parts that it does not move`. One that it moves whole, with the part that holds it, is let through.
+
 So a door is a part that is turned, `door:turn("y", -s.open)`, and not a shape that is: the shape of a part is made
 around its pivot and stays, as in [a setting that moves](scripts.md#a-setting-that-moves). A part that is placed twice,
 the two leaves of a gate, moves as the others, each its own way and at its own time. A lamp that changes its material
@@ -96,7 +106,7 @@ and 0.7 are all whole for 10 turns.
 that are lost. A part whose way jumps, as an `if` on the setting does, is said too. 60 seconds of runs at most.
 
 ```text
-the movement fast moves cart/wheel too fast to be noted: more than 1000 moments at turns = 3.9
+the movement fast moves cart/wheel too fast to be noted: more than 1,000 moments at turns = 3.9
 the movement open makes frame/lid jump at open = 45
 ```
 

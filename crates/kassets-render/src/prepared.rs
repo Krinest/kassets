@@ -14,7 +14,7 @@ use kassets_core::model::{
     Bounds, Channel, Map, Material, Part, Surface, Texture, TextureSource, Transparency, Wrap,
 };
 use kassets_core::same::{self, Object, Same};
-use kassets_core::solids::Refusal;
+use kassets_core::solids::{Refusal, grouped};
 use kassets_core::{Finding, FindingKind, Folder, Limits, Model, tangents, zones};
 use kassets_script::Inside;
 
@@ -1437,7 +1437,9 @@ impl File {
             taken.ok_or_else(|| {
                 let (width, height) = (header.width, header.height);
                 Refused::Because(format!(
-                    "its {width} x {height} pixels are more than the memory allowed"
+                    "its {} x {} pixels are more than the memory allowed",
+                    grouped(width.into()),
+                    grouped(height.into())
                 ))
             })
         };
@@ -1688,6 +1690,7 @@ mod tests {
             let prepared = prepare(&model, &Limits::default());
             assert_eq!(prepared.findings.len(), 1);
             let what = &prepared.findings[0].what;
+            let [width, height] = [width, height].map(|it| grouped(it.into()));
             let size = format!("its {width} x {height} pixels are more than");
             assert!(what.contains(&size), "{what}");
             assert_eq!(prepared.materials[0].pictures[0].0, CHECKER);

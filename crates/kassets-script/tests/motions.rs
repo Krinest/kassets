@@ -223,6 +223,110 @@ fn a_movement_of_a_gate_moves_two_occurrences_at_two_times() {
     }
 }
 
+#[test]
+fn a_latch_may_come_and_go_along_a_movement() {
+    let gate = |latch: &str| {
+        let leaf = "ka.part('leaf', { ka.box(1, 1, 0.04):move(0.5, 0, 0) }):turn('y', s.open)";
+        frame(&format!(
+            "{latch}
+		table.insert(things, {leaf}:move(0.055, 0, 0))"
+        ))
+    };
+    let closed = "if s.open == 0 then table.insert(things, HOLDS) end";
+    let holds = "ka.point('latch', { role = 'latch' }):move(0.05, 0.2, 0):holds('post', 'leaf')";
+    let anchors = "ka.point('latch'):move(0, -0.5, 0):anchors('post')";
+    for latch in [
+        closed.replace("HOLDS", holds),
+        closed.replace("HOLDS", anchors),
+        // It comes on the way, and it moved before it goes.
+        closed
+            .replace("HOLDS", holds)
+            .replace("s.open == 0", "s.open > 80"),
+        closed
+            .replace("HOLDS", &format!("{holds}:move(0, s.open / 1000, 0)"))
+            .replace("s.open == 0", "s.open < 50"),
+    ] {
+        let project = Project::new(&[("gate.kasset", &gate(&latch))]);
+        let (rest, motion, noted) = noted_well(&project, "gate.kasset", "open");
+        assert_eq!(moving(&rest, &noted), ["frame/leaf"], "{latch}");
+        if latch.contains("s.open == 0") {
+            // At rest, the leaf comes after a latch that the runs have not.
+            let leaf = rest.reading.model.part_at("frame/leaf").unwrap();
+            let end = noted.at(motion.seconds as f32).find(|(it, _)| *it == leaf);
+            let (_, end) = end.unwrap();
+            assert!(end.transform_vector3(Vec3::X).dot(Vec3::X).abs() < 1e-4);
+        }
+    }
+
+    // What holds nothing, and what draws, are to be there all along.
+    for (thing, name) in [
+        ("ka.point('spot', { role = 'lamp' })", "spot"),
+        ("ka.volume('room', 1, 1, 1)", "room"),
+        ("ka.part('bolt', { ka.box(0.1, 0.1, 0.1) })", "bolt"),
+    ] {
+        let project = Project::new(&[("gate.kasset", &gate(&closed.replace("HOLDS", thing)))]);
+        let said = refused(&project, "gate.kasset", "open");
+        let expected = format!("the movement open makes frame/{name} go at open = 22.5");
+        assert_eq!(said, expected);
+    }
+}
+
+/// A crate of one part, and a variant that tints it.
+const CRATE: &str = "return ka.model({ version = 1, make = function()
+	return ka.part('crate', { ka.box(1, 1, 1):move(0, 0.5, 0):paint(ka.material('wood', { tint = '#8a5a3c' })) })
+end })";
+const RED: &str = "version = 1\nname = \"Red\"\nmodel = \"crate.kasset\"\n\n[[change]]\non = { object = \"crate\" }\ntint = \"#aa0000\"\n";
+
+/// A gate whose latch is there while it is closed, then `crates`, and what a hand did to them.
+fn latched(crates: &str, tables: &str) -> Project {
+    let latch = "ka.point('latch', { role = 'latch' }):move(0.05, 0.2, 0):holds('post', 'leaf')";
+    let leaf = "ka.part('leaf', { ka.box(1, 1, 0.04):move(0.5, 0, 0) }):turn('y', s.open)";
+    let gate = frame(&format!(
+        "if s.open == 0 then table.insert(things, {latch}) end
+		table.insert(things, {leaf}:move(0.055, 0, 0))
+		{crates}"
+    ))
+    .replace(
+        "version = 1,",
+        "version = 1,\n\tplaced = './gate.placed.toml',",
+    );
+    let gate = format!("local crate = require('./crate.kasset')\n{gate}");
+    let project = Project::new(&[
+        ("gate.kasset", &gate),
+        ("crate.kasset", CRATE),
+        ("gate.placed.toml", &format!("version = 1\n\n{tables}")),
+    ]);
+    project.write("kassets/variants/red-2k4p.toml", RED.as_bytes());
+    project
+}
+
+#[test]
+fn a_piece_put_by_hand_after_a_latch_is_said_only_when_the_movement_moves_it() {
+    let put = "[[placed]]\nkey = \"frame/crate_1\"\nat = [2, 0, 1]\n";
+    let crate_at =
+        |at: &str| format!("table.insert(things, crate:make():move({at}):named('crate_1'))");
+    // Once the latch has gone, crate_2 has the rank that crate_1 had at rest.
+    let two = format!(
+        "{}\n\t\ttable.insert(things, crate:make():move(3, 0, 0):named('crate_2'))",
+        crate_at("2, 0, 0")
+    );
+    let (_, _, noted) = noted_well(&latched(&two, put), "gate.kasset", "open");
+    assert!(noted.stays.is_empty(), "{:?}", noted.stays);
+    // The last one has no rank in a run without the latch, and the script moves it.
+    let project = latched(&crate_at("2 + s.open / 100, 0, 0"), put);
+    let (rest, _, noted) = noted_well(&project, "gate.kasset", "open");
+    let moved = rest.reading.model.part_at("frame/crate_1").unwrap();
+    assert_eq!(noted.stays, [moved]);
+}
+
+#[test]
+fn a_variant_placed_after_a_latch_lets_the_movement_be_noted() {
+    let crates = "table.insert(things, crate:make({}, { variant = 'red-2k4p' }):move(2, 0, 0):named('crate_1'))";
+    let (rest, _, noted) = noted_well(&latched(crates, ""), "gate.kasset", "open");
+    assert_eq!(rest.reading.model.dressed.len(), 1);
+    assert_eq!(moving(&rest, &noted), ["frame/leaf"]);
+}
+
 fn locals_with(model: &Model, part: usize, local: Mat4) -> Vec<Mat4> {
     let mut locals = locals_of(model);
     locals[part] = local;
@@ -308,7 +412,7 @@ fn a_wheel_keeps_its_turns() {
 fn a_wheel_too_fast_is_refused() {
     let project = Project::new(&[("cart.kasset", CART)]);
     let said = refused(&project, "cart.kasset", "fast");
-    let wanted = "the movement fast moves cart/wheel too fast to be noted: more than 1000 moments at turns = ";
+    let wanted = "the movement fast moves cart/wheel too fast to be noted: more than 1,000 moments at turns = ";
     assert!(said.starts_with(wanted), "{said}");
 }
 

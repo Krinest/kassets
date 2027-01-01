@@ -25,6 +25,11 @@ impl Given {
         }
     }
 
+    /// As the text of the places writes it, in TOML.
+    pub fn written(&self) -> String {
+        super::text::given(self).to_string()
+    }
+
     /// Whether a file can say it, for a setting that a script can have.
     pub(super) fn can_be_kept(&self) -> bool {
         match self {

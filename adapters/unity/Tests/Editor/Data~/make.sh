@@ -9,8 +9,16 @@
 # Or makes again the two builds that have pieces, broken/build from broken/project, and broken/second/build from the same
 # with what broken/second/project changes:
 #   KA=<kassets> make.sh broken
+# Or writes again held/build, the description of the yard of broken whose parts are held, to compare with the one that was
+# written by hand; its other files are those of broken/build:
+#   KA=<kassets> make.sh held
+# Or writes again the files of joined/build, a street that places the yard of made, and in it what is held through two
+# occurrences, on a part that has a size, and on the second of two of one name; the others are those of made/build:
+#   KA=<kassets> make.sh joined
 # Or makes again the two pictures of the yard of made/project, whose outlines Unity is compared with:
 #   KA=<kassets> make.sh outline
+# Or makes again tied/build, all of it, from tied/project:
+#   KA=<kassets> make.sh tied
 set -euo pipefail
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 ka=$(realpath "${KA:?the kassets to use}")
@@ -65,6 +73,20 @@ with open(sys.argv[1], 'wb') as f:
 PY
   whole "$here/broken/build" "$here/broken/project"
   whole "$here/broken/second/build" "$here/broken/project" "$here/broken/second/project"
+  exit
+fi
+if [ "${1:-}" = held ]; then
+  whole "$tmp/held" "$here/broken/project" "$here/held/project"
+  cp "$tmp/held/outputs/yard.json" "$here/held/build/outputs/yard.json"
+  exit
+fi
+if [ "${1:-}" = joined ]; then
+  whole "$tmp/joined" "$here/made/project" "$here/joined/project"
+  (cd "$here/joined/build" && find . -type f) | while read -r file; do cp "$tmp/joined/$file" "$here/joined/build/$file"; done
+  exit
+fi
+if [ "${1:-}" = tied ]; then
+  whole "$here/tied/build" "$here/tied/project"
   exit
 fi
 python3 - "$here/source/textures" "$here/build/pictures" <<'PY'

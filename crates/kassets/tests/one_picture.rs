@@ -736,7 +736,7 @@ fn inspect_and_export_say_that_the_density_is_halved() {
                  \treturn ka.part('board', { ka.box(20, 0.02, 0.5):paint(oak) })\n\
                  end })\n";
     project.put("board.kasset", board);
-    let said = "board: painted at 256 texels by metre, not 512: 8192 is the most on a side";
+    let said = "board: painted at 256 texels by metre, not 512: 8,192 is the most on a side";
     let output = project.run(&["inspect", "board.kasset"]);
     ended(&output, 0);
     assert!(

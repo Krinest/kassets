@@ -18,6 +18,7 @@ use kassets_core::by_hand::{self, is_by_hand};
 use kassets_core::folder::FolderError;
 use kassets_core::scripts::MOST_BYTES;
 use kassets_core::scripts::asking::{asking, its_model, names};
+use kassets_core::solids::grouped;
 use kassets_core::typed::{
     self, Line, NotSaved, Saved, Typed, changed, is_gone, save_again, save_all, undo_all,
 };
@@ -423,7 +424,7 @@ impl Lost {
             Line::Removed(line) => format!("-{line}"),
             Line::Added(line) => format!("+{line}"),
         });
-        let more = (self.more > 0).then(|| format!("and {} more", self.more));
+        let more = (self.more > 0).then(|| format!("and {} more", grouped(self.more as u64)));
         lines.chain(more).collect()
     }
 }
@@ -466,8 +467,8 @@ pub fn name_of(script: &Path) -> SharedString {
 pub fn counted<'a>(mut texts: impl ExactSizeIterator<Item = &'a Path>) -> String {
     let count = texts.len();
     match texts.any(is_by_hand) {
-        true => format!("{count} files"),
-        false => format!("{count} scripts"),
+        true => format!("{} files", grouped(count as u64)),
+        false => format!("{} scripts", grouped(count as u64)),
     }
 }
 
@@ -482,14 +483,17 @@ pub fn sentence_of(lost: &[Lost]) -> String {
     let (placed, typed): (Vec<_>, Vec<_>) = lost.iter().partition(|lost| lost.is_placed());
     let scripts = match &typed[..] {
         [one] => one.name.to_string(),
-        all => format!("{} scripts", all.len()),
+        all => format!("{} scripts", grouped(all.len() as u64)),
     };
     match (&placed[..], typed.is_empty()) {
         ([], _) => format!("What is typed in {scripts} is not saved."),
         ([one], true) => format!("What was placed by hand is not saved in {}.", one.name),
         (all, true) => {
             let count = all.len();
-            format!("What was placed by hand is not saved in {count} files.")
+            format!(
+                "What was placed by hand is not saved in {} files.",
+                grouped(count as u64)
+            )
         }
         (_, false) => {
             format!("What is typed in {scripts} and what was placed by hand are not saved.")
@@ -533,7 +537,8 @@ pub fn lines_of(lost: &[Lost], cx: &App) -> Div {
         let id = SharedString::from(format!("leave-lines-{at}"));
         // The sentence says the only one.
         let name = is_several.then(|| small(lost.name.to_string()));
-        let more = (lost.more > 0).then(|| small(format!("and {} more", lost.more)));
+        let more =
+            (lost.more > 0).then(|| small(format!("and {} more", grouped(lost.more as u64))));
         div()
             .flex()
             .flex_col()
@@ -545,7 +550,7 @@ pub fn lines_of(lost: &[Lost], cx: &App) -> Div {
     let rest = lost.len().saturating_sub(MOST_SCRIPTS);
     let rest = (rest > 0).then(|| {
         let s = if rest > 1 { "s" } else { "" };
-        small(format!("and {rest} more script{s}"))
+        small(format!("and {} more script{s}", grouped(rest as u64)))
     });
     div()
         .flex()
@@ -590,7 +595,10 @@ impl Library {
         if let Some(why) = listed.unread.first() {
             let title = match listed.unread.len() {
                 1 => "A text that was not saved cannot be read".to_owned(),
-                many => format!("{many} texts that were not saved cannot be read"),
+                many => format!(
+                    "{} texts that were not saved cannot be read",
+                    grouped(many as u64)
+                ),
             };
             let failure = Toast::failure(title).detail(sentence(why));
             toast(failure, cx);

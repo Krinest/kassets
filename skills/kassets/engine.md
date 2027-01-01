@@ -27,19 +27,5 @@ complete, over one that each export writes again. A movement is a clip, that an 
 
 ## What breaks
 
-`ka.matter("pine", { pieces = 0.10, inside = raw })`, given as `{ matter = pine }` to `ka.part`, breaks that part and those
-it holds, but for a model that is placed, whose script says its own. `ka api matter` has a wall.
-
-- **It breaks as concrete does, whatever its name.** There are no splinters: say so to who asks for some.
-- **One closed shape in one part.** Of a crate of planks, each plank is a part. Only the game holds them together, and says
-  what gives way.
-- **The person turns it on**, with this in `kassets.toml`: ask before writing it. Unity needs a second package, the same
-  address with `adapters/unity-pieces`.
-
-```toml
-[modules]
-destruction = true
-```
-
-Then `ka inspect chest.kasset --pieces` says how many pieces each part gives, or why it is not broken, and
-`ka render <script> --broken 0.3` draws them apart.
+What a game breaks, takes off its hinges or hangs from a rope is said in the script: [how](breaking.md). Unity needs a second
+package for it, the same address with `adapters/unity-pieces`.

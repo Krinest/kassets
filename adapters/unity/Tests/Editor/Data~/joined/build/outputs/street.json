@@ -1,0 +1,17 @@
+{
+  "version": 1,
+  "id": "street",
+  "name": "street",
+  "source": {"script":"street","variant":null,"settings":{},"detail":"fine"},
+  "model": null,
+  "nodes": [
+    {"id":"","parent":null,"name":"street","label":null,"kind":"part","position":[0,0,0],"rotation":[0,0,0,1],"scale":[1,1,1]},
+    {"id":"yard","parent":"","name":"yard","label":null,"kind":"occurrence","output":"yard","position":[0,0,0],"rotation":[0,0,0,1],"scale":[1,1,1]},
+    {"id":"crate_wide","parent":"","name":"crate_wide","label":null,"kind":"occurrence","output":"parts/crate_wide.gltf","position":[2.9,0.2,0],"rotation":[0,0,0,1],"scale":[2,1,1]},
+    {"id":"tie","parent":"","name":"tie","label":null,"kind":"point","role":"rope","position":[2.3,0.5,0.1],"rotation":[0,0,0,1],"scale":[1,1,1]}
+  ],
+  "movements": [],
+  "fixings": [
+    {"id":"tie","between":[{"path":["yard","crate_red",""],"position":[0.3,0.3,0.1],"rotation":[0,0,0,1]},{"path":["crate_wide",""],"position":[-0.3,0.3,0.1],"rotation":[0,0,0,1]}]}
+  ]
+}

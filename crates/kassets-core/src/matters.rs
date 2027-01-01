@@ -12,7 +12,11 @@ use crate::made_of::{MadeOf, path_from};
 use crate::model::Surface;
 use crate::project::{self, Modules};
 use crate::report::{Finding, FindingKind};
-use crate::solids::Solid;
+use crate::solids::{Form, Pieces, Solid, grouped};
+
+/// The smallest size of the pieces that a matter may ask for, in metres: under a centimetre, they are dust, that a
+/// game draws otherwise.
+pub const SMALLEST_PIECE: f64 = 0.01;
 
 /// What a part is made of. It is no material: that one is how a surface looks. Its name and its `id` are what
 /// a game knows, and go together. How it is broken is of each call: a wall may be large and another one small.
@@ -24,6 +28,8 @@ pub struct Matter {
     pub id: String,
     /// The size of the pieces that it is broken into, in metres. None for one that is only a name.
     pub pieces: Option<f64>,
+    /// None for lumps, and without `pieces`.
+    pub into: Option<Form>,
     /// The material of the faces inside, by the `id` that its script wrote, or else by its name. None for
     /// that of the shape.
     pub inside: Option<String>,
@@ -32,12 +38,25 @@ pub struct Matter {
 }
 
 /// What tells a matter from the others of a script, by its name, and one way to break it from another.
-pub type Way = (String, Option<u64>, Option<String>, Option<u64>);
+pub type Way = (
+    String,
+    Option<u64>,
+    Option<Form>,
+    Option<String>,
+    Option<u64>,
+);
 
 impl Matter {
     pub fn way(&self) -> Way {
         let pieces = self.pieces.map(f64::to_bits);
-        (self.name.clone(), pieces, self.inside.clone(), self.seed)
+        let inside = self.inside.clone();
+        (self.name.clone(), pieces, self.into, inside, self.seed)
+    }
+
+    /// What it breaks a shape into. None for one that is only a name.
+    pub fn breaks_into(&self) -> Option<Pieces> {
+        let into = self.into;
+        self.pieces.map(|size| Pieces { size, into })
     }
 }
 
@@ -54,6 +73,7 @@ pub struct MatterFacts {
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct BreakFacts {
     pub pieces: f64,
+    pub into: Option<Form>,
     pub inside: Option<String>,
     pub seed: u64,
 }
@@ -75,6 +95,7 @@ impl MatterFacts {
             if let Some(pieces) = matter.pieces {
                 all[at].breaks.push(BreakFacts {
                     pieces,
+                    into: matter.into,
                     inside: matter.inside.clone(),
                     seed: matter.seed.unwrap_or_default(),
                 });
@@ -87,30 +108,72 @@ impl MatterFacts {
 /// Why a part is not broken as its matter asks.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum NotBroken {
-    /// It holds so many shapes.
-    Shapes(usize),
     /// Its shape has a hole that nothing closes.
     Open,
+    /// One of so many shapes that it holds has one.
+    OneOpen(usize),
     /// A file gives it. What holds it has the matter, and not itself.
     File,
     /// It holds no shape that has its matter, and models that keep their own.
     Placed,
     /// Pieces of this size, in metres, leave it in one.
     Whole(f64),
-    /// It is larger than the pieces that its matter asks for, and all that would come off it is too small to be
+    /// Splinters of this size, in metres, leave it in one.
+    Splinters(f64),
+    /// The same, and so would those of [`SMALLEST_PIECE`].
+    Thin(f64),
+    /// It is larger than these pieces, that its matter asks for, and all that would come off it is too small to be
     /// one. Known once it is broken.
-    Joined(f64),
+    Joined(Pieces),
+    /// What its shapes break into is one piece: they go far into each other, or are small and go with a large one.
+    /// Known once it is broken, but for what [`stays_in_one`](crate::solids::BrokenPart::stays_in_one) tells before.
+    Tied(Pieces),
+    /// It is a rope, which a game cuts where it chooses: nothing is said of it.
+    Rope,
+}
+
+/// See [`NotBroken::same_size`].
+pub(crate) type SameSize = (Option<Form>, u8, u64);
+
+impl NotBroken {
+    /// For a shape that [`Solid::stays_whole`] says of these pieces.
+    pub fn too_large(shape: &Solid, pieces: Pieces) -> Self {
+        let Pieces { size, into } = pieces;
+        let least = Pieces {
+            size: SMALLEST_PIECE,
+            into,
+        };
+        match into {
+            None => Self::Whole(size),
+            Some(Form::Splinters) if shape.stays_whole(least) => Self::Thin(size),
+            Some(Form::Splinters) => Self::Splinters(size),
+        }
+    }
+
+    /// What the parts have in common that one size leaves in one, with a number for each reason: they are said
+    /// once. None for another reason.
+    pub(crate) fn same_size(self) -> Option<SameSize> {
+        match self {
+            Self::Whole(size) => Some((None, 0, size.to_bits())),
+            Self::Splinters(size) => Some((Some(Form::Splinters), 0, size.to_bits())),
+            Self::Thin(size) => Some((Some(Form::Splinters), 1, size.to_bits())),
+            Self::Tied(Pieces { size, into }) => Some((into, 2, size.to_bits())),
+            _ => None,
+        }
+    }
 }
 
 impl fmt::Display for NotBroken {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::Shapes(count) => write!(
-                f,
-                "it holds {count} shapes, and one is broken at a time. Give each its own part"
-            ),
             Self::Open => f.write_str(
                 "its shape is open, and has no inside. Close it, as ka.skin does without \"open\"",
+            ),
+            Self::OneOpen(count) => write!(
+                f,
+                "one of its {} shapes is open, and has no inside. Close it, as ka.skin does without \"open\", \
+                 or give it its own part",
+                grouped(*count as u64)
             ),
             Self::File => f.write_str(
                 "a file gives it, and has no matter. Make its shape in a script, which says its own",
@@ -122,28 +185,63 @@ impl fmt::Display for NotBroken {
             Self::Whole(size) => write!(
                 f,
                 "pieces of {size} m are too large for it, and leave it in one. Write a smaller size, as half of \
-                 its longest side or less"
+                 its longest side or less, or ka.matter(\"…\") without \"pieces\", to keep it whole"
             ),
-            Self::Joined(size) => write!(
+            Self::Splinters(size) => write!(
                 f,
-                "in pieces of {size} m, what would come off is too small to be a piece, and it stays in one. Write \
-                 a smaller size"
+                "splinters of {size} m are too large for it, and leave it in one. Write a smaller size, as half of \
+                 its width or a sixteenth of its length, and {SMALLEST_PIECE} at least"
+            ),
+            Self::Rope => f.write_str("it is a rope, which a game cuts where it chooses"),
+            Self::Thin(size) => write!(
+                f,
+                "splinters of {size} m are too large for it, and leave it in one, as the smallest would, of \
+                 {SMALLEST_PIECE} m. Leave \"into\" out, for lumps of half of its longest side or less, or \
+                 \"pieces\" too, to keep it whole"
+            ),
+            Self::Joined(pieces) => write!(
+                f,
+                "in {} of {} m, what would come off is too small to be a piece, and it stays in one. Write a \
+                 smaller size",
+                called(pieces.into),
+                pieces.size
+            ),
+            Self::Tied(pieces) => write!(
+                f,
+                "in {} of {} m, its shapes stay in one: they go far into each other, or are too small to come off \
+                 alone. Write a smaller size, or give what comes off its own part",
+                called(pieces.into),
+                pieces.size
             ),
         }
     }
 }
 
-/// The shape of a part that is broken, kept for what breaks it: a model holds only its triangles.
+fn called(into: Option<Form>) -> &'static str {
+    match into {
+        None => "pieces",
+        Some(Form::Splinters) => "splinters",
+    }
+}
+
+/// The shapes of a part that is broken, kept for what breaks it: a model holds only its triangles.
 #[derive(Clone, Debug)]
 pub struct Breakable {
+    /// In the order of the script.
+    pub shapes: Vec<Painted>,
+    /// The material that the matter gives the faces inside, by its place in the model. None for that of each shape.
+    pub inside: Option<usize>,
+}
+
+/// A shape of a part, and what it wears.
+#[derive(Clone, Debug)]
+pub struct Painted {
     /// As the mesh of the part has it, in its mirror too.
     pub shape: Solid,
     /// For each mark of its faces.
     pub faces: Vec<Faces>,
     /// The material of the shape, by its place in the model.
     pub paint: Option<usize>,
-    /// The one that the matter gives the faces inside, in the same way. None for that of the shape.
-    pub inside: Option<usize>,
 }
 
 /// What the faces of a mark of a shape wear.
@@ -184,10 +282,16 @@ pub fn findings(
 }
 
 /// That a script asks for `destruction`, for a project that has no line for it. It names the line of the matter,
-/// which may be in a script that the model asks for.
+/// or of what a point holds when nothing is to be broken, which may be in a script that the model asks for. What
+/// holds a rope is there without the module, and asks for nothing.
 pub fn not_said(made_of: &MadeOf, root: &Path) -> Option<Finding> {
-    let first = made_of.first_to_break()?;
-    let line = made_of.matter_lines.get(first).and_then(Option::as_ref);
+    let line = match made_of.first_to_break() {
+        Some(first) => made_of.matter_lines.get(first).and_then(Option::as_ref),
+        None => {
+            let mut fixings = made_of.fixings.iter();
+            fixings.find(|it| !made_of.is_on_rope(it))?.line.as_ref()
+        }
+    };
     let who = match line {
         Some((script, line)) => format!("{}:{line}", path_from(root, script)),
         None => "a script".to_owned(),
@@ -203,14 +307,17 @@ pub fn not_said(made_of: &MadeOf, root: &Path) -> Option<Finding> {
 fn cannot_be_broken(made_of: &MadeOf, parts: &[PartFacts]) -> Vec<Finding> {
     let mut findings: Vec<Finding> = Vec::new();
     // Hundreds of posts may be too thin for the same pieces: they are said once, at the first.
-    let mut whole: HashMap<u64, usize> = HashMap::new();
+    let mut whole: HashMap<SameSize, usize> = HashMap::new();
     for (part, why) in parts.iter().zip(&made_of.not_broken) {
         let Some(why) = *why else {
             continue;
         };
-        if let NotBroken::Whole(size) = why {
+        if why == NotBroken::Rope {
+            continue;
+        }
+        if let Some(same) = why.same_size() {
             let next = findings.len();
-            let at = *whole.entry(size.to_bits()).or_insert(next);
+            let at = *whole.entry(same).or_insert(next);
             if at < next {
                 findings[at].count += 1;
                 continue;

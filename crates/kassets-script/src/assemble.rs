@@ -1,6 +1,7 @@
 //! Makes the model of `kassets-core` from the part a script gave.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::iter;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::Arc;
@@ -10,18 +11,21 @@ use kassets_core::Role;
 use kassets_core::by_hand::standing::{Before, Given, Stand};
 use kassets_core::glam::{Affine2, Vec2, Vec3};
 use kassets_core::layout::{Signed, Signs};
-use kassets_core::matters::{Breakable, Faces, Matter, NotBroken, cover};
+use kassets_core::made_of::{End, Ends, MovedByHand};
+use kassets_core::matters::{Breakable, Faces, Matter, NotBroken, Painted, cover};
 use kassets_core::model::{
     BYTES_A_POINT, Channel, Dressed, Found, MOST_CORNERS, Map, Material, Mesh, NotConvex,
     Part as ModelPart, Ranks, Surface, Texture, TextureSource, Transparency, Volume, VolumeShape,
     Wrap, convex,
 };
-use kassets_core::solids::{Axis, Budget, Solid, sign_of};
+use kassets_core::solids::{Axis, BrokenPart, Budget, Place, Rope, Solid, sign_of};
 
 use crate::check::Bench;
 use crate::error::{Said, ScriptErrorKind};
 use crate::instead::Tries;
+use crate::library::weighed;
 use crate::lines::{Lead, Shaped};
+use crate::points::{self, Side};
 use crate::remembered::{LaidFrom, MeshKey, Numbered};
 use crate::things::{
     Carried, Content, FileModel, Grafted, Held, Image, Look, Noted, Part, Placed, Shape, Sign,
@@ -81,6 +85,9 @@ pub fn model(
         matter_at: HashMap::new(),
         insides: Vec::new(),
         to_break: breaks.then(Vec::new),
+        fixings: Vec::new(),
+        by_script: HashMap::new(),
+        ropes: HashMap::new(),
     };
     // One that gives back the part of another model holds the pieces of that one.
     let gives_its_own = root.given_by.as_ref().is_none_or(|all| all.len() == 1);
@@ -92,6 +99,9 @@ pub fn model(
     let dressed = assembly.dressed.into_iter().map(|(it, _, _)| it);
     assembly.model.dressed = dressed.rev().collect();
     let signs = assembly.laid;
+    // Those of a part come after those of the parts that it holds: they have the order of their points.
+    let mut fixings = assembly.fixings;
+    fixings.sort_by_key(|it| it.point);
     // Each mesh has one entry, which holds its index.
     let mut numbers = vec![String::new(); assembly.model.meshes.len()];
     for ((number, _), index) in assembly.numbers {
@@ -112,6 +122,7 @@ pub fn model(
             .into_iter()
             .zip(assembly.matters_at)
             .collect(),
+        fixings,
         numbers,
         assembly.inside,
     ))
@@ -119,7 +130,8 @@ pub fn model(
 
 /// A model, what led to each part, what is noted of each, where each stands, the numbers for the engine,
 /// the images laid with `:sign`, by their materials, what is noted of each material, the matters of the
-/// parts, each with the script and the line that said it first, the [number](Mesh::number) of each mesh, and
+/// parts, each with the script and the line that said it first, what the points hold, the
+/// [number](Mesh::number) of each mesh, and
 /// [where the textures inside a file come from](crate::Made::inside).
 pub type Assembled = (
     Model,
@@ -130,9 +142,20 @@ pub type Assembled = (
     Signs,
     Vec<NotedLook>,
     Vec<(Matter, Option<(usize, u32)>)>,
+    Vec<Fixed>,
     Vec<String>,
     Vec<Option<Inside>>,
 );
+
+/// What a point holds, by the ranks of the parts in the model.
+pub struct Fixed {
+    pub point: usize,
+    /// None when a hand took away all that it held.
+    pub ends: Option<Ends>,
+    /// The script and the line that said it.
+    pub at: Option<(usize, u32)>,
+    pub by_hand: Option<Box<MovedByHand>>,
+}
 
 /// Where a picture that is inside a file that is placed comes from.
 #[derive(Clone, Debug)]
@@ -161,6 +184,9 @@ struct Holds {
     shape: bool,
     /// Another model, that a script makes.
     model: bool,
+    /// It as it stands in the model, when it is not the one that was given: something is tried on it, or on what it
+    /// holds.
+    instead: Option<Part>,
 }
 
 struct Assembly<'a> {
@@ -219,6 +245,11 @@ struct Assembly<'a> {
     insides: Vec<Option<Rc<Look>>>,
     /// The parts that are broken, each with what it holds and whether it is mirrored. None when nobody asks.
     to_break: Option<Vec<(usize, Rc<Content>, bool)>>,
+    fixings: Vec<Fixed>,
+    /// Where the script alone puts each piece that a hand moved, in what holds it.
+    by_script: HashMap<usize, Place>,
+    /// The lines of the ropes, as the meshes are kept: the copies of a part share one.
+    ropes: HashMap<(*const Content, bool), Option<Arc<Rope>>>,
 }
 
 impl Assembly<'_> {
@@ -265,6 +296,16 @@ impl Assembly<'_> {
         };
         let mirrored = stand.mirrored;
         let index = self.model.parts.len();
+        let before = given.before.as_deref().filter(|before| !before.is_added);
+        if let Some(before) = before.filter(|before| before.place != given.place) {
+            // With what is tried on it, as it is.
+            let place = match &again {
+                Some(again) => before.place.instead(&again.made_at[0], &again.made_at[1]),
+                None => Some(before.place),
+            };
+            let place = place.map(|place| Stand::of(&place, holder).local);
+            self.by_script.extend(place.map(|place| (index, place)));
+        }
         let mesh = self.mesh(&part.content, mirrored)?;
         let volume = self.volume(&part.content, mirrored)?;
         self.model.parts.push(ModelPart {
@@ -284,6 +325,7 @@ impl Assembly<'_> {
             shapes: self.shaped(&part.content),
         };
         self.leads.push(lead);
+        let rope = self.rope(&part.content, mirrored)?;
         self.stands.push(stand);
         let matter = self.matter(part, parent);
         let not_broken = self.not_broken(part, parent, matter);
@@ -304,6 +346,7 @@ impl Assembly<'_> {
             breakable: None,
             given_by: part.given_by.clone(),
             mirrored,
+            rope,
             gone: Vec::new(),
         });
         self.dress(part, index)?;
@@ -311,11 +354,18 @@ impl Assembly<'_> {
         let mut holds = Holds {
             shape: mesh.is_some(),
             model: false,
+            instead: None,
         };
-        for thing in &part.content.things {
+        let mut holding: Vec<(usize, &Part)> = Vec::new();
+        let mut tried: Vec<(usize, Part)> = Vec::new();
+        for (at, thing) in part.content.things.iter().enumerate() {
             match thing {
                 Held::Part(part) => {
+                    let next = self.model.parts.len();
                     let its = self.add(part, Some(index), holds_pieces)?;
+                    if part.holds.is_some() {
+                        holding.push((next, part));
+                    }
                     match part.given_by.as_ref().and_then(|all| all.first()) {
                         // A file is said by itself.
                         Some(given) => holds.model |= given.home.file.is_none(),
@@ -324,6 +374,7 @@ impl Assembly<'_> {
                             holds.model |= its.model;
                         }
                     }
+                    tried.extend(its.instead.map(|now| (at, now)));
                 }
                 Held::Gone(gone) => {
                     let rank = self.ranks.next(Some(index), &gone.name);
@@ -342,7 +393,151 @@ impl Assembly<'_> {
         if is_asked && holds.model && !holds.shape {
             self.noted[index].not_broken = Some(NotBroken::Placed);
         }
+        let now = match tried.is_empty() {
+            true => None,
+            false => Some(self.with(part, tried)?),
+        };
+        let around = now.as_ref().map_or(&part.content, |now| &now.content);
+        for (at, point) in holding {
+            self.fix((point, at), (&part.content, around), index)?;
+        }
+        holds.instead = now.or_else(|| again.map(|again| again.part));
         Ok(holds)
+    }
+
+    /// A part with these in the place of what it was given at the same ranks.
+    fn with(&self, part: &Part, tried: Vec<(usize, Part)>) -> Result<Part, Said> {
+        let mut things = part.content.things.clone();
+        self.bench.keep(things.len() * size_of::<Held>())?;
+        for (at, now) in tried {
+            things[at] = Held::Part(now);
+        }
+        let weight = weighed(&part.name, &things, self.bench)?;
+        Ok(Part {
+            content: Rc::new(part.content.with(things, weight)),
+            ..part.clone()
+        })
+    }
+
+    /// Notes what a point holds, once all that is in the part around it is there: the parts are in the model in the
+    /// order that they are found in. That part was `given`, and is `around` with what is tried.
+    ///
+    /// The places go from one to the other through what is between them, and never through the model: each occurrence
+    /// has then the same to the last bit, wherever it is.
+    fn fix(
+        &mut self,
+        (point, at): (&Part, usize),
+        (given, around): (&Rc<Content>, &Rc<Content>),
+        holder: usize,
+    ) -> Result<(), Said> {
+        let Some(holding) = &point.holds else {
+            return Ok(());
+        };
+        self.bench.go_on()?;
+        self.bench.keep(1_024)?;
+        let found = points::ends(around, holding, &point.name, self.bench);
+        if let (Err(_), Some(tries), false) = (&found, &self.tries, Rc::ptr_eq(given, around)) {
+            let paths = points::changed((given, around), holding, self.bench)?;
+            let holder_path = self.model.part_path(holder);
+            let paths = paths.iter().map(|path| format!("{holder_path}/{path}"));
+            tries.blame_for(&paths.collect::<Vec<_>>(), holder, self.bench);
+        }
+        let (one, other) = found?;
+        let place = self.stands[at].local;
+        let end = |under: usize| {
+            let part = holder + under;
+            let of_part = self.place_in(part, holder);
+            let end = End::of(part, &place, &of_part);
+            end.ok_or_else(|| Said {
+                at: holding.at,
+                ..Said::failed(format!(
+                    "the {} {} holds {}, which is flattened by what holds it: it has no place there",
+                    points::what(holding),
+                    quoted(&point.name),
+                    quoted(&self.model.parts[part].name)
+                ))
+            })
+        };
+        let ends = match (one, other) {
+            (Side::There(one), Some(Side::There(other))) => {
+                Some(Ends::Between([end(one)?, end(other)?]))
+            }
+            (Side::There(one), None) => Some(Ends::Anchored(end(one)?)),
+            (Side::There(left), Some(Side::Gone { path, is_rope }))
+            | (Side::Gone { path, is_rope }, Some(Side::There(left))) => {
+                self.bench.keep(path.len())?;
+                Some(Ends::Undone {
+                    end: end(left)?,
+                    gone: path.into(),
+                    was_rope: is_rope,
+                })
+            }
+            (Side::Gone { .. }, None | Some(Side::Gone { .. })) => None,
+        };
+        let by_hand = ends
+            .as_ref()
+            .and_then(|ends| self.by_hand(ends, at, holder));
+        self.fixings.push(Fixed {
+            point: at,
+            ends,
+            at: holding.at,
+            by_hand,
+        });
+        Ok(())
+    }
+
+    /// What a hand changed of what a point holds in `holder`, by the pieces that it moved. None when it moved none.
+    fn by_hand(&self, ends: &Ends, point: usize, holder: usize) -> Option<Box<MovedByHand>> {
+        if self.by_script.is_empty() {
+            return None;
+        }
+        let mut pieces = Vec::new();
+        for part in ends.all().iter().map(|end| end.part).chain([point]) {
+            let holders = iter::successors(Some(part), |&part| self.model.parts[part].parent);
+            let holders = holders.take_while(|&part| part != holder);
+            for piece in holders.filter(|part| self.by_script.contains_key(part)) {
+                if !pieces.contains(&piece) {
+                    pieces.push(piece);
+                }
+            }
+        }
+        if pieces.is_empty() {
+            return None;
+        }
+        let place = |part: usize| {
+            let local = |part: usize| {
+                self.by_script
+                    .get(&part)
+                    .unwrap_or(&self.stands[part].local)
+            };
+            self.place_by(part, holder, local)
+        };
+        let point = place(point);
+        let ends = ends.put(|end| End::of(end.part, &point, &place(end.part)))?;
+        Some(Box::new(MovedByHand { pieces, ends }))
+    }
+
+    /// Where a part is in one that is around it, or that is itself.
+    fn place_in(&self, part: usize, around: usize) -> Place {
+        self.place_by(part, around, |part| &self.stands[part].local)
+    }
+
+    /// The same, when each part is there in what holds it.
+    fn place_by<'a>(
+        &self,
+        part: usize,
+        around: usize,
+        local: impl Fn(usize) -> &'a Place,
+    ) -> Place {
+        let (mut place, mut at) = (Place::HERE, part);
+        while at != around {
+            place = place.inside(local(at));
+            match self.model.parts[at].parent {
+                Some(parent) => at = parent,
+                None => break,
+            }
+        }
+        place
     }
 
     /// What a part is made of: what it says, or else what the part that holds it is made of. It does not go
@@ -392,13 +587,24 @@ impl Assembly<'_> {
         let shapes: Vec<&Shape> = shapes.collect();
         match shapes[..] {
             [] => None,
+            [shape] if shape.solid.is_rope() => Some(NotBroken::Rope),
             [shape] if shape.solid.is_open() => Some(NotBroken::Open),
-            [shape] => {
-                let size = matter.and_then(|at| self.matters[at].pieces)?;
-                let is_whole = shape.solid.stays_whole(size);
-                is_whole.then_some(NotBroken::Whole(size))
+            _ if shapes.iter().any(|shape| shape.solid.is_open()) => {
+                Some(NotBroken::OneOpen(shapes.len()))
             }
-            _ => Some(NotBroken::Shapes(shapes.len())),
+            [shape] => {
+                let pieces = matter.and_then(|at| self.matters[at].breaks_into())?;
+                let is_whole = shape.solid.stays_whole(pieces);
+                is_whole.then(|| NotBroken::too_large(&shape.solid, pieces))
+            }
+            // Each of them is a piece at least, but for one as small as a bolt.
+            _ => {
+                let pieces = matter.and_then(|at| self.matters[at].breaks_into())?;
+                let solids: Vec<Solid> = shapes.iter().map(|it| it.solid.clone()).collect();
+                let go_on = || self.bench.go_on().is_ok();
+                let is_one = BrokenPart::stays_in_one(&solids, pieces, &go_on);
+                is_one.then_some(NotBroken::Tied(pieces))
+            }
         }
     }
 
@@ -407,32 +613,39 @@ impl Assembly<'_> {
     fn keep_breakable(&mut self) -> Result<(), Said> {
         for (index, content, mirrored) in self.to_break.take().into_iter().flatten() {
             self.bench.go_on()?;
-            let shape = content.things.iter().find_map(|thing| match thing {
-                Held::Shape(shape) => Some(shape),
-                Held::Part(_) | Held::Mesh(_) | Held::Gone(_) => None,
-            });
-            let Some(shape) = shape else {
+            let mut shapes = Vec::new();
+            for thing in &content.things {
+                let Held::Shape(shape) = thing else {
+                    continue;
+                };
+                self.bench.go_on()?;
+                let marks = shape.solid.marks();
+                self.bench
+                    .keep(size_of::<Painted>() + marks.len() * size_of::<Faces>())?;
+                let faces = marks.into_iter().map(|mark| Faces {
+                    mark,
+                    material: self.material_of(shape, mark),
+                    pattern: pattern_on(shape, shape.solid.under(mark)),
+                    cover: match sign_on(shape, mark) {
+                        Some(Sign::Material(look)) => Some(covering(look)),
+                        Some(Sign::Image(_)) | None => None,
+                    },
+                });
+                let faces = faces.collect();
+                let paint = shape.paint.as_ref().map(|look| self.material(look));
+                shapes.push(Painted {
+                    shape: placed(shape, mirrored),
+                    faces,
+                    paint,
+                });
+            }
+            if shapes.is_empty() {
                 continue;
-            };
-            let marks = shape.solid.marks();
-            self.bench.keep(marks.len() * size_of::<Faces>())?;
-            let faces = marks.into_iter().map(|mark| Faces {
-                mark,
-                material: self.material_of(shape, mark),
-                pattern: pattern_on(shape, shape.solid.under(mark)),
-                cover: match sign_on(shape, mark) {
-                    Some(Sign::Material(look)) => Some(covering(look)),
-                    Some(Sign::Image(_)) | None => None,
-                },
-            });
-            let faces = faces.collect();
-            let paint = shape.paint.as_ref().map(|look| self.material(look));
+            }
             let matter = self.noted[index].matter;
             let inside = matter.and_then(|at| self.insides[at].clone());
             let breakable = Breakable {
-                shape: placed(shape, mirrored),
-                faces,
-                paint,
+                shapes,
                 inside: inside.map(|look| self.material(&look)),
             };
             self.noted[index].breakable = Some(Arc::new(breakable));
@@ -560,6 +773,25 @@ impl Assembly<'_> {
             self.file_meshes.insert(of_file, index);
         }
         Ok(Some(index))
+    }
+
+    /// The line of the rope that a part draws, in the mirror when its shapes are.
+    fn rope(&mut self, content: &Rc<Content>, mirrored: bool) -> Result<Option<Arc<Rope>>, Said> {
+        let key = (Rc::as_ptr(content), mirrored);
+        if let Some(known) = self.ropes.get(&key) {
+            return Ok(known.clone());
+        }
+        let shape = content.things.iter().find_map(|thing| match thing {
+            Held::Shape(shape) if shape.solid.is_rope() => Some(shape),
+            Held::Shape(_) | Held::Part(_) | Held::Mesh(_) | Held::Gone(_) => None,
+        });
+        let rope = shape.and_then(|shape| placed(shape, mirrored).rope());
+        if let Some(rope) = &rope {
+            self.bench.keep(rope.line.len().saturating_mul(32))?;
+        }
+        let rope = rope.map(Arc::new);
+        self.ropes.insert(key, rope.clone());
+        Ok(rope)
     }
 
     /// What a point carries. A shape is made as those of a mesh are, from what may be made, and a

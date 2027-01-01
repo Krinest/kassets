@@ -10,6 +10,7 @@ use image::{
 };
 
 use crate::changes::Tint;
+use crate::solids::grouped;
 
 /// The longest side of a picture: the one of the renderer.
 const LONGEST: u32 = 65_536;
@@ -44,7 +45,9 @@ pub(super) fn decoded(
         }
         if width.max(height) > LONGEST || memory > left {
             return Ok(Err(format!(
-                "its {width} x {height} pixels are more than the memory allowed"
+                "its {} x {} pixels are more than the memory allowed",
+                grouped(width.into()),
+                grouped(height.into())
             )));
         }
         // What the decoder needs besides stays in proportion.

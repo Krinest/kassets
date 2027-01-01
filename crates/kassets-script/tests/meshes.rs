@@ -277,7 +277,7 @@ fn many_occurrences_show_more_than_is_made() {
 fn too_many_shown_is_still_refused() {
     let error = fence(1_000, 5_000).model("main.kasset").unwrap_err();
     assert_eq!(error.kind, ScriptErrorKind::TooMuchMemory, "{error}");
-    let wanted = "the part \"fence\" shows 60000000 triangles: ";
+    let wanted = "the part \"fence\" shows 60,000,000 triangles: ";
     assert!(error.what.contains(wanted), "{error}");
 }
 
@@ -289,7 +289,7 @@ fn the_most_that_is_shown_is_a_limit_of_its_own() {
     project.limits.shown = 11_999;
     let error = project.model("main.kasset").unwrap_err();
     assert_eq!(error.kind, ScriptErrorKind::TooMuchMemory, "{error}");
-    let wanted = "the part \"fence\" shows 12000 triangles: 11999 at most";
+    let wanted = "the part \"fence\" shows 12,000 triangles: 11,999 at most";
     assert!(error.what.contains(wanted), "{error}");
 
     // A file that a script gives can be read again.

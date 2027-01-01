@@ -21,6 +21,7 @@ use gpui_kit::{
     ParentElement, Pixels, Point, Role, ScrollHandle, SharedString, StatefulInteractiveElement,
     Styled, Subscription, TestSupportExt, Window, div, point, px,
 };
+use kassets_core::solids::grouped;
 
 use super::changing::{LOOK_END, eye};
 use super::history::FOOT;
@@ -223,6 +224,19 @@ impl ModelView {
             || self.changing.has_keys(window, cx)
     }
 
+    /// Escape in the mode `Place`, from what is on the panel: the keyboard goes to the list, and from there to the
+    /// picture, where the arrows move what was chosen. Whether it was on the panel.
+    pub(super) fn leaves_panel(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        if !self.has_parts_keys(window, cx) {
+            return false;
+        }
+        match self.panel.focus.is_focused(window) {
+            true => window.focus(&self.focus, cx),
+            false => self.panel.focus(window, cx),
+        }
+        true
+    }
+
     /// Whether it shows its other side since the last image.
     pub(super) fn has_turned(&mut self) -> bool {
         let is_script = self.is_script_side();
@@ -286,6 +300,7 @@ impl ModelView {
     }
 
     fn show_choice(&mut self, cx: &mut Context<Self>) {
+        self.fixings.let_go();
         if self.parts.on().is_some() {
             self.outlined.0 = self.parts.pieces();
             self.changing.is_judged = false;
@@ -366,8 +381,8 @@ impl ModelView {
         }
         let is_shift = pressed.modifiers.shift;
         let is_escape = pressed.key == "escape" && !is_shift;
-        if self.panel.is_typed(window, cx) {
-            // The field keeps the first one, as long as it holds something.
+        if self.panel.is_typed(window, cx) || self.by_hand.is_typed(window, cx) {
+            // The field keeps the first one, as long as it holds something, or as a number is typed.
             if is_escape {
                 window.focus(&self.panel.focus, cx);
             }
@@ -712,9 +727,9 @@ impl ModelView {
     fn panel_head(&self, script: f32, cx: &mut Context<Self>) -> Div {
         let colors = palette(cx);
         let count = match (self.parts.found(), self.parts.tree().objects()) {
-            (Some(found), _) => format!("{found} found"),
+            (Some(found), _) => format!("{} found", grouped(found as u64)),
             (None, 1) => "1 part".to_owned(),
-            (None, many) => format!("{many} parts"),
+            (None, many) => format!("{} parts", grouped(many as u64)),
         };
         let has_script = self.scripting.has_script();
         let search = (self.parts.is_many() && script < 1.0).then(|| {
@@ -967,10 +982,14 @@ impl ModelView {
             count, mirrored, ..
         } = same?;
         let what = match mirrored {
-            0 => format!("All {count} that are the same (A)"),
-            some => format!("All {count} that are the same, {some} mirrored (A)"),
+            0 => format!("All {} that are the same (A)", grouped(count as u64)),
+            some => format!(
+                "All {} that are the same, {} mirrored (A)",
+                grouped(count as u64),
+                grouped(some as u64)
+            ),
         };
-        let button = Button::quiet("part-same", format!("×{count}"))
+        let button = Button::quiet("part-same", format!("×{}", grouped(count as u64)))
             .tooltip(what)
             .on_click(cx.listener(|view, _, _, cx| view.choose_same(cx)));
         let line = div().flex_none().flex().items_center().h(px(NAME));
@@ -1077,7 +1096,7 @@ impl ModelView {
     }
 
     /// Those of the whole model, its settings first; for a part, the settings it was placed with, what it
-    /// breaks into, then its look.
+    /// breaks into, what holds it, what it is when it only pulls, then its look.
     fn drawn_sections(
         &mut self,
         is_whole: bool,
@@ -1097,6 +1116,10 @@ impl ModelView {
             }
         }
         drawn.extend(self.pieces_section(is_whole, window, cx));
+        drawn.extend(self.fixings_section(is_whole, window, cx));
+        if !is_whole {
+            drawn.extend(self.rope_section(window, cx));
+        }
         drawn.push(self.look_section(is_whole, window, cx));
         if !is_whole {
             return drawn;

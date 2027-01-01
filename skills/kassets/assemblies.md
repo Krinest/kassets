@@ -56,6 +56,10 @@ return ka.model({
   first: a point is read where the part is then. `{ facing = true }` is for two faces that look at each other, and
   `{ turn = -s.open }` opens a door on its hinge. Give a model a point wherever something goes, as `tree` above.
 
+- **Two occurrences hold together by a point of one of them**, when a game breaks things:
+  `left:point("plate"):named("bolt_left"):holds("deck", "caster_left")`, put beside them. The names are those that they
+  have here, and `"caster_left/wheel"` is a part of one. What a model holds inside is said once, in its own script.
+
 `ka inspect meeting_place.kasset` says what it is made of, how many times each is there, and two numbers of triangles:
 those that are drawn, and those that the file holds. [One piece](placing.md) is moved without touching its loop, and
 then stays there: it does not go along a movement of the script any more, which `ka validate` says.

@@ -335,7 +335,11 @@ fn list(names: &[String]) -> String {
         [] => String::new(),
         [one] => shown(one),
         [first @ .., last] if names.len() < 4 => format!("{} and {}", named(first), shown(last)),
-        _ => format!("{} and {} more", named(&names[..2]), names.len() - 2),
+        _ => format!(
+            "{} and {} more",
+            named(&names[..2]),
+            grouped(names.len() as u64 - 2)
+        ),
     }
 }
 
@@ -393,7 +397,7 @@ pub fn count(plan: &Plan) -> SharedString {
     match (plan.stopped.is_empty(), to_write(plan)) {
         (false, _) => "!".into(),
         (_, 0) => SharedString::default(),
-        (_, many) => many.to_string().into(),
+        (_, many) => grouped(many as u64).into(),
     }
 }
 

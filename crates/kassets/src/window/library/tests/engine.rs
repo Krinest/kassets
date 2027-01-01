@@ -303,7 +303,7 @@ fn a_folder_that_the_build_refuses_gives_no_plan(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 fn a_long_plan_draws_only_what_is_seen(cx: &mut TestAppContext) {
     let mut bench = on(many(3000), cx);
-    assert_eq!(bench.label(EXPORT), "Export 3001");
+    assert_eq!(bench.label(EXPORT), "Export 3,001");
     assert!(bench.sees("output-parts/post#high=0"));
     // What it places is as long.
     bench.click("output-parts/post#high=0");

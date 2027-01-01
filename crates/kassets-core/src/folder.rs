@@ -12,6 +12,7 @@ use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
 use percent_encoding::percent_decode_str;
 
+use crate::solids::grouped;
 use crate::textures::Index;
 use crate::{engine, is_model, is_texture, references, scripts, variants};
 
@@ -109,7 +110,12 @@ impl fmt::Display for FolderError {
             Self::NotFound => f.write_str("the file is not found"),
             Self::NotAFile => f.write_str("it is not a file"),
             Self::TooLarge { size, most } => {
-                write!(f, "the file has {size} bytes, more than the {most} allowed")
+                write!(
+                    f,
+                    "the file has {} bytes, more than the {} allowed",
+                    grouped(*size),
+                    grouped(*most)
+                )
             }
             Self::Io(error) => write!(f, "the file cannot be read: {error}"),
         }

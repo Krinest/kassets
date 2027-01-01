@@ -23,6 +23,7 @@ use super::{
 };
 use crate::Role;
 use crate::content::Number;
+use crate::solids::grouped;
 use crate::toml_text::{self, Refused};
 use crate::zones::{MOST_ZONES, Step, Steps};
 
@@ -104,7 +105,11 @@ pub enum TextError {
 impl fmt::Display for TextError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::TooLarge => write!(f, "the changes take more than {MOST_BYTES} bytes"),
+            Self::TooLarge => write!(
+                f,
+                "the changes take more than {} bytes",
+                grouped(MOST_BYTES as u64)
+            ),
             Self::Newer(version) => write!(f, "it is {}", later(*version)),
             Self::NotUnderstood(what) => write!(f, "the changes are not understood: {what}"),
             Self::NoThread => f.write_str("the system gives no thread to read the changes"),
@@ -528,7 +533,7 @@ fn piece(
         return Err("a piece before it has its key, so it is kept and changes nothing");
     }
     if before.len() == MOST_PLACED {
-        return Err("there are more than 1000 pieces, so it is kept and changes nothing");
+        return Err("there are more than 1,000 pieces, so it is kept and changes nothing");
     }
     let mut tried = PieceTried::default();
     if let Some(settings) = table.get(SETTINGS) {
@@ -549,7 +554,7 @@ fn piece(
 }
 
 /// None when it is not understood, as a name that no file can have.
-fn tried_variant(item: &Item) -> Option<TriedVariant> {
+pub(crate) fn tried_variant(item: &Item) -> Option<TriedVariant> {
     if item.as_bool() == Some(false) {
         return Some(TriedVariant::Without);
     }
@@ -563,7 +568,7 @@ fn tried_variant(item: &Item) -> Option<TriedVariant> {
 
 /// Puts the variant of a piece in what was read of it. As for the settings, what says the same already is
 /// not touched, nor is what is not understood when nothing takes its place.
-fn put_tried_variant(piece: &mut Table, variant: &TriedVariant) {
+pub(crate) fn put_tried_variant(piece: &mut Table, variant: &TriedVariant) {
     let read = piece.get(VARIANT).map(tried_variant);
     let is_unread = read == Some(None);
     if read.flatten().as_ref() == Some(variant) || (is_unread && *variant == TriedVariant::AsPlaced)
@@ -1000,7 +1005,7 @@ pub(crate) fn choices(settings: &dyn TableLike, wrong: &mut Vec<Wrong>) -> Choic
     if settings.len() > MOST_CHOICES {
         wrong.push(Wrong {
             at: At::Settings,
-            what: "there are more than 1000, so the others are kept and change nothing",
+            what: "there are more than 1,000, so the others are kept and change nothing",
         });
     }
     choices
@@ -1008,7 +1013,7 @@ pub(crate) fn choices(settings: &dyn TableLike, wrong: &mut Vec<Wrong>) -> Choic
 
 /// Puts the settings of the script in what was read of them. What says the same already is not
 /// touched, nor is what is not understood.
-fn put_choices(document: &mut Table, choices: &Choices) {
+pub(crate) fn put_choices(document: &mut Table, choices: &Choices) {
     if !document.contains_key(SETTINGS) {
         if choices.is_empty() {
             return;
@@ -1570,4 +1575,24 @@ fn keep_comments_only(table: &mut Table) -> bool {
         }
     }
     commented
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_value_is_written_as_the_text_writes_it() {
+        let word = Given::Word("a \"tall\" cafe\u{301} \\ lamp".to_owned());
+        for value in [
+            Given::Number(1e-7),
+            Given::Number(5.0),
+            Given::Switch(true),
+            word,
+        ] {
+            let text = format!("v = {}", value.written());
+            let document: DocumentMut = text.parse().expect(&text);
+            assert_eq!(choice("v", &document["v"]), Ok(value), "{text}");
+        }
+    }
 }

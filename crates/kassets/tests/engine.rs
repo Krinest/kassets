@@ -693,6 +693,12 @@ fn the_builds_of_the_tests_with_pieces_are_those_that_kassets_makes() {
     is_the_one_of_the_tests("broken", &["project", "second/project"], "second/build");
 }
 
+/// The same of the ropes: the package for Unity reads them from a build that nobody writes by hand.
+#[test]
+fn the_build_of_the_tests_with_ropes_is_the_one_that_kassets_makes() {
+    is_the_one_of_the_tests("tied", &["project"], "build");
+}
+
 /// `projects` are put one over the other. All are in a folder that `make.sh` knows by that name.
 fn is_the_one_of_the_tests(name: &str, projects: &[&str], build: &str) {
     let made = Path::new(env!("CARGO_MANIFEST_DIR"));
@@ -892,6 +898,85 @@ return ka.model({
             .x
     };
     assert_eq!(place("door.glb"), 1.000_000_4);
+}
+
+#[test]
+fn the_settings_of_a_place_are_in_the_build() {
+    let door = "\
+return ka.model({
+	version = 1,
+	settings = { ka.length('wide', 1, { min = 0.5, max = 2 }) },
+	make = function(s)
+		return ka.part('door', { ka.box(s.wide, 2, 0.05) })
+	end,
+})
+";
+    let yard = "\
+local door = require('./door.kasset')
+return ka.model({ version = 1, placed = './yard.placed.toml', make = function()
+	return ka.part('yard', { door:make():named('a'), door:make():move(3, 0, 0):named('b') })
+end })
+";
+    let places = "version = 1\n\n[[placed]]\nkey = \"yard/b\"\nsettings = { wide = 1.5 }\n";
+    let workshop = Workshop::with(&[
+        ("door.kasset", door),
+        ("yard.kasset", yard),
+        ("yard.placed.toml", places),
+    ]);
+    workshop.builds(&["yard.kasset"]);
+    let ids = ["door", "door#wide=1.5", "yard"];
+    assert_eq!(each(&workshop.index()["outputs"], "id"), ids);
+    let output = workshop.output("yard");
+    let of = |id: &str| node(&output, id)["output"].clone();
+    assert_eq!([of("a"), of("b")], [json!("door"), json!("door#wide=1.5")]);
+    let wide = workshop.output("door#wide=1.5");
+    assert_eq!(wide["source"]["settings"], json!({ "wide": 1.5 }));
+    // As the script says, it is one output again.
+    workshop.put("yard.placed.toml", "version = 1\n");
+    workshop.builds(&["yard.kasset"]);
+    assert_eq!(each(&workshop.index()["outputs"], "id"), ["door", "yard"]);
+}
+
+#[test]
+fn two_pieces_with_the_same_settings_kept_are_one_output() {
+    // Its handle is on one side: its mirror is another one.
+    let door = "\
+return ka.model({
+	version = 1,
+	settings = { ka.length('wide', 1, { min = 0.5, max = 2 }) },
+	make = function(s)
+		return ka.part('door', { ka.box(s.wide, 2, 0.05), ka.box(0.1, 0.1, 0.1):move(0.3, 0, 0.2) })
+	end,
+})
+";
+    let yard = "\
+local door = require('./door.kasset')
+return ka.model({ version = 1, placed = './yard.placed.toml', make = function()
+	return ka.part('yard', {
+		door:make():named('a'),
+		door:make():move(3, 0, 0):named('b'),
+		door:make():move(6, 0, 0):named('c'),
+		door:make():mirror('x'):move(9, 0, 0):named('d'),
+	})
+end })
+";
+    let kept = ["b", "c", "d"]
+        .map(|name| format!("\n[[placed]]\nkey = \"yard/{name}\"\nsettings = {{ wide = 1.5 }}\n"));
+    let places = format!("version = 1\n{}", kept.concat());
+    let workshop = Workshop::with(&[
+        ("door.kasset", door),
+        ("yard.kasset", yard),
+        ("yard.placed.toml", &places),
+    ]);
+    workshop.builds(&["yard.kasset"]);
+    let (wide, mirrored) = ("door#wide=1.5", "door#wide=1.5~mirrored");
+    let index = workshop.index();
+    let found: BTreeSet<&str> = each(&index["outputs"], "id").into_iter().collect();
+    assert_eq!(found, BTreeSet::from(["door", wide, mirrored, "yard"]));
+    let output = workshop.output("yard");
+    for (name, id) in [("a", "door"), ("b", wide), ("c", wide), ("d", mirrored)] {
+        assert_eq!(node(&output, name)["output"], id, "{name}");
+    }
 }
 
 /// The file of a box whose material `wood` is of this colour, or wears this picture.

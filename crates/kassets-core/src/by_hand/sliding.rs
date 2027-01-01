@@ -5,6 +5,9 @@
 //! from there to the middle of the foot of the piece where it rests: where that line lands is where
 //! the foot goes, and the first pixel moves nothing aside.
 //!
+//! One that is sunk in something, a post in the ground, goes as deep in what it goes on: what rests is then
+//! the middle of the piece where it comes out, and not its foot.
+//!
 //! A line that meets a side, or lands before one that is nearer than the piece reaches, puts the piece
 //! against that side: its way is the same from the floor to the side, and none of it goes in.
 //!
@@ -103,7 +106,7 @@ impl Boxes {
         };
         if count > 0 {
             // It has no end: nothing cuts it.
-            let mut work = Work::without_end();
+            let mut work = Work::endless();
             let _ = build(&mut boxes.nodes, &mut boxes.order, 0, bounds, &mut work);
         }
         boxes
@@ -492,9 +495,11 @@ pub struct Slide {
     /// From what was taken of the piece to its foot, where it rests.
     shift: DVec3,
     /// The middle of the foot of its box when it was taken, and half the height of that box. When it stands on
-    /// what goes with it, that box goes down to the foot of all that.
+    /// what goes with it, that box goes down to the foot of all that. When it is sunk, only what comes out counts.
     foot: DVec3,
     half: f64,
+    /// How far under that foot the piece goes.
+    depth: f64,
     /// The parts of the piece as it was taken: it is not turned meanwhile. What goes with it is not there.
     shape: Vec<Placed>,
     /// How far it goes on the ground from the middle of its foot, at most.
@@ -573,6 +578,7 @@ impl Slide {
             shift: DVec3::ZERO,
             foot: middle.with_y(min.y),
             half: middle.y - min.y,
+            depth: 0.0,
             shape: own,
             round: (max - min).with_y(0.0).length() / 2.0,
             now: middle,
@@ -584,17 +590,24 @@ impl Slide {
         };
         // What it stands over, as a table over a stool, is no floor for it before it moves.
         let low = slide.foot + DVec3::Y * LET;
-        let mut work = Work::without_end();
-        let around = slide.others.iter().enumerate();
-        let around = around.filter(|(_, other)| {
-            let is_in = slide.trees.is_inside(other, low, &mut work);
-            is_in.unwrap_or(false)
-        });
-        slide.before = around.map(|(other, _)| other).collect();
+        slide.before = slide.around(low);
         let (mut rest, mut under) = slide.fall(low);
-        slide.before.clear();
-        if (rest.y - slide.foot.y).abs() > LET {
-            (rest, under) = slide.fall(middle);
+        let is_in = !std::mem::take(&mut slide.before).is_empty();
+        let is_there = (rest.y - slide.foot.y).abs() <= LET;
+        // The ground is as low as the lowest piece: one may be there and hold on to what is over its foot.
+        if !is_there || under.is_none() {
+            let sunk = match is_in && !is_there {
+                true => slide.top_over(low, max.y),
+                false => slide.slab_around([min, max]),
+            };
+            if let Some((top, other)) = sunk {
+                (rest, under) = (top, Some(other));
+                slide.depth = top.y - slide.foot.y;
+                slide.half = ((max.y - top.y) / 2.0).max(LET);
+                slide.foot = top;
+            } else if !is_there {
+                (rest, under) = slide.fall(middle);
+            }
         }
         slide.now = rest;
         let far = slide.taken(&slide.shape, line);
@@ -607,6 +620,52 @@ impl Slide {
         // But what it rests on holds it still.
         slide.before.retain(|other| Some(*other) != under);
         Some(slide)
+    }
+
+    /// How deep the piece is in what it was taken from, in metres: nothing when it stands on it.
+    pub fn depth(&self) -> f64 {
+        self.depth
+    }
+
+    /// Those of the others that a point is inside of.
+    fn around(&self, point: DVec3) -> Vec<usize> {
+        let mut work = Work::endless();
+        let around = self.others.iter().enumerate();
+        let around = around.filter(|(_, other)| {
+            let is_in = self.trees.is_inside(other, point, &mut work);
+            is_in.unwrap_or(false)
+        });
+        around.map(|(other, _)| other).collect()
+    }
+
+    /// The top of what a point is inside of, over it, and which of the others that is. A paving on the earth
+    /// goes on from it. A wall does not, whose top is over `highest`.
+    fn top_over(&self, mut from: DVec3, highest: f64) -> Option<(DVec3, usize)> {
+        let mut top = None;
+        while !self.around(from).is_empty() {
+            let Some(met) = self.meet((from, DVec3::Y), f64::INFINITY) else {
+                break;
+            };
+            if top.is_some() && met.point.y > highest {
+                break;
+            }
+            from = met.point + DVec3::Y * UNDER;
+            top = Some((met.point, met.other));
+        }
+        top
+    }
+
+    /// The top of what the box of the piece goes through, as a post does that is longer than its slab is thick,
+    /// and which of the others that is. It is around the whole piece: a stool under a table, or a beam in
+    /// a lamp, is not.
+    fn slab_around(&self, [min, max]: [DVec3; 2]) -> Option<(DVec3, usize)> {
+        let (top, other) = self.fall(self.foot.with_y(max.y));
+        let other = other?;
+        let around = self.others[other].bounds(&self.trees.meshes);
+        let [low, high] = around.map(|it| it.as_dvec3());
+        let is_around = |axis: usize| low[axis] <= min[axis] && high[axis] >= max[axis];
+        let is_sunk = top.y > self.foot.y + LET && is_around(0) && is_around(2);
+        is_sunk.then_some((top, other))
     }
 
     /// How far along a line the piece was taken: where they meet, or else where they are the nearest.

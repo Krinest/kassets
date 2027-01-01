@@ -27,7 +27,8 @@ model, in both themes. Reads a script that may not run, then looks at it beside 
 that it uses, at a line that is wrong, and in a narrow window, in both themes. Types in a script,
 kills the window and finds the text again, closes its tab, lets another tool write the file, keeps
 the text and saves it, in both themes. Keeps three shapes of a script as variants, sees them in
-their list, and closes its tab on a fourth, in both themes. Draws the pieces of a wall away from each other and back, in both themes. Exports a script, keeps what is tried
+their list, and closes its tab on a fourth, in both themes. Draws the pieces of a wall away from each other and back, in both themes. Points at
+what holds a gate, goes near it, and sees the pieces that carry it, in both themes. Exports a script, keeps what is tried
 for it, takes that back, and looks at forty exports of one script, in both themes. Types what is
 wrong in a script, reads why, and goes to the line of another one, in both themes. Writes the
 settings that are tried in the text of their script, but for one that is computed, and saves it, in
@@ -686,6 +687,17 @@ def pieces_dark(binary, folder, home, environment, mouse):
 def pieces_light(binary, folder, home, environment, mouse):
     with light(home):
         pieces(binary, folder, home, environment, mouse, "-light")
+
+
+@scene
+def fixings_dark(binary, folder, home, environment, mouse):
+    fixings(binary, folder, home, environment, mouse)
+
+
+@scene
+def fixings_light(binary, folder, home, environment, mouse):
+    with light(home):
+        fixings(binary, folder, home, environment, mouse, "-light")
 
 
 @scene
@@ -2954,6 +2966,120 @@ def pieces(binary, folder, home, environment, mouse, theme=""):
             fail("the model is not whole once its pieces are let go of")
         if {path.name: path.read_bytes() for path in opened.iterdir()} != before:
             fail("something is written for what is looked at")
+    mouse.move(WIDTH - 1, HEIGHT - 1)
+
+
+# A gate on two hinges, whose latch is too far from its post, beside a crate that nothing holds.
+HELD = """\
+local oak = ka.material('oak', { tint = '#8a5a3c' })
+local slate = ka.material('slate', { tint = '#5b6168' })
+local timber = ka.matter('timber', { pieces = 0.25 })
+return ka.model({ version = 1, make = function()
+    local post = ka.part('post', { ka.box(0.12, 1.4, 0.12):paint(slate) }, { matter = timber })
+    local leaf = ka.part('leaf', { ka.box(1, 1, 0.04):move(0.5, 0, 0):paint(oak) }, { matter = timber })
+    local hinge = ka.point('hinge', { role = 'hinge' }):holds('post', 'leaf')
+    return ka.part('gate', {
+        post:move(0, 0.7, 0),
+        leaf:move(0.065, 0.7, 0),
+        hinge:move(0.0625, 1.1, 0):named('hinge_top'),
+        hinge:move(0.0625, 0.3, 0):named('hinge_low'),
+        ka.point('latch', { role = 'latch' }):holds('post', 'leaf'):move(1, 0.7, 0),
+        ka.point('foot', { role = 'footing' }):anchors('post'),
+        ka.part('crate', { ka.box(0.5, 0.5, 0.5):move(2.2, 0.25, 0):paint(oak) }),
+    })
+end })
+"""
+
+
+# Two masts on their ground, a stay, and a lamp in the middle of a slack cord whose other end is free.
+ROPED = """\
+local wood = ka.material('wood', { tint = '#8a5a3c' })
+local dark = ka.material('dark', { tint = '#23272c' })
+return ka.model({ version = 1, make = function()
+    local left, right = ka.point('cord_left'):move(-1.85, 3, 0), ka.point('cord_right'):move(1.85, 3, 0)
+    local middle = ka.point('cord_middle'):move(0, 2.4, 0)
+    local top, foot = ka.point('stay_top'):move(-2.15, 3, 0), ka.point('stay_foot'):move(-3.4, 0, 0)
+    local mast = ka.part('mast', { ka.box(0.3, 3.2, 0.3):move(0, 1.6, 0):paint(wood) })
+    local cord = ka.rope({ left:xyz(), middle:xyz(), right:xyz() }, { width = 0.04, length = 4 })
+    return ka.part('yard', {
+        ka.part('ground', { ka.box(8, 0.2, 3):move(0, -0.1, 0):paint(wood) }),
+        mast:move(-2, 0, 0):named('mast_left'),
+        ka.part('cord', { cord:paint(dark) }),
+        mast:move(2, 0, 0):named('mast_right'),
+        ka.part('stay', { ka.rope({ top:xyz(), foot:xyz() }, { width = 0.03 }):paint(dark) }),
+        ka.part('lamp', { ka.box(0.4, 0.5, 0.4):move(0, 2.15, 0):paint(dark) }),
+        left:holds('mast_left', 'cord'),
+        middle:holds('lamp', 'cord'),
+        top:holds('mast_left', 'stay'),
+        foot:holds('ground', 'stay'),
+    })
+end })
+"""
+
+
+def fixings(binary, folder, home, environment, mouse, theme=""):
+    """Points at a line of `Fixings`, which lights the two parts it holds, goes near them, and has the
+    pieces that carry it lit once they are broken. Then the same model where `destruction` is off, and what
+    a rope says there."""
+    projects = {}
+    for name, says, script in [("true", "true", HELD), ("false", "false", HELD), ("rope", "false", ROPED)]:
+        opened = projects[name] = pathlib.Path(home, f"fixings-{name}")
+        opened.mkdir()
+        (opened / "gate.kasset").write_text(script)
+        (opened / "kassets.toml").write_text(f"[modules]\ndestruction = {says}\n")
+        subprocess.check_call([binary, "trust", opened], env=environment, stdout=subprocess.DEVNULL)
+    opened = projects["true"]
+    before = {path.name: path.read_bytes() for path in opened.iterdir()}
+    # Under a list of eight rows. `Pieces` is folded: then comes the title of `Fixings`, the latch with why it
+    # holds nothing, and the hinge at the top.
+    first = settings_top(HEIGHT, 8)
+    hinge = (WIDTH - PANEL + 90, first + 36 + 114 + 22)
+    with Kassets(binary, folder, environment, opened, has_panel=True) as window:
+        window.key("Down")
+        window.model(f"fixings-first{theme}")
+        click(mouse, WIDTH - PANEL + 90, first - 18)
+        mouse.move(WIDTH - 1, HEIGHT - 1)
+        rest = window.shot(f"fixings-list{theme}")
+        window.is_idle()
+
+        def seen(what, name, one, least):
+            """Once the picture is not that one any more."""
+
+            def there():
+                now = window.shot(f"{name}{theme}")
+                return now if in_picture(one, now) > least else None
+
+            now = until(what, 120, there)
+            print(f"{what}: {in_picture(one, now):.2%} of the picture changed")
+            window.is_idle()
+            return now
+
+        mouse.move(*hinge)
+        seen("the two parts of a hinge", "fixings-lit", rest, 0.0005)
+        click(mouse, *hinge)
+        mouse.move(WIDTH - 1, HEIGHT - 1)
+        near = seen("the camera near the hinge", "fixings-near", rest, 0.05)
+        window.key("b", "shift")
+        seen("the cracks of the gate", "fixings-cracks", near, 0.001)
+        # The same model in its pieces, with the line that is chosen, then without. The mark alone changes less.
+        carried = window.shot(f"fixings-broken{theme}")
+        window.key("Escape")
+        seen("the pieces that carry the hinge, let go of", "fixings-let-go", carried, 0.002)
+        if {path.name: path.read_bytes() for path in opened.iterdir()} != before:
+            fail("something is written for what is looked at")
+    # What is in the panel is for the eye to judge.
+    with Kassets(binary, folder, environment, projects["false"], has_panel=True) as window:
+        window.key("Down")
+        window.model(f"fixings-off{theme}")
+        window.is_idle()
+    with Kassets(binary, folder, environment, projects["rope"], has_panel=True) as window:
+        window.key("Down")
+        window.model(f"fixings-ropes{theme}")
+        # The cord, in the fourth row of the list.
+        click(mouse, WIDTH - PANEL + 120, TABS + LINE + HEAD + 6 + 3 * 28 + 14)
+        mouse.move(WIDTH - 1, HEIGHT - 1)
+        window.shot(f"fixings-rope{theme}")
+        window.is_idle()
     mouse.move(WIDTH - 1, HEIGHT - 1)
 
 
@@ -6474,6 +6600,7 @@ GROUPS = {
         play_dark,
         movements_dark,
         pieces_dark,
+        fixings_dark,
         shapes_dark,
         inscribed_dark,
         compared_dark,
@@ -6506,6 +6633,7 @@ GROUPS = {
         play_light,
         movements_light,
         pieces_light,
+        fixings_light,
         shapes_light,
         inscribed_light,
         compared_light,

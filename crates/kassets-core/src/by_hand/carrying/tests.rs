@@ -220,9 +220,8 @@ fn a_turn_stays_the_shorter_way_around() {
         line: 1,
         key: key.to_owned(),
         does: Does::Moves(Moved {
-            at: None,
             turn: 270.0,
-            was: None,
+            ..Moved::default()
         }),
         meant: Arc::default(),
     });
@@ -330,8 +329,7 @@ fn only_what_nothing_holds_up_hangs() {
     let moved = |at: [f64; 3]| {
         hanging(Does::Moves(Moved {
             at: Some(at),
-            turn: 0.0,
-            was: None,
+            ..Moved::default()
         }))
     };
     // Under a part of it, then beside it, and lower than it.
@@ -369,7 +367,12 @@ fn what_is_in_another_group_goes_the_same_way() {
             Piece {
                 line: 1,
                 key,
-                does: Does::Moves(Moved { at, turn, was }),
+                does: Does::Moves(Moved {
+                    at,
+                    turn,
+                    was,
+                    ..Moved::default()
+                }),
                 meant: Arc::default(),
             }
         });
@@ -491,6 +494,7 @@ fn a_turn_that_is_turned_back_brings_several_back() {
                             at: Some(at),
                             turn,
                             was: Some(*was),
+                            ..Moved::default()
                         }),
                         meant: Arc::default(),
                     }

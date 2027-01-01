@@ -21,7 +21,7 @@ use crate::matters::MatterFacts;
 use crate::model::{Bounds, Found, Map, Material, Model, TextureSource, Transparency, Volume};
 use crate::motions::Place;
 use crate::report::{Finding, ReadError, ReadErrorKind};
-use crate::solids::Detail;
+use crate::solids::{Detail, grouped};
 use crate::{Reading, checks, project};
 
 /// The bytes the paths of the parts, their labels, the names of their materials and the texts of
@@ -226,7 +226,7 @@ fn not_given<S: Serializer>(made_with: &Arc<MadeWith>, serializer: S) -> Result<
 }
 
 /// A whole number is written as one.
-fn json(value: &Given) -> Value {
+pub fn json(value: &Given) -> Value {
     /// Every whole number is exact up to there.
     const LARGEST: f64 = (1_u64 << 53) as f64;
     match value {
@@ -371,7 +371,7 @@ impl Facts {
             file: file.to_owned(),
             kind: ReadErrorKind::TooLarge,
             place: String::new(),
-            what: format!("{what} take more than {MOST_NAMES} bytes"),
+            what: format!("{what} take more than {} bytes", grouped(MOST_NAMES as u64)),
         };
         let mut left = MOST_NAMES;
         let parts = parts(model, &boxes.meshes, &mut left);

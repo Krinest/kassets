@@ -11,6 +11,7 @@ use std::io::{self, IsTerminal};
 use std::path::{Path, PathBuf};
 
 use clap::Args;
+use kassets_core::solids::grouped;
 use kassets_core::trials::Trials;
 use kassets_core::unsaved::Unsaved;
 use kassets_core::{is_texture, state, user_folder};
@@ -404,7 +405,7 @@ impl Report {
         );
         let projects = self.projects.iter().take(MOST_PROJECTS).cloned();
         let more = self.projects.len().saturating_sub(MOST_PROJECTS);
-        let more = (more > 0).then(|| format!("and {more} more"));
+        let more = (more > 0).then(|| format!("and {} more", grouped(more as u64)));
         let projects = titled("the last ones that were opened", projects.chain(more));
         text.push_str(&projects);
         if !self.all {

@@ -1,7 +1,7 @@
 //! What is tried on one occurrence, in the place of what the assembly gave it: its part is made again
 //! with other settings, or another variant, while the model is put together, and put where the first
-//! was. The script knows nothing of it, so what it computed from the settings it gave stays: see
-//! `docs/assemblies.md`.
+//! was. What a hand kept beside its place is made in the same way, before. The script knows nothing of it,
+//! so what it computed from the settings it gave stays: see `docs/assemblies.md`.
 
 use std::cell::RefCell;
 use std::collections::{BTreeMap, HashMap};
@@ -12,14 +12,14 @@ use kassets_core::Model;
 use kassets_core::changes::{Choices, Given, PieceTried, TriedVariant};
 use kassets_core::made_of::{MadeOf, MadeValue, MadeWith, ValueFrom};
 use kassets_core::model::key;
-use kassets_core::solids::Place;
+use kassets_core::solids::{Place, grouped};
 
 use crate::check::Bench;
 use crate::error::{Said, ScriptErrorKind};
 use crate::library::{DEEPEST, MOST_PARTS, part_of_model};
 use crate::lines::Line;
-use crate::scripts::Scripts;
 use crate::settings::{Setting, Unmet, asked, met};
+use crate::shelf::Shelf;
 use crate::sources::values_of;
 use crate::things::{Content, Home, Making, Noted, Occurrence, Part, Placed};
 use crate::words::{or_which, quoted};
@@ -46,15 +46,19 @@ pub struct Instead {
 impl Instead {
     /// What a trial says of some occurrences, by their keys.
     pub fn of_trial(placed: &BTreeMap<String, PieceTried>) -> BTreeMap<String, Self> {
-        let all = placed.iter().map(|(key, tried)| {
-            let instead = Self {
-                kept: tried.settings.clone(),
-                variant: tried.variant.clone(),
-                ..Self::default()
-            };
-            (key.clone(), instead)
-        });
-        all.collect()
+        let all = placed.iter();
+        all.map(|(key, tried)| (key.clone(), tried.into()))
+            .collect()
+    }
+}
+
+impl From<&PieceTried> for Instead {
+    fn from(tried: &PieceTried) -> Self {
+        Self {
+            kept: tried.settings.clone(),
+            variant: tried.variant.clone(),
+            ..Self::default()
+        }
     }
 }
 
@@ -93,22 +97,31 @@ pub enum Untried {
     NotThere(String),
 }
 
-/// What a run keeps to make an occurrence again.
+/// What a run keeps to make an occurrence again: the models that were made, by their homes, which are all
+/// that an occurrence knows of its model.
+#[derive(Default)]
+pub struct Makings(RefCell<HashMap<*const Home, Rc<Making>>>);
+
+impl Makings {
+    /// Keeps a model that is made. It holds its home: no other one takes its address.
+    pub fn keep(&self, making: &Rc<Making>) {
+        let home = Rc::as_ptr(&making.home);
+        self.0.borrow_mut().insert(home, Rc::clone(making));
+    }
+
+    fn of(&self, was: &Occurrence) -> Option<Rc<Making>> {
+        self.0.borrow().get(&Rc::as_ptr(&was.home)).cloned()
+    }
+}
+
+/// What is noted while something is tried on an occurrence.
 #[derive(Default)]
 pub struct Trying {
-    /// By their homes, which are all that an occurrence knows of its model.
-    makings: RefCell<HashMap<*const Home, Rc<Making>>>,
     /// The key of the one that is being made again.
     now: RefCell<Option<String>>,
 }
 
 impl Trying {
-    /// Keeps a model that is made. It holds its home: no other one takes its address.
-    pub fn keep(&self, making: &Rc<Making>) {
-        let home = Rc::as_ptr(&making.home);
-        self.makings.borrow_mut().insert(home, Rc::clone(making));
-    }
-
     pub fn now(&self) -> Option<String> {
         self.now.borrow().clone()
     }
@@ -120,11 +133,8 @@ pub struct Emptied(pub Rc<Bench>);
 
 impl Drop for Emptied {
     fn drop(&mut self) {
-        let Some(trying) = &self.0.trying else {
-            return;
-        };
         // It may be dropped by a panic, in the middle of anything.
-        if let Ok(mut makings) = trying.makings.try_borrow_mut() {
+        if let Ok(mut makings) = self.0.makings.0.try_borrow_mut() {
             makings.clear();
         }
     }
@@ -132,8 +142,8 @@ impl Drop for Emptied {
 
 /// All that is tried in a run, while its model is put together.
 pub struct Tries {
-    /// Which find the variants.
-    scripts: Rc<Scripts>,
+    /// Which finds the variants.
+    shelf: Rc<Shelf>,
     asked: BTreeMap<String, Instead>,
     made: Vec<Swapped>,
     /// What the whole model holds and shows, with those that were made again.
@@ -159,17 +169,17 @@ pub struct Remade {
     pub made_at: [Place; 2],
 }
 
-/// What was kept, and that an occurrence does not have.
-struct Left {
-    unmet: Vec<Unmet>,
-    unworn: Option<String>,
+/// What was kept, and that an occurrence does not have: see [`Again`].
+pub struct Left {
+    pub unmet: Vec<Unmet>,
+    pub unworn: Option<String>,
 }
 
 impl Tries {
     /// `whole` is what the script gave.
-    pub fn new(scripts: Rc<Scripts>, asked: BTreeMap<String, Instead>, whole: &Content) -> Self {
+    pub fn new(shelf: Rc<Shelf>, asked: BTreeMap<String, Instead>, whole: &Content) -> Self {
         Self {
-            scripts,
+            shelf,
             asked,
             made: Vec::new(),
             parts: whole.parts,
@@ -202,7 +212,7 @@ impl Tries {
         };
         let key = key.clone();
         *trying.now.borrow_mut() = Some(key.clone());
-        let (remade, left) = made(part, (was, instead), (trying, &self.scripts), bench)?;
+        let (remade, left) = made(part, (was, instead), &self.shelf, bench)?;
         let new = &remade.part;
         self.weigh((&part.content, &new.content), holder, model, bench)?;
         *trying.now.borrow_mut() = None;
@@ -242,9 +252,17 @@ impl Tries {
             let what = format!("the model has more than {DEEPEST} parts inside each other");
             return Err(Said::failed(what));
         } else if parts > MOST_PARTS {
-            format!("the model holds {parts} parts: {MOST_PARTS} at most")
+            format!(
+                "the model holds {} parts: {} at most",
+                grouped(parts),
+                grouped(MOST_PARTS)
+            )
         } else if triangles > most {
-            format!("the model shows {triangles} triangles: {most} at most")
+            format!(
+                "the model shows {} triangles: {} at most",
+                grouped(triangles),
+                grouped(most)
+            )
         } else {
             return Ok(());
         };
@@ -277,6 +295,23 @@ impl Tries {
             .zip(&self.made)
             .max_by_key(|(weight, _)| **weight);
         if let (Some((_, it)), Some(trying), true) = (heaviest, &bench.trying, others <= most) {
+            *trying.now.borrow_mut() = Some(it.key.clone());
+        }
+    }
+
+    /// The names of a fixing are not found in the part `holder` with what is tried in it. The error is about the
+    /// occurrence that one of these paths is in, or else about the last one that was made again there.
+    pub fn blame_for(&self, paths: &[String], holder: usize, bench: &Bench) {
+        let is_in = |path: &String, key: &str| {
+            let under = path.strip_prefix(key);
+            under.is_some_and(|under| under.is_empty() || under.starts_with('/'))
+        };
+        // What the part holds comes after it, and it is the last one that is known.
+        let there = self.made.iter().rev().filter(|it| it.part > holder);
+        let there: Vec<&Swapped> = there.collect();
+        let mut all = there.iter().copied();
+        let found = all.find(|it| paths.iter().any(|path| is_in(path, &it.key)));
+        if let (Some(it), Some(trying)) = (found.or(there.first().copied()), &bench.trying) {
             *trying.now.borrow_mut() = Some(it.key.clone());
         }
     }
@@ -380,15 +415,14 @@ fn nearest(written: &str, model: &Model, noted: &[Noted]) -> String {
 
 /// Makes an occurrence again with what is tried over what it was given, where it was, and under the name,
 /// the label and the identity that it has.
-fn made(
+pub fn made(
     part: &Part,
     (was, instead): (&Occurrence, &Instead),
-    (trying, scripts): (&Trying, &Scripts),
+    shelf: &Shelf,
     bench: &Bench,
 ) -> Result<(Remade, Left), Said> {
-    let making = trying.makings.borrow().get(&Rc::as_ptr(&was.home)).cloned();
-    let (Some(making), Some(calling)) = (making, &was.calling) else {
-        // What cannot be: both are kept as soon as something is tried.
+    let Some(making) = bench.makings.of(was) else {
+        // What cannot be: each is kept as it is made.
         return Err(Said::failed("Kassets does not find how this part was made"));
     };
     let before = was.settings.iter().filter_map(|(setting, value)| {
@@ -407,10 +441,11 @@ fn made(
         kind: ScriptErrorKind::Refused,
         ..Said::failed(why)
     })?);
-    let (variant, unworn) = worn((was, instead), &making, scripts, bench)?;
+    let (variant, unworn) = worn((was, instead), &making, shelf, bench)?;
     // That of what holds it, when it was given none.
     let around = bench.detail.replace(was.made_at);
-    let new = part_of_model(bench, &making, given, was.detail, variant, calling.at);
+    let at = was.calling.as_ref().and_then(|calling| calling.at);
+    let new = part_of_model(bench, &making, given, was.detail, variant, at);
     bench.detail.set(around);
     let (new, _) = new?;
     let place = part.place.instead(&was.place, &new.place);
@@ -424,6 +459,7 @@ fn made(
     let part = Part {
         name: Rc::clone(&part.name),
         place,
+        before: part.before.clone(),
         named: part.named.clone(),
         label: part.label.clone(),
         id: part.id.clone(),
@@ -436,14 +472,14 @@ fn made(
 fn worn(
     (was, instead): (&Occurrence, &Instead),
     making: &Making,
-    scripts: &Scripts,
+    shelf: &Shelf,
     bench: &Bench,
 ) -> Result<(Option<Rc<Placed>>, Option<String>), Said> {
     match &instead.typed_variant {
         TriedVariant::AsPlaced => {}
         TriedVariant::Without => return Ok((None, None)),
         TriedVariant::Named(given) => {
-            let found = scripts.variant_named(bench, making, given);
+            let found = shelf.variant_named(bench, making, given);
             let found = found.map_err(|said| match said.kind {
                 // The script is not at fault.
                 ScriptErrorKind::Failed => Said {
@@ -460,7 +496,7 @@ fn worn(
         TriedVariant::Without => return Ok((None, None)),
         TriedVariant::Named(file) => file,
     };
-    match scripts.tried_variant(bench, making, file) {
+    match shelf.tried_variant(bench, making, file) {
         Ok(found) => Ok((Some(found), None)),
         Err(said) => match said.kind {
             ScriptErrorKind::Failed | ScriptErrorKind::Unreadable => {

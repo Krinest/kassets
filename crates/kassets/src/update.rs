@@ -11,6 +11,7 @@ use std::process::{Command, Output};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use kassets_core::settings::{Channel, Settings};
+use kassets_core::solids::grouped;
 use serde::{Deserialize, Serialize};
 
 use crate::output::{self, Code, Failure, message_line, shown};
@@ -512,7 +513,7 @@ fn text(done: &Update, options: &Options) -> String {
             text.push_str(&format!("  {}\n", shown(change)));
         }
         if *more > 0 {
-            text.push_str(&format!("  and {more} more\n"));
+            text.push_str(&format!("  and {} more\n", grouped(*more as u64)));
         }
     }
     text

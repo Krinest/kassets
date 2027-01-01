@@ -3,6 +3,7 @@
 mod common;
 
 use kassets_core::matters::{Matter, MatterFacts, NotBroken};
+use kassets_core::solids::{Form, Pieces};
 use kassets_script::motions::{Unnoted, note};
 use kassets_script::{Asked, Made, ScriptErrorKind, Stop};
 
@@ -67,6 +68,7 @@ fn a_part_has_a_matter() {
             name: "concrete".into(),
             id: "concrete".into(),
             pieces: Some(0.25),
+            into: None,
             inside: Some("raw".into()),
             seed: Some(0),
         },
@@ -74,6 +76,7 @@ fn a_part_has_a_matter() {
             name: "brick".into(),
             id: "red_brick".into(),
             pieces: Some(0.1),
+            into: None,
             inside: None,
             seed: Some(3),
         },
@@ -81,6 +84,7 @@ fn a_part_has_a_matter() {
             name: "lamp".into(),
             id: "lamp".into(),
             pieces: None,
+            into: None,
             inside: None,
             seed: None,
         },
@@ -296,9 +300,10 @@ return ka.model({
 }
 
 #[test]
-fn a_part_that_is_broken_is_one_closed_shape() {
+fn one_open_shape_keeps_a_part_whole() {
     let made = made_of(
         "ka.part('two', { ka.box(1, 1, 1), ka.box(1, 1, 1):move(2, 0, 0) }),
+		ka.part('tray', { ka.box(1, 1, 1), ka.skin({ ka.ring(1, 1, 0.5), ka.ring(1, 1, 0.8) }, { open = 'end' }) }),
 		ka.part('bowl', { ka.skin({ ka.ring(0.4, 0.4, 0), ka.ring(0.6, 0.6, 0.3) }, { open = 'end' }) }),
 		ka.part('cut', { ka.box(1, 1, 1):cut({ 0, 0, 0 }, { 0, 1, 0 }) }),
 		ka.part('signed', { ka.box(1, 1, 1):sign(raw, { 0, 0, 0.5 }, { 0, 0, 1 }, 0.4, { height = 0.2 }) }),
@@ -307,7 +312,8 @@ fn a_part_that_is_broken_is_one_closed_shape() {
     let model = &made.reading.model;
     for (path, wanted) in [
         ("yard", None),
-        ("yard/two", Some(NotBroken::Shapes(2))),
+        ("yard/two", None),
+        ("yard/tray", Some(NotBroken::OneOpen(2))),
         ("yard/bowl", Some(NotBroken::Open)),
         ("yard/cut", None),
         ("yard/signed", None),
@@ -317,6 +323,10 @@ fn a_part_that_is_broken_is_one_closed_shape() {
         let part = model.part_at(path).unwrap();
         assert_eq!(made.made_of.not_broken[part], wanted, "{path}");
     }
+    let why = NotBroken::OneOpen(4).to_string();
+    let wanted = "one of its 4 shapes is open, and has no inside. Close it, as ka.skin does without \"open\", or \
+                  give it its own part";
+    assert_eq!(why, wanted);
 }
 
 /// Why each of these parts of a yard of concrete is not broken. The yard places a crate that says no matter.
@@ -369,8 +379,97 @@ fn pieces_as_large_as_a_part_leave_it_whole() {
         (legs.to_owned(), whole),
         // What is left of it is its two legs: a piece each.
         (format!("{legs}:cut({{ 0, 0, 0.5 }}, {{ 0, 0, -1 }})"), None),
+        // Two shapes are a piece each.
+        ("ka.box(2, 1, 0.2), ka.box(1, 1, 1)".to_owned(), None),
     ] {
         let part = format!("ka.part('it', {{ {shape} }}, {large})");
+        not_broken(&part, &[("yard/it", wanted)]);
+    }
+}
+
+/// A plate goes with its bolts, which are too small to come off alone.
+#[test]
+fn a_plate_and_its_bolts_stay_in_one() {
+    let large = "{ matter = ka.matter('large', { pieces = 3 }) }";
+    let plate = "ka.box(2, 0.1, 2)";
+    let bolts = |height: f64| -> String {
+        let bolt = |at: i32| format!(", ka.box(0.1, 0.3, 0.1):move({at} / 5, {height}, 0)");
+        (-4..5).map(bolt).collect()
+    };
+    let tied = Some(NotBroken::Tied(Pieces::from(3.0)));
+    // Away from the plate, each of them is a piece.
+    for (height, wanted) in [(0.0, tied), (1.0, None)] {
+        let shapes = format!("{plate}{}", bolts(height));
+        let part = format!("ka.part('it', {{ {shapes} }}, {large})");
+        not_broken(&part, &[("yard/it", wanted)]);
+    }
+}
+
+#[test]
+fn a_matter_says_what_it_breaks_into() {
+    let made = made_of(
+        "ka.part('lumps', { ka.box(2, 0.2, 0.03) }, { matter = ka.matter('oak', { pieces = 0.05 }) }),
+		ka.part('wood', { ka.box(2, 0.2, 0.03) }, { matter = ka.matter('oak', { pieces = 0.05, into = 'splinters' }) }),
+		ka.part('again', { ka.box(2, 0.2, 0.03) }, { matter = ka.matter('oak', { pieces = 0.05, into = 'splinters' }) })",
+    );
+    let into = |name: &str| {
+        let part = made.reading.model.part_at(&format!("yard/{name}"));
+        made.made_of.matter(part.unwrap()).unwrap().into
+    };
+    assert_eq!(into("lumps"), None);
+    assert_eq!(into("wood"), Some(Form::Splinters));
+    assert_eq!(into("again"), Some(Form::Splinters));
+    // One matter for the game, broken in two ways that differ by this word alone.
+    let facts = MatterFacts::of(made.made_of.matters.iter());
+    let [_, oak] = &facts[..] else {
+        panic!("{facts:?}");
+    };
+    let ways: Vec<_> = oak.breaks.iter().map(|it| (it.pieces, it.into)).collect();
+    assert_eq!(ways, [(0.05, None), (0.05, Some(Form::Splinters))]);
+
+    for (options, says) in [
+        (
+            "pieces = 0.05, into = 'splinter'",
+            "\"into\" of ka.matter is \"splinter\": \"splinters\"?",
+        ),
+        (
+            "pieces = 0.05, into = 'lumps'",
+            "\"into\" of ka.matter is \"lumps\": leave it out, and the pieces are lumps",
+        ),
+        (
+            "pieces = 0.05, into = 'shards'",
+            "\"into\" of ka.matter is \"shards\": there are \"splinters\"",
+        ),
+        (
+            "pieces = 0.05, into = 8",
+            "\"into\" of ka.matter is a number: a word is asked for",
+        ),
+        (
+            "into = 'splinters'",
+            "the matter \"oak\" has \"into\" and no \"pieces\": it is broken only once their size is said",
+        ),
+    ] {
+        let error = error_of(&format!("local _ = ka.matter('oak', {{ {options} }})"));
+        assert_eq!(error.what, says);
+    }
+}
+
+#[test]
+fn splinters_as_large_as_a_part_leave_it_whole() {
+    let wood = "{ matter = ka.matter('oak', { pieces = 0.2, into = 'splinters' }) }";
+    let whole = Some(NotBroken::Splinters(0.2));
+    for (shape, wanted) in [
+        ("ka.box(2, 0.2, 0.03)", whole),
+        ("ka.box(2, 0.2, 0.03):turn('z', 37)", whole),
+        // The smallest splinters break the first two, and leave the third one whole too.
+        ("ka.box(0.11, 0.02, 0.02)", whole),
+        ("ka.box(2, 0.018, 0.018)", whole),
+        ("ka.box(0.11, 0.012, 0.012)", Some(NotBroken::Thin(0.2))),
+        // Two across, then two along.
+        ("ka.box(2, 0.4, 0.03)", None),
+        ("ka.box(2.5, 0.2, 0.03)", None),
+    ] {
+        let part = format!("ka.part('it', {{ {shape} }}, {wood})");
         not_broken(&part, &[("yard/it", wanted)]);
     }
 }

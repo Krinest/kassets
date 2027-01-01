@@ -21,11 +21,12 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use gpui_design_system::motion::{Motion, PANEL};
-use gpui_kit::{AppContext, Context, FocusHandle, Pixels, Point, SharedString, Task, Window};
+use gpui_kit::{App, AppContext, Context, FocusHandle, Pixels, Point, SharedString, Task, Window};
 use kassets_core::by_hand::carrying::around;
 use kassets_core::by_hand::sliding::{Trees, Under};
 use kassets_core::by_hand::standing::{NotPut, Placer, Puts};
 use kassets_core::by_hand::{Does, ENDING, MOST_BYTES, Moved, Piece, is_by_hand, read};
+use kassets_core::changes::PieceTried;
 use kassets_core::folder::FolderError;
 use kassets_core::scripts::asking::{asking, its_model};
 use kassets_core::typed::{Typed, shown as as_shown};
@@ -37,6 +38,7 @@ use crate::window::tabs::LIBRARY;
 use crate::window::variants::Of;
 use beside::Repeating;
 use chosen::Chosen;
+pub(super) use hand::KeptOn;
 use hand::{COMING, Going, Held};
 pub use lines::Guides;
 use lines::Lined;
@@ -46,6 +48,7 @@ pub use over::Ring;
 use over::{Grip, Told};
 pub use said::FindMoves;
 use said::Met;
+pub(super) use said::by_key;
 pub use swept::Sweep;
 
 /// A text, and the pieces that it says.
@@ -119,6 +122,8 @@ pub struct ByHand {
     focuses: [FocusHandle; 2],
     /// `See it` and the word that it is right so, on the line over the picture: the keyboard reaches them.
     stops: [FocusHandle; 2],
+    /// The other buttons that have no key: the keyboard reaches them too.
+    buttons: HashMap<String, FocusHandle>,
     /// How many times what stands on a piece was looked for, for a key or a number.
     #[cfg(test)]
     loads: usize,
@@ -175,7 +180,18 @@ impl ByHand {
 
     /// Another model is there, or none.
     pub fn leave(&mut self) {
+        let buttons = std::mem::take(&mut self.buttons);
         *self = Self::around(self.focuses.clone(), self.stops.clone());
+        // One of them may have the keyboard.
+        self.buttons = buttons;
+    }
+
+    /// The stop of a button, by its id: the kit makes one only of a button that is given its focus.
+    fn button(&mut self, id: &str, cx: &App) -> FocusHandle {
+        let button = self.buttons.entry(id.to_owned());
+        button
+            .or_insert_with(|| cx.focus_handle().tab_stop(true))
+            .clone()
     }
 
     /// What the disk has is to be read once more, whatever is being read: that may be from before.
@@ -226,6 +242,7 @@ impl ByHand {
             repeating: Repeating::default(),
             focuses,
             stops,
+            buttons: HashMap::new(),
             #[cfg(test)]
             loads: 0,
             #[cfg(test)]
@@ -303,6 +320,24 @@ fn turn_said(does: Option<&Does>) -> f64 {
     }
 }
 
+/// The settings and the variant that a text gives to a piece of the script. None when it says none.
+fn made_with(does: Option<&Does>) -> Option<&PieceTried> {
+    match does {
+        Some(Does::Moves(moved)) if !moved.with.is_empty() => Some(&moved.with),
+        _ => None,
+    }
+}
+
+/// Whether a piece is made with the same settings and the same variant by two texts.
+fn is_made_alike(one: Option<&Does>, other: Option<&Does>) -> bool {
+    match (one, other) {
+        (Some(Does::Adds(one)), Some(Does::Adds(other))) => {
+            one.settings == other.settings && one.variant == other.variant
+        }
+        _ => made_with(one) == made_with(other),
+    }
+}
+
 /// The same pieces, but for this one, which is there.
 fn with_piece(mut pieces: Vec<Piece>, key: &str, stood: Stood) -> Vec<Piece> {
     let rank = pieces.iter().position(|it| it.key == key);
@@ -317,11 +352,16 @@ fn put_at(pieces: &mut Vec<Piece>, rank: Option<usize>, key: &str, (at, turn): S
             does: Does::Adds(added),
             ..
         }) => (added.at, added.turn) = (Some(at), turn),
+        // What it is made with stays: only a run changes it.
+        Some(Piece {
+            does: Does::Moves(moved),
+            ..
+        }) => (moved.at, moved.turn, moved.was) = (Some(at), turn, None),
         own => {
             let does = Does::Moves(Moved {
                 at: Some(at),
                 turn,
-                was: None,
+                ..Moved::default()
             });
             match own {
                 Some(own) => own.does = does,
@@ -516,6 +556,14 @@ impl ModelView {
         )
     }
 
+    /// The script runs with what the disk has once no draft of the places is left, as after an undo back to it:
+    /// whoever runs it looks again. Whether it ran with something else.
+    pub(super) fn runs_as_saved(&mut self) -> bool {
+        let file = self.places_file();
+        let has_draft = file.is_some_and(|file| self.draft_of(&file).is_some());
+        !has_draft && self.by_hand.new.is_none() && self.by_hand.asks.take().is_some()
+    }
+
     /// Whether the model that is shown was made with the places as they are now.
     pub fn is_made_as_placed(&self) -> bool {
         let (Some(shown), Some(file)) = (&self.shown, self.places_file()) else {
@@ -612,11 +660,8 @@ impl ModelView {
         self.read_places(cx);
         self.grow_trees(cx);
         self.settle_new(cx);
-        let file = self.places_file();
-        let has_draft = file.is_some_and(|file| self.draft_of(&file).is_some());
-        if !has_draft && self.by_hand.new.is_none() {
-            // The script runs with what the disk has.
-            self.by_hand.asks = None;
+        if self.runs_as_saved() {
+            cx.notify();
         }
         // The text that a gesture would start from, followed or not: that of another file is no step of it.
         let now = self.places_file();
@@ -634,8 +679,10 @@ impl ModelView {
                 self.glide_to(to.clone(), cx);
             }
             let is_judged = |put: &Put| put.read == id && put.pieces == to;
-            // Only a run gives the pieces that the model breaks into where a hand put what it holds.
-            let is_late = self.are_pieces_looked_at() && !self.is_made_as_placed();
+            // Only a run gives the pieces that the model breaks into, and what holds its parts, where a hand put
+            // what it holds.
+            let is_shown = self.are_pieces_looked_at() || self.fixings.is_looked_at();
+            let is_late = is_shown && !self.is_made_as_placed();
             if is_new || is_late || !self.by_hand.put.as_ref().is_some_and(is_judged) {
                 self.judge_places(text.as_ref(), &to, is_late, cx);
             }
@@ -649,6 +696,8 @@ impl ModelView {
             window.request_animation_frame();
         }
         self.settle_met(window, cx);
+        let pieces = self.pieces_now().cloned();
+        self.follow_hand(pieces);
         self.settle_repeated(cx);
         self.settle_grip(window, cx);
         self.settle_guides(window, cx);
@@ -745,7 +794,11 @@ impl ModelView {
         };
         let keys = from.iter().chain(to.iter()).map(|piece| &*piece.key);
         let keys: BTreeSet<&str> = keys.collect();
-        let legs = keys.into_iter().filter_map(|key| {
+        // One that is made otherwise is seen where it goes already: its place is only said in another way.
+        let keys = keys
+            .into_iter()
+            .filter(|key| is_made_alike(does(&from, key), does(&to, key)));
+        let legs = keys.filter_map(|key| {
             let from = stood(&placer, &from, key)?;
             let to = stood(&placer, &to, key)?;
             (from != to).then(|| (key.to_owned(), from, to))
@@ -785,7 +838,11 @@ impl ModelView {
             .drafts_of(&path)
             .iter()
             .any(|(file, _)| is_by_hand(file));
-        if !(self.by_hand.is_on || script.by_hand.is_some() || has_draft || has_text) {
+        // What is tried on a piece may be kept there.
+        let tried = self.trials.seen().map(|changes| changes.placed());
+        let is_tried = tried.is_some_and(|placed| !placed.is_empty());
+        let is_of_use = self.by_hand.is_on || script.by_hand.is_some() || is_tried;
+        if !(is_of_use || has_draft || has_text) {
             return;
         }
         self.by_hand.is_due = false;

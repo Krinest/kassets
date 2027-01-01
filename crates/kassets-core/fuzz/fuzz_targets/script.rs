@@ -34,6 +34,7 @@ libfuzzer_sys::fuzz_target!(|bytes: &[u8]| {
         shapes: Budget {
             triangles: 50_000,
             bytes: 64 << 20,
+            ..Budget::default()
         },
         shown: 200_000,
     };

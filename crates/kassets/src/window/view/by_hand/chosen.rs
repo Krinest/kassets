@@ -6,6 +6,7 @@ use std::sync::Arc;
 
 use gpui_kit::Context;
 use kassets_core::by_hand::Piece;
+use kassets_core::solids::grouped;
 
 use super::super::ModelView;
 use super::{does, stood};
@@ -118,7 +119,7 @@ impl ModelView {
         Some(match others.len() {
             0 => why,
             1 => format!("{why}. Another one stays too"),
-            many => format!("{why}. {many} others stay too"),
+            many => format!("{why}. {} others stay too", grouped(many as u64)),
         })
     }
 

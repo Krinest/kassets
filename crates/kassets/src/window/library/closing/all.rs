@@ -17,6 +17,7 @@ use gpui_kit::{
 };
 use kassets_core::by_hand::is_by_hand;
 use kassets_core::changes::Changes;
+use kassets_core::solids::grouped;
 
 use super::{Answer, Unkept};
 use crate::window::library::Library;
@@ -123,7 +124,10 @@ impl Asked {
                 match (ids.len(), tried) {
                     (_, 0) => format!("Close {tabs}?"),
                     (1, _) => format!("Close {tabs}, with something tried?"),
-                    _ => format!("Close {tabs}, {tried} with something tried?"),
+                    _ => format!(
+                        "Close {tabs}, {} with something tried?",
+                        grouped(tried as u64)
+                    ),
                 }
             }
             What::Throw(_) => {
@@ -141,7 +145,10 @@ impl Asked {
             (What::Close(..) | What::Throw(0), _) => Some(is_in_no_file.to_owned()),
             (What::Throw(_), 1) => Some(format!("{is_in_no_file} The model has no tab.")),
             (What::Throw(1), _) => Some(format!("{is_in_no_file} 1 of them has no tab.")),
-            (What::Throw(many), _) => Some(format!("{is_in_no_file} {many} of them have no tab.")),
+            (What::Throw(many), _) => Some(format!(
+                "{is_in_no_file} {} of them have no tab.",
+                grouped(*many as u64)
+            )),
         }
     }
 }
@@ -434,7 +441,7 @@ impl Library {
                 .text_size(px(13.0))
                 .line_height(px(20.0))
                 .text_color(colors.mute)
-                .child(format!("and {rest} more"))
+                .child(format!("and {} more", grouped(rest as u64)))
                 .test_support()
         });
         let named = (tried > 0).then(|| framed(colors.line).children(named).children(rest));

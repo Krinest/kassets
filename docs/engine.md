@@ -13,7 +13,7 @@ kassets/build: 2 outputs, 7 files written
 ```
 
 - **Each script is taken as its file writes it**, with all that it places: `--engine` goes with none of `--to`, `--set`,
-  `--variant`, `--detail` and `--check`.
+  `--variant`, `--detail` and `--check`: `ka export --all --plan` says what a build would change.
 - **A build is whole**: it is what this command names, and nothing of the one of before. Two scripts are given together,
   `ka export yard.kasset lamp.kasset --engine`. They are of one project.
 - **`ka export --all --engine` names none**: it takes [what the project says](#what-an-engine-gets) that an engine
@@ -172,9 +172,9 @@ that [turns `destruction` on](kassets-toml.md#modules). It is in a file of its o
 
 | `destruction` | |
 |---|---|
-| `true` | The pieces are there, and the matters are in the description and the index. What cannot be broken is said, and the build is made without it, but for [too many pieces in one output](pieces.md#what-is-not-broken), all its parts together, which stop it |
+| `true` | The pieces and [the fixings](fixings.md) are there, and the matters are in the description and the index. What cannot be broken is said, and the build is made without it, but for [too many pieces in one output](pieces.md#what-is-not-broken), all its parts together, which stop it |
 | `false` | The build of a project without matters, but for `left_out` in the index. What is left out is said, for each output |
-| No line | A script that asks for pieces stops the build and the plan, with the line to write. Nothing is written |
+| No line | A script that asks for pieces, or that says a fixing, stops the build and the plan, with the line to write. Nothing is written |
 
 ## The names of the files
 
@@ -225,7 +225,7 @@ It passes over a field that it does not know: one that is added does not make an
 | `made_by` | The version of Kassets |
 | `outputs` | Each after those that it places |
 | `outputs[].file` | Its description, from the folder of the build |
-| `outputs[].content` | What tells it from what it was: the SHA-256 of the bytes of its description, followed by those of its FBX when it has one, in 64 lowercase hexadecimal digits. Nothing is put between the two. It says nothing of the pictures nor of the outputs that it places |
+| `outputs[].content` | What tells it from what it was: the SHA-256 of the bytes of its description, followed by those of its FBX when it has one, in 64 lowercase hexadecimal digits. Nothing is put between the two. It says nothing of the pictures nor of the outputs that it places, but for the piece of one that [carries a fixing](fixings.md#in-the-build) and what it was made from: it changes when that one breaks in another way |
 | `outputs[].asked` | `always` for one that was asked for, by its name or by [its line](#what-an-engine-gets), `needed` for one that is there because another one places it |
 | `outputs[].needed_by` | Those that place it themselves, sorted |
 | `materials` | Those of the outputs, each once for the project, by `id` |
@@ -237,7 +237,7 @@ It passes over a field that it does not know: one that is added does not make an
 | `pictures[].content` | The SHA-256 of its bytes |
 | `pictures[].holds` | `color`, `normal` (towards +Y, as in glTF) or `data`: only a colour is read as one |
 | `matters` | [What the parts are made of](scripts.md#what-a-part-is-made-of), each once for the project, by `id`: a game finds its own numbers by it. Only there when `destruction` is on and a part has one |
-| `left_out` | What the project chose not to have: `{ "destruction": ["yard"] }`, the outputs with a part that asks for pieces. Only there when there is one. So an output that has no pieces any more, and is not there, has nothing to break any more |
+| `left_out` | What the project chose not to have: `{ "destruction": ["yard"] }`, the outputs with a part that asks for pieces. Beside it, `fixings` has the outputs whose script says [a fixing](fixings.md#without-the-module) that is not on a rope, only when there is one: `destruction` is then there too, and may be empty. Only there when there is one of either. So an output that has no pieces any more, and is not there, has nothing to break any more |
 
 - **A picture is a PNG or a JPEG**, as its extension says. Any other, as a TGA or a WebP, is made a PNG.
 - **A picture keeps its name when what it holds changes.** One that a script names, and that is used as it is, goes by its
@@ -279,7 +279,7 @@ It passes over a field that it does not know: one that is added does not make an
 | `source` | What it was made from, to read. `script` is its path without its extension, or `null` for a file that `ka.file` places: its path is then in `file`, which only such a one has. `settings` are those that its script read |
 | `model` | Its FBX, from the folder of the build. `null` when it draws nothing itself |
 | `pieces` | [What is broken of it](pieces.md), only there when something is: `file`, from the folder of the build, and `content`, the SHA-256 of its bytes. So the `content` of the output changes with its pieces, and this one says that they did |
-| `not_broken` | The `id` of each part whose matter asks for pieces and that [has none](pieces.md#what-is-not-broken), the empty text for the root. One may be an `occurrence`, a file that is placed: its node has no `matter`, which is that of the node that holds it. Only there when there is one: a game then knows it, whatever the other parts have |
+| `not_broken` | The `id` of each part whose matter asks for pieces and that [has none](pieces.md#what-is-not-broken), the empty text for the root, in the order of the nodes. One may be an `occurrence`, a file that is placed: its node has no `matter`, which is that of the node that holds it. Only there when there is one: a game then knows it, whatever the other parts have |
 | `nodes` | Its root first, whose `id` is the empty text, then each one after the one that holds it |
 | `nodes[].id`, `parent` | [Its identity](assemblies.md#the-identity) in this output, and that of the node that holds it |
 | `nodes[].name`, `label` | The name and [the text to read](assemblies.md#the-label) that the script gives, or `null` for the second |
@@ -292,6 +292,10 @@ It passes over a field that it does not know: one that is added does not make an
 | `nodes[].output` | Of an occurrence: the `id` of what is placed there |
 | `nodes[].matter` | Of a part: the `id` of [what it is made of](scripts.md#what-a-part-is-made-of), whether it is broken or not. Only there when `destruction` is on and it is made of something |
 | `movements` | [Those](movements.md) that the model declares: `name`, `seconds`, `clip` (the name of its animation in the FBX) and `nodes` (the `id` of those that it moves) |
+| `fixings` | [What the points of its script hold together](fixings.md#in-the-build), and where, with the pieces that carry it. Only there when `destruction` is on and the script says one: an empty list when none holds |
+| `fixings_left_out` | [Those that do not hold](fixings.md#what-is-left-out): `id`, `reason` (`too_far`, `hidden`, `taken_away` or `moved_by_hand`) and `what`, a sentence. Only there when there is one |
+| `ropes` | [The ropes](ropes.md#in-the-build) that its parts draw, in the order of the nodes: `id`, `width`, and `line`, its points in the space of that node, each with the metres of rope before it. Only there when there is one, whatever `destruction` says |
+| `ties` | [What the ropes are tied to](ropes.md#what-a-rope-is-tied-to), by the fixings that this output says: `id` of the point, `rope` (`path`, `along`, in metres, and `position`, the point of its line there), and `other` (`path`, `position`, `rotation`) or `to`, `"outside"`. Only there when there is one, whatever `destruction` says |
 
 - **The FBX has all the nodes of its output**, an occurrence being an empty one: [as any that Kassets
   writes](scripts.md#what-an-fbx-asks), without a picture. Its materials are there by their names, for a tool that opens
@@ -310,8 +314,11 @@ before. No file has a date, nor a path of the machine.
 
 It is said, a sentence each: the place of a root that is asked for by itself, the [layers](changes.md), the light that goes through a material, a strength of bumps or of
 occlusion that is not whole, a picture that is not repeated past its edges, [the one picture](one-picture.md) of a
-script and its numbers for the engine, and the pieces of a part that [cannot be broken](pieces.md#what-is-not-broken), or of
-all those of an output when `destruction` is `false`.
+script and its numbers for the engine, the pieces of a part that [cannot be broken](pieces.md#what-is-not-broken), a part whose
+[shapes touch nowhere](broken.md#several-shapes), or go through each other into a piece that is most of it, a
+[fixing](fixings.md#what-is-left-out) that is too far from its part, in the script or by a hand, or whose part is hidden or was taken away by hand, and all the pieces and the
+fixings of an output when `destruction` is `false`, but for those of its ropes. A fixing between two pieces is said too, and is there, and so is one that is
+[as near to two bits of a rope](ropes.md#what-a-rope-is-tied-to).
 
 So is what a variant changes on a part that is not in its model any more, in the words of `ka export --variant`:
 `the variant old.toml of parts/lamp.kasset: gone: object …; it may be …`. It is said once for each variant, wherever it is

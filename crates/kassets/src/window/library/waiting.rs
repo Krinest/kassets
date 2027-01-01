@@ -17,6 +17,7 @@ use gpui_kit::{
 };
 use kassets_core::by_hand::is_by_hand;
 use kassets_core::scripts::is_script;
+use kassets_core::solids::grouped;
 use kassets_core::typed::{NotSaved, is_gone};
 use kassets_core::{Folder, project};
 
@@ -107,7 +108,7 @@ impl Waiting {
                 "What was placed by hand is not saved in it. Save makes the file again, at its place.",
             ),
             many if has_places => (
-                format!("{many} texts are without their script").into(),
+                format!("{} texts are without their script", grouped(many as u64)).into(),
                 "What they say is not saved. Save makes a file again, at its place.",
             ),
             1 => (
@@ -115,7 +116,7 @@ impl Waiting {
                 "What was typed in it is not saved. Save makes the file again, at its place.",
             ),
             many => (
-                format!("{many} scripts are not there any more").into(),
+                format!("{} scripts are not there any more", grouped(many as u64)).into(),
                 "What was typed in them is not saved. Save makes a file again, at its place.",
             ),
         };

@@ -6,12 +6,13 @@ use std::path::{Path, PathBuf};
 use clap::{Args, Subcommand};
 use kassets_core::changes::{Said, Settings};
 use kassets_core::looks::{KeptError, KeptLook, KeptLooks, LOOKS, LookError, name_of};
+use kassets_core::solids::grouped;
 use kassets_core::{Folder, project};
 use serde::Serialize;
 
 use crate::categories::by_folder;
 use crate::inspect::table;
-use crate::named::{ENDING, is_file, matching, some_of, word};
+use crate::named::{ENDING, is_file, listing, matching, some_of, word};
 use crate::output::{self, Code, Failure, shown};
 use crate::validate::listable;
 
@@ -217,7 +218,10 @@ impl Project<'_> {
             _ => {
                 let files: Vec<String> = found.iter().map(|it| word(&it.file)).collect();
                 let (count, files) = (found.len(), files.join(" or "));
-                let what = format!("{count} looks are `{given}`: give one by its file, {files}");
+                let what = format!(
+                    "{} looks are `{given}`: give one by its file, {files}",
+                    grouped(count as u64)
+                );
                 return Err(Failure::usage(what));
             }
         }
@@ -237,7 +241,9 @@ impl Project<'_> {
         if !listed.unread.is_empty() {
             let count = listed.unread.len();
             what.push_str(&format!(
-                ". Files that are not understood: {count}, and `ka looks` says them"
+                ". Files that are not understood: {}, and {} says them",
+                grouped(count as u64),
+                listing("looks", self.looks.root())
             ));
         }
         Err(Failure::usage(what))
@@ -314,7 +320,7 @@ fn row(look: &Entry) -> Vec<String> {
     let layers = match look.layers {
         0 => None,
         1 => Some("1 layer".to_owned()),
-        many => Some(format!("{many} layers")),
+        many => Some(format!("{} layers", grouped(many as u64))),
     };
     let held = [
         texture.cloned(),

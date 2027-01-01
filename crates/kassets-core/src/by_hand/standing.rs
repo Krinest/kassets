@@ -11,8 +11,10 @@ use std::sync::Arc;
 
 use glam::{DMat3, DVec3, Mat4};
 
-use super::{Added, Does, Piece};
+use super::writing::{Gesture, to_millimetre};
+use super::{Added, Does, Moved, Piece};
 use crate::Model;
+use crate::changes::PieceTried;
 use crate::model::key;
 use crate::solids::{Axis, Place, Refusal};
 
@@ -100,8 +102,8 @@ pub fn put_by_hand(given: &Place, at: Option<[f64; 3]>, turn: f64) -> Result<Pla
 /// Why the places of a text are not put on a model.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum NotPut {
-    /// It says more than places: a piece that is not in the model, or of another make. The script has to
-    /// run.
+    /// It says more than places: a piece that is not in the model, or that is made with other settings. The
+    /// script has to run.
     Runs,
     /// A place is out of reach.
     Refused(Refusal),
@@ -202,6 +204,11 @@ impl Placer {
             let Some((part, stand, given)) = self.piece(key) else {
                 continue;
             };
+            // Of one that is not there any more, nothing is made.
+            let is_away = matches!(does, Some(Does::TakesAway { .. }));
+            if !is_away && made_with(does) != made_with(was.get(key).copied()) {
+                return Err(NotPut::Runs);
+            }
             let Before { place, is_added } = given.before;
             let place = match (does, is_added) {
                 (Some(Does::Adds(added)), true) => put_by_hand(&place, added.at, added.turn),
@@ -230,11 +237,23 @@ impl Placer {
     }
 
     /// What a text changes in the model as it was made, but for the pieces that it moves: they are where the
-    /// script puts them. None when the script has to run for the rest of it.
+    /// script puts them, made with what the text keeps of their settings and their variant. None when the script
+    /// has to run for the rest of it.
     pub fn by_script(&self, pieces: &[Piece]) -> Option<Puts> {
-        let rest = pieces.iter();
-        let rest = rest.filter(|it| !matches!(it.does, Does::Moves(_)));
-        let rest: Vec<Piece> = rest.cloned().collect();
+        // What is kept is in the model as it was made: without it, the script would have to run again.
+        let home = |piece: &Piece| match &piece.does {
+            Does::Moves(moved) if moved.with.is_empty() => None,
+            Does::Moves(moved) => Some(Piece {
+                does: Does::Moves(Moved {
+                    at: None,
+                    turn: 0.0,
+                    ..moved.clone()
+                }),
+                ..piece.clone()
+            }),
+            Does::TakesAway { .. } | Does::Adds(_) => Some(piece.clone()),
+        };
+        let rest: Vec<Piece> = pieces.iter().filter_map(home).collect();
         self.put(&rest).ok()
     }
 
@@ -249,6 +268,52 @@ impl Placer {
             Some(Does::TakesAway { .. }) | None => None,
         };
         Some((part, at.unwrap_or(given.before.place.at())))
+    }
+
+    /// What the text has to say of a piece for it to stay where it is seen, once what is tried on it is kept: a
+    /// trial comes after the hand, and what is kept before it. `pieces` are those of the text without it. None
+    /// when the piece stays there by itself.
+    pub fn stays(&self, key: &str, pieces: &[Piece]) -> Option<Gesture> {
+        let (_, _, given) = self.piece(key)?;
+        let Before { place, is_added } = given.before;
+        let [from, by] = given.remade.as_ref().filter(|[from, by]| from != by)?;
+        let (at, turn, was) = match &pieces.iter().find(|it| it.key == key)?.does {
+            Does::Moves(moved) => (moved.at, moved.turn, moved.was),
+            Does::Adds(added) => (added.at, added.turn, None),
+            Does::TakesAway { .. } => return None,
+        };
+        let seen = put_by_hand(&place, at, turn).ok()?.instead(from, by)?;
+        let given = place.instead(from, by)?;
+        let kept = put_by_hand(&given, at, turn).ok()?;
+        let [before, seen, given, kept] =
+            [place, seen, given, kept].map(|it| to_millimetre(it.at()));
+        // One that the script moved since is still said to be.
+        let is_followed = match was.map(to_millimetre) {
+            Some(was) => was == before,
+            None => at.is_none(),
+        };
+        let is_moved = seen != kept;
+        // One that is only turned stays by itself as its root goes up, and its `was` is another one all the same.
+        // That of a piece without a place comes with what is kept.
+        let has_was = was.is_some() && (at.is_some() || turn != 0.0) && before != given;
+        let was = (is_followed && !is_added && (is_moved || has_was)).then_some(given);
+        (is_moved || was.is_some()).then(|| Gesture::Moves {
+            at: is_moved.then_some(seen),
+            turn: None,
+            was,
+        })
+    }
+
+    /// Where the script puts a piece with what is tried on it. None for what is not there, or is no piece of
+    /// the script.
+    pub fn given_with(&self, key: &str) -> Option<[f64; 3]> {
+        let (_, _, given) = self.piece(key)?;
+        let Before { place, is_added } = given.before;
+        let place = match &given.remade {
+            Some([from, by]) => place.instead(from, by)?,
+            None => place,
+        };
+        (!is_added).then(|| to_millimetre(place.at()))
     }
 
     /// From a way in the model to the same one in `at` of a piece. None in a holder that is flat.
@@ -335,6 +400,14 @@ impl Placer {
 
 fn by_key(pieces: &[Piece]) -> HashMap<&str, &Does> {
     pieces.iter().map(|it| (&*it.key, &it.does)).collect()
+}
+
+/// What a text makes a piece of the script with. None when it leaves that to the script.
+fn made_with(does: Option<&Does>) -> Option<&PieceTried> {
+    match does {
+        Some(Does::Moves(moved)) if !moved.with.is_empty() => Some(&moved.with),
+        _ => None,
+    }
 }
 
 /// Whether one more piece is there as it is asked for, but for its place.

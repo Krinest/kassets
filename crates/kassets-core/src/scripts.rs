@@ -581,7 +581,7 @@ mod tests {
         assert_eq!(why("zero.luau"), "it is not a text");
         assert_eq!(why("../outside.luau"), "it is outside the opened folder");
         assert_eq!(why("absent.luau"), "the file is not found");
-        assert!(why("large.luau").contains("more than the 1048576 allowed"));
+        assert!(why("large.luau").contains("more than the 1,048,576 allowed"));
     }
 
     #[test]

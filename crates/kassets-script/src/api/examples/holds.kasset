@@ -1,0 +1,24 @@
+--!strict
+-- A gate: a leaf on two hinges, 5 mm from its post, which stands in the ground.
+
+local oak = ka.material("oak", { tint = "#8a5a3c" })
+local timber = ka.matter("timber", { pieces = 0.2 })
+
+return ka.model({
+	version = 1,
+
+	make = function()
+		local post = ka.part("post", { ka.box(0.12, 1.40, 0.12):paint(oak) }, { matter = timber })
+		local leaf = ka.part("leaf", { ka.box(1.00, 1.00, 0.04):move(0.50, 0, 0):paint(oak) }, { matter = timber })
+		-- Half way between the two. Each hinge has its own name.
+		local hinge = ka.point("hinge", { role = "hinge" }):holds("post", "leaf")
+		return ka.part("gate", {
+			post:move(0, 0.70, 0),
+			leaf:move(0.065, 0.70, 0),
+			hinge:move(0.0625, 1.10, 0):named("hinge_top"),
+			hinge:move(0.0625, 0.30, 0):named("hinge_low"),
+			-- What is under it is not in the model.
+			ka.point("foot", { role = "footing" }):anchors("post"),
+		})
+	end,
+})

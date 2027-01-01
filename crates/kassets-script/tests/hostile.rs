@@ -50,7 +50,7 @@ fn a_part_in_itself_is_an_error() {
 fn a_part_that_doubles_ends_with_an_error() {
     over(
         made("local a = ka.point('a')\nfor _ = 1, 64 do a = ka.part('a', { a, a }) end\nreturn a"),
-        "parts: 100000 at most",
+        "parts: 100,000 at most",
     );
     over(
         made(
@@ -83,7 +83,7 @@ fn a_list_that_is_too_long_is_an_error() {
     failed(
         made("return ka.part('a', table.create(1e6, ka.box(1, 1, 1)))"),
         2,
-        "1000000 things: 100000 at most",
+        "1,000,000 things: 100,000 at most",
     );
     assert!(start.elapsed() < Duration::from_secs(20));
 }
@@ -390,6 +390,7 @@ fn what_is_made_without_end_is_stopped() {
         project.limits.shapes = Budget {
             triangles: 100_000,
             bytes: 32 << 20,
+            ..Budget::default()
         };
         project.limits.time = Duration::from_secs(3);
         let start = Instant::now();
@@ -487,8 +488,9 @@ fn a_script_that_calls_each_function() {
                 ka.skin({ ka.ring(0.1, 0.1, 0, { soft = s.soft }), ka.ring(0.05, 0.1, 0.1, { taper = 0.1 }) }, { open = 'end', flip = false })
                     :warp(function(x, y, z) return x, y + x * x, z end):mirror('x'),
             }
-            if s.foot then table.insert(things, ka.point('foot')) end
+            if s.foot then table.insert(things, ka.point('foot'):anchors()) end
             table.insert(things, ka.volume('reach', 0.3, s.high, 0.3):move(0, s.high / 2, 0))
+            table.insert(things, ka.part('cord', { ka.rope({ { 0, s.high, 0 }, { 0.1, s.high, 0 } }, { width = 0.005, length = 0.12 }) }))
             local iron = ka.matter('iron', { pieces = 0.2, inside = ka.material('raw'), seed = 3 })
             return ka.part(s.form, things, { matter = iron })
         end,
@@ -500,6 +502,7 @@ fn a_script_that_calls_each_function() {
             return ka.part('table', {
                 one, one:mirror('z'):named('other'), one:turn('y', 90):move(1, 0, 0), stool:make():named('stool'),
                 one:onto('foot', ka.point('there'):move(one:point('foot'):xyz()[1] + 2, 0, 0), { facing = true }):named('third'),
+                one:point('foot'):named('bolt'):holds('other', 'third'),
             })
         end,
     })";
@@ -519,8 +522,8 @@ fn a_script_that_calls_each_function() {
         .unwrap_or_else(|error| panic!("{error}"))
         .reading
         .model;
-    // Each leg holds its foot and its reach, and the stool has a seat and four legs.
-    assert_eq!(model.parts.len(), 13 + 6);
+    // Each leg holds its foot, its reach and its cord, a bolt is beside them, and the stool has a seat and four legs.
+    assert_eq!(model.parts.len(), 18 + 6);
 }
 
 #[test]

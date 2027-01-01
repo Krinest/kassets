@@ -13,6 +13,7 @@ use kassets_core::Folder;
 use kassets_core::made_of::{ModelKind, Placing};
 use kassets_core::scripts::is_script;
 use kassets_core::search::{Index, Query};
+use kassets_core::solids::grouped;
 use kassets_render::thumbnails::Cache;
 use serde::Serialize;
 
@@ -209,7 +210,7 @@ fn placing<'a>(
 fn said(sources: &[Source]) -> String {
     let each = sources.iter().map(|source| match source.times {
         1 => shown(&source.name),
-        times => format!("{} ×{times}", shown(&source.name)),
+        times => format!("{} ×{}", shown(&source.name), grouped(times.into())),
     });
     each.collect::<Vec<_>>().join(", ")
 }

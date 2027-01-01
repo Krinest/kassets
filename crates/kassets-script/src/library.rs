@@ -18,7 +18,7 @@ use kassets_core::matters::Matter;
 use kassets_core::model::Volume;
 use kassets_core::motions::Motion;
 use kassets_core::report::FindingKind;
-use kassets_core::solids::{self, Axis, Bar, Detail, Open, Outline, Place};
+use kassets_core::solids::{self, Axis, Bar, Detail, Form, Open, Outline, Place, grouped};
 use kassets_core::{Folder, Role, is_texture, pictures, unsaved};
 use mlua::{Lua, Result, Table, Value};
 
@@ -33,9 +33,9 @@ use crate::scripts::Scripts;
 use crate::settings::{Given, Setting, SettingKind};
 use crate::shelf::Shelf;
 use crate::things::{
-    Calling, Carried, Content, DETAIL, Held, Home, Image, Look, LookSaid, METHODS, Making, Model,
-    Moving, Occurrence, Paint, Part, Placed, Set, Settings, Shape, Sign, Stuff, Substance, Valued,
-    held, no_setting,
+    Calling, Carried, Content, DETAIL, Held, Holding, Home, Image, Look, LookSaid, METHODS, Making,
+    Model, Moving, Occurrence, Other, Paint, Part, Placed, Set, Settings, Shape, Sign, Stuff,
+    Substance, Valued, held, no_setting,
 };
 use crate::words::{key, kind_of, nearest, or_which, plain, quoted};
 
@@ -230,6 +230,30 @@ pub fn swept(lua: &Lua, desk: &Desk, call: Call) -> Answer {
     })
 }
 
+pub fn rope(lua: &Lua, desk: &Desk, call: Call) -> Answer {
+    let points = call.points("points").iter();
+    let points: Vec<_> = points.map(|&[x, y, z, _]| [x, y, z]).collect();
+    let asked = solids::RopeAsked {
+        points: &points,
+        width: call.number("width"),
+        lengths: call.numbers("length"),
+    };
+    shape(lua, desk, &call, |budget, detail| {
+        solids::rope(&asked, detail, budget)
+    })
+}
+
+/// A rope is its line: what changes its skin, and not that line, is refused on it.
+fn not_on_a_rope(call: &Call, shape: &Shape) -> std::result::Result<(), Said> {
+    if !shape.solid.is_rope() {
+        return Ok(());
+    }
+    let called = call.of.called();
+    Err(Said::failed(format!(
+        "{called} is not for a rope, whose shape is that of its line: give its points and its length to ka.rope"
+    )))
+}
+
 pub fn extruded(lua: &Lua, desk: &Desk, call: Call) -> Answer {
     let ring = call.points("ring").iter();
     let ring: Vec<_> = ring.map(|&[x, y, z, _]| [x, y, z]).collect();
@@ -300,6 +324,7 @@ pub fn warp(lua: &Lua, desk: &Desk, call: Call) -> Answer {
     let Some(shape) = held::<Shape>(&call.this) else {
         return Err(lost());
     };
+    not_on_a_rope(&call, &shape)?;
     let Value::Function(function) = call.value("function") else {
         return Err(lost());
     };
@@ -326,6 +351,7 @@ pub fn cut(lua: &Lua, desk: &Desk, call: Call) -> Answer {
     let Some(shape) = held::<Shape>(&call.this) else {
         return Err(lost());
     };
+    not_on_a_rope(&call, &shape)?;
     let [point, way] = ["point", "way"].map(|name| {
         let numbers = call.numbers(name);
         [numbers[0], numbers[1], numbers[2]]
@@ -368,7 +394,7 @@ pub fn sign(lua: &Lua, desk: &Desk, call: Call) -> Answer {
     };
     let laid = desk.bench.signs.get() + 1;
     if laid > MOST_SIGNS {
-        let what = format!("a run lays {MOST_SIGNS} signs at most");
+        let what = format!("a run lays {} signs at most", grouped(MOST_SIGNS as u64));
         return Err(call.failed(Said::failed(what)));
     }
     let shown = match held::<Paint>(&call.value("image")) {
@@ -451,7 +477,10 @@ fn image(desk: &Desk, from: &Path, written: &str) -> std::result::Result<Image, 
     if width.max(height) > layout::LONGEST {
         let longest = layout::LONGEST;
         return Err(Said::failed(format!(
-            "the image {named} has {width} x {height} pixels: {longest} on a side at most, as one picture"
+            "the image {named} has {} x {} pixels: {} on a side at most, as one picture",
+            grouped(width.into()),
+            grouped(height.into()),
+            grouped(longest.into())
         )));
     }
     Ok(Image {
@@ -464,6 +493,7 @@ pub fn divided(lua: &Lua, desk: &Desk, call: Call) -> Answer {
     let Some(shape) = held::<Shape>(&call.this) else {
         return Err(lost());
     };
+    not_on_a_rope(&call, &shape)?;
     let length = call.number("length");
     let solid = desk.bench.shape(|budget, _| {
         let made = shape.solid.divided(length, budget);
@@ -542,6 +572,22 @@ pub fn mirror(lua: &Lua, _: &Desk, call: Call) -> Answer {
 
 // The parts.
 
+/// A part that holds a rope draws nothing else: its node is the rope, for an engine.
+fn rope_alone(name: &str, things: &[Held]) -> std::result::Result<(), Said> {
+    let shapes = things.iter().filter_map(|thing| match thing {
+        Held::Shape(shape) => Some(shape),
+        Held::Part(_) | Held::Mesh(_) | Held::Gone(_) => None,
+    });
+    let shapes: Vec<&Shape> = shapes.collect();
+    if shapes.len() < 2 || !shapes.iter().any(|shape| shape.solid.is_rope()) {
+        return Ok(());
+    }
+    Err(Said::failed(format!(
+        "the part {} holds a rope and another shape: give each its own part",
+        quoted(name)
+    )))
+}
+
 pub fn part(lua: &Lua, desk: &Desk, call: Call) -> Answer {
     let name = call.text("name").unwrap_or_default();
     let Value::Table(things) = call.value("things") else {
@@ -560,6 +606,8 @@ pub fn part(lua: &Lua, desk: &Desk, call: Call) -> Answer {
         })
     })?;
     one_identity_each(name, &things)?;
+    one_name_each(name, &things)?;
+    rope_alone(name, &things)?;
     let made = part_of(
         lua,
         desk,
@@ -568,6 +616,15 @@ pub fn part(lua: &Lua, desk: &Desk, call: Call) -> Answer {
         None,
         call.maybe("apart"),
     )?;
+    let part = held::<Part>(&made).ok_or_else(lost)?;
+    for thing in &part.content.things {
+        if let Held::Part(point) = thing
+            && let Some(holding) = &point.holds
+        {
+            desk.bench.go_on()?;
+            points::ends(&part.content, holding, &point.name, &desk.bench)?;
+        }
+    }
     let made = match held::<Stuff>(&call.value("matter")) {
         Some(Stuff(matter)) => {
             let part = held::<Part>(&made).ok_or_else(lost)?;
@@ -610,7 +667,10 @@ pub fn volume(lua: &Lua, desk: &Desk, call: Call) -> Answer {
             }
             let shape = held::<Shape>(&call.value("shape")).ok_or_else(lost)?;
             let is_convex = call.value("convex").as_boolean() == Some(true);
-            Carried::Shape { shape, is_convex }
+            Carried::Shape {
+                shape: Box::new(shape),
+                is_convex,
+            }
         }
     };
     let named = (name, false, call.text("role"));
@@ -654,6 +714,36 @@ pub(crate) fn one_identity_each(name: &str, things: &[Held]) -> std::result::Res
         return Err(Said::failed(format!(
             "in the part {name}, two parts have the identity {identity}, given at {one} and at {two}: each says its own with id"
         )));
+    }
+    Ok(())
+}
+
+/// Refuses two parts of one name when one of them is a fixing: what a game notes of it goes by its
+/// identity, and that of the second would be another one once one is added before. Those that wrote an
+/// identity are told apart by it.
+fn one_name_each(name: &str, things: &[Held]) -> std::result::Result<(), Said> {
+    let parts = things.iter().filter_map(|thing| match thing {
+        Held::Part(part) if part.id.is_none() => Some(part),
+        _ => None,
+    });
+    if parts.clone().all(|part| part.holds.is_none()) {
+        return Ok(());
+    }
+    let mut seen: HashMap<&str, bool> = HashMap::new();
+    for part in parts {
+        let is_fixing = part.holds.is_some();
+        match seen.get_mut(&*part.name) {
+            None => {
+                seen.insert(&part.name, is_fixing);
+            }
+            Some(known) if *known || is_fixing => {
+                let (name, same) = (quoted(name), quoted(&part.name));
+                return Err(Said::failed(format!(
+                    "in the part {name}, two parts are named {same}, and one is a fixing: give each its own name with :named"
+                )));
+            }
+            Some(_) => {}
+        }
     }
     Ok(())
 }
@@ -708,6 +798,7 @@ fn part_of(
             apart,
             matter: None,
             given_by: None,
+            holds: None,
         },
     )
 }
@@ -742,9 +833,17 @@ pub(crate) fn weighed(
     }
     let most = bench.most_shown;
     let over = if parts > MOST_PARTS {
-        format!("the part {name_said} holds {parts} parts: {MOST_PARTS} at most")
+        format!(
+            "the part {name_said} holds {} parts: {} at most",
+            grouped(parts),
+            grouped(MOST_PARTS)
+        )
     } else if triangles > most {
-        format!("the part {name_said} shows {triangles} triangles: {most} at most")
+        format!(
+            "the part {name_said} shows {} triangles: {} at most",
+            grouped(triangles),
+            grouped(most)
+        )
     } else {
         return Ok((parts, triangles, deep));
     };
@@ -848,6 +947,47 @@ pub fn xyz(lua: &Lua, _: &Desk, call: Call) -> Answer {
     at.map(Value::Table).map_err(|error| Said::of(&error))
 }
 
+// What a point holds.
+
+/// The same point, that holds what it is told: what it held before is not kept.
+fn holding(lua: &Lua, desk: &Desk, call: &Call, one: Option<&str>, other: Other) -> Answer {
+    let part = held::<Part>(&call.this).ok_or_else(lost)?;
+    // A model that is placed is no point, whatever it gives: an engine has an output for it.
+    if !part.content.is_point || part.given_by.is_some() {
+        let kind = match part.content.volume {
+            Some(_) => "a volume",
+            None => "a part",
+        };
+        let (called, name) = (call.of.called(), quoted(&part.name));
+        return Err(Said::failed(format!(
+            "{called} is for a point, and {name} is {kind}: put a point in it, or beside it"
+        )));
+    }
+    let named = match &other {
+        Other::Named(name) => name.len(),
+        Other::Around | Other::Outside => 0,
+    };
+    desk.bench.keep(ONE + one.map_or(0, str::len) + named)?;
+    let holds = Some(Rc::new(Holding {
+        one: one.map(Rc::from),
+        other,
+        at: place_in(lua),
+    }));
+    give(lua, Part { holds, ..part })
+}
+
+pub fn holds(lua: &Lua, desk: &Desk, call: Call) -> Answer {
+    let other = match call.text("other") {
+        Some(name) => Other::Named(name.into()),
+        None => Other::Around,
+    };
+    holding(lua, desk, &call, call.text("one"), other)
+}
+
+pub fn anchors(lua: &Lua, desk: &Desk, call: Call) -> Answer {
+    holding(lua, desk, &call, call.text("part"), Other::Outside)
+}
+
 // The matters.
 
 /// What parts are made of, whatever they are painted with. Those of one name are one for a game, by one
@@ -856,9 +996,19 @@ pub fn matter(lua: &Lua, desk: &Desk, call: Call) -> Answer {
     let name = call.text("name").unwrap_or_default();
     desk.bench.keep(ONE)?;
     let pieces = call.maybe("pieces");
+    let into = match call.text("into") {
+        None => None,
+        Some("splinters") => Some(Form::Splinters),
+        // A word of the option that is not here would give lumps, and nobody would be told.
+        Some(_) => return Err(lost()),
+    };
     let inside = held::<Paint>(&call.value("inside"));
     let seed = call.maybe("seed");
-    let alone = [("inside", inside.is_some()), ("seed", seed.is_some())];
+    let alone = [
+        ("into", into.is_some()),
+        ("inside", inside.is_some()),
+        ("seed", seed.is_some()),
+    ];
     let alone = alone.into_iter().find(|(_, is_said)| *is_said);
     if let (None, Some((option, _))) = (pieces, alone) {
         return Err(Said::failed(format!(
@@ -870,6 +1020,7 @@ pub fn matter(lua: &Lua, desk: &Desk, call: Call) -> Answer {
         name: name.to_owned(),
         id: call.text("id").unwrap_or(name).to_owned(),
         pieces,
+        into,
         inside: inside.as_ref().map(|Paint(look)| {
             let id = look.said.id.as_ref();
             id.unwrap_or(&look.name).clone()
@@ -1336,7 +1487,7 @@ pub fn model(lua: &Lua, desk: &Desk, call: Call) -> Answer {
     let made = desk.models.get() + 1;
     desk.models.set(made);
     if made > MOST_MODELS {
-        let what = format!("more than {MOST_MODELS} models are made");
+        let what = format!("more than {} models are made", grouped(MOST_MODELS as u64));
         return Err(Said::failed(what));
     }
     let mut settings: Vec<Rc<Setting>> = Vec::new();
@@ -1562,7 +1713,7 @@ pub(crate) fn filed(
     let made = desk.models.get() + 1;
     desk.models.set(made);
     if made > MOST_MODELS {
-        let what = format!("more than {MOST_MODELS} models are made");
+        let what = format!("more than {} models are made", grouped(MOST_MODELS as u64));
         return Err(Said::failed(what));
     }
     let home = Home {
@@ -1678,6 +1829,15 @@ pub fn part_of_model(
         (None, Some(file)) => file.part.clone(),
         (None, None) => return Err(lost()),
     };
+    if let Some(holding) = &part.holds {
+        let (what, name) = (points::what(holding), quoted(&part.name));
+        return Err(Said {
+            at: holding.at,
+            ..Said::failed(format!(
+                "the {what} {name} is a whole model, and in no part: hold it in a part"
+            ))
+        });
+    }
     let given = given.into_iter();
     let occurrence = Rc::new(Occurrence {
         home: Rc::clone(&making.home),
@@ -1693,11 +1853,9 @@ pub fn part_of_model(
         values: Rc::clone(&values),
         motions: making.motions.len(),
         place: part.place,
-        calling: bench.trying.as_ref().map(|trying| {
-            trying.keep(making);
-            Box::new(Calling { at })
-        }),
+        calling: bench.trying.as_ref().map(|_| Box::new(Calling { at })),
     });
+    bench.makings.keep(making);
     // One that others gave back too, without an end, does not hold them all.
     let before = part.given_by.iter().flat_map(|all| all.iter().cloned());
     let given_by = iter::once(occurrence).chain(before).take(DEEPEST_MODELS);

@@ -1028,8 +1028,10 @@ impl<'a> Making<'a> {
             };
             let count = parts.len();
             let on = if count == 1 { "part has" } else { "parts have" };
-            self.lost
-                .push(format!("{layer} is not written: {count} {on} it"));
+            self.lost.push(format!(
+                "{layer} is not written: {} {on} it",
+                grouped(count as u64)
+            ));
         }
     }
 }

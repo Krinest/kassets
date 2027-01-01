@@ -11,6 +11,7 @@ use crate::folder::FolderError;
 use crate::limits::Over;
 use crate::meets::Meeting;
 use crate::model::Model;
+use crate::solids::grouped;
 
 /// Something to know about a model that was read.
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -42,6 +43,24 @@ pub struct Finding {
     /// for any other kind.
     #[serde(skip)]
     pub meeting: Option<Box<Meeting>>,
+    /// The pieces that `--as-script` gives back for this not to be said any more, by their paths: the command line
+    /// ends the sentence with it. Empty for any other kind.
+    #[serde(skip)]
+    pub gives_back: Vec<String>,
+    /// A setting that the text of the places keeps for a piece and that its model does not have: `ka place --setting
+    /// NAME=` takes it out, and the command line ends the sentence with it. None for anything else.
+    #[serde(skip)]
+    pub dead: Option<Box<DeadSetting>>,
+}
+
+/// A setting that the text of the places keeps for a piece, and that its model does not have any more.
+#[derive(Clone, Debug, PartialEq)]
+pub struct DeadSetting {
+    /// The script that asks for that text, as the errors say it: the one that `ka place` is given.
+    pub script: String,
+    /// The path of the piece.
+    pub key: String,
+    pub name: String,
 }
 
 /// A material of a part, by their places in the model.
@@ -89,6 +108,8 @@ impl Finding {
             limit: None,
             conflict: None,
             meeting: None,
+            gives_back: Vec::new(),
+            dead: None,
         }
     }
 
@@ -200,9 +221,21 @@ pub enum FindingKind {
     SideNotSure,
     /// A material is cut out by the alpha of a picture that has none: nothing is cut.
     CutsNothing,
-    /// A part is to be broken into pieces, and cannot be: it is open, a file, more than one shape or none, or
-    /// smaller than its pieces.
+    /// A part is to be broken into pieces, and cannot be: a shape of it is open, it is a file, it has no shape, or
+    /// it is smaller than its pieces.
     CannotBreak,
+    /// The pieces of a part are in several groups that touch nowhere, before anything hits it.
+    InSeveral,
+    /// One piece of a part of several shapes is most of it, as they go through each other: it hardly breaks.
+    HardlyBreaks,
+    /// A fixing is too far from a part that it holds: it holds nothing.
+    HoldsNothing,
+    /// A fixing is as near to two pieces of a part, or nearly: a hair decides which one it goes with.
+    BetweenPieces,
+    /// A fixing is left out, as what it holds is hidden, or its point, or as a hand moved a part of it or took it away.
+    FixingLeftOut,
+    /// A fixing is as near to two bits of a rope that comes back on itself: the first is taken.
+    TwoPlaces,
     /// A script asks for a module, and the project does not say whether it is on, or what it says is not
     /// understood.
     ModuleNotSaid,
@@ -262,11 +295,16 @@ impl FindingKind {
             | Self::SideNotSure
             | Self::CutsNothing
             | Self::CannotBreak
+            | Self::InSeveral
+            | Self::HardlyBreaks
+            | Self::BetweenPieces
+            | Self::FixingLeftOut
+            | Self::TwoPlaces
             | Self::ModuleNotSaid
             | Self::MovesNothing
             | Self::MotionLeftOut
             | Self::FarPivot => false,
-            Self::OverLimit | Self::WrongKind | Self::MotionRefused => true,
+            Self::OverLimit | Self::WrongKind | Self::HoldsNothing | Self::MotionRefused => true,
         }
     }
 
@@ -303,7 +341,16 @@ impl FindingKind {
                 "times, a piece put by hand does not go along a movement any more: give it back to its script, or say that it is meant"
             }
             Self::CannotBreak => {
-                "parts cannot be broken into pieces: each is to be one closed shape that a script makes, larger than its pieces"
+                "parts cannot be broken into pieces: each is to be of closed shapes that a script makes, larger than its pieces"
+            }
+            Self::InSeveral => {
+                "parts are in several that touch nowhere: put a shape across each, or give each its own part and a fixing"
+            }
+            Self::HardlyBreaks => {
+                "parts hardly break, as one of their pieces is most of each: make their shapes touch, or give each a part of its own"
+            }
+            Self::HoldsNothing => {
+                "fixings hold nothing: each is to be on its parts, or 0.01 m from them at most"
             }
             Self::NotRead
             | Self::Damaged
@@ -323,6 +370,9 @@ impl FindingKind {
             | Self::NotTried
             | Self::SideNotSure
             | Self::CutsNothing
+            | Self::BetweenPieces
+            | Self::FixingLeftOut
+            | Self::TwoPlaces
             | Self::ModuleNotSaid
             | Self::OverLimit
             | Self::WrongKind
@@ -331,7 +381,7 @@ impl FindingKind {
             | Self::MotionLeftOut
             | Self::FarPivot => return None,
         };
-        Some(format!("{count} {what}"))
+        Some(format!("{} {what}", grouped(count as u64)))
     }
 }
 
@@ -533,11 +583,13 @@ pub(crate) fn shortened(text: &str) -> String {
     }
 }
 
+/// The letters of a name that a sentence has.
+pub(crate) const LONGEST_NAME: usize = 200;
+
 /// A name written in a file, fit for a sentence: quoted, short, and without the characters that
 /// would act on a terminal.
 pub(crate) fn quoted(name: &str) -> String {
-    const LONGEST: usize = 200;
-    match name.char_indices().nth(LONGEST) {
+    match name.char_indices().nth(LONGEST_NAME) {
         Some((end, _)) => format!("{:?}…", &name[..end]),
         None => format!("{name:?}"),
     }

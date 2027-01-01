@@ -420,7 +420,7 @@ fn is_measured(kind: Kind) -> bool {
 fn counted(count: usize) -> String {
     match count {
         1 => "1 limit".to_owned(),
-        many => format!("{many} limits"),
+        many => format!("{} limits", grouped(many as u64)),
     }
 }
 
@@ -437,8 +437,15 @@ impl Would {
         match (self.of, self.count) {
             (0, _) => "No model is known yet".to_owned(),
             (1, _) => format!("The only model known so far {is}"),
-            (of, 0) => format!("None of the {of} models known so far {is}"),
-            (of, some) => format!("{some} of the {of} models known so far {is}"),
+            (of, 0) => format!(
+                "None of the {} models known so far {is}",
+                grouped(of as u64)
+            ),
+            (of, some) => format!(
+                "{} of the {} models known so far {is}",
+                grouped(some as u64),
+                grouped(of as u64)
+            ),
         }
     }
 }
@@ -1263,7 +1270,7 @@ impl ModelView {
                 .py(px(4.0))
                 .text_size(px(11.5))
                 .text_color(colors.mute)
-                .child(format!("and {more} more"))
+                .child(format!("and {} more", grouped(more as u64)))
         });
         let view = cx.weak_entity();
         let list = Unfolding::new("limits-over", limiting.is_listed)

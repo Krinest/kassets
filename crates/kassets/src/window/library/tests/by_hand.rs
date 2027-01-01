@@ -2,11 +2,15 @@
 //! real, and no card is needed: where a piece is shown is asked of the scene.
 
 mod command;
+mod held;
 mod home;
+mod hung;
+mod keys;
 mod mended;
 mod more;
 mod several;
 mod several_more;
+mod sunk;
 mod under;
 
 use gpui_kit::{Modifiers, MouseButton};

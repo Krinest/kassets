@@ -23,6 +23,7 @@ use gpui_kit::{
 use kassets_core::model::Bounds;
 use kassets_core::scripts::is_script;
 use kassets_core::sizes::{self, factor_of_side, in_metres, makes_sense};
+use kassets_core::solids::grouped;
 
 use super::sizing::{SIDES, as_large, sides};
 use super::{Model, ModelView, moment};
@@ -227,24 +228,27 @@ impl Whom {
         let count = self.files.len();
         let first = match (self.is_folder, count) {
             (true, 1) => "1 model, and those added later".to_owned(),
-            (true, many) => format!("{many} models, and those added later"),
+            (true, many) => format!("{} models, and those added later", grouped(many as u64)),
             (false, 1) => "1 model, with a line of its own".to_owned(),
-            (false, many) => format!("{many} models, a line for each"),
+            (false, many) => format!("{} models, a line for each", grouped(many as u64)),
         };
         let apart = match self.apart {
             0 => None,
             1 => Some("1 keeps its own size".to_owned()),
-            many => Some(format!("{many} keep their own size")),
+            many => Some(format!("{} keep their own size", grouped(many as u64))),
         };
         let scripts = match self.scripts {
             0 => None,
             1 => Some("1 script says its own size".to_owned()),
-            many => Some(format!("{many} scripts say their own size")),
+            many => Some(format!(
+                "{} scripts say their own size",
+                grouped(many as u64)
+            )),
         };
         let unknown = match self.unknown {
             0 => None,
             1 => Some("1 size not known yet".to_owned()),
-            many => Some(format!("{many} sizes not known yet")),
+            many => Some(format!("{} sizes not known yet", grouped(many as u64))),
         };
         let all = [Some(first), apart, scripts, unknown].into_iter().flatten();
         all.collect::<Vec<_>>().join(" · ")
@@ -582,7 +586,7 @@ impl ModelView {
         let is_same = matches!(by, Some(By::Times(factor)) if whom.now == Some(factor));
         let correct = match count {
             0 | 1 => "Correct".to_owned(),
-            many => format!("Correct {many}"),
+            many => format!("Correct {}", grouped(many as u64)),
         };
         let correct = Button::primary("size-correct", correct)
             .tooltip("Write it in the project (Enter)")

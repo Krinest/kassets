@@ -16,6 +16,7 @@ use gpui_kit::{
     StatefulInteractiveElement, Styled, TestSupportExt, Window, canvas, div, px, rgb,
 };
 use kassets_core::changes::{LayerChange, Length, Mask, Said, Setting, Share, Target, Tint};
+use kassets_core::solids::grouped;
 
 use super::ModelView;
 use super::look_kept::Coloured;
@@ -179,6 +180,7 @@ impl ModelView {
     /// The pointer is in the view again: what is chosen has its outline back.
     pub(super) fn look_again(&mut self, cx: &mut Context<Self>) {
         let was_pointed = self.changing.pointed.take().is_some();
+        let was_pointed = self.fixings.look_away() || was_pointed;
         if self.changing.is_judged || was_pointed {
             self.changing.is_judged = false;
             cx.notify();
@@ -307,8 +309,12 @@ impl ModelView {
         let body = body.flatten();
         // Folded, the look of the whole model still says how much it holds.
         let materials = self.parts.tree().materials();
-        let note =
-            (is_whole && materials > 1).then(|| (format!("{materials} materials").into(), 1.0));
+        let note = (is_whole && materials > 1).then(|| {
+            (
+                format!("{} materials", grouped(materials as u64)).into(),
+                1.0,
+            )
+        });
         Drawn {
             section: Section::Look,
             note,
@@ -345,7 +351,7 @@ impl ModelView {
             )),
             None => Some(format!(
                 "What is changed here goes to all {} materials, on {}.",
-                worn.len(),
+                grouped(worn.len() as u64),
                 parts_said(parts)
             )),
         };
@@ -355,7 +361,7 @@ impl ModelView {
         let everywhere = (reached.is_some() && !is_whole && is_elsewhere).then(|| {
             Button::quiet(
                 "look-reach-everywhere",
-                format!("All {elsewhere} that have it"),
+                format!("All {} that have it", grouped(elsewhere as u64)),
             )
             .tooltip("Choose them (M)")
             .on_click(cx.listener(|view, _, _, cx| {
@@ -429,7 +435,7 @@ impl ModelView {
             .px(space::SM);
         let mut options = vec![SelectOption::new(
             ALL_MATERIALS,
-            format!("All {} materials", worn.len()),
+            format!("All {} materials", grouped(worn.len() as u64)),
         )];
         for (material, tint) in worn {
             let option = SelectOption::new(option_key(&material.key), material.name.clone());
@@ -480,8 +486,11 @@ impl ModelView {
         );
         let said = self.panel.said();
         let everywhere = said.everywhere.map(|count| {
-            Button::quiet("part-everywhere", format!("×{count}"))
-                .tooltip(format!("All {count} that have this material (M)"))
+            Button::quiet("part-everywhere", format!("×{}", grouped(count as u64)))
+                .tooltip(format!(
+                    "All {} that have this material (M)",
+                    grouped(count as u64)
+                ))
                 .on_click(cx.listener(|view, _, _, cx| view.choose_material(cx)))
         });
         let stack = self.stack(said.what, everywhere, window, cx);
@@ -757,7 +766,9 @@ impl ModelView {
             });
         // Its colours are said by how many there are.
         let word = match tint.spread {
-            Some(Spread { kinds, .. }) if kinds > 1 => Some(format!("{kinds} colours").into()),
+            Some(Spread { kinds, .. }) if kinds > 1 => {
+                Some(format!("{} colours", grouped(kinds as u64)).into())
+            }
             _ => tint.word.map(SharedString::from),
         };
         if let Some(word) = word {
@@ -889,7 +900,8 @@ fn mixed_said(values: &Values, many: usize) -> Option<String> {
         None => share.as_ref().and_then(share_ends),
     }?;
     Some(format!(
-        "{word} says that they are not alike. A value given there goes to all {many}."
+        "{word} says that they are not alike. A value given there goes to all {}.",
+        grouped(many as u64)
     ))
 }
 
@@ -897,7 +909,7 @@ fn mixed_said(values: &Values, many: usize) -> Option<String> {
 fn parts_said(count: usize) -> String {
     match count {
         1 => "1 part".to_owned(),
-        many => format!("{many} parts"),
+        many => format!("{} parts", grouped(many as u64)),
     }
 }
 
@@ -966,9 +978,12 @@ fn length_at(at: f64, digits: i32) -> Length {
     Length::new(round as f32).expect("the line is within the lengths there are")
 }
 
-/// `0.30 m`, or `0.255 m` when it is not a whole number of centimetres.
 fn metres_said(length: Length) -> String {
-    let metres = metres(length);
+    metres_read(metres(length))
+}
+
+/// `0.30 m`, or `0.255 m` when it is not a whole number of centimetres.
+pub(super) fn metres_read(metres: f64) -> String {
     let is_round = ((metres * 100.0).round() - metres * 100.0).abs() < 0.01;
     match is_round {
         true => format!("{metres:.2} m"),

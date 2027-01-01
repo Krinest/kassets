@@ -16,7 +16,7 @@ use mlua::{Lua, Table, Value};
 
 use crate::api::{Function, Kind, On, Unit};
 use crate::error::{Said, ScriptErrorKind};
-use crate::instead::Trying;
+use crate::instead::{Makings, Trying};
 use crate::lines::{self, Calls};
 use crate::remembered::Remembered;
 use crate::things::{Look, Part, Substance, held};
@@ -63,6 +63,8 @@ pub struct Bench {
     warnings: RefCell<Vec<(FindingKind, Said)>>,
     /// The signs laid so far.
     pub signs: Cell<usize>,
+    /// What was made, for a piece to be made again: a trial asks for it, and so do the places given by hand.
+    pub makings: Makings,
     /// None when nothing is tried on an occurrence: nothing is then noted for it.
     pub trying: Option<Trying>,
     /// The shapes of the runs before. None when all of them are to be made.
@@ -89,6 +91,7 @@ impl Bench {
             until: Cell::default(),
             warnings: RefCell::default(),
             signs: Cell::default(),
+            makings: Makings::default(),
             trying: None,
             remembered: None,
         }
@@ -193,8 +196,11 @@ impl Bench {
     fn read_points(&self, count: usize, what: &str) -> Result<(), Said> {
         let left = self.budget.try_borrow().map_err(|_| in_a_warp())?.triangles;
         if count as u64 > left {
-            let what =
-                format!("{what} holds {count} things, and {left} triangles may still be made");
+            let what = format!(
+                "{what} holds {} things, and {} triangles may still be made",
+                grouped(count as u64),
+                grouped(left)
+            );
             return Err(Said {
                 kind: ScriptErrorKind::TooMuchMemory,
                 ..Said::failed(what)
@@ -460,7 +466,13 @@ fn take(kind: &Kind, value: &Value, what: &str, bench: &Bench) -> Result<Taken, 
         Kind::Word(all) => {
             let word = text_of(value, what)?.ok_or_else(wrong)?;
             if !all.contains(&word.as_str()) {
-                let which = or_which(&word, all.iter().copied());
+                let which = match word.as_str() {
+                    // What is made without the option is no word of it, and somebody who chooses writes it.
+                    "lumps" if all.contains(&"splinters") => {
+                        ": leave it out, and the pieces are lumps".to_owned()
+                    }
+                    _ => or_which(&word, all.iter().copied()),
+                };
                 let word = quoted(&word);
                 return Err(Said::failed(format!("{what} is {word}{which}")));
             }
@@ -631,7 +643,11 @@ pub fn each_of<T>(
 ) -> Result<Vec<T>, Said> {
     let count = length_of(list, what, bench, |count| {
         if count > most {
-            let what = format!("{what} has {count} things: {most} at most");
+            let what = format!(
+                "{what} has {} things: {} at most",
+                grouped(count as u64),
+                grouped(most as u64)
+            );
             return Err(Said::failed(what));
         }
         bench.keep(count.saturating_mul(size_of::<T>()))
@@ -683,7 +699,8 @@ fn point_of(
     let count = point.raw_len();
     if !(least..=most).contains(&count) {
         return Err(Said::failed(format!(
-            "{what} has {count} numbers: {each} is asked for"
+            "{what} has {} numbers: {each} is asked for",
+            grouped(count as u64)
         )));
     }
     let mut numbers = [0.0; 4];

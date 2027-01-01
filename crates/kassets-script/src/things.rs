@@ -13,7 +13,7 @@ use kassets_core::made_of::ModelKind;
 use kassets_core::matters::{Breakable, Matter, NotBroken};
 use kassets_core::model::Volume;
 use kassets_core::motions::Motion;
-use kassets_core::solids::{Detail, Place, Solid};
+use kassets_core::solids::{Detail, Place, Rope, Solid};
 use kassets_core::{Model as FileShapes, Role};
 use mlua::{
     AnyUserData, Function, Lua, MetaMethod, Result, Table, UserData, UserDataFields,
@@ -83,6 +83,26 @@ pub struct Part {
     /// What it is made of, and what it holds that says no other. A copy says the same.
     pub matter: Option<Rc<Substance>>,
     pub given_by: GivenBy,
+    /// What a point says that it holds. A copy says the same.
+    pub holds: Option<Rc<Holding>>,
+}
+
+/// What a point holds, as its script wrote it: the names are looked for once it is put in a part.
+pub struct Holding {
+    /// None for the part that the point is in.
+    pub one: Option<Rc<str>>,
+    pub other: Other,
+    /// The script and the line that said it.
+    pub at: Option<(usize, u32)>,
+}
+
+/// What is at the other end.
+pub enum Other {
+    Named(Rc<str>),
+    /// The part that the point is in.
+    Around,
+    /// Nothing of the model: it is an anchor.
+    Outside,
 }
 
 impl Part {
@@ -110,6 +130,8 @@ pub struct Noted {
     pub given_by: GivenBy,
     /// Its shapes are those of a mirror.
     pub mirrored: bool,
+    /// The line of the rope that it draws, in its space, as its mesh.
+    pub rope: Option<Arc<Rope>>,
     /// Those that a hand took away from it and that wrote an identity, by their names and their ranks.
     pub gone: Vec<(Rc<str>, usize)>,
 }
@@ -144,7 +166,7 @@ pub struct Occurrence {
     pub calling: Option<Box<Calling>>,
 }
 
-/// What it takes to make an occurrence again in its place.
+/// What a trial on an occurrence says of it.
 pub struct Calling {
     /// The script and the line that called `:make`.
     pub at: Option<(usize, u32)>,
@@ -201,12 +223,33 @@ pub struct Content {
     pub points: OnceCell<Points>,
 }
 
+impl Content {
+    /// The same part once it holds these things, with what [`weighed`](crate::library::weighed) says of them. Neither a
+    /// point nor a volume holds any.
+    pub fn with(&self, things: Vec<Held>, (parts, triangles, deep): (u64, u64, usize)) -> Self {
+        Self {
+            name: Rc::clone(&self.name),
+            things,
+            calls: Arc::clone(&self.calls),
+            parts,
+            triangles,
+            deep,
+            rank: self.rank,
+            volume: None,
+            is_point: false,
+            role: self.role.clone(),
+            points: OnceCell::new(),
+        }
+    }
+}
+
 /// What a point carries.
 pub enum Carried {
     /// A box, or what a file that is placed gives.
     Given(Volume),
     /// A shape of the script, made with the meshes, or the convex form around it.
-    Shape { shape: Shape, is_convex: bool },
+    // Boxed: a shape is far larger than a box.
+    Shape { shape: Box<Shape>, is_convex: bool },
 }
 
 #[derive(Clone)]

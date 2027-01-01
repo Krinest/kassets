@@ -74,7 +74,7 @@ fn inspect_says_the_matter_of_each_part() {
     assert_eq!(
         found["matters"],
         json!([
-            {"name": "concrete", "id": "concrete", "breaks": [{"pieces": 0.25, "inside": "raw", "seed": 0}]},
+            {"name": "concrete", "id": "concrete", "breaks": [{"pieces": 0.25, "into": null, "inside": "raw", "seed": 0}]},
             {"name": "tin", "id": "tin", "breaks": []},
         ])
     );
@@ -133,7 +133,7 @@ return ka.model({ version = 1, make = function()
 	return ka.part('yard', {
 		ka.part('wall', { ka.box(1, 1, 0.2):move(0, 0.5, 0) }),
 		ka.part('crate', { ka.box(1, 1, 1):sign(number, { 0, 0, 0.5 }, { 0, 0, 1 }, 0.4, { height = 0.2 }) }):move(3, 0.5, 0),
-		ka.part('steps', { ka.box(1, 0.2, 1):move(0, 0.1, 0), ka.box(1, 0.2, 0.5):move(0, 0.29, 0) }):move(6, 0, 0),
+		ka.part('steps', { ka.box(1, 0.2, 1):move(0, 0.1, 0), ka.skin({ ka.ring(1, 0.5, 0), ka.ring(1, 0.5, 0.2) }, { open = 'end' }):move(0, 0.2, 0) }):move(6, 0, 0),
 		ka.part('bowl', { ka.skin({ ka.ring(0.4, 0.4, 0), ka.ring(0.6, 0.6, 0.3) }, { open = 'end' }) }):move(9, 0, 0),
 		chair:make():named('chair'):move(12, 0, 0),
 	}, { matter = concrete })
@@ -157,7 +157,11 @@ fn validate_says_what_cannot_be_broken() {
     let findings = &found["models"][0]["findings"];
     let said = said(findings, "cannot_break");
     let wanted = [
-        ("yard/steps", "it holds 2 shapes", "Give each its own part"),
+        (
+            "yard/steps",
+            "one of its 2 shapes is open",
+            "or give it its own part",
+        ),
         ("yard/bowl", "its shape is open", "Close it"),
         (
             "yard/chair",
@@ -171,7 +175,7 @@ fn validate_says_what_cannot_be_broken() {
         assert!(message.contains(why) && message.contains(what), "{message}");
     }
     let said = text(&run(folder.path(), &["validate", "yard.kasset"]).stdout);
-    let line = "  yard/steps: it cannot be broken into pieces: it holds 2 shapes";
+    let line = "  yard/steps: it cannot be broken into pieces: one of its 2 shapes";
     assert!(said.contains(line), "{said}");
 }
 
@@ -309,6 +313,9 @@ end })
     };
     assert!(message.contains("pieces of 3 m are too large for it"));
     assert!(message.contains("Write a smaller size"));
+    // A lid of one board in the matter of its crate is to stay whole.
+    let whole = "or ka.matter(\"…\") without \"pieces\", to keep it whole";
+    assert!(message.contains(whole), "{message}");
     let mut all = findings.as_array().unwrap().iter();
     let posts = all.find(|it| it["kind"] == "cannot_break").unwrap();
     assert_eq!(posts["count"], 12);

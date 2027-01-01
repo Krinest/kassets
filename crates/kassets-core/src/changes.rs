@@ -563,7 +563,7 @@ impl Changes {
     }
 
     /// The pictures of all the textures that are worn, by the layers too.
-    pub(crate) fn pictures(&self) -> impl Iterator<Item = &TextureFile> {
+    pub fn pictures(&self) -> impl Iterator<Item = &TextureFile> {
         let settings = self.by_target.values().flat_map(|whole| {
             let of_layers = whole.layers.list.iter().map(|it| &it.settings);
             of_layers.chain([&whole.settings])

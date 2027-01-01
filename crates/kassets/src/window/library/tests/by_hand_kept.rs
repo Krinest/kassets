@@ -110,6 +110,32 @@ fn a_gesture_is_taken_back_before_what_was_kept(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
+fn a_text_that_places_nothing_is_that_of_the_command(cx: &mut TestAppContext) {
+    let (mut bench, folder) = placing(cx);
+    let file = folder.join("yard.placed.toml");
+    // Brought back before it is saved: no file is made where none was.
+    drags_second(&mut bench, THERE);
+    bench.press("ctrl-z");
+    assert_eq!(unsaved(&bench, &folder), None);
+    bench.press("ctrl-s");
+    assert!(!file.exists());
+
+    // Once it is there, the way back leaves what `ka place --as-script` leaves in it.
+    drags_second(&mut bench, THERE);
+    bench.press("ctrl-s");
+    assert!(file.exists());
+    bench.press("ctrl-z");
+    assert_eq!(unsaved(&bench, &folder).as_deref(), Some("version = 1\n"));
+    assert_eq!(pivot(&bench, "crate_2"), SECOND);
+    bench.press("ctrl-s");
+    assert_eq!(fs::read_to_string(&file).unwrap(), "version = 1\n");
+    assert_eq!(unsaved(&bench, &folder), None);
+    // The step is still there to be done again.
+    bench.press("ctrl-shift-z");
+    assert!(unsaved(&bench, &folder).is_some_and(|text| text.contains("crate_2")));
+}
+
+#[gpui_kit::test]
 fn the_first_save_is_taken_back_whole_or_not_at_all(cx: &mut TestAppContext) {
     let (mut bench, folder) = placing(cx);
     let (script, file) = (folder.join("yard.kasset"), folder.join("yard.placed.toml"));
@@ -1071,7 +1097,7 @@ fn a_text_that_its_script_would_refuse_is_not_made(cx: &mut TestAppContext) {
     assert_eq!(unsaved(&bench, &folder), None);
     assert_eq!(pivot(&bench, "crate_2"), SECOND);
     let said = told(&bench).expect("it is said");
-    let why = "yard.placed.toml: the text would be larger than the 1048576 bytes allowed";
+    let why = "yard.placed.toml: the text would be larger than the 1,048,576 bytes allowed";
     assert_eq!(said, why);
 }
 

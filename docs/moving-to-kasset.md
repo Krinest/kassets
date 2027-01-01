@@ -9,8 +9,8 @@ move, with `git init`, `git add -A` and `git commit -m before`: once all is righ
 In the window first, before anything is renamed:
 
 - save the texts that are being written;
-- end each [trial](changes.md#where-a-trial-is-kept), with `Keep` or by undoing it: a trial is kept by the path of
-  its model, so one that is not ended is no longer found;
+- leave each [trial](changes.md#where-a-trial-is-kept) as it is, or end it with `Keep` or by undoing it: one that is not
+  ended is kept by the path of its model, and is given to the new one [after step 3](#what-is-tried-on-the-models);
 - close it. The tabs and the favourites of the models are to be chosen again after.
 
 Then note what there is, to compare with it at the end: `ka validate . --trust` with the version of before 1.4, which counts
@@ -86,13 +86,27 @@ while read -r file; do
   grep -rlF "\"$file\"" kassets.toml kassets/ 2>/dev/null |
     xargs -r sed -i "s#\"$file\"#\"${file%.luau}.kasset\"#g"
 done <models.txt
-rm models.txt
 ```
 
 **Every export is then out of date**: a record has the paths of the scripts in the number that tells it. `ka export
 --all`, once the project is [trusted](cli.md#trust), writes them all again, with the same bytes, but for a GLB with a
 part that is turned by half a turn (since 1.4, it is written as a turn). A CI that runs `ka export --all --check` is red until
 that is committed.
+
+### What is tried on the models
+
+**Before the window is opened again**: a gesture on a model there begins a trial at its new path, which is never written
+over. Each trial is given to the new path of its model:
+
+```sh
+while read -r file; do
+  ka variants give "$file" "${file%.luau}.kasset" </dev/null || true
+done <models.txt
+rm models.txt
+```
+
+`nothing is tried on it` is said of the models that had no trial. For the others, all goes, and
+[what waits](cli.md#a-model-with-another-name) is said with why. It runs the scripts that something is tried on.
 
 ## 4. The check
 

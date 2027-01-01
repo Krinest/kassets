@@ -16,6 +16,7 @@ use gpui_kit::{
     IntoElement, Modifiers, MouseButton, MouseDownEvent, ParentElement, Pixels, ScrollHandle,
     SharedString, Styled, Window, canvas, div, point, px,
 };
+use kassets_core::solids::grouped;
 
 use super::column::{Entry, Models};
 use super::{Library, Page};
@@ -187,8 +188,8 @@ fn within(users: &[&Row], is_under_one: bool) -> Option<SharedString> {
         [] => return None,
         [one] => one.said().to_string(),
         [one, other] => format!("{} · {}", one.said(), other.said()),
-        many if is_under_one => format!("{} others", many.len()),
-        many => format!("{} models", many.len()),
+        many if is_under_one => format!("{} others", grouped(many.len() as u64)),
+        many => format!("{} models", grouped(many.len() as u64)),
     };
     let word = if is_under_one { "also in" } else { "in" };
     Some(format!("{word} {what}").into())

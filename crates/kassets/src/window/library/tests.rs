@@ -19,6 +19,7 @@ mod favourites;
 mod filed;
 mod files;
 mod findings;
+mod fixings;
 mod folder;
 mod following;
 mod giving;
@@ -48,6 +49,7 @@ mod references;
 mod scaling;
 mod script_side;
 mod scripts;
+mod sections;
 mod settings;
 mod settings_kept;
 mod sizing;
@@ -327,6 +329,17 @@ impl Bench {
     fn sees(&mut self, id: &str) -> bool {
         let id = SharedString::from(id.to_owned());
         self.cx.update(|window, _| window.try_find(id).is_some())
+    }
+
+    /// For what is looked for away from the window.
+    fn wait_to_see(&mut self, id: &str) {
+        let start = Instant::now();
+        while !self.sees(id) {
+            assert!(start.elapsed() < Duration::from_secs(60), "{id}");
+            thread::sleep(Duration::from_millis(5));
+            self.library.update(&mut self.cx, Library::woken);
+            self.cx.run_until_parked();
+        }
     }
 
     /// For a test that looks at the picture: it has all the pixels of the screen from now on.
@@ -1045,7 +1058,7 @@ fn only_the_rows_in_sight_are_built(cx: &mut TestAppContext) {
     say.try_send(found(&folder, names)).unwrap();
     drop(say);
     bench.settle();
-    assert_eq!(bench.count(), "20000");
+    assert_eq!(bench.count(), "20,000");
 
     let built = |bench: &Bench| bench.read(|library| library.built);
     let before = built(&bench);
@@ -1407,7 +1420,7 @@ fn a_long_list_is_searched_without_being_built(cx: &mut TestAppContext) {
 
     bench.press("ctrl-f");
     bench.write("set");
-    assert_eq!(bench.count(), "20000");
+    assert_eq!(bench.count(), "20,000");
     assert_eq!(bench.read(|library| library.rows.searches), 3);
     // The best are in sight, not where the list was.
     assert_eq!(bench.read(|library| library.list.scrolled()), 0.0);

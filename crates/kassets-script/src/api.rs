@@ -5,6 +5,7 @@
 mod find;
 mod types;
 
+use kassets_core::matters::SMALLEST_PIECE;
 use kassets_core::motions::LONGEST_SECONDS;
 
 use crate::library::{self, Does};
@@ -20,9 +21,6 @@ pub const VERSION: f64 = 1.0;
 const FAR: f64 = 1e6;
 /// The smallest side of something, in metres.
 const SMALLEST: f64 = 1e-5;
-/// The smallest size of the pieces that a part is broken into, in metres: under a centimetre, they are
-/// dust, that a game draws otherwise.
-const SMALLEST_PIECE: f64 = 0.01;
 /// Whole numbers are given as they are up to there.
 const MOST_WHOLE: f64 = 1e9;
 /// The largest seed: no whole number is missing up to there.
@@ -504,6 +502,7 @@ const ROUND: Entry = or(
 const SETTINGS_EXAMPLE: &str = include_str!("api/examples/settings.kasset");
 const PARTS_EXAMPLE: &str = include_str!("api/examples/parts.kasset");
 const POINTS_EXAMPLE: &str = include_str!("api/examples/points.kasset");
+const HOLDS_EXAMPLE: &str = include_str!("api/examples/holds.kasset");
 const SKIN_EXAMPLE: &str = include_str!("api/examples/skin.kasset");
 const MATERIAL_EXAMPLE: &str = include_str!("api/examples/material.kasset");
 
@@ -560,7 +559,7 @@ pub const FUNCTIONS: &[Function] = &[
             may(
                 "placed",
                 Kind::Text,
-                "The places that a hand gave to the pieces that make places, in a text beside the script: \"./yard.placed.toml\". They are put on once make has given its part, which knows nothing of them",
+                "The places that a hand gave to the pieces that make places, in a text beside the script: \"./yard.placed.toml\". They are put on once make has given its part, which knows nothing of them, with the settings and the variant that the text says for a piece",
             ),
             may(
                 "picture",
@@ -981,7 +980,13 @@ pub const FUNCTIONS: &[Function] = &[
                     max: FAR,
                 },
                 Without::Says("a name only"),
-                "The size of the pieces that a part of it is broken into, where the project turns destruction on",
+                "The size of the pieces that a part of it is broken into, where the project turns destruction on. Larger than each shape of the part, it takes it apart shape by shape, each whole: a crate, board by board",
+            ),
+            or(
+                "into",
+                Kind::Word(&["splinters"]),
+                Without::Says("lumps, as concrete"),
+                "Splinters are long along the longest side of the shape as it was made, and as wide as pieces says: only with pieces",
             ),
             or(
                 "inside",
@@ -1002,6 +1007,14 @@ pub const FUNCTIONS: &[Function] = &[
             mistake(
                 "ka.matter(\"oak\", { pieces = 0 })",
                 "\"pieces\" of ka.matter is 0: from 0.01 to 1000000 metres",
+            ),
+            mistake(
+                "ka.matter(\"oak\", { pieces = 0.04, into = \"splinter\" })",
+                "\"into\" of ka.matter is \"splinter\": \"splinters\"?",
+            ),
+            mistake(
+                "ka.matter(\"oak\", { pieces = 0.04, into = \"lumps\" })",
+                "\"into\" of ka.matter is \"lumps\": leave it out, and the pieces are lumps",
             ),
             mistake(
                 "ka.matter(\"oak\", { seed = 3 })",
@@ -1202,6 +1215,37 @@ pub const FUNCTIONS: &[Function] = &[
         )],
         example: include_str!("api/examples/swept.kasset"),
         does: library::swept,
+    },
+    Function {
+        name: "rope",
+        on: On::Ka,
+        group: Group::Shapes,
+        takes: &[needed(
+            "points",
+            Kind::Points {
+                numbers: &["x", "y", "z"],
+                least: 2,
+                unit: Unit::Metres,
+            },
+            "It goes through each of them, and hangs between two along -Y",
+        )],
+        options: &[
+            needed("width", SIZE, "Across it"),
+            or(
+                "length",
+                SIZES,
+                Without::Says("taut, straight from each point to the next"),
+                "At rest, never shorter than its way. One for the whole, or a list, one from each point to the next",
+            ),
+        ],
+        gives: Gives::Shape,
+        says: "A round tube along a line that hangs, which only pulls: a cable, a stay, a cord. Its ends are the fixings that hold it.",
+        errors: &[mistake(
+            "ka.rope({ { 0, 0, 0 }, { 3, 0, 0 } }, { width = 0.01, length = 2.9 })",
+            "ka.rope: it is 2.9 m long, and its points are 3 m apart: a rope only pulls, and is never shorter than its way",
+        )],
+        example: include_str!("api/examples/rope.kasset"),
+        does: library::rope,
     },
     Function {
         name: "extruded",
@@ -1670,6 +1714,63 @@ pub const FUNCTIONS: &[Function] = &[
         )],
         example: POINTS_EXAMPLE,
         does: library::xyz,
+    },
+    Function {
+        name: "holds",
+        on: On::Part,
+        group: Group::Things,
+        takes: &[
+            needed(
+                "one",
+                Kind::Text,
+                "The part that it holds, as :point finds a point: its name, or the names from the part that the point is put in, with \"/\" between them",
+            ),
+            or(
+                "other",
+                Kind::Text,
+                Without::Says("the part that the point is put in"),
+                "The part that it is held to, found in the same way",
+            ),
+        ],
+        options: &[],
+        gives: Gives::Part,
+        says: "The same point, that says that two parts are held together there, under its name. They are looked for once it is put in a part, and each is one that draws.",
+        errors: &[
+            mistake(
+                "ka.part(\"gate\", { ka.part(\"leaf\", { ka.box(1, 1, 1) }), ka.box(1, 1, 1), ka.point(\"hinge\"):holds(\"laef\") })",
+                "the fixing \"hinge\" holds \"laef\", and the part \"gate\" has no part \"laef\": \"leaf\"?",
+            ),
+            mistake(
+                "ka.part(\"leaf\", {}):holds(\"post\")",
+                ":holds is for a point, and \"leaf\" is a part: put a point in it, or beside it",
+            ),
+            mistake(
+                "ka.part(\"gate\", { ka.part(\"leaf\", { ka.box(1, 1, 1) }), ka.point(\"hinge\"):holds(\"leaf\", \"leaf\") })",
+                "the fixing \"hinge\" holds \"leaf\" and itself: a fixing is between two parts",
+            ),
+        ],
+        example: HOLDS_EXAMPLE,
+        does: library::holds,
+    },
+    Function {
+        name: "anchors",
+        on: On::Part,
+        group: Group::Things,
+        takes: &[or(
+            "part",
+            Kind::Text,
+            Without::Says("the part that the point is put in"),
+            "The part that is held, found as :holds finds it",
+        )],
+        options: &[],
+        gives: Gives::Part,
+        says: "The same point, that says that a part is held there by something that is not in the model, as the ground.",
+        errors: &[mistake(
+            "ka.part(\"fence\", { ka.part(\"post\", { ka.box(1, 1, 1) }), ka.point(\"foot\"):anchors() })",
+            "the anchor \"foot\" holds the part that it is in, \"fence\", which draws nothing itself: name a part that it holds",
+        )],
+        example: HOLDS_EXAMPLE,
+        does: library::anchors,
     },
 ];
 impl Function {

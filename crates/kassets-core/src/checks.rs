@@ -108,9 +108,15 @@ pub(crate) fn same_names(parts: &[PartFacts], sources: &[SourceFacts]) -> Vec<Fi
         });
         let what = if it.are_occurrences {
             let of = name.map(|name| format!(" of {name}")).unwrap_or_default();
-            format!("{count} occurrences{of} have this name here: give each its own with :named")
+            format!(
+                "{} occurrences{of} have this name here: give each its own with :named",
+                grouped(count as u64)
+            )
         } else {
-            format!("{count} parts have this name here: only their order tells them apart")
+            format!(
+                "{} parts have this name here: only their order tells them apart",
+                grouped(count as u64)
+            )
         };
         let path = first.path.clone();
         Finding::new(FindingKind::SameName, path.clone(), what).about(Some(path), None)
@@ -161,7 +167,11 @@ fn inside_out(
         let what = if triangles == of {
             format!("the part {name} is inside out")
         } else {
-            format!("{triangles} of the {of} triangles of the part {name} are inside out")
+            format!(
+                "{} of the {} triangles of the part {name} are inside out",
+                grouped(triangles as u64),
+                grouped(of as u64)
+            )
         };
         let finding = Finding::new(FindingKind::InsideOut, "", what);
         findings.push(finding.about(Some(facts.path.clone()), None));

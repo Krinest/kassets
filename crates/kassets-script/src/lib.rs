@@ -41,10 +41,10 @@ use std::time::{Duration, Instant};
 use kassets_core::by_hand::standing::Stands;
 use kassets_core::changes::Choices;
 use kassets_core::layout;
-use kassets_core::made_of::{MadeOf, ModelKind};
+use kassets_core::made_of::{Fixing, MadeOf, ModelKind};
 use kassets_core::motions::Motion;
 use kassets_core::report::{Finding, FindingKind};
-use kassets_core::solids::{Budget, Detail};
+use kassets_core::solids::{Budget, Detail, grouped};
 use kassets_core::trust::Runnable;
 use kassets_core::typed::Typed;
 use kassets_core::{Folder, Reading};
@@ -62,7 +62,7 @@ pub use settings::{Chosen, Given, Setting, SettingKind, Unmet, choose, choose_pl
 pub use shared::{InPicture, Shared, Shown};
 pub use sleeping::Sleeping;
 pub use value::Value;
-pub use words::{or_which, plain};
+pub use words::{nearest, or_which, plain};
 pub use writing::{Inscribed, inscribe};
 
 use by_hand::ByHand;
@@ -525,7 +525,7 @@ impl Work {
         bench.remembered = self.remembered;
         let bench = Rc::new(bench);
         // The functions that it keeps go before the machine, whatever way this ends.
-        let _emptied = self.is_trying.then(|| Emptied(Rc::clone(&bench)));
+        let _emptied = Emptied(Rc::clone(&bench));
         let scripts = Scripts::new(
             &lua,
             (self.folder.clone(), self.typed),
@@ -574,9 +574,12 @@ fn fits_one_picture(signs: &layout::Signs) -> Result<(), String> {
         if width.max(height) > most {
             let name = signed.image.file_name().unwrap_or_default();
             return Err(format!(
-                "the image {} has {width} x {height} pixels: {most} on a side at most in one \
+                "the image {} has {} x {} pixels: {} on a side at most in one \
                  picture, which lays {margin} texels around it",
-                quoted(&name.to_string_lossy())
+                quoted(&name.to_string_lossy()),
+                grouped(width.into()),
+                grouped(height.into()),
+                grouped(most.into())
             ));
         }
     }
@@ -615,9 +618,20 @@ impl Ran<'_> {
         let assembling = Instant::now();
         let is_trying = !asked.placed.is_empty();
         let mut tries =
-            is_trying.then(|| Tries::new(Rc::clone(self.scripts), asked.placed, &part.content));
-        let (model, leads, noted, parts, numbers, signs, looks, matters, mesh_numbers, inside) =
-            assemble::model(&part, self.bench, asked.breaks, tries.as_mut())?;
+            is_trying.then(|| Tries::new(self.scripts.shelf(), asked.placed, &part.content));
+        let (
+            model,
+            leads,
+            noted,
+            parts,
+            numbers,
+            signs,
+            looks,
+            matters,
+            fixings,
+            mesh_numbers,
+            inside,
+        ) = assemble::model(&part, self.bench, asked.breaks, tries.as_mut())?;
         if making.picture.is_some() {
             let refused = |what: String| Said {
                 at: making.home.at,
@@ -644,6 +658,25 @@ impl Ran<'_> {
         for (matter, at) in matters {
             made_of.matters.push(matter);
             made_of.matter_lines.push(line_of(at));
+        }
+        for fixed in fixings {
+            let assemble::Fixed {
+                point,
+                ends,
+                at,
+                by_hand,
+            } = fixed;
+            let Some(ends) = ends else {
+                made_of.emptied.push(point);
+                continue;
+            };
+            let line = line_of(at);
+            made_of.fixings.push(Fixing {
+                point,
+                ends,
+                line,
+                by_hand,
+            });
         }
         for look in looks {
             made_of.materials.push(look.id);

@@ -24,8 +24,10 @@ Everything else in the build is what it was: the intact model is the same, to th
 
 - **Until a part is hit**, it is its mesh of the FBX and one collider. [The cracks](#cracks) can already be drawn on it.
 - **Once it is hit**, the pieces that still hold together are one mesh: the [runs](#runs) of all of them, but those
-  whose contact is between two of them. What is drawn is closed, and has no face that nobody sees, but
-  [a few that are too thin](#runs) to be a contact.
+  whose contact is between two of them. What is drawn is closed. In one shape, it has
+  no face that nobody sees, but [a few that are too thin](#runs) to be a contact. Across
+  [several shapes](broken.md#several-shapes), the end of a plank that is sunk in its post is drawn, and so are two faces
+  that touch.
 - **What comes off** is an object, with the runs of its pieces in the same way and their envelopes to collide with.
 - Which contact gives way, and when, is for the game to say: it has their areas and the volumes. Kassets knows no strength.
 
@@ -36,8 +38,8 @@ The points are in the space of the node of the part, [as those of its mesh](engi
 A size or a turn of the node, and a movement of it, count for the pieces as for the mesh. An output [in a
 mirror](engine.md#in-a-mirror) has its pieces in the mirror, and no size is below 0.
 
-**A point of the intact shape is the same in the pieces**: its place, its normal, its place on the picture. Two pieces that
-touch have the same points along their contact, to the last bit.
+**A point of the intact shape is the same in the pieces**: its place, its normal, its place on the picture. Two pieces of
+one shape that touch have the same points along their contact, to the last bit. Those of two shapes have not.
 
 ## The file, version 1
 
@@ -84,14 +86,24 @@ One for each part that is broken, in the order of the nodes. `id` is that of its
 the root. Its pieces and its contacts follow each other.
 
 **Made from** is a SHA-256 of what the pieces come from: the shape and where it is in its part, the size of the pieces,
-the number of chance, and how Kassets breaks a shape. While it is the same, so are the pieces and the contacts, in the
-same order. It goes to the last bit, as the pieces do: a width of `0.15` and one of `0.05 + 2 * 0.05` are two. It says nothing of the materials: a wall that is painted again keeps it. It is that of a script that says the
-same, on any machine.
+the number of chance, and how Kassets breaks a shape. A part of several shapes counts each of them, in their order, and
+how their pieces are settled, with whether two of them go into each other, by their boxes. When a matter says
+[`into`](scripts.md#what-a-part-is-made-of), three more things count: that word, the axis of the grain, and how long a
+splinter is. The number of a part in lumps has none of them, and is what it was before there was such a word. While the
+number is the same, so are the pieces and the contacts, in the same order. It goes to the last bit, as the pieces do: a
+width of `0.15` and one of `0.05 + 2 * 0.05` are two. It says nothing of the materials: a wall that is painted again
+keeps it. It is that of a script that says the same, on any machine.
+
+**Nothing says whether a part is in lumps or in splinters.** The matter is what a game goes by: give two names to what
+it treats in two ways. The length of a piece is that of its envelope.
 
 ### Pieces
 
-The volume is in cubic metres. The centre is that of the volume, where a body turns around. The envelope is convex,
-closed, of 255 points at most, and holds the piece to a few micrometres. Its triangles turn as those of the piece,
+The volume is in cubic metres. [What two shapes of a piece share](broken.md#several-shapes) is counted once. The centre
+is that of the volume, where a body turns around. The envelope is convex,
+closed, of 255 points at most, and holds the piece to a few micrometres. **In a part of [several
+shapes](broken.md#several-shapes), a piece may stand out of it**: no envelope is in another one there, and what is drawn is
+not cut. Its triangles turn as those of the piece,
 anticlockwise from outside. **Some are very thin: go by the points, and not by the planes.** A plane that is found again
 from three points of 32 bits may pass some millimetres away from the others. Each of its points is there once: two
 triangles that touch name the same ones. That is up to 506 triangles, on a piece that is round: an engine that takes
@@ -107,7 +119,7 @@ outside with one material, as of a face and of a cut that are painted alike: the
 |---|---|
 | A row of the contacts | The run is all that the piece has of that contact, inside the shape |
 | `0xFFFFFFFF` | On the outside: a face that the intact part shows |
-| `0xFFFFFFFE` | Inside, and too thin to be a contact. It is always drawn: nobody sees it, and it closes the piece |
+| `0xFFFFFFFE` | Inside, and no contact: too thin, or between two bits of one piece. It is always drawn: nobody sees it, and it closes the piece |
 
 `material` is a row of the materials, whose `id` is one of those of [the index](engine.md#indexjson), as in the
 `materials` of a mesh. The places on the picture are those of the FBX, where V goes up, from the bottom of the picture: they
@@ -129,12 +141,21 @@ A flat face that two pieces share, the lower number first. Two that meet in seve
 hole, or in several planes have one for each. The area is in square metres, the centre is that of the face, and the
 direction, of length 1, goes across it from the first piece to the second. The cracks of a contact follow each other.
 
+- **A contact between two shapes of a part has no triangles.** The two touch, as a plank on its post, and nothing was cut
+  there: no run names this contact, it has no cracks, and each of the two pieces is closed without it. It is read as any
+  other one, with its area, and it holds as any other one. Nothing is left out of a mesh of the two. Its area is that of the
+  envelopes where they are the nearest, seen along its direction: about right for boards, and up to four times too large for
+  a bolt.
+- **A contact stays where a cut took its place away.** Only envelopes are cut, so the ends of two of them may be some
+  millimetres apart where what is drawn still touches.
+- **A part may begin in several groups.** Shapes that are more than a millimetre apart have no contact: six slats are six
+  groups before any blow. A game that drops what no anchor holds drops them at the first one.
 - **A contact has no least area.** Only a face narrower than 0.002 mm is none: two pieces may hold by a corner, under a
   square millimetre. A game that divides by the area, or that counts the neighbours of a piece, says what it takes for
   nothing.
-- **They are inside a part, and never between two.** The file says nothing of what holds a crate of six boards together,
-  each a part, nor a wall to the ground: that is for the game, which has the place and the box of each node. What is to
-  hold by its contacts is one shape, in one part.
+- **They are inside a part, and never between two.** The file says nothing of what holds a door to its frame, each a part,
+  nor a wall to the ground: a script says it with [a fixing or an anchor](fixings.md), which names the piece
+  that carries it in the description of the output. What is to hold by its contacts is in one part.
 
 ### Cracks
 
@@ -148,15 +169,17 @@ of it is the points. The count goes with the square of the size of the pieces fo
 
 ## What is not broken
 
-It is said, with the part and why, and the build is made without its pieces, with the part among
-[`not_broken`](engine.md#outputsnamejson): a part of several shapes, an open one, a file, one that holds only models
-that are placed, one that its pieces are too large for, which would be one piece, and what [cannot be
-broken](broken.md#what-is-refused), as too many pieces. So is a part that a variant hides
+It is said, with the part and why, but for [a rope](ropes.md#what-breaks-of-it), which a game cuts where it chooses, and the build is made without its pieces, with the part among
+[`not_broken`](engine.md#outputsnamejson): a part with an open shape, a file, one that holds only models
+that are placed, one of a single shape that its pieces, or its splinters, are too large for, one whose shapes stay in
+one, as they go far into each other or are too small to come off alone, and what
+[cannot be broken](broken.md#what-is-refused), as too many pieces. So is a part that a variant hides
 some of, or puts a texture on: the pieces would not look like it, and it is said which, on which material. A colour, a
 roughness and a metal of a variant are on the pieces.
 
 **All the parts of an output have one limit together**, that of [the shapes of a script](scripts.md#the-shapes): 2,000,000
-triangles and 1 GiB, counted as the work is done, what is let go included. **A wall takes about four times the triangles
+triangles and 1 GiB, counted as the work is done, what is let go included, and [the looks](hostile-files.md#what-bounds-a-reading)
+that the pieces of several shapes take to be parted from each other. **A wall takes about four times the triangles
 that its pieces have**: the one above, some 14,800, so that about 135 of them fit, one more or one less as each breaks in
 its own way. The part that goes past it stops the build, before the next one is broken, and the sentence names it, with
 how many fit: a larger size makes fewer pieces, and a part that is a model of its own is another output, with a limit of

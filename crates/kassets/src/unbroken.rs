@@ -3,6 +3,8 @@
 
 use std::collections::HashMap;
 
+use kassets_core::solids::grouped;
+
 use crate::wanted::listed;
 
 /// The most that are named of those that share a reason: three and how many more, or four.
@@ -43,11 +45,22 @@ impl Reason<'_> {
         let named: Vec<&str> = named.iter().map(String::as_str).collect();
         format!(
             "{} parts {what}: {}. For each: {}",
-            named.len(),
+            grouped(named.len() as u64),
             listed(&named, MOST_NAMED),
             self.why()
         )
     }
+}
+
+/// The parts of these paths, for a sentence that is true of each of them: they are not named when they are `all` that
+/// there are.
+pub fn which(paths: &[String], all: usize) -> String {
+    if paths.len() > 1 && paths.len() == all {
+        return format!("all {} parts", grouped(all as u64));
+    }
+    let named: Vec<String> = paths.iter().map(|it| format!("{it:?}")).collect();
+    let named: Vec<&str> = named.iter().map(String::as_str).collect();
+    listed(&named, MOST_NAMED)
 }
 
 /// The reasons of these parts, in the order of the first of each, from the path of each one and its sentence. Two

@@ -470,7 +470,7 @@ fn a_texture_that_cannot_be_read_is_said() {
         ("gone.png", "not found"),
         ("cut.png", ""),
         ("text.png", "it is not a PNG"),
-        ("huge.png", "its 30000 x 30000 pixels are more than"),
+        ("huge.png", "its 30,000 x 30,000 pixels are more than"),
         ("device.png", "outside the opened folder"),
     ] {
         // One that is right does not come without the other.

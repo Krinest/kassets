@@ -14,7 +14,7 @@ use kassets_core::exports::Exports;
 use kassets_core::facts::relative;
 use kassets_core::model::TextureSource;
 use kassets_core::report::{Finding, FindingKind};
-use kassets_core::solids::Place;
+use kassets_core::solids::{Place, grouped};
 use kassets_core::variants::{Placed as Kept, Summary, VARIANTS, VariantError, Variants, matching};
 use kassets_core::{
     Folder, Limits, Model, ReadError, Reading, Sources, is_fbx, is_model, is_texture, project,
@@ -123,7 +123,10 @@ impl Shelf {
         let told = self.told.borrow();
         let more = told.iter().map(|(file, told)| (file, told.borrow().more));
         let more = more.filter(|(_, more)| *more > 0).map(|(file, more)| {
-            let what = format!("and {more} more: only the first {MOST_SAID} are said");
+            let what = format!(
+                "and {} more: only the first {MOST_SAID} are said",
+                grouped(more as u64)
+            );
             Finding::new(FindingKind::NotPlaced, file, what)
         });
         seen.map(|(_, finding)| finding.clone())
@@ -185,9 +188,9 @@ impl Shelf {
                 let files = files.collect::<Vec<_>>().join(" or ");
                 let what = format!(
                     "{} variants of {} are {}: give one by its file, {files}",
-                    found.len(),
+                    grouped(found.len() as u64),
                     self.name_of(&path),
-                    quoted(given),
+                    quoted(given)
                 );
                 Err(Said::failed(what))
             }
@@ -308,7 +311,8 @@ impl Shelf {
         let most = MOST_PICTURES - self.pictures.get();
         let kept = variant.placed(&self.folder, most).ok_or_else(|| {
             refused(&format!(
-                "the variants that are placed wear more than {MOST_PICTURES} pictures"
+                "the variants that are placed wear more than {} pictures",
+                grouped(MOST_PICTURES as u64)
             ))
         })?;
         let Kept {
@@ -448,7 +452,8 @@ impl Shelf {
         let count = self.pictures.get() + pictures.len();
         if count > MOST_PICTURES {
             let what = format!(
-                "the files and the variants that are placed wear more than {MOST_PICTURES} pictures"
+                "the files and the variants that are placed wear more than {} pictures",
+                grouped(MOST_PICTURES as u64)
             );
             return Err(refused(&what));
         }
@@ -732,11 +737,16 @@ fn part_of_file(
     let over = if content.deep > DEEPEST {
         format!("{name}: more than {DEEPEST} parts are inside each other")
     } else if content.parts > MOST_PARTS {
-        format!("{name} holds {} parts: {MOST_PARTS} at most", content.parts)
+        format!(
+            "{name} holds {} parts: {} at most",
+            grouped(content.parts),
+            grouped(MOST_PARTS)
+        )
     } else if content.triangles > most {
         format!(
-            "{name} shows {} triangles: {most} at most",
-            content.triangles
+            "{name} shows {} triangles: {} at most",
+            grouped(content.triangles),
+            grouped(most)
         )
     } else {
         return Ok((root, holder));
@@ -779,5 +789,6 @@ fn file_part(
         apart: None,
         matter: None,
         given_by: None,
+        holds: None,
     }
 }

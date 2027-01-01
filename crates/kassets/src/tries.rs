@@ -3,6 +3,7 @@
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::mem;
+use std::rc::Rc;
 use std::time::{Duration, Instant};
 
 use kassets_core::by_hand::ground::Ground;
@@ -12,6 +13,7 @@ use kassets_core::changes::{Choices, Places};
 use kassets_core::distances;
 use kassets_core::engine::{self, Moves, Moving, plan};
 use kassets_core::facts::{Facts, Memory};
+use kassets_core::fixings::{self, GoOn, held_once_put, without_held};
 use kassets_core::layout::Picture;
 use kassets_core::limits::ModelLimits;
 use kassets_core::made_of::{MadeOf, PartKind, Source};
@@ -20,6 +22,7 @@ use kassets_core::meets::{self, Moved, Put};
 use kassets_core::motions::{Motion, Noted};
 use kassets_core::project::{self, Modules};
 use kassets_core::scripts::asking::not_asked;
+use kassets_core::solids::grouped;
 use kassets_core::{Finding, FindingKind, Limits, Model};
 use kassets_render::{memory, memory_in_picture};
 use kassets_script::motions::{self, Unnoted, note};
@@ -112,7 +115,7 @@ pub fn check(
         found.extend(not_asked(script.folder(), script.path()));
     }
     let (of_motions, movements) = of_motions(script, &made);
-    found.extend(of_hand(script, &made, &facts, movements, longest));
+    of_hand(script, &made, &facts, movements, longest, &mut found);
     let mut tries = Tries {
         script,
         allowed,
@@ -199,7 +202,10 @@ pub fn check(
     if let Some(why) = tries.over.filter(|_| left > 0) {
         let what = match left {
             1 => "1 value of the settings was not tried".to_owned(),
-            count => format!("{count} values of the settings were not tried"),
+            count => format!(
+                "{} values of the settings were not tried",
+                grouped(count as u64)
+            ),
         };
         let what = format!("{what}: {why}");
         tried
@@ -209,16 +215,18 @@ pub fn check(
     Ok(tried)
 }
 
-/// What the pieces that a hand put meet, in the model as its script is written: each run with a setting
-/// would take as long again. `movements` are those of the script. The models that it places are run alone
-/// for theirs, for as long as `longest` all together, and one more movement.
+/// What the pieces that a hand put meet, in the model as its script is written, added to what is `found` of it,
+/// whose fixings that a hand left out say where their pieces hang: each run with a setting would take as long again.
+/// `movements` are those of the script. The models that it places are run alone for theirs, for as long as `longest`
+/// all together, and one more movement.
 fn of_hand(
     script: &Script,
     made: &Made,
     facts: &Facts,
     movements: Vec<Moving>,
     longest: Duration,
-) -> Vec<Finding> {
+    found: &mut Vec<Finding>,
+) {
     let there = made.placed.iter().filter(|it| it.at.is_some());
     let put = there.map(|it| Put {
         key: &it.key,
@@ -228,7 +236,7 @@ fn of_hand(
     });
     let put: Vec<Put> = put.collect();
     if put.is_empty() {
-        return Vec::new();
+        return;
     }
     let (model, made_of) = (&made.reading.model, &made.made_of);
     // Those that are not noted are said with the movements of the script.
@@ -238,13 +246,21 @@ fn of_hand(
         movements,
     });
     let placed = OfPlacedModels::of(script, (model, made_of), longest);
-    let mut found = placed.found(model, &[]);
+    found.extend(placed.found(model, &[]));
     let moved = placed.moved(own.as_ref(), has_unknown, &[]);
     let placer = Placer::new(model, made.stands.clone());
     let by_script = placer.by_script(&made.stands.pieces);
     let (by_script, ground) = (by_script.as_ref(), ground_of(made, &placer));
     found.extend(meets::of(model, facts, &put, by_script, ground, &moved));
-    found
+    let touches_nothing = |it: &Finding| it.kind == FindingKind::TouchesNothing;
+    if found.iter().any(touches_nothing) {
+        let pieces = put.iter().filter_map(|it| model.part_at(it.key));
+        let pieces: Vec<usize> = pieces.collect();
+        // The places of the hand are in the model already, and a command waits to the end.
+        let go_on: GoOn = Rc::new(|| true);
+        let held = held_once_put(model, made_of, &Puts::default(), &pieces, &go_on);
+        without_held(found, (model, made_of), &held.unwrap_or_default());
+    }
 }
 
 /// The ground of a model that a script made with its places.
@@ -474,7 +490,10 @@ impl OfPlacedModels {
         if let Some(first) = left.first() {
             let which = match left.len() {
                 1 => format!("the movements of {first:?} are"),
-                count => format!("the movements of {count} models, the first {first:?}, are"),
+                count => format!(
+                    "the movements of {} models, the first {first:?}, are",
+                    grouped(count as u64)
+                ),
             };
             let what = format!(
                 "{which} not looked at: those of the models that are placed take more than {} s",
@@ -629,9 +648,10 @@ pub fn far_pivot(motion: &Motion, model: &Model, noted: &Noted) -> Option<Findin
     let path = model.part_path(pivot.part);
     let (name, count, far) = (&motion.name, noted.times.len(), length(pivot.far));
     let what = format!(
-        "the movement {name} takes {count} moments: {path} turns around an axis {far} away from its \
+        "the movement {name} takes {} moments: {path} turns around an axis {far} away from its \
          origin, which goes along a circle, and a clip only knows straight lines. What mends it is a \
-         part around it, whose origin is on the axis, that turns in its place"
+         part around it, whose origin is on the axis, that turns in its place",
+        grouped(count as u64)
     );
     Some(Finding::new(FindingKind::FarPivot, "", what).about(Some(path), None))
 }
@@ -662,7 +682,7 @@ pub fn left_out(script: &Script, motion: &Motion, made: &Made, noted: &Noted) ->
     let (name, path) = (&motion.name, model.part_path(first));
     let more = match moved.len() - 1 {
         0 => String::new(),
-        more => format!(" and {more} more"),
+        more => format!(" and {} more", grouped(more as u64)),
     };
     let what = format!(
         "the movement {name} moves {path}{more}, in a model that is placed: a build for an engine leaves \
@@ -680,7 +700,7 @@ impl Tries<'_> {
             } else if took >= self.longest {
                 self.over = Some(format!("they took {} s already", self.longest.as_secs()));
             } else if self.tried.count == MOST_TRIES {
-                self.over = Some(format!("no more than {MOST_TRIES} are"));
+                self.over = Some(format!("no more than {} are", grouped(MOST_TRIES as u64)));
             }
         }
         self.over.is_some()
@@ -807,6 +827,8 @@ fn findings(
     let mut findings = mem::take(&mut facts.findings);
     findings.retain(|finding| !allowed.replaces(finding));
     findings.extend(over);
+    let is_on = modules.as_ref().and_then(|it| it.destruction) == Some(true);
+    findings.extend(fixings::findings(model, &made.made_of, is_on));
     if let Some(modules) = modules {
         let root = project::root_of(folder);
         findings.extend(matters::findings(
@@ -964,6 +986,17 @@ mod tests {
             "{}",
             shade.what
         );
+    }
+
+    #[test]
+    fn what_is_not_looked_at_does_not_hide_that_the_fixings_are_not() {
+        let not_read = |what: &str| Finding::new(FindingKind::NotRead, "", what);
+        let planes = not_read("faces that share a plane are not looked for");
+        let fixings = fixings::not_looked_at("its 5,000 fixings are not looked at");
+        assert!(!is_same(&planes, &fixings));
+        // With two settings, it is said once.
+        let others = fixings::not_looked_at("its 6,000 fixings are not looked at");
+        assert!(is_same(&fixings, &others));
     }
 
     #[test]

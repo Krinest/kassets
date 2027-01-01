@@ -902,6 +902,25 @@ fn a_text_of_places_is_a_step_among_the_others() {
 }
 
 #[test]
+fn a_move_after_a_keep_is_a_step_of_its_own() {
+    let texts = ["a", "b", "c", "d"].map(Arc::<str>::from);
+    let [a, b, c, d] = &texts;
+    let mut trial = Trial::default();
+    let high = Some(Given::Number(4.0));
+    trial.choose_placed("yard/lamp_2", "high", high, &["high"]);
+    let tried = trial.changes().clone();
+    trial.keep_placed("yard/lamp_2", a, b);
+    // The key was held before it: what it does now is after.
+    trial.place(b, c, true);
+    trial.place(c, d, true);
+    assert_eq!(trial.text_after(true), Some(b));
+    assert!(trial.undo() && trial.changes().is_empty());
+    assert_eq!(trial.text_after(true), Some(a));
+    assert!(trial.undo());
+    assert_eq!(trial.changes(), &tried);
+}
+
+#[test]
 fn a_gesture_that_ends_where_it_began_is_no_step() {
     let texts = ["a", "b", "c"].map(Arc::<str>::from);
     let [a, b, c] = &texts;

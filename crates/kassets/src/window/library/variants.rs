@@ -25,6 +25,7 @@ use gpui_kit::{
 use kassets_core::Folder;
 use kassets_core::changes::{Changes, Looks};
 use kassets_core::scripts::is_script;
+use kassets_core::solids::grouped;
 use kassets_core::trials::TrialError;
 use kassets_core::variants::{Summary, Variant, VariantError, Variants};
 use kassets_render::Filter;
@@ -571,7 +572,7 @@ impl Library {
         if let Some((path, why)) = new.first() {
             let title = match new.len() {
                 1 => "1 variant cannot be read".to_owned(),
-                many => format!("{many} variants cannot be read"),
+                many => format!("{} variants cannot be read", grouped(many as u64)),
             };
             let file = path.file_name().unwrap_or_default().to_string_lossy();
             let detail = format!("{}: {}", shown(&file), sentence(why));
@@ -783,7 +784,10 @@ impl Library {
         let title = match &all[..] {
             [] => return,
             [one] => format!("{} is not there any more", shown(&one.name)),
-            many => format!("{} variants are not there any more", many.len()),
+            many => format!(
+                "{} variants are not there any more",
+                grouped(many.len() as u64)
+            ),
         };
         let is_any = |what| all.iter().any(|it| it.is_brought == Some(what));
         let them = if all.len() == 1 { "it" } else { "them" };

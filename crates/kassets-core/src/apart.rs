@@ -556,54 +556,82 @@ fn surfaces(model: &Model, part: usize) -> Vec<(&Surface, Mat4)> {
 }
 
 /// The work is over: the model is not looked at.
-pub(crate) struct Cut;
+#[derive(Debug)]
+pub struct Cut;
 
-pub(crate) struct Work {
-    pub looks: usize,
-    pub end: usize,
+/// The looks that were taken, and how many may be: a count, the same on any machine.
+pub struct Work {
+    pub(crate) looks: usize,
+    pub(crate) end: usize,
     /// It is over too once this says no. None when nobody stops it.
-    pub wanted: Option<Arc<AtomicBool>>,
+    pub(crate) wanted: Option<Arc<AtomicBool>>,
+    /// Asked in the same way, of somebody who has no flag to give.
+    pub(crate) go_on: Option<Box<dyn Fn() -> bool>>,
 }
 
 /// How many looks go by before it is asked again whether the work is wanted.
 const ASKED: usize = 1024;
 
 impl Work {
+    /// For what has so many triangles.
+    pub(crate) fn over(triangles: usize) -> Self {
+        Self::of(LOOKS + LOOKS_BY_TRIANGLE * triangles)
+    }
+
     /// Of so many looks at most.
-    pub fn of(end: usize) -> Self {
+    pub(crate) fn of(end: usize) -> Self {
         Self {
             looks: 0,
             end,
             wanted: None,
+            go_on: None,
         }
     }
 
-    /// Of what was bounded already.
-    pub fn without_end() -> Self {
+    /// The same, for somebody who may not wait for it to the end.
+    pub fn asking(self, go_on: impl Fn() -> bool + 'static) -> Self {
+        Self {
+            go_on: Some(Box::new(go_on)),
+            ..self
+        }
+    }
+
+    /// For what is looked at whatever it takes, or was bounded already.
+    pub(crate) fn endless() -> Self {
         Self::of(usize::MAX)
     }
 
-    /// So many looks at once, of what was looked at before.
-    fn take(&mut self, looks: usize) -> Result<(), Cut> {
-        self.looks = self.looks.saturating_add(looks);
-        if self.looks > self.end {
-            Err(Cut)
-        } else {
-            Ok(())
-        }
-    }
-
-    pub fn look(&mut self) -> Result<(), Cut> {
+    pub(crate) fn look(&mut self) -> Result<(), Cut> {
         self.looks += 1;
-        if self.looks > self.end || (self.looks.is_multiple_of(ASKED) && !self.is_wanted()) {
+        if self.is_over() || (self.looks.is_multiple_of(ASKED) && !self.is_wanted()) {
             return Err(Cut);
         }
         Ok(())
     }
 
-    pub fn is_wanted(&self) -> bool {
+    /// Those that were taken.
+    pub(crate) fn taken(&self) -> usize {
+        self.looks
+    }
+
+    /// Whether more were asked for than it gives.
+    pub(crate) fn is_over(&self) -> bool {
+        self.looks > self.end
+    }
+
+    /// Takes so many at once: those of what was looked at already.
+    pub(crate) fn take(&mut self, looks: usize) -> Result<(), Cut> {
+        self.looks = self.looks.saturating_add(looks);
+        if self.is_over() {
+            return Err(Cut);
+        }
+        Ok(())
+    }
+
+    pub(crate) fn is_wanted(&self) -> bool {
         let wanted = self.wanted.as_ref();
         wanted.is_none_or(|wanted| wanted.load(Ordering::Relaxed))
+            && self.go_on.as_ref().is_none_or(|go_on| go_on())
     }
 }
 
@@ -809,7 +837,7 @@ impl Space {
             around_all(corners.map(|point| points[point as usize]))
         };
         // Their looks were counted with those of the bits.
-        let mut work = Work::without_end();
+        let mut work = Work::endless();
         for run in self.starts.windows(2) {
             let own = &mut self.order[run[0]..run[1]];
             // It has no end.
@@ -1684,7 +1712,7 @@ mod tests {
     #[test]
     fn the_looks_of_a_tree_are_known_before_it() {
         for count in 1..200 {
-            let mut work = Work::without_end();
+            let mut work = Work::endless();
             let mut order: Vec<u32> = (0..count).collect();
             let place = |item: u32| [Vec3::X * item as f32; 2];
             let built = build(&mut Vec::new(), &mut order, 0, &place, &mut work);

@@ -1,5 +1,5 @@
 //! Points at random in the box of a shape, and around each its cell: all that is nearer to it than to the
-//! others.
+//! others. Along a grain, a length counts for less, so the cells are long that way.
 //!
 //! What is made of the cells is found by several of them. So a point where things meet has a [`Name`],
 //! what meets there, and its place is computed from its name alone, always in the same order: whoever
@@ -10,14 +10,17 @@ use std::fmt::Write;
 use glam::DVec3;
 use sha2::{Digest, Sha256};
 
+use super::Pieces;
+
 /// The cells, at most. 300 are usual, and a wall of this many makes some 60,000 triangles.
 pub(super) const MOST: u32 = 2_000;
 /// How near the edge of its square of the grid a point may be, as a share of the square. Two points are
 /// then twice that apart at least, and each cell holds a ball around its point that has that for its
-/// radius: none is a sliver. Nearer to a half, the squares of the grid would be seen.
+/// radius: none is a sliver. Nearer to a half, the squares of the grid would be seen. At the ends of a grain, where
+/// a square may be a half of the others, two points are 0.3 apart at least.
 const EDGE: f64 = 0.2;
-/// How far around the shape its box is taken, as a share of its longest side: nothing of the shape is on
-/// the box.
+/// How far around the shape its box is taken, as a share of its longest side, as the cells count both: nothing of
+/// the shape is on the box, and a cell goes no farther across the grain than it has to.
 const AROUND: f64 = 0.01;
 /// The sides of the box stand for cells beyond them: this one and the five after it, two for each axis.
 const BOX: u32 = u32::MAX - 5;
@@ -59,17 +62,24 @@ pub(super) struct Grid {
     low: DVec3,
     high: DVec3,
     counts: [u32; 3],
+    /// See [`Pieces::shares`].
+    shares: DVec3,
+    /// The axis along which each column of squares starts at another place. None for lumps.
+    grain: Option<usize>,
 }
 
 impl Grid {
     /// Over the box of a shape, each side of it cut in the number of pieces that makes them the nearest
-    /// to `size`.
-    pub fn new(low: DVec3, high: DVec3, size: f64) -> Self {
-        let counts = ((high - low) / size).round().max(DVec3::ONE);
+    /// to what is asked.
+    pub fn new(low: DVec3, high: DVec3, pieces: impl Into<Pieces>) -> Self {
+        let pieces = pieces.into();
+        let counts = pieces.squares(high - low).max(DVec3::ONE);
         Self {
             low,
             high,
             counts: counts.to_array().map(|count| count as u32),
+            shares: pieces.shares(high - low),
+            grain: pieces.grain(high - low),
         }
     }
 
@@ -83,6 +93,11 @@ pub(super) struct Cells {
     counts: [u32; 3],
     /// The sides of a square.
     step: DVec3,
+    /// How much of a length counts along each axis: see [`Pieces::shares`].
+    shares: DVec3,
+    /// How many squares nearer than on a grid a cell may be: one with a grain, as two columns beside each other
+    /// start up to one apart.
+    nearer: f64,
     /// The two corners of the box.
     within: [DVec3; 2],
     facets: Vec<Vec<Facet>>,
@@ -92,30 +107,55 @@ impl Cells {
     /// Those of a number of chance. Another `trial` gives other points. None when the cells do not fit,
     /// as where four planes meet almost at one point, and when `go_on`, asked before each cell, says false.
     pub fn new(grid: &Grid, seed: u64, trial: u32, go_on: &dyn Fn() -> bool) -> Option<Self> {
-        let Grid { low, high, counts } = *grid;
+        let Grid {
+            low,
+            high,
+            counts,
+            shares,
+            grain,
+        } = *grid;
         let [across, up, deep] = counts;
         let step = (high - low) / DVec3::from_array(counts.map(f64::from));
+        let chance_of = |[x, y, z]: [u32; 3], what: char| {
+            let mut key = format!("{x} {y} {z} {what}");
+            if trial > 0 {
+                let _ = write!(key, " {trial}");
+            }
+            chance(seed, &key)
+        };
         let mut points = Vec::with_capacity(grid.count() as usize);
         for z in 0..deep {
             for y in 0..up {
                 for x in 0..across {
-                    let share = |axis: char| {
-                        let mut key = format!("{x} {y} {z} {axis}");
-                        if trial > 0 {
-                            let _ = write!(key, " {trial}");
-                        }
-                        EDGE + chance(seed, &key) * (1.0 - 2.0 * EDGE)
-                    };
-                    let at = DVec3::new(f64::from(x), f64::from(y), f64::from(z));
-                    points.push(low + step * (at + DVec3::new(share('x'), share('y'), share('z'))));
+                    let square = [x, y, z];
+                    let share = |axis| EDGE + chance_of(square, axis) * (1.0 - 2.0 * EDGE);
+                    let share = DVec3::new(share('x'), share('y'), share('z'));
+                    let mut at = DVec3::from_array(square.map(f64::from)) + share;
+                    if let Some(grain) = grain {
+                        // The limits between the squares of a column go up to a half of one to either side, all
+                        // by as much, or the ends of the pieces would be in rows. Its two ends stay on the box: it
+                        // has as many squares as the others, and none is under a half of one.
+                        let mut column = square;
+                        column[grain] = 0;
+                        let off = chance_of(column, 'g') - 0.5;
+                        let limit = |before: u32| {
+                            let is_end = before == 0 || before == counts[grain];
+                            f64::from(before) + if is_end { 0.0 } else { off }
+                        };
+                        let (from, to) = (limit(square[grain]), limit(square[grain] + 1));
+                        at[grain] = from + share[grain] * (to - from);
+                    }
+                    points.push(low + step * at);
                 }
             }
         }
-        let more = DVec3::splat((high - low).max_element() * AROUND);
+        let more = DVec3::splat(((high - low) * shares).max_element() * AROUND) / shares;
         let mut cells = Self {
             points,
             counts,
             step,
+            shares,
+            nearer: if grain.is_some() { 1.0 } else { 0.0 },
             within: [low - more, high + more],
             facets: Vec::new(),
         };
@@ -155,18 +195,25 @@ impl Cells {
         cell
     }
 
-    /// The plane half way between two cells, the lower first, from the point of the first.
+    /// The plane half way between two cells, the lower first, from the point of the first. Its way goes from
+    /// one point to the other only where a length counts the same along all axes.
     pub fn plane(&self, one: u32, other: u32) -> Plane {
         let from = self.point(one);
         let Some(side) = other.checked_sub(BOX) else {
-            let way = self.point(other) - from;
-            return (way, way.dot(way) / 2.0);
+            let step = self.point(other) - from;
+            let way = step * self.shares * self.shares;
+            return (way, way.dot(step) / 2.0);
         };
         let axis = side as usize / 2;
         let is_high = side % 2 == 1;
         let mut way = DVec3::ZERO;
         way[axis] = if is_high { 1.0 } else { -1.0 };
         (way, way.dot(self.within[usize::from(is_high)] - from))
+    }
+
+    /// How far a place is from another one, as the cells count it.
+    fn off(&self, place: DVec3, from: DVec3) -> f64 {
+        ((place - from) * self.shares).length()
     }
 
     /// Whether a place is on the side of a cell, of the plane between it and another one. Never on both.
@@ -209,28 +256,29 @@ impl Cells {
     ///
     /// No plane is missed. The plane of a point is half way to it: when the point is farther than twice
     /// the farthest corner of what is left of the cell, it goes beyond all of it. The squares are looked
-    /// at by rings around that of the cell, and no point of a ring is nearer than its squares are.
+    /// at by rings around that of the cell, and no point of a ring is nearer than its squares are, less one along
+    /// a grain.
     fn around(&self, cell: u32) -> Option<Vec<Facet>> {
         let from = self.point(cell);
         let far = |facets: &[Facet]| {
             let corners = facets.iter().flat_map(|facet| &facet.corners);
-            let far = corners.map(|corner| corner.place.distance(from));
+            let far = corners.map(|corner| self.off(corner.place, from));
             2.0 * far.fold(0.0, f64::max)
         };
         let mut facets = self.whole(cell);
         let mut reach = far(&facets);
-        let sides = self.counts.iter().zip(self.step.to_array());
+        let sides = self.counts.iter().zip((self.step * self.shares).to_array());
         let least = sides
             .filter(|&(&count, _)| count > 1)
             .fold(f64::INFINITY, |least, (_, step)| least.min(step));
         let widest = self.counts.into_iter().max().unwrap_or(1);
         for ring in 1..widest {
-            if (f64::from(ring - 1) + 2.0 * EDGE) * least >= reach {
+            if (f64::from(ring - 1) + 2.0 * EDGE - self.nearer) * least >= reach {
                 break;
             }
             let others = self.ring(cell, ring).into_iter();
             let mut others: Vec<(f64, u32)> = others
-                .map(|other| (self.point(other).distance(from), other))
+                .map(|other| (self.off(self.point(other), from), other))
                 .collect();
             others.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
             for (off, other) in others {
@@ -390,6 +438,7 @@ pub(super) fn whole(seed: u64, key: &str) -> u64 {
 
 #[cfg(test)]
 mod tests {
+    use super::super::Form;
     use super::*;
 
     #[test]
@@ -399,23 +448,56 @@ mod tests {
         assert_eq!(chance(0, ""), 0.602_159_450_428_569_6);
     }
 
+    /// Splinters of a size, across the grain.
+    fn splinters(size: f64) -> Pieces {
+        let into = Some(Form::Splinters);
+        Pieces { size, into }
+    }
+
+    /// A box that is wide across the grain has cells that go far out of the shape: many more planes are tried.
+    #[test]
+    fn the_box_around_goes_by_what_a_length_counts() {
+        let sides = DVec3::new(4.0, 0.2, 0.03);
+        for (pieces, wanted) in [
+            (Pieces::from(0.1), DVec3::splat(0.04)),
+            (splinters(0.1), DVec3::new(0.04, 0.005, 0.005)),
+        ] {
+            let grid = Grid::new(DVec3::ZERO, sides, pieces);
+            let cells = Cells::new(&grid, 1, 0, &|| true).expect("cells that fit");
+            let [low, high] = cells.within;
+            assert!(low.distance(-wanted) < 1e-12, "{pieces:?}: {low}");
+            assert!(high.distance(sides + wanted) < 1e-12, "{pieces:?}: {high}");
+        }
+    }
+
     #[test]
     fn a_cell_has_all_its_neighbours() {
-        // Flat on an axis, long on another: the squares are not cubes.
-        let grid = Grid::new(DVec3::ZERO, DVec3::new(2.0, 1.4, 0.4), 0.25);
-        for seed in 0..4 {
-            let cells = Cells::new(&grid, seed, 0, &|| true).expect("cells that fit");
-            for cell in 0..cells.count() {
-                let cut = |facets: Vec<Facet>, other| cells.cut(cell, other, facets);
-                let mut others = (0..cells.count()).filter(|&other| other != cell);
-                let all = others.try_fold(cells.whole(cell), cut);
-                let known = |facets: &[Facet]| {
-                    let mut to: Vec<u32> = facets.iter().map(|facet| facet.to).collect();
-                    to.sort_unstable();
-                    to
-                };
-                let all = known(&all.expect("one ring"));
-                assert_eq!(known(&cells.facets[cell as usize]), all, "{seed} {cell}");
+        // Flat on an axis, long on another: the squares are not cubes. In splinters, they are long, and so they
+        // are in a rod, where the ring after the first one has neighbours too. In the thin board, by the first of its
+        // numbers of chance, a cell has a neighbour of the second ring that is nearer than on a grid, as their
+        // columns do not start together.
+        for (sides, pieces, first) in [
+            (DVec3::new(2.0, 1.4, 0.4), Pieces::from(0.25), 0),
+            (DVec3::new(2.0, 1.4, 0.4), splinters(0.1), 0),
+            (DVec3::new(4.0, 0.149, 0.149), splinters(0.1), 0),
+            (DVec3::new(4.4, 0.75, 0.01), splinters(0.1), 64),
+        ] {
+            let grid = Grid::new(DVec3::ZERO, sides, pieces);
+            for seed in first..first + 4 {
+                let cells = Cells::new(&grid, seed, 0, &|| true).expect("cells that fit");
+                for cell in 0..cells.count() {
+                    let cut = |facets: Vec<Facet>, other| cells.cut(cell, other, facets);
+                    let mut others = (0..cells.count()).filter(|&other| other != cell);
+                    let all = others.try_fold(cells.whole(cell), cut);
+                    let known = |facets: &[Facet]| {
+                        let mut to: Vec<u32> = facets.iter().map(|facet| facet.to).collect();
+                        to.sort_unstable();
+                        to
+                    };
+                    let all = known(&all.expect("one ring"));
+                    let found = known(&cells.facets[cell as usize]);
+                    assert_eq!(found, all, "{pieces:?} {seed} {cell}");
+                }
             }
         }
     }

@@ -48,7 +48,7 @@ const APART: f32 = 0.25;
 const WAYS: [(&str, &str); 2] = [("region", "Region"), ("brush", "Brush")];
 const DOES: [(&str, &str); 2] = [("add", "Add"), ("less", "Take away")];
 
-const TOO_MANY: &str = "A zone has 1000 steps and 20000 places at most.";
+const TOO_MANY: &str = "A zone has 1,000 steps and 20,000 places at most.";
 
 pub struct Choosing {
     page: Option<Page>,

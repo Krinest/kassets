@@ -2,32 +2,35 @@
 //! anything is laid out, and each time the model is made, wherever it is placed. The script knows nothing
 //! of it. See `docs/assemblies.md`.
 
-use std::cell::{Cell, OnceCell, RefCell};
+use std::cell::{Cell, RefCell};
 use std::collections::{BTreeMap, HashMap};
 use std::ffi::OsStr;
+use std::iter;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::Arc;
 
 use kassets_core::by_hand::standing::{Before, put_by_hand};
 use kassets_core::by_hand::{Added, Does, ENDING, MOST_BYTES, MOST_SAID, Piece, is_by_hand, read};
+use kassets_core::changes::{PieceTried, TriedVariant};
 use kassets_core::folder::FolderError;
 use kassets_core::is_model;
 use kassets_core::model::{Ranks, key};
-use kassets_core::report::{Finding, FindingKind};
+use kassets_core::report::{DeadSetting, Finding, FindingKind};
 use kassets_core::scripts::{MOST_BYTES as SCRIPT_BYTES, asking, is_script};
-use kassets_core::solids::{Detail, Place};
+use kassets_core::solids::Detail;
 use mlua::Lua;
 
 use crate::check::Bench;
 use crate::error::{Said, ScriptErrorKind};
 use crate::fixed::Fixed;
+use crate::instead::{Instead, made as made_again};
 use crate::library::{DEEPEST, Desk, ONE, filed, identified_at, one_identity_each, part_of_model};
 use crate::library::{weighed, why_not};
 use crate::lines::Calls;
-use crate::settings::{Given, Setting, met};
+use crate::settings::{Given, Setting, Unmet, met};
 use crate::shelf::{Shelf, Told};
-use crate::things::{Content, DETAIL, Held, Home, Making, Model, Occurrence, Part, held};
+use crate::things::{Content, DETAIL, Held, Home, Making, Model, Occurrence, Part, held, word_of};
 use crate::words::{nearest, quoted};
 
 /// What a text takes once it is read, for each of its bytes, by excess.
@@ -91,8 +94,13 @@ pub struct PutByHand {
     pub turn: f64,
     /// Where the script puts it. None for one that a hand put down.
     pub given: Option<[f64; 3]>,
+    /// Where the script itself puts it, which no setting that the text keeps moves: what `was` says of a table
+    /// without a place. None for one that a hand put down.
+    pub by_script: Option<[f64; 3]>,
     /// The model of one that a hand put down, by its path as it is written.
     pub model: Option<String>,
+    /// What it is made with that this text says, as its model takes it: what it lost is not there.
+    pub with: PieceTried,
     /// What it is right that it goes through: see [`Piece::meant`].
     pub meant: Arc<[String]>,
 }
@@ -108,7 +116,8 @@ struct Edits {
 }
 
 enum Edit {
-    Put(Place),
+    /// The whole part, which may be made again.
+    Put(Box<Part>),
     Gone,
 }
 
@@ -338,7 +347,8 @@ impl ByHand {
                 continue;
             };
             if !by_hand.models.contains_key(&added.model) {
-                let making = asked(lua, desk, &added.model);
+                let gone = by_hand.not_there(desk, &added.model);
+                let making = gone.map_or_else(|| asked(lua, desk, &added.model), Err);
                 let making = making.map_err(|said| by_hand.about(piece.line, said))?;
                 by_hand.models.insert(added.model.clone(), making);
             }
@@ -447,8 +457,9 @@ impl ByHand {
                     self.say(FindingKind::NotPlaced, piece.line, what, bench)?;
                     continue;
                 }
-                let new = self.added((piece, added), &mut made, bench)?;
+                let (new, with) = self.added((piece, added), &mut made, bench)?;
                 put.push(PutByHand {
+                    with,
                     at: Some(new.place.at()),
                     turn: added.turn,
                     given: None,
@@ -467,12 +478,22 @@ impl ByHand {
                 self.say(FindingKind::NotPlaced, piece.line, fixed.said(name), bench)?;
                 continue;
             }
-            let given = there.place.at();
+            let made = match &piece.does {
+                Does::Moves(moved) => Some(self.made_with(piece, there, &moved.with, bench)?),
+                Does::TakesAway { .. } | Does::Adds(_) => None,
+            };
+            // Its settings may have raised it, before or after a hand took it: that is not its script.
+            let raised = made.as_ref().map(|(new, _)| new.place.at());
+            let mut given = iter::once(there.place.at()).chain(raised);
             // A key may be that of another piece since, as in a loop that starts sooner.
             let (was, since) = match &piece.does {
                 Does::Moves(moved) if moved.at.is_some() => {
                     (moved.was, "since: it stays where it was put by hand")
                 }
+                Does::Moves(moved) if moved.turn == 0.0 && !moved.with.is_empty() => (
+                    moved.was,
+                    "since it was changed by hand: it may be another piece",
+                ),
                 Does::Moves(moved) => (
                     moved.was,
                     "since it was turned by hand: it may be another piece",
@@ -482,27 +503,38 @@ impl ByHand {
                 }
                 Does::Adds(_) => (None, ""),
             };
-            if is_as_written && was.is_some_and(|was| is_elsewhere(was, given)) {
+            if is_as_written && was.is_some_and(|was| given.all(|it| is_elsewhere(was, it))) {
                 let (script, name) = (&self.text.script, last(&piece.key));
                 let what = format!("{script} moved {name} {since}");
                 self.say(FindingKind::MovedSince, piece.line, what, bench)?;
             }
-            let edit = match &piece.does {
-                Does::Moves(moved) => {
-                    let place = put_by_hand(&there.place, moved.at, moved.turn);
+            let edit = match (&piece.does, made) {
+                (Does::Moves(moved), Some((new, with))) => {
+                    let given = new.place.at();
+                    let place = put_by_hand(&new.place, moved.at, moved.turn);
                     let place = place.map_err(|refusal| self.about(piece.line, refusal.into()))?;
                     put.push(PutByHand {
                         at: Some(place.at()),
                         is_fixed: moved.at.is_some(),
                         turn: moved.turn,
                         given: Some(given),
+                        by_script: Some(there.place.at()),
+                        with,
                         ..PutByHand::of(piece, &self.file)
                     });
-                    Edit::Put(place)
+                    Edit::Put(Box::new(Part {
+                        place,
+                        before: Some(Rc::new(Before {
+                            place: new.place,
+                            is_added: false,
+                        })),
+                        ..new
+                    }))
                 }
                 _ => {
                     put.push(PutByHand {
-                        given: Some(given),
+                        given: Some(there.place.at()),
+                        by_script: Some(there.place.at()),
                         ..PutByHand::of(piece, &self.file)
                     });
                     Edit::Gone
@@ -533,13 +565,66 @@ impl ByHand {
         Some((last(&piece.key), home))
     }
 
-    /// One more piece, under the name that the last step of its key says.
+    /// A piece of the script with the settings and the variant that the text says, made again as a trial makes
+    /// it. What does not go is said, and is not in what is given back.
+    fn made_with(
+        &self,
+        piece: &Piece,
+        part: &Part,
+        with: &PieceTried,
+        bench: &Bench,
+    ) -> Result<(Part, PieceTried), Said> {
+        let was = given_by(part).filter(|_| !with.is_empty());
+        let Some(was) = was else {
+            return Ok((part.clone(), PieceTried::default()));
+        };
+        let instead = Instead::from(with);
+        let remade = made_again(part, (was, &instead), &self.shelf, bench);
+        let (remade, left) = remade.map_err(|said| match said.kind {
+            // Its model says one of its own lines, and is right for the others: the value is of the text.
+            ScriptErrorKind::Failed if said.at.is_some() => Said {
+                what: format!(
+                    "{} (with the settings of {}:{})",
+                    said.what, self.file, piece.line
+                ),
+                ..said
+            },
+            _ => self.about(piece.line, said),
+        })?;
+        let name = last(&piece.key);
+        let mut with = with.clone();
+        for unmet in left.unmet {
+            let what = format!("{name}: {unmet}");
+            let dead = self.dead(piece, &unmet);
+            self.say_of(FindingKind::SettingUnmet, (piece.line, what), dead, bench)?;
+            with.settings.put(&unmet.name, unmet.used, &[]);
+        }
+        if let Some(why) = left.unworn {
+            let what = format!("{name}: {why}");
+            self.say(FindingKind::SettingUnmet, piece.line, what, bench)?;
+            with.variant = TriedVariant::AsPlaced;
+        }
+        // No line calls the new one: those of the script led to the first.
+        let mut lines = part.named.as_deref().unwrap_or_default().to_vec();
+        for line in part.content.calls.iter() {
+            if !lines.contains(line) {
+                lines.push(*line);
+            }
+        }
+        let part = Part {
+            named: Some(lines.into()),
+            ..remade.part
+        };
+        Ok((part, with))
+    }
+
+    /// One more piece, under the name that the last step of its key says, and what it is made with.
     fn added(
         &self,
         (piece, added): (&Piece, &Added),
         made: &mut HashMap<String, Part>,
         bench: &Bench,
-    ) -> Result<Part, Said> {
+    ) -> Result<(Part, PieceTried), Said> {
         let Some(making) = self.models.get(&added.model) else {
             // What cannot be: each was asked for with the text.
             return Err(Said::failed("Kassets does not find what a hand put down"));
@@ -562,9 +647,19 @@ impl ByHand {
         }
         let settings: Vec<&Setting> = making.settings.iter().map(|it| &**it).collect();
         let (given, unmet) = met(&settings, &choices);
+        let mut with = PieceTried::from(choices);
         for unmet in unmet {
             let what = format!("{}: {unmet}", last(&piece.key));
-            self.say(FindingKind::SettingUnmet, piece.line, what, bench)?;
+            let dead = self.dead(piece, &unmet);
+            self.say_of(FindingKind::SettingUnmet, (piece.line, what), dead, bench)?;
+            with.settings.put(&unmet.name, unmet.used, &[]);
+        }
+        if let Some(detail) = detail {
+            let word = Given::Word(word_of(detail).to_owned());
+            with.settings.put(DETAIL, Some(word), &[]);
+        }
+        if let Some(file) = &added.variant {
+            with.variant = TriedVariant::Named(file.clone());
         }
         let same = format!("{:?} {given:?} {detail:?} {:?}", added.model, added.variant);
         let one = match made.get(&same) {
@@ -584,7 +679,7 @@ impl ByHand {
         let place = put_by_hand(&one.place, added.at, added.turn);
         let place = place.map_err(|refusal| self.about(piece.line, refusal.into()))?;
         bench.keep(ONE)?;
-        Ok(Part {
+        let part = Part {
             name: last(&piece.key).into(),
             place,
             before: Some(Rc::new(Before {
@@ -595,6 +690,16 @@ impl ByHand {
             label: added.label.as_deref().map(Arc::from),
             id: added.id.as_deref().map(Arc::from),
             ..one
+        };
+        Ok((part, with))
+    }
+
+    /// The setting that the table of a piece keeps for nothing, when its model does not have it.
+    fn dead(&self, piece: &Piece, unmet: &Unmet) -> Option<DeadSetting> {
+        unmet.used.is_none().then(|| DeadSetting {
+            script: self.text.script.clone(),
+            key: piece.key.clone(),
+            name: unmet.name.clone(),
         })
     }
 
@@ -617,7 +722,17 @@ impl ByHand {
     }
 
     fn say(&self, kind: FindingKind, line: usize, what: String, bench: &Bench) -> Result<(), Said> {
-        let said = (line, what);
+        self.say_of(kind, (line, what), None, bench)
+    }
+
+    /// The same, of a setting that the text keeps for nothing when there is one.
+    fn say_of(
+        &self,
+        kind: FindingKind,
+        said: (usize, String),
+        dead: Option<DeadSetting>,
+        bench: &Bench,
+    ) -> Result<(), Said> {
         let count = {
             let told = self.told.borrow();
             if told.said.contains(&said) {
@@ -629,10 +744,13 @@ impl ByHand {
             self.count(1);
             return Ok(());
         }
-        let (_, what) = &said;
+        let (line, what) = &said;
         bench.keep(ONE + what.len().saturating_mul(2))?;
         let place = format!("{}:{line}", self.file);
-        self.shelf.say(Finding::new(kind, place, what.as_str()));
+        self.shelf.say(Finding {
+            dead: dead.map(Box::new),
+            ..Finding::new(kind, place, what.as_str())
+        });
         self.told.borrow_mut().said.insert(said);
         Ok(())
     }
@@ -642,6 +760,59 @@ impl ByHand {
         self.over.set(self.over.get() + more);
         let mut told = self.told.borrow_mut();
         told.more = told.more.max(self.over.get());
+    }
+
+    /// What is said of a model that is not there: no command writes its new name, and it is seldom near the one before.
+    /// None for one that is there, or that is wrong otherwise.
+    fn not_there(&self, desk: &Desk, written: &str) -> Option<Said> {
+        let path = Path::new(written);
+        let refused = desk.folder.find(&desk.from, written).err();
+        let is_gone = matches!(refused, Some(FolderError::NotFound));
+        if !is_gone || !(is_script(path) || is_model(path)) {
+            return None;
+        }
+        // The text is right once it comes.
+        let whole = desk.folder.whole(&desk.from, written);
+        if let Some(whole) = &whole {
+            desk.used.missing(whole);
+        }
+        let script = self.calls.first().map(|line| line.script as usize);
+        let required = script.map(|script| desk.scripts.required_by(script));
+        let required = required.unwrap_or_default();
+        let named = &self.text.script;
+        // A slip in the name: what the folder has beside it.
+        let beside = || {
+            let whole = whole.as_ref()?;
+            let names = desk.folder.names_beside(whole);
+            let near = nearest(
+                whole.file_name()?.to_str()?,
+                names.iter().map(String::as_str),
+            )?;
+            Some(format!(": {}?", quoted(near)))
+        };
+        // The only one that is required may be another model: it is asked, not told.
+        let only = required
+            .first()
+            .filter(|_| required.len() == 1 && is_script(path));
+        let now = match (renamed(written, &required), only) {
+            (Some(near), _) => Some(format!(": {named} requires {}", quoted(&near))),
+            (None, Some(only)) => Some(format!(
+                ". {named} requires only {}: is it that one?",
+                quoted(only)
+            )),
+            (None, None) => beside(),
+        };
+        let what = format!(
+            "{}: the file is not found. If it was renamed, change the line model = {} in {}{}",
+            quoted(written),
+            quoted(written),
+            self.file,
+            now.unwrap_or_default()
+        );
+        Some(Said {
+            kind: ScriptErrorKind::Unreadable,
+            ..Said::failed(what)
+        })
     }
 
     /// An error with the line of the text that led to it, but for one that is of a line of a script.
@@ -667,7 +838,9 @@ impl PutByHand {
             is_fixed: false,
             turn: 0.0,
             given: None,
+            by_script: None,
             model: None,
+            with: PieceTried::default(),
             meant: Arc::clone(&piece.meant),
         }
     }
@@ -677,6 +850,19 @@ impl PutByHand {
 fn is_elsewhere(was: [f64; 3], given: [f64; 3]) -> bool {
     let mut both = was.iter().zip(given);
     both.any(|(was, now)| (was - now).abs() >= SAME_PLACE)
+}
+
+/// Which of the models that a script requires may be the one of before, by its new name: one that has nearly its name.
+fn renamed(written: &str, required: &[String]) -> Option<String> {
+    let stem = |path: &str| Some(Path::new(path).file_stem()?.to_str()?.to_owned());
+    let all: Vec<&String> = match is_script(Path::new(written)) {
+        true => required.iter().collect(),
+        false => Vec::new(),
+    };
+    let stems: Vec<String> = all.iter().filter_map(|it| stem(it)).collect();
+    let near = nearest(&stem(written)?, stems.iter().map(String::as_str));
+    let near = near.and_then(|near| all.iter().find(|it| stem(it).as_deref() == Some(near)));
+    near.map(|it| (*it).clone())
 }
 
 /// The model of a script, or of a file, by the path that is written of it.
@@ -711,36 +897,15 @@ fn edited(part: &Part, edits: Edits, bench: &Bench) -> Result<Part, Said> {
         };
         things[at] = match inside.itself {
             Some(Edit::Gone) => Held::Gone(was.clone()),
-            Some(Edit::Put(place)) => Held::Part(Part {
-                place,
-                before: Some(Rc::new(Before {
-                    place: was.place,
-                    is_added: false,
-                })),
-                ..was.clone()
-            }),
+            Some(Edit::Put(part)) => Held::Part(*part),
             None => Held::Part(edited(was, inside, bench)?),
         };
     }
     things.extend(edits.added.into_iter().map(Held::Part));
     one_identity_each(&part.name, &things)?;
-    let (parts, triangles, deep) = weighed(&part.name, &things, bench)?;
-    let content = Content {
-        name: Rc::clone(&content.name),
-        things,
-        calls: Arc::clone(&content.calls),
-        parts,
-        triangles,
-        deep,
-        rank: content.rank,
-        // Neither holds anything.
-        volume: None,
-        is_point: false,
-        role: content.role.clone(),
-        points: OnceCell::new(),
-    };
+    let weight = weighed(&part.name, &things, bench)?;
     Ok(Part {
-        content: Rc::new(content),
+        content: Rc::new(content.with(things, weight)),
         ..part.clone()
     })
 }

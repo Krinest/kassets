@@ -12,7 +12,7 @@ use kassets_core::changes::{Changes, Known, Places};
 use kassets_core::facts::{Facts, SourceFacts};
 use kassets_core::made_of::{MadeOf, ValueFrom};
 use kassets_core::report::{ScriptLine, Side};
-use kassets_core::solids::Detail;
+use kassets_core::solids::{Detail, grouped};
 use kassets_core::trust::Runnable;
 use kassets_core::typed::Typed;
 use kassets_core::{Folder, Reading};
@@ -391,7 +391,10 @@ pub fn not_given(source: &SourceFacts) -> String {
     });
     let mut said = said.collect::<Vec<_>>().join(", ");
     if count > MOST_NOT_GIVEN {
-        said.push_str(&format!(" and {} more", count - MOST_NOT_GIVEN));
+        said.push_str(&format!(
+            " and {} more",
+            grouped((count - MOST_NOT_GIVEN) as u64)
+        ));
     }
     // It came with what places the model: another line may say the same settings without it.
     let is_given = source.settings.iter().any(|(name, _)| name == "detail");
@@ -449,7 +452,11 @@ fn takes(kind: &SettingKind) -> String {
         SettingKind::Switch => "true or false".to_owned(),
         SettingKind::Choice(words) if words.len() > MOST_WORDS => {
             let more = words.len() - MOST_WORDS;
-            format!("{} or {more} more", words[..MOST_WORDS].join(", "))
+            format!(
+                "{} or {} more",
+                words[..MOST_WORDS].join(", "),
+                grouped(more as u64)
+            )
         }
         SettingKind::Choice(words) => match words.split_last() {
             Some((last, before)) if !before.is_empty() => {

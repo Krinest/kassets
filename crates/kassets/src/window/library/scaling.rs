@@ -15,6 +15,7 @@ use kassets_core::facts::Size;
 use kassets_core::project::{self, ProjectError, Resize};
 use kassets_core::scripts::is_script;
 use kassets_core::sizes::{Correction, Sizes};
+use kassets_core::solids::grouped;
 use kassets_render::Loaded;
 
 use super::column::Entry;
@@ -211,7 +212,7 @@ fn count(asked: &Asked, models: &[Member]) -> Counted {
         let now = first.filter(|first| files.iter().all(|it| factor(it) == *first));
         let name = match files.len() {
             1 => "This model".to_owned(),
-            many => format!("{many} models"),
+            many => format!("{} models", grouped(many as u64)),
         };
         all.push(whom(name, None, &chosen, now));
         let real = files.iter().map(|it| (it.real.clone(), it.size));
@@ -318,7 +319,7 @@ impl Whose {
         };
         let models = match count {
             1 => "1 model".to_owned(),
-            many => format!("{many} models"),
+            many => format!("{} models", grouped(many as u64)),
         };
         let who = match self {
             Self::Models(models) if models.len() == 1 => shown(

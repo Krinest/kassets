@@ -1,0 +1,21 @@
+{
+  "version": 1,
+  "id": "gate",
+  "name": "gate",
+  "source": {"script":"gate","variant":null,"settings":{"open":0},"detail":"fine"},
+  "model": "models/gate.fbx",
+  "nodes": [
+    {"id":"","parent":null,"name":"gate","label":null,"kind":"part","position":[0,0,0],"rotation":[0,0,0,1],"scale":[1,1,1]},
+    {"id":"leaf","parent":"","name":"leaf","label":null,"kind":"part","position":[-1,0,0],"rotation":[0,0,0,1],"scale":[1,1,1],"mesh":{"node":"gate/leaf","materials":["wire"],"bounds":[0,0,-0.025,1,2,0.025]}},
+    {"id":"leaf#2","parent":"","name":"leaf","fbx_name":"leaf#2","label":null,"kind":"part","position":[1,0,0],"rotation":[0,0,0,1],"scale":[1,1,1],"mesh":{"node":"gate/leaf#2","materials":["wire"],"bounds":[-1,0,-0.025,0,2,0.025]}},
+    {"id":"leaf#2/hinge","parent":"leaf#2","name":"hinge","label":null,"kind":"point","role":"hinge","position":[0,1,0],"rotation":[0,0,0,1],"scale":[1,1,1]},
+    {"id":"stop","parent":"","name":"stop","label":null,"kind":"volume","role":"collision","position":[0,0.2,0],"rotation":[0,0,0,1],"scale":[1,1,1],"box":[0.2,0.4,0.6]},
+    {"id":"sweep","parent":"","name":"sweep","label":null,"kind":"volume","role":"collision","position":[0,0,0],"rotation":[0,0,0,1],"scale":[1,1,1],"mesh":{"node":"gate/sweep","materials":[],"bounds":[-1,0,0,1,2,1]}}
+  ],
+  "movements": [
+    {"name":"open","seconds":1,"clip":"open","nodes":["leaf#2"]}
+  ],
+  "fixings": [
+    {"id":"leaf#2/hinge","to":"outside","anchored":{"path":["leaf#2"],"position":[0,1,0],"rotation":[0,0,0,1]}}
+  ]
+}

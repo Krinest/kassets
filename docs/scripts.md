@@ -266,7 +266,7 @@ two. What is done is done in the order it is written.
 | `ka.part(name, list, { apart, id, matter })` | A part, and what it holds: shapes and parts. `id` is the name it had, once it is renamed: [its identity](assemblies.md#the-identity). `apart = 0.03` is how far, in metres, a piece of it, or of what it holds, may be [from the nearest one](kassets-toml.md#pieces-that-touch-nothing), where the project has a limit `apart`: a wheel with its play. A copy says the same, and no export does. `matter` is [what it is made of](#what-a-part-is-made-of) |
 | `ka.point(name, { id, role })` | A part that holds nothing: a place to attach something to. `role = "socket"` is [what it is for](assemblies.md#points-pivots-what-comes-off-volumes), in a word of the project |
 | `ka.volume(name, shape, options)` | A point that carries a shape, which is [not drawn](assemblies.md#points-pivots-what-comes-off-volumes). `convex = true` carries [the convex form around it](assemblies.md#the-convex-form). Given three lengths, `ka.volume(name, width, height, depth)`, a box around it. `id` as for a part, `role` as for a point |
-| `ka.matter(name, { id, pieces, inside, seed })` | [What a part is made of](#what-a-part-is-made-of), which is no material |
+| `ka.matter(name, { id, pieces, into, inside, seed })` | [What a part is made of](#what-a-part-is-made-of), which is no material |
 | `ka.material(name, options)` | `id`, `texture`, `pattern`, `tint`, `roughness`, `metallic`, `opacity`, `cutout`, `glow`, `strength`, `engine` |
 
 | Shapes | |
@@ -274,6 +274,7 @@ two. What is done is done in the order it is written.
 | `ka.box(width, height, depth, { round })` | A box around its middle, with round edges |
 | `ka.turned(points, { sides })` | A line of `{ radius, height }`, turned around Y |
 | `ka.swept(points, { side, width, height, round, ends })` | A bar along a line. `side` is the way its width goes. `width` and `height` are numbers, or lists of them along the line |
+| `ka.rope(points, { width, length })` | [A rope](ropes.md): a round tube along a line that hangs through its points, and only pulls. Without `length` it is taut; `length` is one number for the whole, or one from each point to the next |
 | `ka.extruded(ring, height, { holes, round })` | A flat outline, made thick, with its holes |
 | `ka.skin(rings, { open, flip })` | A skin over rings of as many points. `flip` takes the other side of [an open one](#the-outside-of-an-open-skin) as its outside |
 | `ka.ring(width, depth, y, { soft, taper, sides })` | The points of a ring: an ellipse when `soft` is 2, a square with round corners above |
@@ -294,6 +295,8 @@ two. What is done is done in the order it is written.
 | `:named(name, { label, id })`, on a part | The same under another name, for a copy. [`label`](assemblies.md#the-label) is a text to read beside it, and [`id`](assemblies.md#the-identity) the name it had |
 | `:point(path)`, on a part | [The point](#a-piece-on-a-point) of that name that the part holds, where the part is as it is placed |
 | `:onto(name, point, { facing, turn })`, on a part | The same, placed so that its own point of that name is on the other. `facing = true` turns it by half a circle, for two faces that look at each other, and `turn` by as many degrees, [as a hinge](#a-hinge) |
+| `:holds(one, other)`, on a point | The same point, that says that two parts [are held together](fixings.md) there. With one name, the other part is the one that the point is put in |
+| `:anchors(part)`, on a point | The same point, that says that a part is held there [by something outside](fixings.md#what-holds-to-the-outside), as the ground. Without a name, it is the part that the point is put in |
 | `:xyz()`, on a point | Its place, `{ x, y, z }`, to count with. Of another part, that of its pivot |
 
 - **The last number of a point is a radius**, in `turned` and in `swept`: `{ 0.049, 0.070, 0.004 }` is a
@@ -394,6 +397,7 @@ triangles, that keep what the skin gave them.
 | Ends | `turned`, `swept`, `extruded` and `skin` are closed flat. `open` leaves the `"start"`, the `"end"` or `"both"`. A skin whose last ring is its first one, or a `turned` line that comes back to where it starts, has no end |
 | `turned` | `sides` is found from the largest radius: at least 8, by fours. When it is written, the angle tells whether its sides are seen: 6 of them are a nut |
 | `swept` | The section stays across the line, its width towards `side`, which cannot be the way of the line. A corner without a radius is cut as the corner of a picture frame, up to 150 degrees. The lists go from the start to the end by regular steps. `ends` rounds both ends, which go past the line by as much |
+| `rope` | A catenary between two points, along -Y, in even steps of its length: as many as bring each to 0.25 mm from the curve where it bends the most, 1 mm in light, from 16 to 256. It goes through each point, where a turn is cut as in `swept`, up to 150 degrees, and a ring of at least 8 sides, by fours, is on each point of its line. Its ends are flat. Shorter than its way, or where the radius of its curve is under half its width, it is refused, and so are `:warp`, `:cut` and `:divided` on it, and another shape in its part. Its matter never breaks it into pieces |
 | `extruded` | From the height of the outline up. It may turn in on itself, as an L does. `holes` are rings in its plane, whichever way they turn, that go through it: a hole is 0.01 mm at least from the outline and from the others, and in no other one. `round` rounds their rims too, so a hole is wider at its ends. An outline that turns in on itself has 1,000 points at most, and one with holes as many, its holes included |
 | `ring` | 64 points, 20 in light, closer to each other in the corners: rings of any size match. `soft` goes from 1 to 100. `taper` is the share by which it is wider in front |
 | Size | A side is 0.01 mm at least, a number 1,000 km at most. Points of a ring under 0.002 mm apart are one |
@@ -652,8 +656,8 @@ return ka.model({
   nothing. [A file](assemblies.md#with-settings-a-variant-or-a-file) gives the points that Kassets reads in it: those of
   [the files it wrote](#a-model-with-its-changes).
 - A turn that is undone leaves nothing: a piece with no turn between it and the point is not turned at all.
-- Pieces are placed in the order of the script, once. Nothing holds them together afterwards, and nothing says whether
-  they go together: that is a rule of the project.
+- Pieces are placed in the order of the script, once. Nothing holds them together afterwards, but what a point
+  [says that it holds](fixings.md), for a game. Nothing says whether they go together: that is a rule of the project.
 
 #### A hinge
 
@@ -708,35 +712,52 @@ local concrete = ka.matter("concrete", { pieces = 0.25, inside = raw })
 return ka.part("wall", { body, sign }, { matter = concrete })
 ```
 
-- **The name is what a game finds its own numbers by.** Kassets knows no strength, no damage and no weight.
-- **`pieces` is the size of the pieces that the part is broken into**, in metres, 0.01 at least: smaller ones are dust.
+- **The name is what a game finds its own numbers by**, or the `id` once it is renamed: that is `matter` in a build. Kassets knows
+  no strength, no damage and no weight.
+- **`pieces` is the size of the pieces that the part is broken into**, in metres, 0.01 at least: smaller ones are dust. In a
+  build and in Unity, `pieces` is the list of them, and no size.
   `inside` is the material of the faces that a break shows, that of the shape without it. `seed`, a whole number as that
   of [`ka.random`](#a-number-of-chance), gives other pieces: without it, it is 0, so they are always the same. Without
-  `pieces`, a matter is a name only, and `inside` or `seed` is then an error: it would do nothing.
+  `pieces`, a matter is a name only, and `into`, `inside` or `seed` is then an error: it would do nothing.
+- **`into = "splinters"` breaks it as wood**, in pieces that are long along the grain, with ends that are aslant:
+  `ka.matter("timber", { pieces = 0.04, into = "splinters", inside = raw })`. `pieces` is then the width of a splinter,
+  which is about 8 times as long. A shape that is under 12 times `pieces` long is not broken across: its splinters go
+  from one end to the other. Write a smaller size for it. Without `into`, they are lumps, as those of concrete.
+- **The grain is of the shape: the longest side as it was made**, before it was moved or turned. So a board that is
+  turned keeps it, and one matter is for all the boards of a crate. Of sides that differ by less than a hundredth, X is
+  taken before Y, before Z. `:lay`, which turns a picture, says nothing of it. [What `:cut` and `:warp` make of
+  it](ways-of-breaking.md#the-grain-is-of-the-shape).
+- **Not all wood is for splinters.** Plywood would fall in planks, and the grain of a stump that is wider than high lies
+  down: leave `into` out for both. For a pole or a leg, write half of its width, or it breaks in lengths of its whole
+  thickness. Make a door of a shape for each board, with ledges that hold them, or its splinters go across the joints.
 - **What a part holds has its matter**, unless it says its own. A point and a volume have none.
 - **Nothing says that a part has none.** To keep one whole in a part that is broken, give it the matter without `pieces`,
   `ka.matter("concrete")`: it is still concrete for the game.
 - **It stops at a model that is placed**, a file too: that model is one output for an engine, the same wherever it is
   placed, so what places it cannot change what it is made of. Say it in the script of that model. `matter` given to
   `:make` is an error that says so, and a matter with `pieces` on a part that holds nothing but such models is a warning.
-- **Pieces that are too large leave a part in one**, as those of 3 m do of a wall of 2 m: it is a warning, as nothing of it
-  can come off. Half of its longest side or less gives several. A crumb is
+- **Pieces that are too large leave a part of one shape in one**, as those of 3 m do of a wall of 2 m: it is a
+  warning, as nothing of it
+  can come off. Half of its longest side or less gives several; for splinters, half of its width or a sixteenth of its
+  length. A part under 1.5 cm wide and 12 cm long is too small for any splinter: leave `into` out, for lumps. A crumb is
   no piece, so a thin pole on a disc may stay in one all the same: the build says it, and `ka validate`, which breaks
   nothing, does not.
 - It is written once, in a `.luau` that several scripts ask for with `require`, as the materials are. `id` is the name it
   had, once it is renamed, as for a material. One name has one `id`, and one `id` has one name, or it is an error with the
   line of the first.
-- **How it breaks is of each call.** `pieces`, `inside` and `seed` may differ from one `ka.matter("concrete", …)` to
-  another: it is one matter for the game. So a wall whose `seed` or `pieces` is a setting is placed twice in a street, and
-  each breaks in its own way.
+- **How it breaks is of each call.** `pieces`, `into`, `inside` and `seed` may differ from one
+  `ka.matter("concrete", …)` to another: it is one matter for the game. So a wall whose `seed` or `pieces` is a setting
+  is placed twice in a street, and each breaks in its own way.
 - **It changes nothing else**: neither a shape, a picture, [a key](assemblies.md#the-key), nor an export of one model. A
   [movement](movements.md) does not change it.
 - `ka inspect` says the matter of each part.
 
 **The pieces are for a project that turns `destruction` on**, in [`kassets.toml`](kassets-toml.md#modules). A script is
-understood either way. Where it is on, [the build for an engine](engine.md#what-is-broken) has them, and `ka validate` says which parts cannot be broken, but for too many pieces: `ka inspect --pieces` says that. A part that is broken is one closed
-shape that a script makes. Two boxes in one part are two shapes: give each its own part. A [sign](#a-sign) is no shape
-more, as it is cut in the faces of the one it lies on.
+understood either way. Where it is on, [the build for an engine](engine.md#what-is-broken) has them, and `ka validate` says which parts cannot be broken, but for too many pieces: `ka inspect --pieces` says that. A part that is broken holds closed
+shapes that a script makes. [Each breaks alone](broken.md#several-shapes), and those that go far into each other come off
+together. A size larger than all of them takes a crate apart board by board, each whole, but for
+what is as small as a bolt: that goes with what it touches.
+A [sign](#a-sign) is no shape more, as it is cut in the faces of the one it lies on.
 
 A wall with a window is one shape: an outline with a hole, drawn on the ground, made thick, then stood up.
 
@@ -758,10 +779,11 @@ return ka.model({
 })
 ```
 
-- **What is of several parts is held together by the game.** A crate of six boards is six parts, each with its pieces,
-  and [no contact goes from one to another](pieces.md#contacts).
-- **It breaks as concrete does, whatever its name**: a wall of bricks does not break along its joints. For that, each
-  brick is a part.
+- **What is of several parts is held together by the game.** The boards of a crate are one part: what touches there is
+  known. A lid that opens is another one, and [no contact goes from one to another](pieces.md#contacts). A point says that [two of them hold](fixings.md), and where.
+- **It breaks as concrete does unless `into` says otherwise, whatever its name**: `timber` is in lumps without the word,
+  and a wall that is one shape does not break along its joints. For that, make each brick a shape of the part, 1 mm into its
+  neighbours, and `pieces` larger than a brick.
 
 ### A number of chance
 

@@ -595,3 +595,40 @@ fn what_is_tried_on_a_piece_follows_it_in_the_trials() {
     home.take_back(&given).unwrap();
     assert_eq!(fs::read_to_string(&file).unwrap(), text);
 }
+
+#[test]
+fn a_trial_goes_to_another_model_to_the_byte() {
+    let home = Home::new();
+    write(&home.open(CHAIR), &on(&["chair/seat"], 0.4));
+    let trials = home.path("state/kassets/trials");
+    let trial = || {
+        let mut all = home.all().into_iter();
+        let (file, content) = all.find(|(path, _)| path.starts_with(&trials)).unwrap();
+        (file, String::from_utf8(content).unwrap())
+    };
+    let (old, text) = trial();
+    // What is not known, a comment, and a value that is wrong.
+    let text = text.replace("version = 1\n", "version = 1\nmine = \"kept\"\n");
+    let seat = "on = { object = \"chair/seat\" }\n";
+    assert!(text.contains(seat), "{text}");
+    let text = text.replace(seat, &format!("# as the wall\n{seat}metallic = 7\n"));
+    fs::write(&old, &text).unwrap();
+    let before = home.all();
+
+    let given = home.give_model(CHAIR, STOOL).unwrap();
+    assert_eq!(given.holders, [Holder::Trial(None)]);
+    let (new, now) = trial();
+    assert_eq!(now, text.replace("chair.glb", "stool.glb"));
+    // It is said by the file that has it now.
+    assert_eq!((given.wrong.len(), &given.wrong[0].0), (1, &new));
+    let after = home.all();
+    home.take_back(&given).unwrap();
+    assert_eq!(home.all(), before);
+
+    // A machine that stopped before the old one went left both.
+    home.give_model(CHAIR, STOOL).unwrap();
+    fs::write(&old, &text).unwrap();
+    let again = home.give_model(CHAIR, STOOL).unwrap();
+    assert!(again.stayed.is_empty(), "{again:?}");
+    assert_eq!(home.all(), after);
+}

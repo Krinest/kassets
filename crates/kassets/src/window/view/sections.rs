@@ -1,6 +1,7 @@
 //! What is chosen, under the list of the parts: its sections, one under the other, in one scroll. The
 //! title of each stays in sight: at the foot of the panel while what it holds is further down, at the
-//! top while that is scrolled through. A click on a title goes there, or folds what is under it.
+//! top while that is scrolled through. A click on a title goes there, or folds what is under it. One that a hand
+//! unfolds comes into sight.
 
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -38,6 +39,10 @@ pub enum Section {
     Animations,
     /// What its parts break into.
     Pieces,
+    /// What its points hold together.
+    Fixings,
+    /// The length of a part that only pulls, and what it is tied to.
+    Rope,
     /// What paints it.
     Look,
     /// The pieces that a hand placed, for the whole model.
@@ -58,6 +63,8 @@ impl Section {
             Section::Placed | Section::PlacedVariant => "placed",
             Section::Animations => "animations",
             Section::Pieces => "pieces",
+            Section::Fixings => "fixings",
+            Section::Rope => "rope",
             Section::Look => "look",
             Section::ByHand => "by-hand",
             Section::Numbers => "numbers",
@@ -73,6 +80,8 @@ impl Section {
             Section::PlacedVariant => "Variant",
             Section::Animations => "Animations",
             Section::Pieces => "Pieces",
+            Section::Fixings => "Fixings",
+            Section::Rope => "Rope",
             Section::Look => "Look",
             Section::ByHand => "Placed by hand",
             Section::Numbers => "Numbers",
@@ -107,8 +116,13 @@ pub struct Drawn {
 struct Laid {
     /// The top of all of them, in the window.
     origin: f32,
-    /// The top of each, in the window.
+    /// The top of each, in the window, and its height with what it shows of its body.
     tops: HashMap<Section, f32>,
+    heights: HashMap<Section, f32>,
+    /// The whole height of the body of each that is open, however much of it is unfolded yet.
+    bodies: HashMap<Section, f32>,
+    /// Those that are drawn, in their order.
+    order: Vec<Section>,
     /// The height of all of them.
     all: f32,
     /// The height they are seen in.
@@ -120,6 +134,12 @@ impl Laid {
     fn top(&self, section: Section) -> Option<f32> {
         Some(self.tops.get(&section)? - self.origin)
     }
+
+    /// How many titles are held at the foot under that of a section and with it, and whether it is drawn.
+    fn at_foot(&self, section: Section) -> Option<usize> {
+        let at = self.order.iter().position(|it| *it == section)?;
+        Some(self.order.len() - at)
+    }
 }
 
 pub struct Sections {
@@ -127,10 +147,14 @@ pub struct Sections {
     laid: Rc<RefCell<Laid>>,
     /// Folded or unfolded by hand, for the whole model or for a part, as long as the model is there.
     by_hand: HashMap<(Section, bool), bool>,
+    /// Whether each holds too much to come unfolded, in the same way, with the path of the part that it was said of.
+    long: HashMap<(Section, bool), (String, bool)>,
     /// Those of the titles that are not those of the settings.
     titles: HashMap<Section, FocusHandle>,
     /// The scroll on its way to a title.
     glide: Option<Motion>,
+    /// A section that a hand unfolded, to bring into sight once what it holds is laid out.
+    opening: Option<Section>,
     /// What they were of: the scroll starts at the top for something else.
     of: Option<(bool, Vec<usize>)>,
 }
@@ -141,8 +165,10 @@ impl Sections {
             scroll: ScrollHandle::new(),
             laid: Rc::default(),
             by_hand: HashMap::new(),
+            long: HashMap::new(),
             titles: HashMap::new(),
             glide: None,
+            opening: None,
             of: None,
         }
     }
@@ -150,7 +176,9 @@ impl Sections {
     /// Another model is there: nothing was folded by hand in it.
     pub fn let_go(&mut self) {
         self.by_hand.clear();
+        self.long.clear();
         self.glide = None;
+        self.opening = None;
         self.of = None;
     }
 
@@ -164,7 +192,18 @@ impl Sections {
 
     pub fn is_open(&self, section: Section, is_whole: bool) -> bool {
         let by_hand = self.by_hand.get(&(section, is_whole)).copied();
-        by_hand.unwrap_or(section.is_open_at_first(is_whole))
+        let long = self.long.get(&(section, is_whole));
+        let is_long = long.is_some_and(|(_, is_long)| *is_long);
+        by_hand.unwrap_or(!is_long && section.is_open_at_first(is_whole))
+    }
+
+    /// Says whether a section holds too much to come unfolded. Only the first time for a part, by its path, or for
+    /// the whole model: a setting under a hand may give more, and nothing folds then.
+    pub fn holds_many(&mut self, of: (Section, bool), path: &str, is_long: bool) {
+        let said = self.long.get(&of);
+        if said.is_none_or(|(known, _)| known != path) {
+            self.long.insert(of, (path.to_owned(), is_long));
+        }
     }
 
     /// Unfolds a section, as a hand would.
@@ -178,6 +217,19 @@ impl Sections {
         let top = laid.top(section)? + TITLE;
         let scrolled = -f32::from(self.scroll.offset().y);
         Some((scrolled - top, scrolled - top + laid.room))
+    }
+
+    /// Scrolls to a line of a section, by its top and its bottom from the top of what that holds, unless it is
+    /// in sight between the titles.
+    pub fn bring(&mut self, section: Section, (top, bottom): (f32, f32), cx: &App) {
+        let place = self.laid.borrow().top(section);
+        let (Some(place), Some((from, to))) = (place, self.seen(section)) else {
+            return;
+        };
+        if top < from + TITLE || bottom > to - NEAR_FOOT {
+            let middle = place + TITLE + (top + bottom) / 2.0;
+            self.glide_to(middle - (to - from) / 2.0, cx);
+        }
     }
 
     /// How high all of them are, as they were last laid out.
@@ -197,18 +249,52 @@ impl Sections {
     /// Scrolls to a place over the panel's time.
     fn glide_to(&mut self, to: f32, cx: &App) {
         let laid = self.laid.borrow().clone();
-        let to = to.min(laid.all - laid.room).max(0.0);
+        self.glide_within(to, laid.all - laid.room, cx);
+    }
+
+    /// The same, as far as `most` at the most.
+    fn glide_within(&mut self, to: f32, most: f32, cx: &App) {
+        let to = to.min(most).max(0.0);
         let from = -f32::from(self.scroll.offset().y);
         let at = moment(cx);
         let mut glide = Motion::settled(from);
         glide.animate(to, PANEL, at.now, at.is_calm);
         self.glide = Some(glide);
     }
+
+    /// Brings the section that a hand unfolded into sight, once its body is laid out: its title at its place, and as
+    /// much of what it holds as there is room for, over the titles held at the foot. One that shows enough of it already
+    /// does not move.
+    fn bring_in(&mut self, cx: &App) {
+        let Some(section) = self.opening else { return };
+        let laid = self.laid.borrow().clone();
+        let (Some(top), Some(under)) = (laid.top(section), laid.at_foot(section)) else {
+            // It is not drawn any more.
+            self.opening = None;
+            return;
+        };
+        let (Some(&body), Some(&height)) = (laid.bodies.get(&section), laid.heights.get(&section))
+        else {
+            return;
+        };
+        self.opening = None;
+        let scrolled = -f32::from(self.scroll.offset().y);
+        let foot = (under - 1) as f32 * TITLE;
+        let seen = laid.room - foot - (top - scrolled + TITLE);
+        let to = match top < scrolled {
+            true => top,
+            false if seen < body.min(NEAR_FOOT) => (top + TITLE + body + foot - laid.room).min(top),
+            false => return,
+        };
+        // It may be unfolding still: the scroll goes as far as it will go once it is open.
+        let all = laid.all - height + TITLE + body;
+        self.glide_within(to, all - laid.room, cx);
+    }
 }
 
 impl ModelView {
     /// A title is clicked: what it holds comes in sight when it is further down, else it folds or
-    /// unfolds.
+    /// unfolds. What a hand unfolds comes in sight.
     fn turn_section(&mut self, section: Section, is_whole: bool, cx: &mut Context<Self>) {
         let sections = &mut self.sections;
         let is_open = sections.is_open(section, is_whole);
@@ -217,15 +303,20 @@ impl ModelView {
         let top = laid.top(section);
         let below = top.map(|top| top - scrolled);
         // Its title is held at the foot: what it holds is not in sight.
-        let is_under = below.is_some_and(|below| below > laid.room - TITLE);
+        let lowest = laid
+            .at_foot(section)
+            .map(|under| laid.room - under as f32 * TITLE);
+        let is_under = below
+            .zip(lowest)
+            .is_some_and(|(below, lowest)| below > lowest);
         match (is_open, top) {
             (true, Some(top)) if is_under => sections.glide_to(top, cx),
             _ => {
                 sections.by_hand.insert((section, is_whole), !is_open);
-                let is_low = below.is_some_and(|below| below > laid.room - NEAR_FOOT);
-                if let Some(top) = top.filter(|_| !is_open && is_low) {
-                    sections.glide_to(top, cx);
-                }
+                sections.glide.take_if(|_| is_open);
+                // It comes in sight once what it holds is laid out, and is measured again for it.
+                sections.laid.borrow_mut().bodies.remove(&section);
+                sections.opening = (!is_open).then_some(section);
             }
         }
         cx.notify();
@@ -247,8 +338,11 @@ impl ModelView {
                 sections.scroll.set_offset(point(px(0.0), px(0.0)));
             }
             sections.glide = None;
+            sections.opening = None;
             sections.of = Some(of);
         }
+        sections.opening = Option::filter(sections.opening, |it| sections.is_open(*it, is_whole));
+        sections.bring_in(cx);
         if let Some(glide) = &mut sections.glide {
             let now = moment(cx).now;
             let to = glide.value(now);
@@ -261,6 +355,7 @@ impl ModelView {
         let colors = palette(cx);
         let count = drawn.len();
         let laid = sections.laid.clone();
+        laid.borrow_mut().order = drawn.iter().map(|it| it.section).collect();
         let mut titles = Vec::new();
         let mut column = div().flex().flex_col();
         for (
@@ -281,9 +376,10 @@ impl ModelView {
             let measured = laid.clone();
             let measure = canvas(
                 move |bounds: Bounds<Pixels>, window: &mut Window, _: &mut App| {
-                    let top = f32::from(bounds.top());
+                    let (top, height) = (f32::from(bounds.top()), f32::from(bounds.size.height));
                     let mut laid = measured.borrow_mut();
-                    if laid.tops.insert(section, top) != Some(top) {
+                    let is_moved = laid.tops.insert(section, top) != Some(top);
+                    if laid.heights.insert(section, height) != Some(height) || is_moved {
                         window.request_animation_frame();
                     }
                 },
@@ -291,6 +387,21 @@ impl ModelView {
             )
             .absolute()
             .size_full();
+            // The whole of it, which is laid out while it unfolds.
+            let whole = laid.clone();
+            let measure_body = canvas(
+                move |bounds: Bounds<Pixels>, window: &mut Window, _: &mut App| {
+                    let height = f32::from(bounds.size.height);
+                    let mut laid = whole.borrow_mut();
+                    if laid.bodies.insert(section, height) != Some(height) {
+                        window.request_animation_frame();
+                    }
+                },
+                |_, (), _, _| {},
+            )
+            .absolute()
+            .size_full();
+            let body = div().relative().child(body).child(measure_body);
             let id = SharedString::from(format!("section-{key}"));
             let body = presence(SharedString::from(format!("{key}-body")), is_open, body);
             column = column.child(
@@ -322,6 +433,8 @@ impl ModelView {
                     .right_0()
                     .top(px(place))
                     .h(px(TITLE))
+                    // It is drawn over what is scrolled: a press on it is for it alone.
+                    .occlude()
                     .bg(colors.side)
                     .border_t_1()
                     .border_color(colors.line)
@@ -395,14 +508,9 @@ impl ModelView {
             )));
         let title = section.title();
         let line = div()
-            .id(key)
-            .role(Role::Button)
-            .aria_label(label.unwrap_or_else(|| title.into()))
-            .aria_expanded(is_open)
-            .track_focus(focus)
+            .id(part("line"))
             .relative()
-            .flex_1()
-            .min_w_0()
+            .w_full()
             .flex()
             .items_center()
             .gap(px(5.0))
@@ -412,10 +520,6 @@ impl ModelView {
             .text_size(px(12.5))
             .font_weight(FontWeight::SEMIBOLD)
             .text_color(colors.text)
-            .cursor_pointer()
-            .on_click(cx.listener(move |view, _, _, cx| {
-                view.turn_section(section, is_whole, cx);
-            }))
             .child(chevron)
             .child(div().flex_1().min_w_0().child(title))
             .children((dot > 0.0).then(|| setting::dot(part("dot"), dot, cx)))
@@ -437,6 +541,22 @@ impl ModelView {
                     frame.border_2().border_color(colors.text.opacity(ring))
                 }))
         });
+        // The focus is given around what is drawn, after `test_support`: the kit wraps what it draws in its own, which
+        // would tell a test nothing of a focus given before.
+        let button = div()
+            .id(key)
+            .role(Role::Button)
+            .aria_label(label.unwrap_or_else(|| title.into()))
+            .aria_expanded(is_open)
+            .flex_1()
+            .min_w_0()
+            .cursor_pointer()
+            .on_click(cx.listener(move |view, _, _, cx| {
+                view.turn_section(section, is_whole, cx);
+            }))
+            .child(line)
+            .test_support()
+            .track_focus(focus);
         div()
             .flex()
             .items_center()
@@ -444,7 +564,7 @@ impl ModelView {
             .h(px(TITLE - 1.0))
             .pl(px(5.0))
             .pr(px(9.0))
-            .child(line)
+            .child(button)
             .children(beside)
     }
 }

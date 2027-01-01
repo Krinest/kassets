@@ -196,6 +196,8 @@ fn spent(before: &Budget, after: &Budget) -> Budget {
     Budget {
         triangles: before.triangles - after.triangles,
         bytes: before.bytes - after.bytes,
+        // No shape takes any.
+        looks: 0,
     }
 }
 

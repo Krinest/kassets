@@ -1,0 +1,159 @@
+//! All that a hand does in the mode `Place`, by a person who has no mouse.
+
+use super::more::*;
+use super::said::tabs_to;
+use super::several::picked;
+use super::*;
+
+/// Gives the keyboard to the list of the panel, and chooses its last row.
+fn chooses_the_last(bench: &mut Bench) {
+    if bench.sees("parts-panel") {
+        bench.press("p");
+    }
+    bench.press("p");
+    bench.press("end");
+    assert_eq!(picked(bench), ["crate_4"]);
+}
+
+fn is_placing(bench: &Bench) -> bool {
+    of_view(bench, ModelView::is_ready_to_place)
+}
+
+/// How far apart two places are on the ground.
+fn aside(one: Vec3, other: Vec3) -> f32 {
+    (one - other).with_y(0.0).length()
+}
+
+#[gpui_kit::test]
+fn the_keyboard_goes_from_the_list_to_the_piece_that_it_chose(cx: &mut TestAppContext) {
+    let (mut bench, folder) = placing(cx);
+    chooses_the_last(&mut bench);
+    bench.press("escape");
+    assert!(is_placing(&bench), "Escape left the mode with the list");
+    bench.press("right");
+    let text = unsaved(&bench, &folder).expect("it moved");
+    assert_eq!(places(&text)[0].0, "crate_4");
+    assert_eq!(picked(&bench), ["crate_4"]);
+    bench.press("escape");
+    assert!(!is_placing(&bench));
+}
+
+#[gpui_kit::test]
+fn the_keyboard_comes_back_from_the_numbers_of_a_piece(cx: &mut TestAppContext) {
+    let (mut bench, folder) = placing(cx);
+    chooses_the_last(&mut bench);
+    let is_in_a_number = (0..50).any(|_| {
+        bench.tap("tab");
+        let library = &bench.library;
+        (bench.cx).update(|window, cx| library.read(cx).view.read(cx).is_typed(window, cx))
+    });
+    assert!(is_in_a_number, "Tab never goes to a number");
+    // To the list, then to the picture.
+    bench.press("escape");
+    bench.press("escape");
+    assert!(is_placing(&bench));
+    bench.press("right");
+    let text = unsaved(&bench, &folder).expect("it moved");
+    assert_eq!(places(&text)[0].0, "crate_4");
+}
+
+#[gpui_kit::test]
+fn a_piece_is_given_back_repeated_and_given_up_by_the_keyboard(cx: &mut TestAppContext) {
+    let (mut bench, folder) = placing(cx);
+    chooses_the_last(&mut bench);
+    bench.press("escape");
+    // Twice: once the button is gone, the keys are for the picture again.
+    for _ in 0..2 {
+        bench.press("right");
+        assert!(unsaved(&bench, &folder).is_some());
+        tabs_to(&mut bench, "place-as-script");
+        bench.press("enter");
+        assert_eq!(unsaved(&bench, &folder), None);
+    }
+    bench.press("delete");
+    assert!(unsaved(&bench, &folder).is_some());
+    tabs_to(&mut bench, "place-back");
+    bench.press("enter");
+    assert_eq!(unsaved(&bench, &folder), None);
+
+    tabs_to(&mut bench, "repeat-z");
+    bench.press("enter");
+    let text = unsaved(&bench, &folder).expect("three more");
+    assert_eq!(places(&text).len(), 3, "{text}");
+    bench.wait("the run", |bench| crates_put_down(bench).len() == 3);
+    bench.rests();
+    tabs_to(&mut bench, "places-give-up");
+    bench.press("enter");
+    assert_eq!(unsaved(&bench, &folder), None);
+}
+
+#[gpui_kit::test]
+fn a_new_piece_is_moved_by_the_arrows_and_put_down_there(cx: &mut TestAppContext) {
+    let (mut bench, folder) = piles(cx);
+    tabs_to(&mut bench, "put-down-open");
+    for key in ["enter", "down", "enter"] {
+        bench.press(key);
+    }
+    bench.wait("the piece", |bench| {
+        of_view(bench, ModelView::has_new_piece)
+    });
+    bench.settle();
+    let name = crates_put_down(&bench).remove(0);
+    for (key, far) in [("right", 0.1), ("alt-down", 0.01), ("ctrl-right", 0.1)] {
+        let before = pivot(&bench, &name);
+        bench.press(key);
+        let moved = aside(pivot(&bench, &name), before);
+        assert!((moved - far).abs() < 2e-3, "{key}: {moved} m");
+    }
+    // It stays there when the camera moves, and when Alt is let go: no pointer has it.
+    let there = pivot(&bench, &name);
+    bench.press("6");
+    for held in [Modifiers::alt(), Modifiers::none()] {
+        bench.cx.simulate_modifiers_change(held);
+        bench.settle();
+    }
+    assert_eq!(pivot(&bench, &name), there);
+    assert_eq!(unsaved(&bench, &folder), None);
+
+    bench.press("enter");
+    assert!(!of_view(&bench, ModelView::has_new_piece));
+    let text = unsaved(&bench, &folder).expect("it is put down");
+    let all = places(&text);
+    assert_eq!(all.len(), 1, "{text}");
+    assert_near(all[0].1, there);
+    // It is chosen, and the same keys go on.
+    bench.press("right");
+    let moved = aside(pivot(&bench, &name), there);
+    assert!((moved - 0.1).abs() < 2e-3, "{moved} m");
+}
+
+#[gpui_kit::test]
+fn a_new_piece_that_the_arrows_moved_is_given_up_by_escape(cx: &mut TestAppContext) {
+    let (mut bench, folder) = placing(cx);
+    chooses(&mut bench, "yard_crate.kasset");
+    bench.press("right");
+    bench.press("escape");
+    bench.rests();
+    assert!(!of_view(&bench, ModelView::has_new_piece) && is_placing(&bench));
+    assert!(crates_put_down(&bench).is_empty());
+    assert_eq!(unsaved(&bench, &folder), None);
+}
+
+#[gpui_kit::test]
+fn a_run_leaves_a_new_piece_where_the_arrows_put_it(cx: &mut TestAppContext) {
+    let (mut bench, folder) = placing(cx);
+    chooses(&mut bench, "yard_crate.kasset");
+    let name = crates_put_down(&bench).remove(0);
+    for _ in 0..3 {
+        bench.press("right");
+    }
+    let (there, ran) = (pivot(&bench, &name), reading(&bench));
+    let yard = YARD.replacen("for i = 1, 4", "for i = 1, 3", 1);
+    bench.save(&folder.join("yard.kasset"), &yard);
+    bench.wait("the run", |bench| {
+        reading(bench) != ran && of_view(bench, ModelView::has_new_piece)
+    });
+    bench.rests();
+    let away = aside(pivot(&bench, &name), there);
+    assert!(away < 2e-3, "{away} m aside");
+}

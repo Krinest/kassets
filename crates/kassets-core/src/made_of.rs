@@ -5,6 +5,7 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+use glam::DMat3;
 use serde::Serialize;
 
 use crate::Model;
@@ -12,7 +13,7 @@ use crate::changes::Given;
 use crate::declared::{Setting, SettingKind};
 use crate::matters::{Breakable, Matter, NotBroken};
 use crate::model::key;
-use crate::solids::Detail;
+use crate::solids::{Detail, Place, Rope, grouped};
 
 /// A model of a script, with the settings that it was given.
 #[derive(Clone, Debug)]
@@ -236,7 +237,7 @@ pub struct MadeOf {
     /// For each part of the model, why it is not broken as a matter asks. None for one that is, and for one
     /// of which it is not asked.
     pub not_broken: Vec<Option<NotBroken>>,
-    /// For each part of the model, its shape when it is one that is broken. All None unless it was asked,
+    /// For each part of the model, its shapes when it is one that is broken. All None unless it was asked,
     /// by a build for an engine or by what counts the pieces: [`Breaks`](crate::engine::breaks::Breaks).
     pub breakable: Vec<Option<Arc<Breakable>>>,
     /// For each part that `:make` gave, the name that its model gave it: `:named` may have given it
@@ -254,6 +255,142 @@ pub struct MadeOf {
     /// For each of them, the real path of the file that it is from, and the key that it has in that file.
     /// None for one of a script.
     pub material_files: Vec<Option<(Arc<Path>, String)>>,
+    /// What its points hold, in the order of those points: `docs/fixings.md` says it.
+    pub fixings: Vec<Fixing>,
+    /// The points that held something, and nothing any more: a hand took all of it away. Nothing is said of them.
+    pub emptied: Vec<usize>,
+    /// For each part of the model, the line of the rope that it draws, in its space: `docs/ropes.md`.
+    pub ropes: Vec<Option<Arc<Rope>>>,
+}
+
+/// That a point holds two parts together, or one to something that is not in the model.
+#[derive(Clone, Debug)]
+pub struct Fixing {
+    /// The point, by its place among the parts of the model: its identity is that of the fixing.
+    pub point: usize,
+    pub ends: Ends,
+    /// The real path of the script and the line that said it.
+    pub line: Option<(Arc<Path>, u32)>,
+    /// What a hand changed of it. None when it moved nothing of it.
+    pub by_hand: Option<Box<MovedByHand>>,
+}
+
+/// What a hand changed of a fixing by moving pieces.
+#[derive(Clone, Debug)]
+pub struct MovedByHand {
+    /// Those that it moved: they have an end, or the point.
+    pub pieces: Vec<usize>,
+    /// The ends as the script alone has them.
+    pub ends: Ends,
+}
+
+#[derive(Clone, Debug)]
+pub enum Ends {
+    /// In the order of the script.
+    Between([End; 2]),
+    /// The other end is outside of the model.
+    Anchored(End),
+    /// A hand took the part at the other end away: it does not hold.
+    Undone {
+        /// The one that is still there.
+        end: End,
+        /// The path of the piece that it took, from the part that the point is in: the other part, or what held it.
+        gone: Arc<str>,
+        /// Whether the other part is a rope: nothing else says it once it is gone.
+        was_rope: bool,
+    },
+}
+
+/// One end of a fixing.
+#[derive(Clone, Debug)]
+pub struct End {
+    /// By its place among the parts of the model. It draws something itself.
+    pub part: usize,
+    /// Where the point is in the space of that part, as those of its mesh, and its turn there.
+    pub place: Place,
+    /// What the part makes of the lengths of its mesh, when it has a size.
+    pub size: Option<DMat3>,
+}
+
+impl End {
+    /// From the places of the point and of the part in one that is around both. None when the part, or the point in
+    /// it, is flat.
+    pub fn of(part: usize, point: &Place, of_part: &Place) -> Option<Self> {
+        Some(Self {
+            part,
+            place: point.within(of_part)?.as_point()?,
+            size: of_part.size(),
+        })
+    }
+}
+
+impl Ends {
+    /// Those that are in the model.
+    pub fn all(&self) -> &[End] {
+        match self {
+            Self::Between(ends) => ends,
+            Self::Anchored(end) | Self::Undone { end, .. } => std::slice::from_ref(end),
+        }
+    }
+
+    /// Whether a hand took a part of it away.
+    pub(crate) fn is_undone(&self) -> bool {
+        matches!(self, Self::Undone { .. })
+    }
+
+    /// With each part as `now` says it. None when one is not there.
+    fn moved(&self, now: impl Fn(usize) -> Option<usize>) -> Option<Self> {
+        self.put(|end| {
+            Some(End {
+                part: now(end.part)?,
+                ..end.clone()
+            })
+        })
+    }
+
+    /// With each end as `now` says it. None when it says none for one.
+    pub fn put(&self, now: impl Fn(&End) -> Option<End>) -> Option<Self> {
+        Some(match self {
+            Self::Between([one, other]) => Self::Between([now(one)?, now(other)?]),
+            Self::Anchored(end) => Self::Anchored(now(end)?),
+            Self::Undone {
+                end,
+                gone,
+                was_rope,
+            } => Self::Undone {
+                end: now(end)?,
+                gone: Arc::clone(gone),
+                was_rope: *was_rope,
+            },
+        })
+    }
+}
+
+impl Fixing {
+    /// What it is called.
+    pub fn what(&self) -> &'static str {
+        match self.ends {
+            Ends::Between(_) | Ends::Undone { .. } => "fixing",
+            Ends::Anchored(_) => "anchor",
+        }
+    }
+
+    /// With the point and each part as `now` says them. None when one of them is not there.
+    pub(crate) fn moved(&self, now: impl Fn(usize) -> Option<usize>) -> Option<Self> {
+        let by_hand = self.by_hand.as_deref().and_then(|by_hand| {
+            let pieces = by_hand.pieces.iter().map(|&piece| now(piece));
+            Some(Box::new(MovedByHand {
+                pieces: pieces.collect::<Option<_>>()?,
+                ends: by_hand.ends.moved(&now)?,
+            }))
+        });
+        Some(Self {
+            point: now(self.point)?,
+            ends: self.ends.moved(&now)?,
+            line: self.line.clone(),
+            by_hand,
+        })
+    }
 }
 
 /// What a part is, for an engine.
@@ -386,7 +523,7 @@ impl MadeOf {
                 let path = model.part_path(first);
                 let parts = match count {
                     1 => format!("1 part itself, {path:?}"),
-                    count => format!("{count} parts itself, {path:?} first"),
+                    count => format!("{} parts itself, {path:?} first", grouped(count as u64)),
                 };
                 let what = format!(
                     "the model is said to be an assembly, and draws {parts}: an assembly places models and draws nothing"
@@ -398,7 +535,7 @@ impl MadeOf {
                 let (_, name) = named(self.sources.get(source)?, root);
                 let models = match placing.len() {
                     1 => format!("1 model, {name}"),
-                    count => format!("{count} models, {name} first"),
+                    count => format!("{} models, {name} first", grouped(count as u64)),
                 };
                 let what = format!(
                     "the model is said to be an asset, and places {models}: an asset draws, and places no other model"
@@ -475,6 +612,17 @@ impl MadeOf {
             materials: self.materials,
             material_lines: self.material_lines,
             material_files: self.material_files,
+            fixings: {
+                let now = |part: usize| became.get(part).copied().flatten();
+                let all = self.fixings.iter();
+                all.filter_map(|fixing| fixing.moved(now)).collect()
+            },
+            emptied: {
+                let all = self.emptied.iter();
+                all.filter_map(|&point| became.get(point).copied().flatten())
+                    .collect()
+            },
+            ropes: left_of(self.ropes, became),
         }
     }
 
@@ -486,6 +634,38 @@ impl MadeOf {
     /// Whether a part is to be broken into pieces, which the module `destruction` does.
     pub fn asks_for_destruction(&self) -> bool {
         self.first_to_break().is_some()
+    }
+
+    /// Whether a part draws a rope.
+    pub(crate) fn is_rope(&self, part: usize) -> bool {
+        self.ropes.get(part).is_some_and(Option::is_some)
+    }
+
+    /// Whether a fixing has an end on a rope, or had one before a hand took it away: what a rope is tied to does not wait
+    /// for the module `destruction`.
+    pub fn is_on_rope(&self, fixing: &Fixing) -> bool {
+        matches!(fixing.ends, Ends::Undone { was_rope: true, .. })
+            || fixing.ends.all().iter().any(|end| self.is_rope(end.part))
+    }
+
+    /// Whether a part is a point that holds two parts, or one to the outside, and nothing else: it may go while a
+    /// movement plays, as nothing is noted along it. What a rope is tied to is told with the metres of the rope at rest,
+    /// and has to be there all along.
+    pub fn only_holds(&self, model: &Model, part: usize) -> bool {
+        let holds = match self.fixing_of(part) {
+            Some(fixing) => !self.is_on_rope(fixing),
+            None => self.emptied.contains(&part),
+        };
+        let is_bare = |it: &crate::model::Part| it.mesh.is_none() && it.volume.is_none();
+        holds
+            && model.parts.get(part).is_some_and(is_bare)
+            && model.parts.iter().all(|it| it.parent != Some(part))
+    }
+
+    /// What a point holds.
+    pub(crate) fn fixing_of(&self, point: usize) -> Option<&Fixing> {
+        let at = self.fixings.binary_search_by_key(&point, |it| it.point);
+        self.fixings.get(at.ok()?)
     }
 
     /// The matter of the first part that is to be, by its place among the matters.

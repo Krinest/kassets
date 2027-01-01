@@ -17,7 +17,7 @@ use kassets_core::engine::breaks::Breaks;
 use kassets_core::engine::{Added, Building, EngineError, Ran};
 use kassets_core::glam::{DVec3, Vec2, Vec3};
 use kassets_core::trust::Runnable;
-use kassets_core::{Folder, Limits, read_model};
+use kassets_core::{FindingKind, Folder, Limits, read_model};
 use kassets_script::{Asked, Files, Stop};
 use serde_json::{Value, json};
 use tempfile::TempDir;
@@ -478,6 +478,24 @@ fn sentences(list: &Value) -> Vec<&str> {
 const ALL: &str = "\n[engine.models]\n\"shed.kasset\" = \"always\"\n";
 
 // ------------------------------------------------------------- the tests
+
+/// A guard: the build that the package for Unity is tested on was made before a part of several shapes broke.
+#[test]
+fn a_part_of_one_shape_breaks_as_before() {
+    let workshop = Workshop::new(ON);
+    let made = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let made = made.join("../../adapters/unity/Tests/Editor/Data~/broken");
+    let wall = "parts/wall.kasset";
+    for name in [wall, "concrete.luau", "textures/bump_normal.png"] {
+        workshop.put(name, fs::read(made.join("project").join(name)).unwrap());
+    }
+    workshop.builds(wall);
+    let pieces = |build: &Path| fs::read(build.join("pieces/parts.wall.pieces")).unwrap();
+    let (before, now) = (pieces(&made.join("build")), pieces(&workshop.at(BUILD)));
+    let [from, now_from] = [&before, &now].map(|it| File::read(it).part("body").made_from);
+    assert_eq!(now_from, from);
+    assert!(now == before, "a part of one shape has other pieces");
+}
 
 #[test]
 fn a_wall_of_concrete_has_its_pieces_in_the_build() {
@@ -1262,7 +1280,8 @@ fn one_wall_breaks_in_several_ways_in_a_street() {
     // One line too for whoever looks at the street, with each way to break it.
     let found = workshop.says(&["inspect", "street.kasset", "--pieces", "--json"]);
     let breaks = [(0.3, 0), (0.3, 1), (0.5, 0)];
-    let breaks = breaks.map(|(size, seed)| json!({ "pieces": size, "inside": null, "seed": seed }));
+    let breaks = breaks
+        .map(|(size, seed)| json!({ "pieces": size, "into": null, "inside": null, "seed": seed }));
     let matters = json!([{ "name": "concrete", "id": "concrete", "breaks": breaks }]);
     assert_eq!(found["matters"], matters);
     for name in ["a", "b", "c"] {
@@ -1278,7 +1297,7 @@ local concrete = require('./concrete.luau')
 local dust = ka.matter('dust', { pieces = 0.01 })
 return ka.model({ version = 1, make = function()
 	return ka.part('yard', {
-		ka.part('steps', { ka.box(1, 0.2, 1), ka.box(1, 0.2, 0.5):move(0, 0.2, 0) }),
+		ka.part('steps', { ka.box(1, 0.2, 1), ka.skin({ ka.ring(1, 0.5, 0.1), ka.ring(1, 0.5, 0.3) }, { open = 'end' }) }),
 		ka.part('slab', { ka.box(4, 0.2, 4) }, { matter = dust }),
 		ka.part('wall', { ka.box(1, 1, 0.2) }),
 	}, { matter = concrete })
@@ -1305,6 +1324,20 @@ fn what_cannot_be_broken_is_said_and_the_build_is_made() {
     assert_eq!(node(&described, "slab")["matter"], "dust");
     // And that these two were to be broken, and are not.
     assert_eq!(described["not_broken"], json!(["steps", "slab"]));
+}
+
+/// The slab is refused as it is broken, the steps before anything is: each is where its node is.
+#[test]
+fn not_broken_is_in_the_order_of_the_nodes() {
+    let workshop = Workshop::new(ON);
+    let steps = "\t\tka.part('steps', { ka.box(1, 0.2, 1), ka.skin({ ka.ring(1, 0.5, 0.1), ka.ring(1, 0.5, 0.3) }, { open = 'end' }) }),\n";
+    let slab = "\t\tka.part('slab', { ka.box(4, 0.2, 4) }, { matter = dust }),\n";
+    let swapped = YARD.replace(&format!("{steps}{slab}"), &format!("{slab}{steps}"));
+    assert_ne!(swapped, YARD);
+    workshop.put("yard.kasset", swapped);
+    workshop.builds("yard.kasset");
+    let described = workshop.json("outputs/yard.json");
+    assert_eq!(described["not_broken"], json!(["slab", "steps"]));
 }
 
 #[test]
@@ -1340,7 +1373,7 @@ end })
         (
             "fence.kasset",
             "\"fence/east\"",
-            "its longest side or less (in 2 places)",
+            "to keep it whole (in 2 places)",
             json!(["east", "west"]),
         ),
     ] {
@@ -1764,13 +1797,47 @@ return ka.model({ version = 1, make = function()
 end })
 ";
     workshop.put("yard.kasset", yard);
+    let (built, seen, count) = built_and_seen(&workshop);
+    // The kerb, the wall, the corner and its mirror, the post and the lintel.
+    assert_eq!(count, 6);
+    assert_eq!(seen, built);
+}
+
+#[test]
+fn a_wall_beside_a_rope_is_seen_in_a_mirror_as_it_is_built() {
+    let workshop = Workshop::new(ON);
+    // Each shape is its own mirror. The rope is one as it has an even number of steps: a ring is at its bottom.
+    let yard = "\
+local concrete = require('./concrete.luau')
+local bay = ka.model({ id = 'bay', version = 1, make = function()
+	return ka.part('bay', {
+		ka.part('wall', { ka.box(1, 1, 0.2) }, { matter = concrete }),
+		ka.part('cord', { ka.rope({ { -1, 2, 0 }, { 1, 2, 0 } }, { width = 0.02, length = 2.3 }) }),
+	})
+end })
+return ka.model({ version = 1, make = function()
+	return ka.part('yard', { bay:make():named('plain'), bay:make():mirror('x'):named('other') })
+end })
+";
+    workshop.put("yard.kasset", yard);
+    let (built, seen, count) = built_and_seen(&workshop);
+    // A model that holds a rope is two outputs, and so are its pieces.
+    assert_eq!(count, 2);
+    assert_eq!(seen, built);
+}
+
+/// What parts are made from, with how many pieces each one has.
+type Broken = BTreeSet<([u8; 32], usize)>;
+
+/// Those of the build of `yard.kasset`, those that whoever shows it without a build has, and how many breaks these are.
+fn built_and_seen(workshop: &Workshop) -> (Broken, Broken, usize) {
     workshop.builds("yard.kasset");
     let index = workshop.json("index.json");
     let files = each(&index["outputs"], "file").into_iter();
     let files = files.filter(|file| !workshop.json(file)["pieces"].is_null());
     let built = files.flat_map(|file| workshop.pieces(file).parts);
     let built = built.map(|part| (part.made_from, part.pieces.len()));
-    let built: BTreeSet<([u8; 32], usize)> = built.collect();
+    let built: Broken = built.collect();
 
     let folder = Folder::open(workshop.project.path()).unwrap();
     let folder = folder.known_as_project();
@@ -1787,10 +1854,7 @@ end })
     let all = Breaks::of(model, &made.made_of, &looks, &folder, &|| true).unwrap();
     let seen = all.breaks.iter();
     let seen = seen.map(|it| (it.from, it.pieces().unwrap().pieces.len()));
-    let seen: BTreeSet<([u8; 32], usize)> = seen.collect();
-    // The kerb, the wall, the corner and its mirror, the post and the lintel.
-    assert_eq!(all.breaks.len(), 6);
-    assert_eq!(seen, built);
+    (built, seen.collect(), all.breaks.len())
 }
 
 #[test]
@@ -2077,6 +2141,41 @@ fn layers_that_pieces_do_not_show_are_said() {
     assert_eq!(said[1], wanted);
 }
 
+#[test]
+fn layers_on_pieces_are_said_once() {
+    let workshop = Workshop::with_yard(
+        "\
+local concrete = ka.matter('concrete', { pieces = 0.5 })
+return ka.model({ version = 1, make = function()
+	local walls = {}
+	for at = 1, 6 do
+		walls[at] = ka.part('wall_' .. at, { ka.box(1, 1, 0.2):move(0, 0.5, at) }, { matter = concrete })
+	end
+	return ka.part('yard', walls)
+end })
+",
+    );
+    let said = |variant: &str| {
+        workshop.put("kassets/variants/dusty-9f8e.toml", variant);
+        let said = workshop.draws(&["--broken", "0.5", "--variant", "Dusty"]).1;
+        let found = drawn_findings(&said, "not_read").into_iter();
+        let found = found.map(|it| it["message"].as_str().unwrap().to_owned());
+        found.collect::<Vec<_>>()
+    };
+    let what = "the layers and the zones of a part are not drawn on its pieces";
+    assert_eq!(said(DUSTY), [format!("{what}: all 6 parts")]);
+
+    // Of some of them, the first are named.
+    let (head, change) = DUSTY.split_once("[[change]]").unwrap();
+    let changes = (1..=5).map(|at| {
+        let on = format!("on = {{ object = \"yard/wall_{at}\" }}");
+        format!("[[change]]{}\n", change.replace("on = \"model\"", &on))
+    });
+    let some = format!("{head}{}", changes.collect::<String>());
+    let named = "\"yard/wall_1\", \"yard/wall_2\", \"yard/wall_3\" and 2 more";
+    assert_eq!(said(&some), [format!("{what}: {named}")]);
+}
+
 /// A wall in one colour, then in another one: they are one shape.
 const PAINTED: &str = "\
 local raw = ka.material('raw', { tint = '#c01010', roughness = 1 })
@@ -2185,14 +2284,14 @@ fn a_part_that_cannot_be_broken_is_drawn_whole() {
     workshop.refuses("yard.kasset", &["--broken", "0.5"], 1, "2 shapes");
 }
 
-/// Five steps of 2 or 3 shapes, a post that its pieces are too large for, and a wall that breaks.
+/// Five steps of 2 or 3 shapes, one of them open, a post that its pieces are too large for, and a wall that breaks.
 const STEPS: &str = "\
 local stone = ka.matter('stone', { pieces = 0.3 })
 local thick = ka.matter('thick', { pieces = 3 })
 return ka.model({ version = 1, make = function()
 	local all = {}
 	for at = 1, 5 do
-		local shapes = { ka.box(1, 0.2, 1 + at / 10), ka.box(0.8, 0.2, 0.5):move(0, 0.2, 0) }
+		local shapes = { ka.box(1, 0.2, 1 + at / 10), ka.skin({ ka.ring(0.8, 0.5, 0.1), ka.ring(0.8, 0.5, 0.3) }, { open = 'end' }) }
 		if at == 2 then
 			table.insert(shapes, ka.box(0.5, 0.2, 0.2):move(0, 0.4, 0))
 		end
@@ -2216,8 +2315,9 @@ fn parts_that_do_not_break_for_one_reason_are_said_together() {
     let [steps, post] = lines[..] else {
         panic!("{said}");
     };
-    let named = "\"yard/steps_1\", \"yard/steps_2\", \"yard/steps_3\" and 2 more. For each: it holds 2 to 3 \
-                 shapes, and one is broken at a time. Give each its own part";
+    let named = "\"yard/steps_1\", \"yard/steps_2\", \"yard/steps_3\" and 2 more. For each: one of its \
+                 2 to 3 shapes is open, and has no inside. Close it, as ka.skin does without \"open\", or give it \
+                 its own part";
     let start =
         "warning: yard.kasset: 5 parts cannot be broken into pieces, and are drawn as they are";
     assert_eq!(steps, format!("{start}: {named}"));
@@ -2297,4 +2397,798 @@ fn the_other_model_of_a_picture_stays_whole() {
     };
     let (left, right) = (half(0), half(128));
     assert!(left > 50 && right == 0, "{left} {right}");
+}
+
+/// An open crate, each board a part, of one timber.
+const CRATE: &str = "\
+local raw = ka.material('pine_raw', { tint = '#d8b98a', roughness = 1 })
+local timber = ka.matter('timber', { pieces = 0.04, into = 'splinters', inside = raw })
+local function board(name, long, wide)
+	return ka.part(name, { ka.box(long, 0.02, wide) })
+end
+return ka.model({ version = 1, make = function()
+	return ka.part('crate', {
+		board('floor', 0.90, 0.56):move(0, -0.01, 0),
+		board('front', 0.90, 0.12):turn('x', 90):move(0, 0.06, 0.27),
+		board('back', 0.90, 0.12):turn('x', 90):move(0, 0.06, -0.27),
+		board('left', 0.52, 0.12):turn('x', 90):turn('y', 90):move(-0.44, 0.06, 0),
+		board('right', 0.52, 0.12):turn('x', 90):turn('y', 90):move(0.44, 0.06, 0),
+	}, { matter = timber })
+end })
+";
+
+#[test]
+fn splinters_are_read_by_the_reader_of_today() {
+    let workshop = Workshop::new(ON);
+    workshop.put("crate.kasset", CRATE);
+    workshop.builds("crate.kasset");
+    // The reader refuses another version than 1, and a table that is not as it was.
+    let file = workshop.pieces("outputs/crate.json");
+    for (id, long, wide, count) in [
+        ("floor", 0.90, 0.56, 42),
+        ("front", 0.90, 0.12, 9),
+        ("back", 0.90, 0.12, 9),
+        ("left", 0.52, 0.12, 6),
+        ("right", 0.52, 0.12, 6),
+    ] {
+        let part = file.part(id);
+        assert_eq!(part.pieces.len(), count, "{id}");
+        assert!(!part.contacts.is_empty(), "{id}");
+        let pieces = &file.pieces[part.pieces.clone()];
+        let whole: f64 = pieces.iter().map(|it| f64::from(it.volume)).sum();
+        near(whole, long * 0.02 * wide, 1e-6);
+        for piece in pieces {
+            let faces: Vec<[Vec3; 3]> = piece.runs.iter().flat_map(Run::faces).collect();
+            assert_eq!(open_sides(&faces), 0, "{id}");
+            near(volume(&faces).0, piece.volume.into(), 1e-6);
+            assert_eq!(open_sides(&piece.envelope), 0, "{id}");
+            // Along X in the space of its part, wherever the board is turned to.
+            let points = || piece.envelope.iter().flatten().copied();
+            let low = points().reduce(Vec3::min).unwrap();
+            let size = points().reduce(Vec3::max).unwrap() - low;
+            assert!(size.x > 2.0 * size.y.max(size.z), "{id}: {size}");
+            let of_contacts = piece.runs.iter().filter(|run| run.contact < THIN);
+            assert!(of_contacts.clone().count() > 0, "{id}");
+            for run in of_contacts {
+                assert_eq!(run.material, "pine_raw");
+            }
+        }
+        for contact in &file.contacts[part.contacts.clone()] {
+            assert!(contact.pieces.iter().all(|it| part.pieces.contains(it)));
+            assert!(contact.area > 0.0, "{id}");
+            near(contact.way.length().into(), 1.0, 1e-5);
+        }
+    }
+
+    let found = workshop.says(&["inspect", "crate.kasset", "--pieces", "--json"]);
+    let breaks = json!([{ "pieces": 0.04, "into": "splinters", "inside": "pine_raw", "seed": 0 }]);
+    assert_eq!(found["matters"][0]["breaks"], breaks);
+    assert_eq!(part(&found, "crate/floor")["pieces"]["count"], 42);
+}
+
+#[test]
+fn splinters_too_large_leave_a_part_whole() {
+    let workshop = Workshop::new(ON);
+    let fence = "\
+return ka.model({ version = 1, make = function()
+	return ka.part('fence', {
+		ka.part('beam', { ka.box(2, 0.4, 0.03) }),
+		ka.part('east', { ka.box(2, 0.2, 0.03) }):move(0, 1, 0),
+		ka.part('west', { ka.box(2, 0.2, 0.03) }):move(0, 2, 0),
+		ka.part('peg', { ka.box(0.11, 0.012, 0.012) }):move(0, 3, 0),
+		ka.part('cap', { ka.box(0.1, 0.1, 0.1) }, { matter = ka.matter('stone', { pieces = 0.2 }) }),
+	}, { matter = ka.matter('timber', { pieces = 0.2, into = 'splinters' }) })
+end })
+";
+    workshop.put("fence.kasset", fence);
+    // Nothing is broken for it. Splinters and lumps of one size are two sentences, and so is what the
+    // smallest splinters would leave whole too.
+    let checked = workshop.says(&["validate", "fence.kasset", "--json"]);
+    let findings = checked["models"][0]["findings"].as_array().unwrap();
+    let whole = findings.iter().filter(|it| it["kind"] == "cannot_break");
+    let whole: Vec<(&str, &Value)> = whole
+        .map(|it| (it["message"].as_str().unwrap(), &it["count"]))
+        .collect();
+    let [(wood, twice), (thin, alone), (stone, once)] = whole[..] else {
+        panic!("{findings:#?}");
+    };
+    let why = "splinters of 0.2 m are too large for it, and leave it in one. Write a smaller size, as half of \
+               its width or a sixteenth of its length, and 0.01 at least";
+    assert!(wood.contains(why), "{wood}");
+    let why = "splinters of 0.2 m are too large for it, and leave it in one, as the smallest would, of 0.01 m. \
+               Leave \"into\" out, for lumps of half of its longest side or less, or \"pieces\" too, to keep it \
+               whole";
+    assert!(thin.contains(why), "{thin}");
+    assert_eq!((twice, alone, once), (&json!(2), &json!(1), &json!(1)));
+    assert!(stone.contains("pieces of 0.2 m are too large"), "{stone}");
+
+    let said = workshop.builds("fence.kasset");
+    let lost = sentences(&said["lost"]);
+    assert_eq!(lost.len(), 3, "{lost:?}");
+    let described = workshop.json("outputs/fence.json");
+    assert_eq!(
+        described["not_broken"],
+        json!(["east", "west", "peg", "cap"])
+    );
+    let parts = workshop.pieces("outputs/fence.json").parts.into_iter();
+    assert_eq!(parts.map(|it| it.id).collect::<Vec<_>>(), ["beam"]);
+}
+
+// ------------------------------------------------------ several shapes
+
+/// The front of a crate in one part: two posts of 0.05 m and three planks of 0.02 m, sunk in them by 2 mm. Each
+/// board has a paint of its own, and the matter says nothing of the inside.
+const FRONT: &str = "\
+local pine = ka.matter('pine', { pieces = 0.2 })
+local function paint(name, tint)
+	return ka.material(name, { tint = tint })
+end
+return ka.model({ version = 1, make = function()
+	return ka.part('front', {
+		ka.box(0.05, 0.6, 0.05):move(-0.4, 0.3, 0):paint(paint('left', '#806040')),
+		ka.box(0.05, 0.6, 0.05):move(0.4, 0.3, 0):paint(paint('right', '#705030')),
+		ka.box(1, 0.1, 0.02):move(0, 0.1, 0.033):paint(paint('low', '#c0a070')),
+		ka.box(1, 0.1, 0.02):move(0, 0.3, 0.033):paint(paint('middle', '#c0a080')),
+		ka.box(1, 0.1, 0.02):move(0, 0.5, 0.033):paint(paint('high', '#c0a090')),
+	}, { matter = pine })
+end })
+";
+
+/// What each piece of a file shows on its outside.
+fn boards(file: &File) -> Vec<BTreeSet<&str>> {
+    let pieces = file.pieces.iter();
+    pieces
+        .map(|piece| {
+            let outside = piece.runs.iter().filter(|run| run.contact == OUTSIDE);
+            outside.map(|run| run.material.as_str()).collect()
+        })
+        .collect()
+}
+
+#[test]
+fn a_crate_breaks_board_by_board() {
+    let workshop = Workshop::new(ON);
+    workshop.put("front.kasset", FRONT);
+    let said = workshop.builds("front.kasset");
+    assert_eq!(said["lost"], json!([]));
+    let file = workshop.pieces("outputs/front.json");
+    let boards = boards(&file);
+    // As many as each board gives alone, in the order of the script.
+    let mut wanted = Vec::new();
+    for (board, count) in [
+        ("left", 3),
+        ("right", 3),
+        ("low", 5),
+        ("middle", 5),
+        ("high", 5),
+    ] {
+        wanted.extend(vec![BTreeSet::from([board]); count]);
+    }
+    assert_eq!(boards, wanted);
+    for piece in &file.pieces {
+        let faces: Vec<[Vec3; 3]> = piece.runs.iter().flat_map(Run::faces).collect();
+        assert_eq!(open_sides(&faces), 0);
+        near(volume(&faces).0, piece.volume.into(), 1e-6);
+    }
+
+    // What touches across two boards has neither cracks nor triangles, and holds them all together.
+    let named: BTreeSet<u32> = file
+        .pieces
+        .iter()
+        .flat_map(|piece| piece.runs.iter().map(|run| run.contact))
+        .collect();
+    let mut group: Vec<usize> = (0..file.pieces.len()).collect();
+    let mut across = 0;
+    for (number, contact) in (0..).zip(&file.contacts) {
+        let [one, other] = contact.pieces;
+        assert!(one < other && contact.area > 0.0, "{one} {other}");
+        near(contact.way.length().into(), 1.0, 1e-5);
+        let is_across = boards[one] != boards[other];
+        assert_eq!(named.contains(&number), !is_across, "{number}");
+        if is_across {
+            assert!(contact.cracks.is_empty(), "{number}");
+            across += 1;
+        }
+        let (from, to) = (group[other], group[one]);
+        for it in group.iter_mut().filter(|it| **it == from) {
+            *it = to;
+        }
+    }
+    // Each plank is on both posts.
+    assert!(across >= 6, "{across}");
+    assert!(group.iter().all(|it| *it == group[0]), "{group:?}");
+}
+
+#[test]
+fn the_inside_of_each_shape_has_its_paint() {
+    let workshop = Workshop::new(ON);
+    workshop.put("front.kasset", FRONT);
+    workshop.builds("front.kasset");
+    let file = workshop.pieces("outputs/front.json");
+    for (piece, board) in file.pieces.iter().zip(boards(&file)) {
+        let inside = piece.runs.iter().filter(|run| run.contact != OUTSIDE);
+        let inside: BTreeSet<&str> = inside.map(|run| run.material.as_str()).collect();
+        assert_eq!(inside, board);
+    }
+    // One that the matter says is that of all of them.
+    let raw = "{ pieces = 0.2, inside = ka.material('raw', { tint = '#d8b98a' }) }";
+    workshop.put("front.kasset", FRONT.replace("{ pieces = 0.2 }", raw));
+    workshop.builds("front.kasset");
+    let file = workshop.pieces("outputs/front.json");
+    let runs = file.pieces.iter().flat_map(|piece| &piece.runs);
+    let inside: BTreeSet<&str> = runs
+        .filter(|run| run.contact != OUTSIDE)
+        .map(|run| run.material.as_str())
+        .collect();
+    assert_eq!(inside, BTreeSet::from(["raw"]));
+}
+
+#[test]
+fn another_shape_changes_what_a_part_was_made_from() {
+    let workshop = Workshop::new(ON);
+    let made_from = |script: &str| {
+        workshop.put("front.kasset", script);
+        workshop.builds("front.kasset");
+        workshop.pieces("outputs/front.json").parts[0].made_from
+    };
+    let first = made_from(FRONT);
+    assert_eq!(made_from(&FRONT.replace("#806040", "#204060")), first);
+    let high = "\t\tka.box(1, 0.1, 0.02):move(0, 0.5, 0.033):paint(paint('high', '#c0a090')),\n";
+    let left = "\t\tka.box(0.05, 0.6, 0.05):move(-0.4, 0.3, 0)";
+    let others = [
+        FRONT.replace(
+            "0.3, 0):paint(paint('right'",
+            "0.31, 0):paint(paint('right'",
+        ),
+        FRONT.replace(high, ""),
+        // The same shapes in another order.
+        FRONT
+            .replace(high, "")
+            .replace(left, &format!("{high}{left}")),
+        FRONT.replace("pieces = 0.2", "pieces = 0.2, seed = 1"),
+    ];
+    let mut all = BTreeSet::from([first]);
+    for other in &others {
+        assert_ne!(other, FRONT);
+        assert!(all.insert(made_from(other)), "{other}");
+    }
+}
+
+/// Why the only part of a script is not broken, as a build and `ka inspect --pieces` say it, and whether `ka validate`,
+/// which breaks nothing, does.
+#[track_caller]
+fn whole(things: &str, matter: &str) -> (String, bool) {
+    let workshop = Workshop::new(ON);
+    let script = format!(
+        "return ka.model({{ version = 1, make = function()\n\
+         \treturn ka.part('it', {{ {things} }}, {{ matter = ka.matter('stone', {{ {matter} }}) }})\n\
+         end }})\n"
+    );
+    workshop.put("it.kasset", script);
+    let found = workshop.says(&["inspect", "it.kasset", "--pieces", "--json"]);
+    let why = part(&found, "it")["pieces"]["why"].as_str().unwrap();
+    let said = workshop.builds("it.kasset");
+    let lost = sentences(&said["lost"]);
+    assert!(lost.len() == 1 && lost[0].ends_with(why), "{lost:?}");
+    assert_eq!(workshop.json("outputs/it.json")["not_broken"], json!([""]));
+    let checked = workshop.says(&["validate", "it.kasset", "--json"]);
+    let mut findings = checked["models"][0]["findings"].as_array().unwrap().iter();
+    let is_said = findings.any(|it| it["kind"] == "cannot_break");
+    (why.to_owned(), is_said)
+}
+
+#[test]
+fn shapes_that_stay_in_one_say_why() {
+    // A bar of two pieces, whatever the number of chance, in a block that is most of both.
+    let bar = "ka.box(0.4, 0.1, 0.1), ka.box(0.29, 0.29, 0.29)";
+    let why = "in pieces of 0.2 m, its shapes stay in one: they go far into each other, or are too small to come off \
+               alone. Write a smaller size, or give what comes off its own part";
+    assert_eq!(whole(bar, "pieces = 0.2"), (why.to_owned(), false));
+    // A plate that is smaller than the pieces, with bolts through it: that is known without breaking it.
+    let bolt = |x: f64, z: f64| format!(", ka.box(0.014, 0.04, 0.014):move({x}, 0, {z})");
+    let bolts = [
+        bolt(-0.1, -0.1),
+        bolt(-0.1, 0.1),
+        bolt(0.1, -0.1),
+        bolt(0.1, 0.1),
+    ];
+    let plate = format!("ka.box(0.3, 0.012, 0.3){}", bolts.concat());
+    let why = why.replace("0.2 m", "0.25 m");
+    assert_eq!(whole(&plate, "pieces = 0.25"), (why, true));
+}
+
+/// A bar of six pieces, and a block in which two of them are one with it.
+#[test]
+fn a_piece_of_several_bits_is_read_as_any_other_one() {
+    let workshop = Workshop::new(ON);
+    let script = "\
+return ka.model({ version = 1, make = function()
+	return ka.part('it', {
+		ka.box(1.2, 0.1, 0.1):paint(ka.material('bar', { tint = '#705030' })),
+		ka.box(0.29, 0.29, 0.29):paint(ka.material('block', { tint = '#c0a070' })),
+	}, { matter = ka.matter('stone', { pieces = 0.2 }) })
+end })
+";
+    workshop.put("it.kasset", script);
+    workshop.builds("it.kasset");
+    let file = workshop.pieces("outputs/it.json");
+    let boards = boards(&file);
+    let mut both = (0..boards.len()).filter(|&it| boards[it].len() == 2);
+    let (Some(both), None) = (both.next(), both.next()) else {
+        panic!("one piece has both paints: {boards:?}");
+    };
+    let faces_of = |piece: &Piece, contact: u32| -> Vec<[Vec3; 3]> {
+        let runs = piece.runs.iter().filter(|run| run.contact == contact);
+        runs.flat_map(Run::faces).collect()
+    };
+    // The bar goes through the block from side to side: what both hold there is counted once, and has the faces of both.
+    let shared = 0.29 * 0.1 * 0.1;
+    for (at, piece) in file.pieces.iter().enumerate() {
+        let faces: Vec<[Vec3; 3]> = piece.runs.iter().flat_map(Run::faces).collect();
+        assert_eq!(open_sides(&faces), 0);
+        let twice = if at == both { shared } else { 0.0 };
+        near(volume(&faces).0 - twice, piece.volume.into(), 1e-6);
+    }
+    // What was between its two bits of the bar is seen from both: the section of the bar, at least twice.
+    let between = faces_of(&file.pieces[both], THIN);
+    assert_eq!(open_sides(&between), 0);
+    assert!(area(&between) > 0.0199, "{}", area(&between));
+    // Each cut contact is in both of its pieces, whatever number it had before, with its area.
+    let mut cut = 0;
+    for (number, contact) in (0..).zip(&file.contacts) {
+        let own = contact.pieces.map(|it| faces_of(&file.pieces[it], number));
+        if own.iter().all(Vec::is_empty) {
+            assert!(contact.cracks.is_empty(), "{number}");
+            continue;
+        }
+        cut += 1;
+        for faces in &own {
+            near(area(faces), contact.area.into(), 1e-5);
+        }
+        let named = file.pieces.iter().flat_map(|piece| &piece.runs);
+        assert_eq!(named.filter(|run| run.contact == number).count(), 2);
+    }
+    assert!(cut >= 4, "{cut}");
+}
+
+#[test]
+fn a_fixing_on_a_crate_goes_with_the_piece_that_is_there() {
+    let workshop = Workshop::new(ON);
+    // In a plank, in the back of a post, and in the 2 mm that both have.
+    let points = "\
+		ka.point('plank'):anchors():move(-0.2, 0.1, 0.036),
+		ka.point('post'):anchors():move(-0.4, 0.1, -0.02),
+		ka.point('joint'):anchors():move(-0.4, 0.1, 0.024),
+	}, { matter = pine })";
+    let front = FRONT.replace("\t}, { matter = pine })", points);
+    assert_ne!(front, FRONT);
+    workshop.put("front.kasset", front);
+    workshop.builds("front.kasset");
+    let output = workshop.json("outputs/front.json");
+    let file = workshop.pieces("outputs/front.json");
+    let boards = boards(&file);
+    let found = workshop.says(&["inspect", "front.kasset", "--pieces", "--json"]);
+    let of = |list: &Value, id: &str| {
+        let mut all = list.as_array().unwrap().iter();
+        let one = all.find(|it| it["id"] == id);
+        one.cloned().unwrap_or_else(|| panic!("no {id}: {list:#}"))
+    };
+    for (id, board, beside) in [
+        ("plank", "low", None),
+        ("post", "left", None),
+        ("joint", "left", Some("low")),
+    ] {
+        let (built, seen) = (of(&output["fixings"], id), of(&found["fixings"], id));
+        let piece = &built["anchored"]["piece"];
+        let on = |piece: &Value| boards[piece.as_u64().unwrap() as usize].clone();
+        assert_eq!(on(piece), BTreeSet::from([board]), "{id}");
+        // The command finds it in what it broke, and the build in what it draws.
+        let end = &seen["ends"][0];
+        assert_eq!(&end["piece"], piece, "{id}");
+        let other = Some(&end["beside"]).filter(|it| !it.is_null());
+        assert_eq!(other.map(on), beside.map(|it| BTreeSet::from([it])), "{id}");
+    }
+}
+
+#[test]
+fn a_crate_in_a_mirror_has_its_pieces_in_the_mirror() {
+    let workshop = Workshop::new(ON);
+    // One post is nearer to the middle: its mirror is another one.
+    let front = FRONT.replace(":move(0.4, 0.3, 0)", ":move(0.3, 0.3, 0)");
+    assert_ne!(front, FRONT);
+    workshop.put("front.kasset", front);
+    let pair = "\
+local front = require('./front.kasset')
+return ka.model({ version = 1, make = function()
+	return ka.part('pair', { front:make():named('one'), front:make():mirror('x'):named('other') })
+end })
+";
+    workshop.put("pair.kasset", pair);
+    workshop.builds("pair.kasset");
+    let index = workshop.json("index.json");
+    let pieces = |id: &str| {
+        let mut outputs = index["outputs"].as_array().unwrap().iter();
+        let output = outputs.find(|it| it["id"] == id);
+        let output = output.unwrap_or_else(|| panic!("no {id}: {index:#}"));
+        workshop.pieces(output["file"].as_str().unwrap())
+    };
+    let (one, other) = (pieces("front"), pieces("front~mirrored"));
+    let flipped = |it: Vec3| Vec3::new(-it.x, it.y, it.z);
+    assert_eq!(boards(&one), boards(&other));
+    for (one, other) in one.pieces.iter().zip(&other.pieces) {
+        near(one.volume.into(), other.volume.into(), 1e-6);
+        assert!(one.centre.distance(flipped(other.centre)) < 1e-5);
+        // The same envelope is cut, by the same face.
+        let ends = |piece: &Piece| {
+            let points = || piece.envelope.iter().flatten().copied();
+            points()
+                .reduce(Vec3::min)
+                .zip(points().reduce(Vec3::max))
+                .unwrap()
+        };
+        let ((low, high), (from, to)) = (ends(one), ends(other));
+        let (from, to) = (from.with_x(-to.x), to.with_x(-from.x));
+        assert!(low.distance(from) < 1e-5 && high.distance(to) < 1e-5);
+    }
+    assert_eq!(one.contacts.len(), other.contacts.len());
+    for (one, other) in one.contacts.iter().zip(&other.contacts) {
+        assert_eq!(one.pieces, other.pieces);
+        near(one.area.into(), other.area.into(), 1e-5);
+        assert!(one.centre.distance(flipped(other.centre)) < 1e-4);
+        assert!(one.way.distance(flipped(other.way)) < 1e-4);
+    }
+}
+
+#[test]
+fn shapes_smaller_than_the_pieces_come_off_whole() {
+    let workshop = Workshop::new(ON);
+    let crate_of = |size: &str| {
+        format!(
+            "\
+return ka.model({{ version = 1, make = function()
+	return ka.part('yard', {{ ka.part('crate', {{
+		ka.box(1, 0.1, 1):move(0, 0.05, 0),
+		ka.box(1, 0.6, 0.1):move(0, 0.4, 0.45),
+		ka.box(1, 0.6, 0.1):move(0, 0.4, -0.45),
+	}}, {{ matter = ka.matter('pine', {{ pieces = {size} }}) }}) }})
+end }})
+"
+        )
+    };
+    workshop.put("yard.kasset", crate_of("2"));
+    workshop.builds("yard.kasset");
+    let crate_ = workshop.pieces("outputs/yard.json");
+    assert_eq!(crate_.pieces.len(), 3);
+    // Each side stands on the floor.
+    let pairs = crate_.contacts.iter().map(|contact| contact.pieces);
+    assert_eq!(pairs.collect::<Vec<_>>(), [[0, 1], [0, 2]]);
+    let checked = workshop.says(&["validate", "yard.kasset", "--json"]);
+    let mut findings = checked["models"][0]["findings"].as_array().unwrap().iter();
+    assert!(
+        findings.all(|it| it["kind"] != "cannot_break"),
+        "{checked:#}"
+    );
+}
+
+#[test]
+fn several_shapes_have_one_limit_of_cells() {
+    // 1,500 each.
+    let slabs = "ka.box(5, 0.1, 3), ka.box(5, 0.1, 3):move(0, 1, 0)";
+    let why =
+        "pieces of 0.1 m would be 3,000, and 2,000 are made at most: a larger size makes fewer";
+    assert_eq!(whole(slabs, "pieces = 0.1"), (why.to_owned(), false));
+}
+
+#[test]
+fn inspect_counts_the_pieces_of_several_shapes() {
+    let workshop = Workshop::new(ON);
+    let steps = "\
+return ka.model({ version = 1, make = function()
+	return ka.part('yard', { ka.part('steps', {
+		ka.box(1, 0.2, 1):move(0, 0.1, 0),
+		ka.box(1, 0.2, 0.5):move(0, 0.3, -0.25),
+	}, { matter = ka.matter('concrete', { pieces = 0.25 }) }) })
+end })
+";
+    workshop.put("yard.kasset", steps);
+    let found = workshop.says(&["inspect", "yard.kasset", "--pieces", "--json"]);
+    let pieces = &part(&found, "yard/steps")["pieces"];
+    // 4 by 4 for the lower one, 4 by 2 for the other.
+    assert_eq!(pieces["count"], 24, "{pieces}");
+    near(
+        pieces["mean"].as_f64().unwrap(),
+        (0.3_f64 / 24.0).cbrt(),
+        1e-5,
+    );
+    workshop.builds("yard.kasset");
+    assert_eq!(workshop.pieces("outputs/yard.json").pieces.len(), 24);
+    let said = text(&workshop.run(&["inspect", "yard.kasset", "--pieces"]).stdout);
+    assert!(row(&said, "steps").ends_with("  24, 0.23 m"), "{said}");
+}
+
+/// The seat of a bench: three slats 12 mm apart, that come off whole. `more` is put after them.
+fn seat(more: &str) -> String {
+    format!(
+        "\
+local timber = ka.matter('timber', {{ pieces = 3 }})
+return ka.model({{ version = 1, make = function()
+	return ka.part('bench', {{ ka.part('seat', {{
+		ka.box(1.4, 0.022, 0.06):move(0, 0, -0.072),
+		ka.box(1.4, 0.022, 0.06),
+		ka.box(1.4, 0.022, 0.06):move(0, 0, 0.072),
+		{more}
+	}}, {{ matter = timber }}) }})
+end }})
+"
+    )
+}
+
+/// What is said of a part that is in several, after the words that name it.
+const IN_THREE: &str = "in 3 that touch nowhere: a game has nothing that holds them together. Put a shape across them, or give each its own part and a fixing";
+
+/// The findings of `ka inspect --pieces` of this kind.
+fn in_several(found: &Value) -> Vec<&Value> {
+    let findings = found["findings"].as_array().unwrap().iter();
+    findings.filter(|it| it["kind"] == "in_several").collect()
+}
+
+#[test]
+fn a_part_in_several_that_touch_nowhere_is_said() {
+    let says = format!("{ON}[engine.models]\n\"bench.kasset\" = \"always\"\n");
+    let workshop = Workshop::new(&says);
+    workshop.put("bench.kasset", seat(""));
+    let asked = ["inspect", "bench.kasset", "--pieces", "--json"];
+    let found = workshop.says(&asked);
+    let [said] = in_several(&found)[..] else {
+        panic!("{found:#}");
+    };
+    assert_eq!(said["object"], "bench/seat");
+    assert_eq!(said["message"], format!("it is {IN_THREE}"));
+    assert_eq!(part(&found, "bench/seat")["pieces"]["count"], 3);
+
+    // The build says it, and its plan before it.
+    let wanted = json!([format!("bench: the part \"bench/seat\" is {IN_THREE}")]);
+    let planned = workshop.says(&["export", "--all", "--plan", "--trust", "--json"]);
+    assert_eq!(planned["lost"], wanted);
+    assert_eq!(workshop.builds("bench.kasset")["lost"], wanted);
+    // Nothing is broken for this one.
+    let checked = text(&workshop.run(&["validate", "bench.kasset"]).stdout);
+    assert!(!checked.contains("touch nowhere"), "{checked}");
+
+    // A board across them, 1 mm into each.
+    workshop.put(
+        "bench.kasset",
+        seat("ka.box(0.06, 0.022, 0.24):move(0, -0.021, 0),"),
+    );
+    let found = workshop.says(&asked);
+    assert!(in_several(&found).is_empty(), "{found:#}");
+    assert_eq!(workshop.builds("bench.kasset")["lost"], json!([]));
+}
+
+/// Each has a name of its own, so a chance of its own: none is broken as another one.
+#[test]
+fn parts_that_are_in_as_many_are_said_once() {
+    let workshop = Workshop::new(ON);
+    let row = "\
+local timber = ka.matter('timber', { pieces = 3 })
+return ka.model({ version = 1, make = function()
+	local benches = {}
+	for i = 1, 5 do
+		local slats = {}
+		for slat = 1, i == 5 and 2 or 3 do
+			slats[slat] = ka.box(1.4, 0.022, 0.06):move(0, 0, slat * 0.072)
+		end
+		benches[i] = ka.part('bench_' .. i, slats, { matter = timber }):move(0, 0, i)
+	end
+	return ka.part('row', benches)
+end })
+";
+    workshop.put("row.kasset", row);
+    let found = workshop.says(&["inspect", "row.kasset", "--pieces", "--json"]);
+    let said = in_several(&found).into_iter();
+    let said: Vec<[&Value; 2]> = said.map(|it| [&it["object"], &it["count"]]).collect();
+    let wanted = [
+        [&json!("row/bench_1"), &json!(4)],
+        [&json!("row/bench_5"), &json!(1)],
+    ];
+    assert_eq!(said, wanted);
+
+    let lost = workshop.builds("row.kasset")["lost"].clone();
+    let mut said = sentences(&lost);
+    said.sort_unstable();
+    let [three, two] = said[..] else {
+        panic!("{lost:#}");
+    };
+    let first = format!("the part \"row/bench_1\" is {IN_THREE} (in 4 places)");
+    assert!(three.ends_with(&first), "{three}");
+    assert!(two.contains("the part \"row/bench_5\" is in 2 "), "{two}");
+}
+
+#[test]
+fn loose_things_are_a_warning_and_no_error() {
+    let workshop = Workshop::new(ON);
+    // Books that lie apart, which may be meant: a model that is placed twice, and is broken once.
+    let books = "\
+local paper = ka.matter('paper', { pieces = 3 })
+return ka.model({ version = 1, make = function()
+	return ka.part('books', {
+		ka.box(0.15, 0.03, 0.2),
+		ka.box(0.15, 0.03, 0.2):move(0.3, 0, 0),
+		ka.box(0.15, 0.03, 0.2):move(0.6, 0, 0),
+	}, { matter = paper })
+end })
+";
+    let library = "\
+local books = require('./books.kasset')
+return ka.model({ version = 1, make = function()
+	return ka.part('library', {
+		books:make():named('low'),
+		books:make():move(0, 1, 0):named('high'),
+	})
+end })
+";
+    workshop.put("books.kasset", books);
+    workshop.put("library.kasset", library);
+    // Both end well.
+    let found = workshop.says(&["inspect", "library.kasset", "--pieces", "--json"]);
+    let [said] = in_several(&found)[..] else {
+        panic!("{found:#}");
+    };
+    assert_eq!(
+        (&said["object"], &said["count"]),
+        (&json!("library/low"), &json!(2))
+    );
+    let lost = workshop.builds("library.kasset")["lost"].clone();
+    let [what] = sentences(&lost)[..] else {
+        panic!("{lost:#}");
+    };
+    assert!(what.ends_with(IN_THREE), "{what}");
+    assert_eq!(workshop.pieces("outputs/books.json").pieces.len(), 3);
+    assert!(!FindingKind::InSeveral.is_error());
+    let several = "2 parts are in several that touch nowhere: put a shape across each, or give each its own part and a fixing";
+    assert_eq!(
+        FindingKind::InSeveral.of_several(2).as_deref(),
+        Some(several)
+    );
+}
+
+/// Five boards, each through three battens: all of them are one piece, as their envelopes cannot be parted.
+const CROSSED: &str = r##"
+local pine = ka.material("pine", { tint = "#b08a5c" })
+return ka.model({ version = 1, make = function()
+	local t = {}
+	for j = -2, 2 do table.insert(t, ka.box(0.96, 0.174, 0.8):move(0, 0.5 + j * 0.186, 0):paint(pine)) end
+	for i = -1, 1 do table.insert(t, ka.box(0.09, 0.984, 0.844):move(i * 0.413, 0.5, 0):paint(pine)) end
+	return ka.part("crate", t, { matter = ka.matter("timber", { pieces = 0.1, into = "splinters" }) })
+end })
+"##;
+
+/// What is said of the crate after its share.
+const THROUGH: &str = "% of it: 8 of its shapes go through each other. Make them touch, or give each a part of its own";
+
+/// The findings of `ka inspect --pieces` that say a part hardly breaks.
+fn hardly(found: &Value) -> Vec<&Value> {
+    let findings = found["findings"].as_array().unwrap().iter();
+    findings
+        .filter(|it| it["kind"] == "hardly_breaks")
+        .collect()
+}
+
+#[test]
+fn a_crate_whose_boards_go_through_its_battens_is_said() {
+    let workshop = Workshop::new(ON);
+    workshop.put("crate.kasset", CROSSED);
+    let found = workshop.says(&["inspect", "crate.kasset", "--pieces", "--json"]);
+    let [said] = hardly(&found)[..] else {
+        panic!("{found:#}");
+    };
+    assert_eq!(said["object"], "crate");
+    let message = said["message"].as_str().unwrap();
+    let share = message.strip_prefix("it breaks into 7 pieces, but one is ");
+    let share = share.and_then(|it| it.strip_suffix(THROUGH));
+    let share: u32 = share
+        .unwrap_or_else(|| panic!("{message}"))
+        .parse()
+        .unwrap();
+    assert!((51..100).contains(&share), "{message}");
+    assert_eq!(part(&found, "crate")["pieces"]["count"], 7);
+
+    // The build says it as the part's own words.
+    let lost = workshop.builds("crate.kasset")["lost"].clone();
+    let wanted = format!("the part \"crate\" {}", &message["it ".len()..]);
+    let lost = sentences(&lost);
+    assert!(lost.iter().any(|it| it.ends_with(&wanted)), "{lost:?}");
+
+    assert!(!FindingKind::HardlyBreaks.is_error());
+    let several = "2 parts hardly break, as one of their pieces is most of each: make their shapes touch, or give each a part of its own";
+    assert_eq!(
+        FindingKind::HardlyBreaks.of_several(2).as_deref(),
+        Some(several)
+    );
+}
+
+/// The cure that the sentence gives: the boards stop at the battens, face against face, and break as they are.
+#[test]
+fn a_crate_whose_boards_touch_its_battens_is_not_said() {
+    let workshop = Workshop::new(ON);
+    let touching = r##"
+local pine = ka.material("pine", { tint = "#b08a5c" })
+return ka.model({ version = 1, make = function()
+	local t = {}
+	for j = -2, 2 do
+		for _, x in ipairs({ -0.2065, 0.2065 }) do
+			table.insert(t, ka.box(0.323, 0.174, 0.8):move(x, 0.5 + j * 0.186, 0):paint(pine))
+		end
+	end
+	for i = -1, 1 do table.insert(t, ka.box(0.09, 0.984, 0.844):move(i * 0.413, 0.5, 0):paint(pine)) end
+	return ka.part("crate", t, { matter = ka.matter("timber", { pieces = 0.1, into = "splinters" }) })
+end })
+"##;
+    workshop.put("crate.kasset", touching);
+    let found = workshop.says(&["inspect", "crate.kasset", "--pieces", "--json"]);
+    assert!(hardly(&found).is_empty(), "{found:#}");
+    assert!(in_several(&found).is_empty(), "{found:#}");
+    // Each of its 13 boards and battens in several splinters.
+    let count = part(&found, "crate")["pieces"]["count"].as_u64().unwrap();
+    assert!(count > 2 * 13, "{count}");
+}
+
+/// Four walls, each 1 mm into the next, around nothing: their envelopes are cut apart, and no piece is most of it.
+#[test]
+fn a_hollow_box_of_walls_1_mm_into_each_other_is_not_said() {
+    let workshop = Workshop::new(ON);
+    let hollow = "\
+return ka.model({ version = 1, make = function()
+	local front = ka.box(1, 0.5, 0.02):move(0, 0, 0.49)
+	local side = ka.box(0.02, 0.5, 0.962):move(0.489, 0, 0)
+	return ka.part('box', { front, front:mirror('z'), side, side:mirror('x') }, { matter = ka.matter('timber', { pieces = 0.2 }) })
+end })
+";
+    workshop.put("box.kasset", hollow);
+    let found = workshop.says(&["inspect", "box.kasset", "--pieces", "--json"]);
+    assert!(hardly(&found).is_empty(), "{found:#}");
+    assert!(part(&found, "box")["pieces"]["count"].as_u64().unwrap() > 4);
+}
+
+/// A beam 1 m long through a plate, in pieces of 0.5 m: the plate stays whole, and the upper half of the beam is one
+/// piece with it. `plate` is its width and its thickness.
+fn beam_through(plate: [f64; 2]) -> String {
+    let [width, thick] = plate;
+    format!(
+        "\
+return ka.model({{ version = 1, make = function()
+	return ka.part('sign', {{ ka.box(0.1, 1, 0.1), ka.box({width}, {thick}, {width}):move(0, 0.3, 0) }}, {{ matter = ka.matter('steel', {{ pieces = 0.5 }}) }})
+end }})
+"
+    )
+}
+
+/// Beam and plate together are most of it, and neither alone: made to touch, the plate would be a piece of its own.
+#[test]
+fn a_beam_through_a_plate_is_said() {
+    let workshop = Workshop::new(ON);
+    workshop.put("sign.kasset", beam_through([0.6, 0.02]));
+    let found = workshop.says(&["inspect", "sign.kasset", "--pieces", "--json"]);
+    let [said] = hardly(&found)[..] else {
+        panic!("{found:#}");
+    };
+    let message = said["message"].as_str().unwrap();
+    assert!(
+        message.starts_with("it breaks into 2 pieces, but one is "),
+        "{message}"
+    );
+    assert!(
+        message.contains(": 2 of its shapes go through each other. "),
+        "{message}"
+    );
+}
+
+/// The plate alone is most of it, as it stays whole: going through each other is not why, and nothing is said.
+#[test]
+fn a_beam_through_a_plate_that_is_most_of_it_is_not_said() {
+    let workshop = Workshop::new(ON);
+    workshop.put("sign.kasset", beam_through([0.7, 0.04]));
+    let found = workshop.says(&["inspect", "sign.kasset", "--pieces", "--json"]);
+    assert_eq!(part(&found, "sign")["pieces"]["count"], 2);
+    assert!(hardly(&found).is_empty(), "{found:#}");
 }

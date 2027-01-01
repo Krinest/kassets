@@ -25,6 +25,7 @@ use gpui_kit::{
     Transformation, Window, div, point, px, radians, rgb, white,
 };
 use kassets_core::changes::{Changes, Looks};
+use kassets_core::engine::breaks::{hardly_breaks, in_several};
 use kassets_core::glam::{Mat4, Vec2, Vec3};
 use kassets_core::made_of::MadeOf;
 use kassets_core::matters::NotBroken;
@@ -38,17 +39,18 @@ use super::changing::control_line;
 use super::sections::{Drawn, Section};
 use super::{Model, ModelView, moment};
 use crate::output::shown;
+use crate::unbroken::which;
 use crate::window::card::As;
 use crate::window::choice::How;
 use crate::window::said::sentence;
 use crate::window::sizes::Seen;
 
 /// At both ends of a line, as for the settings.
-const SIDE: f32 = 14.0;
+pub(super) const SIDE: f32 = 14.0;
 /// The height of a line of the list.
 const LINE: f32 = 26.0;
 /// The width of a name, beside what is said of it.
-const LABEL: f32 = 76.0;
+pub(super) const LABEL: f32 = 76.0;
 /// The lines of a list at most: the others are in the list of the parts.
 const MOST_LINES: usize = 40;
 /// Under this, the pieces are side by side for whoever looks.
@@ -97,8 +99,20 @@ struct Wanted {
     parts: Vec<(usize, bool, bool)>,
 }
 
-/// How many pieces a break gives, and their mean size, or why it gives none.
-type Count = Result<(usize, f64), SharedString>;
+/// What a break gives.
+#[derive(Clone)]
+struct Counted {
+    pieces: usize,
+    /// Their mean size.
+    mean: f64,
+    /// That they are in several that touch nowhere, in a sentence.
+    several: Option<SharedString>,
+    /// That one of them is most of the part, in a sentence.
+    hardly: Option<SharedString>,
+}
+
+/// The same, or why it gives nothing.
+type Count = Result<Counted, SharedString>;
 
 /// What is known of the pieces so far.
 #[derive(Default)]
@@ -114,7 +128,12 @@ struct Known {
 impl Known {
     fn of(told: Told, from: Option<Wanted>) -> Self {
         let count = |made: Option<Result<Arc<InPieces>, String>>| -> Option<Count> {
-            let count = made?.map(|it| (it.broken.pieces.len(), it.broken.mean_size()));
+            let count = made?.map(|it| Counted {
+                pieces: it.broken.pieces.len(),
+                mean: it.broken.mean_size(),
+                several: in_several(&it.broken).map(|it| sentence(&format!("it is {it}")).into()),
+                hardly: hardly_breaks(&it.broken).map(|it| sentence(&format!("it {it}")).into()),
+            });
             Some(count.map_err(SharedString::from))
         };
         Self {
@@ -155,7 +174,7 @@ struct Line {
 #[derive(Clone)]
 enum Said {
     /// None until it is known.
-    Count(Option<(usize, f64)>),
+    Count(Option<Counted>),
     /// In a few words, then whole.
     Why(SharedString, SharedString),
     Only(SharedString),
@@ -223,7 +242,7 @@ struct OnePiece {
 
 /// The lines of a piece, in the space of its part. They are still seen while they go away, when nothing is
 /// held of the model in its pieces.
-struct Drawing {
+pub(super) struct Drawing {
     lines: Vec<[Vec3; 2]>,
     /// From that space to where the piece is in the model.
     rest: Mat4,
@@ -242,22 +261,63 @@ struct Laying {
     seen: Seen,
 }
 
+/// The same for the pieces that carry a fixing, with their lines.
+struct LaidCarriers {
+    pieces: Vec<Arc<Drawing>>,
+    apart: f32,
+    growth: Growth,
+    seen: Seen,
+    lines: Rc<Laid>,
+}
+
+impl LaidCarriers {
+    fn is_of(&self, pieces: &[Arc<Drawing>]) -> bool {
+        let mut both = self.pieces.iter().zip(pieces);
+        self.pieces.len() == pieces.len() && both.all(|(one, other)| Arc::ptr_eq(one, other))
+    }
+}
+
 /// See [`PieceLines`].
 type Laid = [Vec<[Vec2; 2]>; 3];
+
+impl Drawing {
+    /// `inside` is the mark of the faces inside of the pieces of this part.
+    pub(super) fn of(
+        prepared: &Prepared,
+        part: usize,
+        piece: &solids::PartPiece,
+        inside: u32,
+    ) -> Self {
+        let [rest, far] = [0.0, 1.0].map(|apart| prepared.piece_apart(part, piece.centre, apart));
+        Self {
+            lines: piece.outline(inside),
+            rest,
+            way: (far.w_axis - rest.w_axis).truncate(),
+        }
+    }
+
+    /// Some lines of its space in the picture, when the pieces are so far from each other.
+    fn laid(
+        &self,
+        lines: &[[Vec3; 2]],
+        (apart, growth): (f32, Growth),
+        seen: &Seen,
+    ) -> Vec<[Vec2; 2]> {
+        let place = |end: Vec3| {
+            let end = self.rest.transform_point3(end) + self.way * apart;
+            growth.to + (end - growth.from) * growth.by
+        };
+        let lines = lines.iter();
+        let lines = lines.filter_map(|[from, to]| seen.line(place(*from), place(*to)));
+        lines.collect()
+    }
+}
 
 impl OnePiece {
     fn new(prepared: &Prepared, part: usize, number: u32, made: &InPieces) -> Option<Self> {
         let pieces = &made.broken.pieces;
         let own = pieces.get(number as usize)?;
-        let drawing = |piece: &solids::Piece| {
-            let [rest, far] =
-                [0.0, 1.0].map(|apart| prepared.piece_apart(part, piece.centre, apart));
-            Drawing {
-                lines: piece.outline(made.inside),
-                rest,
-                way: (far.w_axis - rest.w_axis).truncate(),
-            }
-        };
+        let drawing = |piece: &solids::PartPiece| Drawing::of(prepared, part, piece, made.inside);
         // Two that meet in several places have a contact for each.
         let contacts = made.broken.contacts.iter();
         let others = contacts.filter_map(|contact| match contact.pieces {
@@ -267,8 +327,8 @@ impl OnePiece {
         });
         let others: BTreeSet<u32> = others.collect();
         let touching = others.iter().map(|other| &pieces[*other as usize]);
-        let triangles = touching.clone().map(|piece| piece.shape.triangle_count());
-        let triangles = own.shape.triangle_count() + triangles.sum::<usize>();
+        let triangles = touching.clone().map(|piece| piece.triangle_count());
+        let triangles = own.triangle_count() + triangles.sum::<usize>();
         let touching = touching.filter(|_| triangles <= MOST_OUTLINED);
         Some(Self {
             of: prepared.id,
@@ -286,13 +346,7 @@ impl OnePiece {
     /// Its lines in the picture.
     fn laid(&self, at: &Laying) -> Laid {
         let lines_of = |piece: &Drawing, lines: &[[Vec3; 2]]| {
-            let place = |end: Vec3| {
-                let end = piece.rest.transform_point3(end) + piece.way * at.apart;
-                at.growth.to + (end - at.growth.from) * at.growth.by
-            };
-            let lines = lines.iter();
-            let lines = lines.filter_map(|[from, to]| at.seen.line(place(*from), place(*to)));
-            lines.collect::<Vec<_>>()
+            piece.laid(lines, (at.apart, at.growth), &at.seen)
         };
         let mut touching = Vec::new();
         for other in &self.touching {
@@ -351,12 +405,16 @@ pub struct Breaking {
     piece_shown: [f32; 2],
     /// The lines that were laid last: they are the same as long as nothing moves.
     laid: Option<(Laying, Rc<Laid>)>,
+    laid_carriers: Option<LaidCarriers>,
     /// The part and the piece of the last click, or of the last choice by the keys.
     clicked: Option<(usize, u32)>,
     /// How many parts were looked at for the lines, those at rest and those that are heard of, and how many
     /// times the lines of a piece were laid.
     #[cfg(test)]
     pub counts: [usize; 3],
+    /// How many times those of the pieces that carry a fixing were.
+    #[cfg(test)]
+    times_carriers: usize,
 }
 
 impl Default for Breaking {
@@ -382,9 +440,12 @@ impl Default for Breaking {
             has_piece: false,
             piece_shown: [0.0; 2],
             laid: None,
+            laid_carriers: None,
             clicked: None,
             #[cfg(test)]
             counts: [0; 3],
+            #[cfg(test)]
+            times_carriers: 0,
         }
     }
 }
@@ -467,17 +528,21 @@ fn is_to_break(made_of: &MadeOf, part: usize) -> bool {
 
 fn in_words(why: NotBroken) -> SharedString {
     match why {
-        NotBroken::Shapes(count) => format!("{count} shapes").into(),
-        NotBroken::Open => "open".into(),
+        NotBroken::Open | NotBroken::OneOpen(_) => "open".into(),
         NotBroken::File => "a file".into(),
         NotBroken::Placed => "no shape".into(),
-        NotBroken::Whole(_) | NotBroken::Joined(_) => "one piece".into(),
+        NotBroken::Rope => "a rope".into(),
+        NotBroken::Whole(_)
+        | NotBroken::Splinters(_)
+        | NotBroken::Thin(_)
+        | NotBroken::Joined(_)
+        | NotBroken::Tied(_) => "one piece".into(),
     }
 }
 
 impl ModelView {
     /// The part that is chosen alone. None for a zone.
-    fn part_chosen(&self) -> Option<usize> {
+    pub(super) fn part_chosen(&self) -> Option<usize> {
         let [row] = self.parts.chosen() else {
             return None;
         };
@@ -612,6 +677,51 @@ impl ModelView {
         Some(PieceLines {
             lines,
             shown: [shown, shown, envelope],
+            mask,
+        })
+    }
+
+    /// The same for the pieces that carry the fixing that is lit.
+    pub(super) fn lay_carriers(
+        &mut self,
+        bounds: Bounds<Pixels>,
+        window: &Window,
+    ) -> Option<PieceLines> {
+        let (of, carriers, shown) = self.fixings.carriers()?;
+        let shown = shown * self.breaking.look.value(self.now);
+        if shown <= 0.0 || self.scene_drawn() != Some(of) {
+            return None;
+        }
+        let (seen, mask) = self.seen_over(bounds, window);
+        let (apart, growth) = (self.breaking.asked(self.now).apart, self.growth(self.now));
+        let known = self.breaking.laid_carriers.as_ref().filter(|known| {
+            let is_there = known.apart == apart && known.growth == growth && known.seen == seen;
+            is_there && known.is_of(carriers)
+        });
+        let lines = match known.map(|known| known.lines.clone()) {
+            Some(lines) => lines,
+            None => {
+                let lines = carriers.iter();
+                let lines =
+                    lines.flat_map(|piece| piece.laid(&piece.lines, (apart, growth), &seen));
+                let lines: Rc<Laid> = Rc::new([lines.collect(), Vec::new(), Vec::new()]);
+                self.breaking.laid_carriers = Some(LaidCarriers {
+                    pieces: carriers.to_vec(),
+                    apart,
+                    growth,
+                    seen,
+                    lines: lines.clone(),
+                });
+                #[cfg(test)]
+                {
+                    self.breaking.times_carriers += 1;
+                }
+                lines
+            }
+        };
+        Some(PieceLines {
+            lines,
+            shown: [shown, 0.0, 0.0],
             mask,
         })
     }
@@ -1134,11 +1244,14 @@ impl ModelView {
                 1 => Some("1 part to break".to_owned()),
                 count => Some(format!("{} parts to break", grouped(count as u64))),
             },
-            (false, true) => Some(format!("{} of {}", known.made(), known.counts.len())),
+            (false, true) => {
+                let [made, all] = [known.made(), known.counts.len()].map(|it| grouped(it as u64));
+                Some(format!("{made} of {all}"))
+            }
             (false, false) => {
                 let own = known.parts.iter().flatten().flatten();
                 let counts = own.filter_map(|at| known.counts.get(*at)?.as_ref()?.as_ref().ok());
-                let all: usize = counts.map(|(count, _)| count).sum();
+                let all: usize = counts.map(|count| count.pieces).sum();
                 Some(format!("{} in all", grouped(all as u64)))
             }
         };
@@ -1160,7 +1273,7 @@ impl ModelView {
             let fold = div()
                 .id("pieces-whole-fold")
                 .role(Role::Button)
-                .aria_label(format!("Not to be broken, {count}"))
+                .aria_label(format!("Not to be broken, {}", grouped(count as u64)))
                 .aria_expanded(has_whole)
                 .tab_index(0)
                 .flex()
@@ -1182,7 +1295,7 @@ impl ModelView {
                     div()
                         .flex_none()
                         .text_size(px(11.5))
-                        .child(count.to_string()),
+                        .child(grouped(count as u64)),
                 );
             hoverable(fold, move |line, hover| {
                 line.bg(colors.hover.opacity(hover))
@@ -1208,14 +1321,15 @@ impl ModelView {
         } else if let Some((_, why)) = breaking.refused.as_ref().filter(|_| breaking.is_on) {
             said.push(wrong("pieces-wrong", why, cx));
         }
-        let bare = breaking.changed.as_ref().map(|it| it.bare.as_slice());
-        let bare = bare.filter(|bare| !bare.is_empty() && breaking.is_on);
-        if let (Some(bare), Some(model)) = (bare, &self.shown) {
-            let paths = bare.iter().filter_map(|part| model.facts.parts.get(*part));
-            let paths: Vec<String> = paths.map(|part| format!("{:?}", part.path)).collect();
+        let changed = breaking.changed.as_ref();
+        let changed = changed.filter(|it| !it.bare.is_empty() && breaking.is_on);
+        if let (Some(changed), Some(model)) = (changed, &self.shown) {
+            let paths = changed.bare.iter();
+            let paths = paths.filter_map(|part| model.facts.parts.get(*part));
+            let paths: Vec<String> = paths.map(|part| part.path.clone()).collect();
             let what = format!(
                 "the layers and the zones of a part are not drawn on its pieces: {}",
-                paths.join(", ")
+                which(&paths, changed.parts.len())
             );
             said.push(says("pieces-bare", &what, cx));
         }
@@ -1256,7 +1370,7 @@ impl ModelView {
                 Some(Ok(at)) => match known.counts.get(*at).and_then(Option::as_ref) {
                     Some(Err(why)) => ("refused", sentence(why)),
                     count => {
-                        let count = count.and_then(|count| count.as_ref().ok()).copied();
+                        let count = count.and_then(|count| count.as_ref().ok()).cloned();
                         let line = Line {
                             said: Said::Count(count),
                             ..line.clone()
@@ -1371,10 +1485,26 @@ impl ModelView {
         };
         let (label, whole, said) = match &line.said {
             Said::Count(None) => (String::new(), None, Vec::new()),
-            Said::Count(Some((count, mean))) => {
-                let (count, mean) = (grouped(*count as u64), format!("{mean:.2} m"));
-                let label = format!("{count} pieces, {mean} on average");
-                (label, None, vec![number(count), number(mean)])
+            Said::Count(Some(Counted {
+                pieces,
+                mean,
+                several,
+                hardly,
+            })) => {
+                let (count, mean) = (grouped(*pieces as u64), format!("{mean:.2} m"));
+                let mut label = format!("{count} pieces, {mean} on average");
+                let mut said = vec![number(count), number(mean)];
+                let mut whole: Vec<&str> = Vec::new();
+                for (short, it) in [("in several", several), ("hardly breaks", hardly)] {
+                    if let Some(it) = it {
+                        label = format!("{label}, {it}");
+                        said.insert(whole.len(), words(short.into(), colors.wait));
+                        whole.push(it);
+                    }
+                }
+                let whole: Option<SharedString> =
+                    (!whole.is_empty()).then(|| whole.join(" ").into());
+                (label, whole, said)
             }
             Said::Why(short, whole) => {
                 let said = vec![words(short.clone(), colors.wait)];
@@ -1386,7 +1516,7 @@ impl ModelView {
                 vec![words(text.clone(), colors.faint)],
             ),
         };
-        let times = (line.times > 1).then(|| format!("×{}", line.times));
+        let times = (line.times > 1).then(|| format!("×{}", grouped(line.times as u64)));
         let name = line.name.clone();
         let all = [Some(name.to_string()), times.clone(), Some(label)];
         let all: Vec<String> = all
@@ -1476,12 +1606,16 @@ impl ModelView {
         let one = presence(
             "piece-line-there",
             count.is_some() && self.breaking.is_on,
-            self.one_piece(count.map_or(0, |(count, _)| *count), cx),
+            self.one_piece(count.map_or(0, |count| count.pieces), cx),
         );
-        let note = count.map(|(count, mean)| {
-            let count = grouped(*count as u64);
+        let note = count.map(|Counted { pieces, mean, .. }| {
+            let count = grouped(*pieces as u64);
             SharedString::from(format!("{count}, {mean:.2} m on average"))
         });
+        let several = count.and_then(|count| count.several.as_ref());
+        let several = several.map(|several| says("pieces-several", several, cx));
+        let hardly = count.and_then(|count| count.hardly.as_ref());
+        let hardly = hardly.map(|hardly| says("pieces-hardly", hardly, cx));
         let inside = match &matter.inside {
             Some(inside) => shown(inside),
             None => "As outside".to_owned(),
@@ -1492,6 +1626,8 @@ impl ModelView {
             .flex_col()
             .child(self.pieces_controls(cx))
             .children(self.wrong_lines(cx))
+            .children(several)
+            .children(hardly)
             .child(one)
             .child(pair("pieces-matter", "Matter", asked, cx))
             .child(pair("pieces-inside", "Inside", inside, cx));
@@ -1551,7 +1687,7 @@ impl ModelView {
         let said = self.breaking.piece.as_ref().map(|piece| {
             let [width, height, depth] = piece.size.to_array();
             let size = format!("{width:.2} × {height:.2} × {depth:.2} m");
-            let touching = piece.neighbours.to_string();
+            let touching = grouped(piece.neighbours as u64);
             div()
                 .child(pair("piece-size", "Size", size, cx))
                 .child(pair("piece-volume", "Volume", cubic(piece.volume), cx))
@@ -1574,6 +1710,15 @@ impl ModelView {
     pub fn piece_lines_drawn(&mut self, window: &Window) -> [usize; 3] {
         let laid = self.lay_piece(self.picture(), window);
         laid.map_or([0; 3], |laid| laid.lines.each_ref().map(Vec::len))
+    }
+
+    /// How many lines are over the picture of the pieces that carry the fixing that is lit, and how many times they
+    /// were laid.
+    #[cfg(test)]
+    pub fn carrier_lines_drawn(&mut self, window: &Window) -> (usize, usize) {
+        let laid = self.lay_carriers(self.picture(), window);
+        let count = laid.map_or(0, |laid| laid.lines[0].len());
+        (count, self.breaking.times_carriers)
     }
 
     /// See [`Breaking::counts`].
@@ -1619,10 +1764,10 @@ fn cubic(volume: f64) -> String {
 }
 
 /// A sentence of the section.
-fn says(id: &'static str, what: &str, cx: &mut Context<ModelView>) -> Div {
+pub(super) fn says(id: impl Into<SharedString>, what: &str, cx: &mut Context<ModelView>) -> Div {
     let said = SharedString::from(sentence(what));
     let said = div()
-        .id(id)
+        .id(id.into())
         .role(Role::Label)
         .aria_label(said.clone())
         .px(px(SIDE))
@@ -1636,7 +1781,7 @@ fn says(id: &'static str, what: &str, cx: &mut Context<ModelView>) -> Div {
 }
 
 /// The same, for what is wrong.
-fn wrong(id: &'static str, what: &str, cx: &mut Context<ModelView>) -> Div {
+pub(super) fn wrong(id: &'static str, what: &str, cx: &mut Context<ModelView>) -> Div {
     let said = SharedString::from(sentence(what));
     let said = div()
         .id(id)
@@ -1653,10 +1798,16 @@ fn wrong(id: &'static str, what: &str, cx: &mut Context<ModelView>) -> Div {
 }
 
 /// A name, and what it is.
-fn pair(id: &'static str, name: &'static str, said: String, cx: &mut Context<ModelView>) -> Div {
+pub(super) fn pair(
+    id: impl Into<SharedString>,
+    name: &'static str,
+    said: String,
+    cx: &mut Context<ModelView>,
+) -> Div {
     let colors = palette(cx);
+    let id: SharedString = id.into();
     let line = div()
-        .id(id)
+        .id(id.clone())
         .role(Role::Label)
         .aria_label(format!("{name}: {said}"))
         .flex()
@@ -1683,7 +1834,7 @@ fn pair(id: &'static str, name: &'static str, said: String, cx: &mut Context<Mod
 }
 
 /// For a project that does not say whether its models break: the lines that turn it on.
-fn to_write(cx: &mut Context<ModelView>) -> Div {
+pub(super) fn to_write(cx: &mut Context<ModelView>) -> Div {
     let colors = palette(cx);
     let copy = Button::icon("pieces-copy", Icon::Lucide("clipboard"), "Copy the lines").on_click(
         cx.listener(|_, _, _, cx| {
@@ -1726,7 +1877,7 @@ mod tests {
     use std::sync::atomic::{AtomicUsize, Ordering};
 
     use kassets_core::model::{Part, Surface};
-    use kassets_core::solids::{Broken, Budget, Contact, Detail, cuboid};
+    use kassets_core::solids::{Bit, BrokenPart, Budget, Contact, Detail, cuboid};
     use kassets_core::{Folder, Limits, Model as Geometry};
 
     use super::*;
@@ -1777,12 +1928,16 @@ mod tests {
     /// Crates around another one, all of them in its reach.
     fn crates(around: u32) -> InPieces {
         let shape = cuboid([0.1; 3], 0.0, Detail::Fine, &mut Budget::default()).unwrap();
-        let piece = solids::Piece {
-            shape,
+        let piece = solids::PartPiece {
+            bits: vec![Bit {
+                of: 0,
+                shape,
+                volume: 0.001,
+                inside: Vec::new(),
+            }],
             envelope: Surface::default(),
             volume: 0.001,
             centre: [0.0; 3],
-            contacts: Vec::new(),
         };
         let contact = |other| Contact {
             pieces: [0, other],
@@ -1792,7 +1947,7 @@ mod tests {
             cracks: Vec::new(),
         };
         InPieces {
-            broken: Arc::new(Broken {
+            broken: Arc::new(BrokenPart {
                 pieces: vec![piece; around as usize + 1],
                 contacts: (1..=around).map(contact).collect(),
             }),

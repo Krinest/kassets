@@ -450,7 +450,10 @@ fn said(
     }
     if without_effect > MOST_SAID {
         let more = without_effect - MOST_SAID;
-        let what = format!("and {more} more of what is `meant` changes nothing");
+        let what = format!(
+            "and {} more of what is `meant` changes nothing",
+            grouped(more as u64)
+        );
         findings.push(Finding::new(FindingKind::NotRead, "", what));
     }
     if let Some(&(movement, part)) = dropped.first() {
@@ -805,6 +808,7 @@ impl<'a> Space<'a> {
             looks,
             end: LOOKS_TO_MEASURE.min(looks + LOOKS_OF_A_MEASURE),
             wanted: self.work.wanted.clone(),
+            go_on: None,
         };
         let upright = one.upright(two, &mut work);
         let [aside, high] = one.way(two, nearest);
@@ -916,6 +920,7 @@ impl<'a> Space<'a> {
             looks,
             end: LOOKS_TO_MEASURE.min(looks + LOOKS_OF_A_MEASURE),
             wanted: self.work.wanted.clone(),
+            go_on: None,
         };
         let deep = one.way_free(two, most, &mut work).ok();
         self.measuring = work.looks;

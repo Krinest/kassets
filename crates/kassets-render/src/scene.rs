@@ -8,6 +8,7 @@ use kassets_core::changes::{LayerLook, Worn};
 use kassets_core::coordinates::Coordinates;
 use kassets_core::glam::Vec3;
 use kassets_core::model::{Bounds, Wrap};
+use kassets_core::solids::grouped;
 use kassets_core::{Finding, FindingKind};
 use wgpu::util::DeviceExt;
 
@@ -297,7 +298,7 @@ impl Scene {
         if places_size > limits.max_buffer_size
             || places_size.max(changes_size) > limits.max_storage_buffer_binding_size
         {
-            return Err(Error::Memory(format!("{count} pieces")).into());
+            return Err(Error::Memory(format!("{} pieces", grouped(count as u64))).into());
         }
         let places = prepared.pieces.iter();
         let mut faces = 0;
@@ -327,8 +328,11 @@ impl Scene {
             if first > 0 {
                 findings.push(reduced(format!(
                     "a picture of {} x {} is too large for this graphics card: it is shown at \
-                     {width} x {height}",
-                    picture.width, picture.height
+                     {} x {}",
+                    grouped(picture.width.into()),
+                    grouped(picture.height.into()),
+                    grouped(width.into()),
+                    grouped(height.into())
                 )));
             }
             there.push(common.sent().find(picture));
@@ -644,7 +648,8 @@ fn colours(prepared: &Prepared, side: u32) -> Result<Option<(u32, Vec<u32>)>, St
     let height = all.div_ceil(width);
     if height > side as usize {
         return Err(format!(
-            "the colours of {count} corners are too many for this graphics card: they are not shown"
+            "the colours of {} corners are too many for this graphics card: they are not shown",
+            grouped(count as u64)
         ));
     }
     let mut words = vec![0; prepared.pieces.len()];
@@ -676,7 +681,7 @@ fn send_shape(
     if vertices.len().max(triangles.len()) as u64 > device.limits().max_buffer_size {
         findings.push(reduced(format!(
             "a surface of {} triangles is too large for this graphics card: it is not shown",
-            shape.triangles.len()
+            grouped(shape.triangles.len() as u64)
         )));
         return Ok(None);
     }

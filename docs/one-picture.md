@@ -304,7 +304,7 @@ sign lays, and the shapes of the model.
 ## When it does not fit
 
 **8192 texels on a side at most.** When the islands at their density do not fit, all the texels by metre are halved,
-signs too, until they do, and it is said: `chair: painted at 256 texels by metre, not 512: 8192 is the most on a side`.
+signs too, until they do, and it is said: `chair: painted at 256 texels by metre, not 512: 8,192 is the most on a side`.
 A sign is then no more pixel for pixel, and `sign_texels` says it.
 
 - **What a script asks is bounded** as [an export is](hostile-files.md): the pictures are counted in its 2 GiB before
@@ -360,7 +360,7 @@ In one picture:
 - **`density` does not judge it**, in `ka validate` and in the window: it has the pixels of its image. How far it
   is stretched is judged as for any picture.
 - **When the picture is halved to fit, signs are halved with the rest**, and the sentence says each: `chair: painted
-  at 256 texels by metre, not 512: 8192 is the most on a side; the sign number of 24 x 12 pixels has 12 x 6 texels`.
+  at 256 texels by metre, not 512: 8,192 is the most on a side; the sign number of 24 x 12 pixels has 12 x 6 texels`.
   A texel is then the mean, in light, of the pixels it holds, each over what is under it: a pixel that is not there
   gives nothing of the colour it hides, and an image taller than wide is read as finely as one wider.
 - **8,184 pixels on a side at most**: with its margin of 4 texels on each side, an image fits in a picture of 8,192.

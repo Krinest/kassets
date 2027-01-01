@@ -79,7 +79,7 @@ fn a_folder_of_five_thousand_models_builds_what_is_in_sight(cx: &mut TestAppCont
     bench.wait("the first model", |bench| bench.shown().is_some());
     let took = start.elapsed();
     bench.settle();
-    assert_eq!(bench.count(), "5000");
+    assert_eq!(bench.count(), "5,000");
 
     // The height of the window, and the row that is measured.
     let most = 600 / ROW as usize + 4;
