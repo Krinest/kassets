@@ -68,7 +68,9 @@ struct Open {
     work: Duration,
     /// Whether a movement was taken from the cache of the user, without a run.
     kept: bool,
-    /// How many parts had their pieces taken from the cache of the user, without a break.
+    /// How many parts had their pieces made or taken, and how many of them from the cache of the user, without a
+    /// break.
+    pieces: usize,
     pieces_kept: usize,
 }
 
@@ -125,6 +127,7 @@ pub fn spent_with<T>(
         runs: 0,
         work: Duration::ZERO,
         kept: false,
+        pieces: 0,
         pieces_kept: 0,
     };
     OPEN.with_borrow_mut(|all| all.push(open));
@@ -149,6 +152,7 @@ pub fn run_of_motion<T>(work: impl FnOnce() -> T) -> T {
         runs: 0,
         work: Duration::ZERO,
         kept: false,
+        pieces: 0,
         pieces_kept: 0,
     };
     OPEN.with_borrow_mut(|all| all.push(open));
@@ -183,14 +187,16 @@ pub fn kept() {
     });
 }
 
-/// Says that so many parts whose pieces are made on this thread had them taken from the cache of the user.
-pub fn kept_pieces(count: usize) {
+/// Says that a part whose pieces are made on this thread had them, or why it has none, made or taken from the
+/// cache of the user.
+pub fn pieces_of_part(is_kept: bool) {
     if !is_on() {
         return;
     }
     OPEN.with_borrow_mut(|all| {
         if let Some(open) = all.iter_mut().rev().find(|open| open.kind == PIECES) {
-            open.pieces_kept += count;
+            open.pieces += 1;
+            open.pieces_kept += usize::from(is_kept);
         }
     });
 }
@@ -219,10 +225,13 @@ fn close() {
     });
     let more = match (done.kind, done.runs) {
         (MOTION, _) if done.kept => format!("{}, kept", done.more),
-        (PIECES, _) if done.pieces_kept > 0 => match done.more.is_empty() {
-            true => format!("{} kept", done.pieces_kept),
-            false => format!("{}, {} kept", done.more, done.pieces_kept),
-        },
+        (PIECES, _) if done.pieces_kept > 0 => {
+            let kept = format!("{} of {} kept", done.pieces_kept, done.pieces);
+            match done.more.is_empty() {
+                true => kept,
+                false => format!("{}, {kept}", done.more),
+            }
+        }
         // Its own time is that on the wall: its runs may go on several threads at once.
         (MOTION, runs) => {
             let runs = match runs {

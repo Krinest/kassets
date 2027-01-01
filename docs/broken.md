@@ -168,9 +168,9 @@ nor keeps.
 - **A part that is broken in some milliseconds is not kept**: one whose triangles, with 20 for each cell, are fewer
   than 2,000, about a hundred cells. Nor is one of more cells than are made, which is refused at once.
 - **2 GiB at most** for all of them, the last used kept first, as [the thumbnails](thumbnails.md#where-they-are-kept)
-  are: past it, those used the longest ago go, down to nine tenths, but never one that was used the same day: the
-  new one is not kept then. An entry is 256 MiB at most. It holds the triangles of each bit of each piece, some 220
-  bytes for each by estimate: about a megabyte for a wall of 192 pieces, and some 100 MB for the largest part that the
+  are: past it, those used the longest ago go, down to nine tenths, but never one that was used in the last ten
+  minutes: the new one is not kept then. An entry is 256 MiB at most. It holds the triangles of each bit of each piece: some 9 KB a
+  piece, 2.5 MB for a wall of some 280 pieces as it was measured, and some 100 MB for the largest part that the
   limit lets a command break, some 500,000 triangles of pieces.
 - **What it costs**: the shapes of each part are numbered, and a file is read and checked for each, on the cores that
   break the parts.

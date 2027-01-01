@@ -19,7 +19,7 @@ use kassets_core::trust::Runnable;
 use kassets_core::typed::Typed;
 use kassets_core::{Folder, Reading};
 use kassets_render::Scripts;
-use kassets_script::motions::{Runs, Unnoted, note};
+use kassets_script::motions::{Runs, Unnoted, note_reading};
 use kassets_script::{
     Asked, Chosen, Files, Given, Limits, Lines, Made, ScriptError, ScriptErrorKind, SettingKind,
     Sleeping, Stop, model, plain,
@@ -263,19 +263,16 @@ impl Script {
             times::kept();
             return Ok((noted, true));
         }
-        // What the model at rest and the runs of this movement read, and nothing that other runs of the
-        // command did: an export from the entry lists what one without it would.
-        let read = Mutex::new(self.first_read(asked).unwrap_or(used));
-        let run = |asked: &Asked| -> Result<Made, ScriptError> {
-            let (made, files) = self.run(asked)?;
-            lock(&read).also(&files);
-            Ok(made)
-        };
-        let start = Instant::now();
-        let noted = note(motion, rest, asked, &Stop::default(), runs, run)?;
+        let run = |asked: &Asked| self.run(asked);
+        let (noted, taken, work) = note_reading(motion, rest, asked, &Stop::default(), runs, run)?;
         if let Some(kept) = kept {
-            let read = read.into_inner().unwrap_or_else(PoisonError::into_inner);
-            let noting = (&noted, &read, began, runs.served(start.elapsed()));
+            // What the model at rest and the runs that the movement took read, those of another movement too,
+            // and nothing that other runs of the command did: an export from the entry lists what one without
+            // it would.
+            let mut read = self.first_read(asked).unwrap_or(used);
+            read.also(&taken);
+            // Its work, and not the time on the wall: a machine with more cores keeps what another keeps.
+            let noting = (&noted, &read, began, work);
             kept.keep(folder, path, (motion, asked), rest, noting);
         }
         Ok((noted, false))

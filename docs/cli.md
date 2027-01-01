@@ -1599,7 +1599,7 @@ error output only. A line for each piece of work, in its order, as `412.3 ms scr
   and those that were thrown away are counted, so the count is not the same on every machine. A movement whose values
   another one ran says `0 runs`, and one that was [taken from a command before](#what-the-next-command-takes) says
   `kept`;
-- `pieces` adds `2 kept` when so many parts had their pieces taken from a command before.
+- `pieces` adds `11 of 12 kept` when so many of its parts had their pieces taken from a command before.
 
 Then `the rest`, which no kind took, and the whole with the five largest kinds. Work on several threads at once may
 add up to more than the whole, and the last line says so.
@@ -1616,8 +1616,9 @@ add up to more than the whole, and the last line says so.
 
 - **What is taken is what would be made**, to the byte: an entry is taken only when all it was made from is as it was,
   with the same version of Kassets. What is made in a moment is not kept.
-- **It may be deleted at any time.** Past its size, what was used the longest ago goes, but nothing that was used the
-  same day: a project larger than the cache keeps what it made first, and makes the rest each time. An entry that is
+- **It may be deleted at any time.** Past its size, what was used the longest ago goes, but nothing that was used in
+  the last ten minutes: what was made before a change makes room for what is made after it, the same day too, and a
+  project larger than the cache keeps what it made first, and makes the rest each time. An entry that is
   damaged is as if it was not there, two commands at once keep one entry or the other whole, and a disk that is full
   keeps nothing. `ka remove` takes it away.
 - **A project that is not trusted keeps no movement.** Its pieces are kept, as nothing of the project is read to find
@@ -2131,7 +2132,7 @@ With `--all --plan`, what the text says, and more. Nothing in it is cut:
 | `outputs[].needed_by` | The identities of all that places it, sorted |
 | `outputs[].state` | `new`, `changed` or `same`. One whose file is in `damaged` is `changed` |
 | `outputs[].pieces` | The file of [its pieces](pieces.md), from `folder`, or `null` |
-| `outputs[].ran` | What was done for it, as counts: `noted`, its movements that were noted, and `movements_kept`, those [taken from a command before](#what-the-next-command-takes); `broken`, its parts that were broken, and `pieces_kept`, those whose pieces were taken |
+| `outputs[].ran` | What was done for it, as counts: `noted`, its movements that were noted, and `movements_kept`, those [taken from a command before](#what-the-next-command-takes); `broken`, its parts that were broken and are worth keeping, not those broken in a moment, and `pieces_kept`, those whose pieces were taken |
 | `stopped` | Those that are never made and are needed, by what is made or by another one that is stopped: when there is one, nothing would be written. `id`, `name`, `source`, `variant`, `needed_by` (`id`, `name` and `source` of each) and `settle`, the command that lets it be made, as it is typed in a shell from the current folder |
 | `shared` | Outputs that part, or that become one: `before` and `now`, their identities, and `who`, pairs of what places one and of the output that it now gets |
 | `gone` | The identities of the outputs of the last build that nobody asks for any more. Empty when no model is asked for: that build stays |

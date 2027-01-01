@@ -1,8 +1,8 @@
 //! The movements that a command noted, kept in the cache folder of the user so that the next one takes them
 //! without running the script: see `docs/movements.md`. An entry is found by its key, before anything is run,
 //! and taken only when its proof holds: each file that its runs read has the content it had, each one that
-//! they looked for is still not there, with the same names beside it, and the model at rest has the parts
-//! that it moves, under the same paths.
+//! they looked for is still not there, with the same names beside it, each link that they met on the way leads
+//! where it led, and the model at rest has the parts that it moves, under the same paths.
 //!
 //! What is read there is hostile. The store bounds its bytes; each count, index and number is checked here
 //! before it is used, and nothing is made past what a noting may make.
@@ -31,7 +31,7 @@ use kassets_script::{Asked, Files, Made, Stamp};
 /// The folder of the movements in the cache of the user.
 const KIND: &str = "motions";
 /// Raised when what an entry holds changes its meaning.
-const VERSION: u32 = 1;
+const VERSION: u32 = 2;
 /// All the entries together: a hinge takes about a kilobyte, a crank some tens.
 const LIMIT: u64 = 64 << 20;
 /// So many files in one folder are counted in a moment.
@@ -137,7 +137,12 @@ impl Kept {
         let mut left = Left(&bytes);
         let proof = left.proof(folder.root())?;
         let noted = left.noted(&rest.reading.model)?;
-        if !left.0.is_empty() || !is_within(used, &proof.files) {
+        // One that leads elsewhere reads another file by the same path.
+        let leads = |(link, to): &(PathBuf, PathBuf)| fs::read_link(link).is_ok_and(|it| it == *to);
+        if !left.0.is_empty()
+            || !is_within(used, &proof.files)
+            || !proof.files.links.iter().all(leads)
+        {
             return None;
         }
         // The disk last: it is what costs.
@@ -187,6 +192,11 @@ impl Kept {
             }
             put(&mut bytes, file.as_os_str().as_bytes());
             put(&mut bytes, names_beside(folder, file).as_bytes());
+        }
+        put_count(&mut bytes, used.links.len());
+        for (link, to) in &used.links {
+            put(&mut bytes, link.as_os_str().as_bytes());
+            put(&mut bytes, to.as_os_str().as_bytes());
         }
         put_noted(&mut bytes, &rest.reading.model, noted);
         self.store.keep(&self.key(folder, script, asking), &bytes);
@@ -372,7 +382,8 @@ fn put_count(to: &mut Vec<u8>, count: usize) {
 }
 
 /// What the runs of a movement read, with the number of the content of each file in the order of
-/// [`Files::read`], and what they did not find, with the number of the names beside each.
+/// [`Files::read`], what they did not find, with the number of the names beside each, and the links that
+/// they met.
 pub(crate) struct Proof {
     files: Files,
     numbers: Vec<String>,
@@ -437,12 +448,18 @@ impl<'a> Left<'a> {
             .list(|left| Some((left.path(root)?, left.number()?)))?
             .into_iter()
             .unzip();
+        // Where a link leads is compared, never opened.
+        let links = self.list(|left| {
+            let link = left.path(root)?;
+            Some((link, PathBuf::from(OsStr::from_bytes(left.text()?))))
+        })?;
         let files = Files {
             scripts,
             textures,
             variants,
             placed,
             missing,
+            links,
             ..Files::default()
         };
         Some(Proof {
@@ -541,12 +558,29 @@ mod tests {
             return ka.part('frame', { ka.part('post', { ka.box(0.1, 1, 0.1) }), arm:move(0, 1, 0) })
         end })";
 
+    /// A hatch whose runs read ratio.luau up to `open = 90`, which the model at rest, at 0, does not: `close`
+    /// takes what `open` ran, and `swing` nothing of it.
+    const HATCH: &str = "return ka.model({ version = 1,
+        settings = { ka.angle('open', 0, { min = 0, max = 180 }) },
+        motions = {
+            ka.motion('open', 'open', 0, 90, { seconds = 1 }),
+            ka.motion('close', 'open', 90, 0, { seconds = 1 }),
+            ka.motion('swing', 'open', 100, 180, { seconds = 1 }),
+        },
+        make = function(s)
+            local k = if s.open > 0 and s.open <= 90 then require('./ratio.luau') else 1
+            local lid = ka.part('lid', { ka.box(1, 0.04, 1):move(0, 0, 0.5) }):turn('x', -s.open * k)
+            return ka.part('hatch', { ka.part('frame', { ka.box(1.1, 0.3, 0.05) }), lid:move(0, 0.32, -0.5) })
+        end })";
+
     /// A project with these files, written long enough before they are run for their dates to say so.
     fn project_of(files: &[(&str, &str)]) -> tempfile::TempDir {
         let home = tempfile::tempdir().unwrap();
         fs::write(home.path().join("kassets.toml"), "").unwrap();
         for (name, text) in files {
-            fs::write(home.path().join(name), text).unwrap();
+            let path = home.path().join(name);
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
+            fs::write(path, text).unwrap();
         }
         thread::sleep(Duration::from_millis(100));
         home
@@ -563,6 +597,14 @@ mod tests {
         let script = script.kept_in(Kept::new(cache.to_owned(), program.to_vec()));
         let (rest, _) = script.run(&Asked::default()).unwrap();
         (script, rest.motions[0].clone(), rest)
+    }
+
+    /// The hatch as a command opens it, with its model at rest.
+    fn hatch(home: &Path, cache: &Path) -> (Script, Made) {
+        let script = Script::named(&home.join("hatch.kasset"), None).unwrap();
+        let script = script.kept_in(Kept::new(cache.to_owned(), b"one".to_vec()));
+        let (rest, _) = script.run(&Asked::default()).unwrap();
+        (script, rest)
     }
 
     /// What the cache gives of the movement of the crank, without noting it.
@@ -596,8 +638,8 @@ mod tests {
             put(&mut bytes, file.as_os_str().as_bytes());
             put(&mut bytes, number.as_bytes());
         }
-        // No texture, variant, placed text nor missing file.
-        for _ in 0..4 {
+        // No texture, variant, placed text, missing file nor link.
+        for _ in 0..5 {
             put_count(&mut bytes, 0);
         }
         put_noted(&mut bytes, &rest.reading.model, &noted);
@@ -787,6 +829,41 @@ mod tests {
     }
 
     #[test]
+    fn a_link_turned_to_another_file_that_the_runs_alone_read_notes_it_again() {
+        // The model at rest, at 0, goes through neither link.
+        let through =
+            "if s.turn > 0 then require('./hinge.luau') * require('./lib/ratio.luau') else 1";
+        let hinged = CRANK.replace("s.turn)", &format!("s.turn * ({through}))"));
+        let home = project_of(&[
+            ("crank.kasset", hinged.as_str()),
+            ("one.luau", "return 1.0"),
+            ("two.luau", "return 0.5"),
+            ("one/ratio.luau", "return 1.0"),
+            ("two/ratio.luau", "return 0.5"),
+        ]);
+        let (root, cache) = (home.path(), tempfile::tempdir().unwrap());
+        symlink("one.luau", root.join("hinge.luau")).unwrap();
+        symlink("one", root.join("lib")).unwrap();
+        let (script, motion, rest) = crank(root, cache.path(), b"one");
+        script
+            .note(&motion, &rest, &Asked::default(), &mut Runs::new(1))
+            .unwrap();
+        // A link to a file, then one to a folder, whose files are as they were.
+        for (link, other) in [("hinge.luau", "two.luau"), ("lib", "two")] {
+            let link = root.join(link);
+            let was = fs::read_link(&link).unwrap();
+            fs::remove_file(&link).unwrap();
+            symlink(other, &link).unwrap();
+            let (turned, _, rest) = crank(root, cache.path(), b"one");
+            assert!(found(&turned, &motion, &rest).is_none(), "{link:?}");
+            fs::remove_file(&link).unwrap();
+            symlink(was, &link).unwrap();
+            let (back, _, rest) = crank(root, cache.path(), b"one");
+            assert!(found(&back, &motion, &rest).is_some(), "{link:?}");
+        }
+    }
+
+    #[test]
     fn an_entry_holds_what_its_own_runs_read() {
         let lamp = CRANK
             .replace("settings = {", "settings = { ka.switch('lamp', false),")
@@ -812,6 +889,42 @@ mod tests {
         // As a command that notes it without the cache.
         let (cold, _, rest) = crank(home.path(), tempfile::tempdir().unwrap().path(), b"one");
         noted(&cold, &motion, &rest, &Asked::default());
+        assert_eq!(listed(&files), listed(&cold.used()));
+    }
+
+    #[test]
+    fn a_movement_that_took_the_runs_of_another_keeps_what_they_read() {
+        let home = project_of(&[("hatch.kasset", HATCH), ("ratio.luau", "return 0.5")]);
+        let cache = tempfile::tempdir().unwrap();
+        let (script, rest) = hatch(home.path(), cache.path());
+        let runs = &mut Runs::new(1);
+        for motion in &rest.motions[..2] {
+            script.note(motion, &rest, &Asked::default(), runs).unwrap();
+        }
+        // Another command, which asks for close alone: its model at rest does not read ratio.luau.
+        let (again, rest) = hatch(home.path(), cache.path());
+        let (_, files) = found(&again, &rest.motions[1], &rest).unwrap();
+        let ratio = again.folder().root().join("ratio.luau");
+        assert!(files.scripts.contains(&ratio), "{:?}", files.scripts);
+        fs::write(&ratio, "return 1.0").unwrap();
+        let (changed, rest) = hatch(home.path(), cache.path());
+        assert!(found(&changed, &rest.motions[1], &rest).is_none());
+    }
+
+    #[test]
+    fn a_movement_that_took_nothing_of_another_does_not_list_its_files() {
+        let home = project_of(&[("hatch.kasset", HATCH), ("ratio.luau", "return 0.5")]);
+        let cache = tempfile::tempdir().unwrap();
+        let (script, rest) = hatch(home.path(), cache.path());
+        let runs = &mut Runs::new(1);
+        for motion in [&rest.motions[0], &rest.motions[2]] {
+            script.note(motion, &rest, &Asked::default(), runs).unwrap();
+        }
+        let (again, rest) = hatch(home.path(), cache.path());
+        let (_, files) = found(&again, &rest.motions[2], &rest).unwrap();
+        // As a command that notes it alone, without the cache.
+        let (cold, rest) = hatch(home.path(), tempfile::tempdir().unwrap().path());
+        noted(&cold, &rest.motions[2], &rest, &Asked::default());
         assert_eq!(listed(&files), listed(&cold.used()));
     }
 
