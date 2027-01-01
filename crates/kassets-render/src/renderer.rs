@@ -311,6 +311,9 @@ impl Uploader {
             still_wanted()
         };
         scene.hold(purpose == Purpose::Held);
+        if purpose != Purpose::Read {
+            scene.is_seen();
+        }
         let is_coarse = match purpose {
             Purpose::Read => false,
             Purpose::Seen => scene.is_large(),

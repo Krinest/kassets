@@ -38,6 +38,10 @@ impl Studio {
     /// `most` gives what an image may ask for from the triangles of the chair, which is large or
     /// small by that alone.
     fn new(most: impl Fn(usize) -> usize) -> Self {
+        Self::shaded(most, Shadows::EXACT)
+    }
+
+    fn shaded(most: impl Fn(usize) -> usize, shadows: Shadows) -> Self {
         let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/demo");
         let limits = Limits::default();
         let opened = Folder::open(&folder).unwrap();
@@ -47,7 +51,8 @@ impl Studio {
         let most = most(triangles);
 
         let gpu = Gpu::open(Driver::Software).expect("the tests need lavapipe");
-        let mut renderer = Renderer::new(&gpu.device, &gpu.queue, COLOR_FORMAT).unwrap();
+        let mut renderer =
+            Renderer::shaded(&gpu.device, &gpu.queue, COLOR_FORMAT, shadows).unwrap();
         let common = Arc::get_mut(&mut renderer.common).unwrap();
         common.triangles_an_image = most;
         let scene = renderer.upload(&prepared).unwrap();
@@ -608,6 +613,26 @@ fn what_is_beside_a_large_model_has_the_same_light() {
     }
     let (rest, _) = studio.rest();
     assert!(rest == studio.exact());
+}
+
+/// What a test whose light is not compared with the command line draws with.
+#[test]
+fn a_coarse_picture_is_lit_from_one_direction_of_four() {
+    let mut studio = Studio::shaded(|triangles| triangles * MAIN, Shadows::COARSE);
+    assert_eq!(
+        studio.send(Uploader::upload),
+        studio.triangles * RAYS / COARSE
+    );
+    assert!(studio.scene.has_exact_light());
+    studio.request.light.yaw += 5.0;
+    studio.exact();
+    assert_eq!(
+        studio.scene.lighting.asked.take(),
+        studio.triangles * MAIN / COARSE
+    );
+    // A window sees its light come, whatever its light.
+    assert_eq!(studio.send(Uploader::upload_seen), studio.triangles * RAYS);
+    assert!(studio.scene.has_exact_light());
 }
 
 #[test]
