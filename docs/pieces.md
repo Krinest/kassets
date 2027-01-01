@@ -197,11 +197,12 @@ The numbers are only an example.
   other, or corners, nothing. A piece that touches several pieces is in a row for each. They are found in the space of the
   output as it is made: where it is placed, and how far from the origin of what places it, changes nothing of them, to the
   byte.
-- **A strip narrower than 2 mm is no rest where one of its two pieces rests by more on the other part.** Two shapes of a
-  part that go into each other, as the blocks of a course laid a millimetre into the next ones, share a strip, and the
-  first of the two keeps it: a lintel that ends over such a joint would stand on the strip at one end, and not at the
-  other. So each end stands on the block under it alone, in a mirror too. A thing that narrow that rests by nothing else,
-  as a plate on its edge or a round log, keeps it.
+- **A strip narrower than 2 mm is no rest where one of its two pieces rests by more on the other part, beside it.** Two
+  shapes of a part that go into each other, as the blocks of a course laid a millimetre into the next ones, share a strip,
+  and the first of the two keeps it: a lintel that ends over such a joint would stand on the strip at one end, and not at
+  the other. So each end stands on the block under it alone, in a mirror too. Beside is within 2 mm, by the boxes of what
+  the two rests share. A thing that narrow that rests by nothing else beside it, as a plate on its edge or a round log,
+  keeps it, even on a slab that carries a crate of its part further away.
 - **Two pieces that go into each other rest only where the way out is no guess.** Up to 1 mm, always. Deeper, up to 25 mm,
   as a course laid in its mortar or a log sunk in a floor, only where every way out that is more than 30° aside from the
   shallowest is at least 3 times as deep. Past that, nothing. A block sunk 2 cm in a course 25 cm wide rests on it; sunk 2 cm

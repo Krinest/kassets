@@ -294,8 +294,9 @@ const DEEPER: f64 = 3.0;
 /// The cosine of 30 degrees: a way nearer to the shallowest one is the same way out, over a bevel or a slope.
 const ASIDE: f64 = 0.866_025;
 /// A rest narrower than this, in metres, is none where one of its two pieces rests by a wider one on the part of the
-/// other: it is then the strip that two pieces of that part go into each other by, which the first of them keeps, so
-/// a lintel over such strips would stand on one at one end only. A thing as narrow that rests by nothing else keeps it.
+/// other, no further from it than this: it is then the strip that two pieces of that part go into each other by, which
+/// the first of them keeps, so a lintel over such strips would stand on one at one end only. A thing as narrow that
+/// rests by nothing else beside it keeps it.
 const NARROW: f64 = 0.002;
 /// Two pieces of two parts further apart than a [`TOUCH`] and up to this, in metres, nearly touch: a block laid a
 /// millimetre or two too high, which rests on nothing.
@@ -461,26 +462,40 @@ fn rests_of(
             }
             if let Some((found, shared)) = touch(pair, [first, second], way, TOUCH, asked)? {
                 let is_narrow = found.area < NARROW * shared.length(way, asked)?;
-                touches.push((found, is_narrow));
+                touches.push((found, is_narrow, shared.ends()));
             }
         }
         // Those after it begin beyond where it does: it is never looked at again.
         hulls[one] = None;
     }
     let part_of = |piece: u32| pieces[piece as usize].part;
-    // Each piece with a part that it rests on by more than a strip.
-    let wide = touches.iter().filter(|(_, is_narrow)| !is_narrow);
-    let wide = wide.flat_map(|(it, _)| {
+    // Each piece with a part that it rests on by more than a strip: the box of what each such rest shares.
+    let mut wide: BTreeMap<(u32, u32), Vec<[DVec3; 2]>> = BTreeMap::new();
+    for (it, _, ends) in touches.iter().filter(|(_, is_narrow, _)| !is_narrow) {
         let [one, other] = it.pieces;
-        [(one, part_of(other)), (other, part_of(one))]
-    });
-    let wide: BTreeSet<(u32, u32)> = wide.collect();
-    let is_beside = |[one, other]: [u32; 2]| {
-        wide.contains(&(one, part_of(other))) || wide.contains(&(other, part_of(one)))
+        wide.entry((one, part_of(other))).or_default().push(*ends);
+        wide.entry((other, part_of(one))).or_default().push(*ends);
+    }
+    // The strip lies along the wide rest that makes it one: a plate on its edge far from a crate of its part, on
+    // the slab that carries both, is no strip.
+    let is_beside = |[one, other]: [u32; 2], [low, high]: [DVec3; 2]| -> Result<bool, NotConvex> {
+        for wider in [(one, part_of(other)), (other, part_of(one))] {
+            for &[from, to] in wide.get(&wider).into_iter().flatten() {
+                asked.take(1)?;
+                if (from - high).max(low - to).max_element() <= NARROW {
+                    return Ok(true);
+                }
+            }
+        }
+        Ok(false)
     };
-    let kept = touches.into_iter();
-    let kept = kept.filter(|(it, is_narrow)| !(*is_narrow && is_beside(it.pieces)));
-    let mut touches: Vec<Touch> = kept.map(|(it, _)| it).collect();
+    let mut kept = Vec::new();
+    for (it, is_narrow, ends) in touches {
+        if !(is_narrow && is_beside(it.pieces, ends)?) {
+            kept.push(it);
+        }
+    }
+    let mut touches: Vec<Touch> = kept;
     touches.sort_by_key(|it| it.pieces);
     let rest_or_sink: BTreeSet<[u32; 2]> = touches
         .iter()
@@ -1960,23 +1975,31 @@ mod tests {
         }
     }
 
-    #[test]
-    fn a_narrow_thing_that_rests_by_nothing_else_keeps_it() {
-        // A plate 1 mm thick on its edge, and a crate beside it, on one slab.
+    /// What a plate 1 mm thick on its edge, and a crate 35 cm aside, of this part, rest on: one slab.
+    fn plate_and_crate(crate_part: u32) -> Vec<([u32; 2], f64)> {
         let slab = brick([2.0, 0.25, 2.0]);
         let plate = brick([0.001, 0.25, 0.2]);
         let crate_of = brick([0.5, 0.5, 0.5]);
         let rested = rested(&[
             (&slab, at(0.0, -0.125, 0.0), 0),
             (&plate, at(0.0, 0.125, 0.0), 1),
-            (&crate_of, at(0.6, 0.25, 0.0), 2),
+            (&crate_of, at(0.6, 0.25, 0.0), crate_part),
         ]);
-        let said: Vec<([u32; 2], f64)> = rested
-            .touches
-            .iter()
-            .map(|it| (it.pieces, (it.area * 1e5).round() / 1e5))
-            .collect();
+        let said = rested.touches.iter();
+        let said = said.map(|it| (it.pieces, (it.area * 1e5).round() / 1e5));
+        said.collect()
+    }
+
+    #[test]
+    fn a_narrow_thing_that_rests_by_nothing_else_keeps_it() {
         let wanted: [([u32; 2], f64); 2] = [([0, 1], 0.0002), ([0, 2], 0.25)];
-        assert_eq!(said, wanted);
+        assert_eq!(plate_and_crate(2), wanted);
+    }
+
+    #[test]
+    fn a_thin_piece_keeps_its_rest_beside_a_wide_one_of_its_part() {
+        // The slab carries the crate widely, of the plate's part, but far from where the plate stands.
+        let wanted: [([u32; 2], f64); 2] = [([0, 1], 0.0002), ([0, 2], 0.25)];
+        assert_eq!(plate_and_crate(1), wanted);
     }
 }
