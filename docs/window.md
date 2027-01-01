@@ -14,10 +14,10 @@ no script made are apart, in [`Files`](#the-files). In a folder without a script
 | The one beside, in the grid | Click | ← → |
 | Several: all those on the way | Shift and click | Shift and the same keys |
 | One more, or one less | Ctrl and click | |
-| All those of the list | | Ctrl A |
+| All those of the list | `Choose all`, in the menu of one: the right button | Ctrl A |
 | [`Size…`](#several-at-once) | The right button | The menu key, or Shift F10 |
 | Back to one | Click | Escape |
-| Open it in its own tab | Double click | Enter |
+| Open it in its own tab | Double click, or `Open in a tab` in its menu | Enter |
 | From the list to the grid, and back | The button beside the search | G |
 | A wider or a narrower list | Drag the line, two clicks for its usual width | On the line: ← →, Shift ← →, Home, End |
 
@@ -1041,9 +1041,9 @@ of the tabs, which both keep those above for themselves: Shift ↑ ↓ in the li
 | Turn | Drag | ← → ↑ ↓: the camera goes where the arrow points |
 | Move | Drag with the right or the middle button, or with Shift | Shift ← → ↑ ↓ |
 | Closer, further | Wheel, toward the pointer | + − |
-| Turn the light | Drag with Ctrl | L, Shift L |
+| Turn the light | Its button in the bar, with Shift the other way; drag with Ctrl | L, Shift L |
 | [`Inside`](#the-light-of-the-inside): light what is under a roof, or no longer | The bar | Shift I |
-| Centre: the whole model, from the same side | Double click beside the model | 0 |
+| Centre: the whole model, from the same side | Double click beside the model, or the bar | 0 |
 | Three quarters, front, right, back, left, top | The bar | 1 to 6 |
 | Eye level, or back to where the camera was | The bar | E |
 | The [views](#a-view-under-a-name) that are kept | The arrow beside the eye level | Shift E |

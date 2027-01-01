@@ -230,6 +230,9 @@ enum InBar {
 /// Why what is done on a model does nothing.
 pub const NO_MODEL: &str = "No model is looked at";
 
+/// What the button of the light says: what Shift does to its click is seen nowhere else.
+const LIGHT_TIP: &str = "Turn the light (L). With Shift, the other way (Shift L)";
+
 /// What the view adds to it.
 pub struct Extras {
     /// The button of the eye level, with the views that are kept.
@@ -481,6 +484,25 @@ pub fn bar(
             let button = Button::icon(id, Icon::Lucide(icon), control.tooltip());
             droppable(offered(id, control, None, why_not), button)
         };
+    // Shift turns it the other way, as with its key: a drag with Ctrl is not found by looking.
+    let light = {
+        let other_way = act(LIGHT_CONTROL.keys[1].1);
+        let why_not = pose.is_inside();
+        let why_not = why_not.then_some("The light of the inside has no direction");
+        let offered = offered("turn-light", &LIGHT_CONTROL, None, why_not);
+        let one_way = offered.act.clone();
+        let button = Button::icon("turn-light", Icon::Lucide("sun"), LIGHT_TIP)
+            .disabled(offered.why_not.is_some())
+            .on_click(move |event, window, cx| match event.modifiers().shift {
+                true => other_way(cx),
+                false => one_way(window, cx),
+            });
+        InBar::Droppable(Droppable {
+            offered,
+            button: button.into_any_element(),
+            room: Room::Least,
+        })
+    };
     let mut items = vec![InBar::Always(views), InBar::Always(extras.eyes)];
     items.extend(extras.place.map(InBar::Droppable));
     items.push(InBar::Always(div().flex_1().into_any_element()));
@@ -492,13 +514,7 @@ pub fn bar(
     items.extend([
         choice("sizes", &SIZES_CONTROL, pose.has_sizes(), "ruler"),
         choice("inside", &INSIDE_CONTROL, pose.is_inside(), "lamp-ceiling"),
-        button(
-            "turn-light",
-            "sun",
-            &LIGHT_CONTROL,
-            pose.is_inside()
-                .then_some("The light of the inside has no direction"),
-        ),
+        light,
         button(
             "centre",
             "focus",

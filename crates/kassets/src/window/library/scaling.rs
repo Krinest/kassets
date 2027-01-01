@@ -624,8 +624,32 @@ impl Library {
         cx: &mut Context<Self>,
     ) {
         let library = cx.weak_entity();
+        let pick = |act: fn(&mut Self, &mut Window, &mut Context<Self>)| {
+            let library = library.clone();
+            move |window: &mut Window, cx: &mut App| {
+                // The window may be closed.
+                let _ = library.update(cx, |library, cx| act(library, window, cx));
+            }
+        };
+        // What the keys and a double click do is found here too.
+        let open = pick(|library, window, cx| library.open_chosen(window, cx));
+        let all = pick(|library, _, cx| library.choose_all(cx));
         let menu = cx.new(|cx| {
             let menu = Menu::new("model-more", "Model", cx).context();
+            let menu = menu.entry(
+                "model-open",
+                "Open in a tab",
+                Some(Icon::Lucide("box")),
+                open,
+            );
+            let menu = menu.detail("Enter");
+            let menu = menu.entry(
+                "model-all",
+                "Choose all",
+                Some(Icon::Lucide("list-checks")),
+                all,
+            );
+            let menu = menu.detail("Ctrl A");
             size_entry(menu, "model-size", Of::Chosen, library)
         });
         menu.update(cx, |menu, cx| menu.open_at(Some(at), window, cx));

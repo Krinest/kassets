@@ -10,6 +10,7 @@ mod both_sides;
 mod breaking;
 mod by_hand;
 mod by_hand_kept;
+mod by_mouse;
 mod checks;
 mod closing;
 mod closing_all;

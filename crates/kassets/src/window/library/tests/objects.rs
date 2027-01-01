@@ -70,13 +70,13 @@ fn script(places: &[&str]) -> String {
     text
 }
 
-const TROLLEY: &str = "carts/trolley.kasset";
+pub(super) const TROLLEY: &str = "carts/trolley.kasset";
 const WHEEL: &str = "parts/wheel.kasset";
 const HUB: &str = "parts/hub.kasset";
 
 /// A trolley of four wheels, a handle made in its own script, a pallet and a hub; each wheel has its
 /// hub.
-fn trolley() -> Vec<(&'static str, String)> {
+pub(super) fn trolley() -> Vec<(&'static str, String)> {
     let trolley = [
         "parts/wheel.kasset 4",
         "handle 1",
@@ -110,7 +110,7 @@ fn placing(
 
 /// The folder of these scripts, opened, once what each one places is known, but for those that cannot be
 /// read.
-fn opened(
+pub(super) fn opened(
     files: &[(&str, String)],
     cache: Option<&Path>,
     cx: &mut TestAppContext,
@@ -131,7 +131,7 @@ fn opened(
     (bench, folder)
 }
 
-fn id(folder: &Path, file: &str) -> String {
+pub(super) fn id(folder: &Path, file: &str) -> String {
     format!("model-{}", folder.join(file).display())
 }
 

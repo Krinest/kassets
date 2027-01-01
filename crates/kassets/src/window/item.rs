@@ -279,8 +279,16 @@ impl Item<'_> {
         };
         let colors = palette(cx);
         let turn = turn(id, is_unfolded, window, cx);
+        // A chevron alone does not say that it is not a click on the row.
+        let (said, tip) = match is_unfolded {
+            true => ("Fold", "Fold (←)"),
+            false => ("Unfold", "Unfold (→)"),
+        };
         let button = div()
             .id(SharedString::from(format!("{id}-fold")))
+            .role(Role::Button)
+            .aria_label(said)
+            .aria_expanded(is_unfolded)
             .size_full()
             .flex()
             .items_center()
@@ -299,7 +307,10 @@ impl Item<'_> {
                 .bg(colors.line2.opacity(shown))
                 .child(chevron.with_transformation(turn))
         });
-        slot.child(button).into_any_element()
+        let around = div().id(SharedString::from(format!("{id}-fold-around")));
+        let around = around.size_full().child(button);
+        slot.child(tipped(around, tip, 24.0, window, cx))
+            .into_any_element()
     }
 
     /// How many models an object holds, on its tile, which unfolds them.

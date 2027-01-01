@@ -183,6 +183,14 @@ impl Library {
             || keys_held(cx)
     }
 
+    /// Every model of the list, by the keys or from the menu of one.
+    pub(super) fn choose_all(&mut self, cx: &mut Context<Self>) {
+        if self.rows.choose_all() {
+            self.show_chosen(cx);
+        }
+        cx.notify();
+    }
+
     /// A key that what has the keyboard did not take.
     pub(super) fn key(
         &mut self,
@@ -269,10 +277,7 @@ impl Library {
         }
         if is_in_models && pressed.key == "a" && held == Modifiers::control() {
             cx.stop_propagation();
-            if self.rows.choose_all() {
-                self.show_chosen(cx);
-            }
-            return cx.notify();
+            return self.choose_all(cx);
         }
         if is_plain && pressed.key == "escape" && is_in_list && self.rows.count_chosen() > 1 {
             cx.stop_propagation();
