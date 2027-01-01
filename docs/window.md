@@ -665,6 +665,9 @@ They are drawn in place of the model: with its cracks, then away from each other
   many times it is there, its pieces and their mean size. A part that is hidden is not counted, nor broken. After them
   comes what cannot be broken, with why, then, folded, what nothing asks to break. For a part it says its own, its
   matter and what it has inside, or why it is not broken.
+- **The parts of each model that is placed have [the limit of a build](pieces.md#what-is-not-broken)**, as `ka render
+  --broken` has it. What is drawn has that of the command too: the part whose pieces go past it, and those after it,
+  are whole, and said as what cannot be broken, `refused`, with how many pieces are drawn.
 - **A part whose pieces are in several groups that touch nowhere is said**, with what to do, once they are there: on its
   line, and for the part, in the words of [`ka inspect --pieces`](broken.md#several-shapes). So is one whose shapes go
   through each other into a piece that is most of it.

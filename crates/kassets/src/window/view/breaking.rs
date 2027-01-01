@@ -165,6 +165,8 @@ struct Known {
     /// What they were made from.
     from: Option<Wanted>,
     parts: Arc<[Option<Result<usize, String>>]>,
+    /// See [`Told::past`].
+    past: Option<usize>,
     /// Of each break.
     counts: Vec<Option<Count>>,
     end: Option<Result<Arc<Prepared>, SharedString>>,
@@ -184,6 +186,7 @@ impl Known {
         Self {
             from,
             parts: told.parts,
+            past: told.past,
             counts: told.breaks.into_iter().map(count).collect(),
             end: told.end.map(|end| end.map_err(SharedString::from)),
         }
@@ -1627,6 +1630,10 @@ impl ModelView {
             let own = known.parts.get(*part).filter(|_| is_of_these);
             let (short, why) = match own.and_then(Option::as_ref) {
                 None => continue,
+                // Its pieces would show more than the card is given.
+                Some(Err(why)) if known.past.is_some_and(|past| *part >= past) => {
+                    ("refused", sentence(why))
+                }
                 Some(Err(why)) => ("changed", sentence(why)),
                 Some(Ok(at)) => match known.counts.get(*at).and_then(Option::as_ref) {
                     Some(Err(why)) => ("refused", sentence(why)),

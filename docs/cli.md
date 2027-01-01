@@ -1314,8 +1314,11 @@ ka render yard.kasset --broken 0 --piece-colours
   whole is grey, without its layers nor its zones: a warning says of which parts.
 - `--set`, `--variant` and `--trial` are as without it. What they hide is not there, and a part of which they hide some faces,
   or that they put a texture on, is not broken. They change nothing of the faces inside when the matter says their material.
-- All the parts have [one limit](pieces.md#what-is-not-broken) together, and what is shown has another one, 10,000,000 triangles.
-  Past either, it is the error `too_large`, with the part, and nothing is drawn.
+- The parts of each model have [one limit](pieces.md#what-is-not-broken) together, as in a build: those of a model that it
+  places are of that model. Past it, it is the error `too_large`, with the part, and nothing is drawn.
+- **What is shown has another limit, 10,000,000 triangles**, that of what a script may show. The part whose pieces go
+  past it is drawn whole, and so are those after it, and nothing more is broken: each has the warning `cannot_break`,
+  which says how many pieces are drawn.
 - **Pieces that are seen through are drawn the farthest first**, from where they went, with their faces inside: of two pieces
   of glass one behind the other, the near one dims the light of the far one, as another part would. It costs a few draws for
   each piece of glass shown, whatever the size of the model.
