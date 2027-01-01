@@ -95,6 +95,33 @@ impl Files {
         stamps.find_map(|(it, stamp)| (it == file).then_some(*stamp))
     }
 
+    /// About what it holds in memory, in bytes.
+    pub fn weight(&self) -> usize {
+        let path = |it: &PathBuf| size_of::<PathBuf>() + it.as_os_str().len();
+        let lists = [
+            &self.scripts,
+            &self.textures,
+            &self.variants,
+            &self.models,
+            &self.placed,
+            &self.missing,
+        ];
+        let lists: usize = lists
+            .into_iter()
+            .flatten()
+            .chain(&self.project)
+            .map(path)
+            .sum();
+        let ways: usize = self
+            .ways
+            .iter()
+            .map(|(whole, real)| path(whole) + path(real))
+            .sum();
+        let stamp = size_of::<Option<Stamp>>();
+        let stamps: usize = self.stamps.iter().map(|(it, _)| path(it) + stamp).sum();
+        size_of::<Self>() + lists + ways + stamps
+    }
+
     /// Whether all that was not found is listed: past so many, no more is.
     pub fn has_all_missing(&self) -> bool {
         self.missing.len() < MOST_MISSING
