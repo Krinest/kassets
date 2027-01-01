@@ -1891,6 +1891,8 @@ mod tests {
                 break;
             }
         }
+        // How many were taken from a cache is no part of what is said.
+        together.found = 0;
         said.push(format!("{together:?}"));
         said
     }
@@ -2165,11 +2167,7 @@ mod tests {
         for threads in [1, 4] {
             let kept = Together::keeping(Some(kept_in(folder.path(), "one")));
             let said = counted_by(kept, &all, threads).join("\n");
-            assert_eq!(
-                said.replace("found: 3", "found: 0"),
-                made.join("\n"),
-                "{threads}"
-            );
+            assert_eq!(said, made.join("\n"), "{threads}");
             assert_eq!(breaks(&all), [0, 0, 0, 1], "{threads}");
         }
     }
