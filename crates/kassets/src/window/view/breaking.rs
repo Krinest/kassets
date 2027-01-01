@@ -1783,6 +1783,12 @@ impl ModelView {
         (count, self.breaking.times_carriers)
     }
 
+    /// Whether what the pieces of two parts rest on is known, for those that are made.
+    #[cfg(test)]
+    pub fn are_rests_known(&self) -> bool {
+        matches!(self.breaking.known.end, Some(Ok(_)))
+    }
+
     /// See [`Breaking::counts`].
     #[cfg(test)]
     pub fn counts_of_pieces(&self) -> [usize; 3] {

@@ -700,6 +700,19 @@ pub(crate) fn said(model: &Path) -> String {
     text(&inspect(&asked, false, false).unwrap())
 }
 
+/// The same, with the pieces: `--pieces`.
+#[cfg(test)]
+pub(crate) fn said_in_pieces(model: &Path) -> String {
+    let asked = Asked {
+        model,
+        folder: None,
+        making: &Making::default(),
+        variant: None,
+        trial: false,
+    };
+    text(&inspect(&asked, false, true).unwrap())
+}
+
 /// The movements of a script, each noted along its way when `noting`, as the script was run, and what
 /// is to be said of them then.
 fn motions_of(
