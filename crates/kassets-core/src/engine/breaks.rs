@@ -1686,8 +1686,8 @@ mod tests {
             ("the build of Kassets", wall(2.0, 1), "two"),
         ];
         for (what, other, program) in &others {
-            assert_eq!(broken(other, *program), [1], "{what}");
-            assert_eq!(broken(other, *program), [0], "{what}");
+            assert_eq!(broken(other, program), [1], "{what}");
+            assert_eq!(broken(other, program), [0], "{what}");
         }
         // Each has its own entry: the first is still there.
         assert_eq!(broken(&one, "one"), [0]);
