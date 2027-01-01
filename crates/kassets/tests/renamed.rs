@@ -682,7 +682,7 @@ fn give_says_the_command_that_ends_a_trial() {
     project.tries(new, &settings(&[("high", Given::Number(5.0))]));
     let why = project.refused(&[OLD_LAMP, new], 2);
     let keep = r"ka variants keep 'it'\''s lamp.kasset' <name>";
-    let reset = r"ka variants reset 'it'\''s lamp.kasset";
+    let reset = r"ka variants reset 'it'\''s lamp.kasset'";
     assert!(why.lines().any(|it| it.ends_with(keep)), "{why}");
     assert!(why.lines().any(|it| it.ends_with(reset)), "{why}");
 
