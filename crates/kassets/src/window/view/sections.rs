@@ -433,6 +433,8 @@ impl ModelView {
                     .right_0()
                     .top(px(place))
                     .h(px(TITLE))
+                    // It is drawn over what is scrolled: a press on it is for it alone.
+                    .occlude()
                     .bg(colors.side)
                     .border_t_1()
                     .border_color(colors.line)
@@ -506,14 +508,9 @@ impl ModelView {
             )));
         let title = section.title();
         let line = div()
-            .id(key)
-            .role(Role::Button)
-            .aria_label(label.unwrap_or_else(|| title.into()))
-            .aria_expanded(is_open)
-            .track_focus(focus)
+            .id(part("line"))
             .relative()
-            .flex_1()
-            .min_w_0()
+            .w_full()
             .flex()
             .items_center()
             .gap(px(5.0))
@@ -523,10 +520,6 @@ impl ModelView {
             .text_size(px(12.5))
             .font_weight(FontWeight::SEMIBOLD)
             .text_color(colors.text)
-            .cursor_pointer()
-            .on_click(cx.listener(move |view, _, _, cx| {
-                view.turn_section(section, is_whole, cx);
-            }))
             .child(chevron)
             .child(div().flex_1().min_w_0().child(title))
             .children((dot > 0.0).then(|| setting::dot(part("dot"), dot, cx)))
@@ -548,6 +541,22 @@ impl ModelView {
                     frame.border_2().border_color(colors.text.opacity(ring))
                 }))
         });
+        // The focus is given around what is drawn, after `test_support`: the kit wraps what it draws in its own, which
+        // would tell a test nothing of a focus given before.
+        let button = div()
+            .id(key)
+            .role(Role::Button)
+            .aria_label(label.unwrap_or_else(|| title.into()))
+            .aria_expanded(is_open)
+            .flex_1()
+            .min_w_0()
+            .cursor_pointer()
+            .on_click(cx.listener(move |view, _, _, cx| {
+                view.turn_section(section, is_whole, cx);
+            }))
+            .child(line)
+            .test_support()
+            .track_focus(focus);
         div()
             .flex()
             .items_center()
@@ -555,7 +564,7 @@ impl ModelView {
             .h(px(TITLE - 1.0))
             .pl(px(5.0))
             .pr(px(9.0))
-            .child(line)
+            .child(button)
             .children(beside)
     }
 }

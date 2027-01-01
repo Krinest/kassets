@@ -1602,8 +1602,10 @@ fn a_setting_without_a_value_leaves_the_table() {
     );
 }
 
+/// A name that no setting can have is refused as the text is read: no command is given for it, which a shell
+/// would have to take.
 #[test]
-fn a_setting_that_is_not_there_says_a_command_that_a_shell_takes() {
+fn a_setting_that_no_script_can_have_is_said_as_the_text_is_read() {
     let project = project();
     with_heights(&project);
     let script = YARD.replace(
@@ -1614,22 +1616,18 @@ fn a_setting_that_is_not_there_says_a_command_that_a_shell_takes() {
     let text = "version = 1\n\n[[placed]]\nkey = \"yard/crate_3\"\n\
                 settings = { \"a b\" = 1, \"it's\" = 2, \"-x\" = 3, \"x=y\" = 4 }\n";
     write(&project, "yard.placed.toml", text);
-    let said = unmet(&project);
-    let start = ". ka place yard.kasset yard/crate_3 ";
-    for (name, end) in [
-        ("\"a b\"", format!("{start}--setting 'a b'= takes it out")),
-        (
-            "\"it's\"",
-            format!(r"{start}--setting 'it'\''s'= takes it out"),
-        ),
-        ("\"-x\"", format!("{start}--setting=-x= takes it out")),
-        // `--setting` would take `x` for its name.
-        ("\"x=y\"", ". Take it out of the text".to_owned()),
-    ] {
-        let of_it = format!("crate_3: there is no setting {name}");
-        let is_it = |it: &String| it.starts_with(&of_it) && it.ends_with(&end);
-        assert!(said.iter().any(is_it), "{said:?}");
-    }
+    assert!(unmet(&project).is_empty());
+    let found = document(&run(project.path(), &["validate", "yard.kasset", "--json"]));
+    let found = found["models"][0]["findings"].as_array().unwrap().clone();
+    let not_read: Vec<&str> = found
+        .iter()
+        .filter(|it| it["kind"] == json!("not_read"))
+        .map(|it| it["message"].as_str().unwrap())
+        .collect();
+    let end = ": no setting has such a name, so it is kept and changes nothing";
+    let expected =
+        ["\"a b\"", "\"it's\"", "\"-x\"", "\"x=y\""].map(|name| format!("setting {name}{end}"));
+    assert_eq!(not_read, expected, "{found:?}");
 }
 
 #[test]

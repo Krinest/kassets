@@ -454,7 +454,8 @@ impl ModelView {
                         });
                     });
                 }
-                let focus = toggle.focus().clone();
+                // The list gives its trigger a focus that the Tab key passes by.
+                let focus = toggle.focus().clone().tab_stop(true);
                 let button =
                     Button::choice(SharedString::from(format!("{id}-open")), "Put down", is_new)
                         .icon_only(is_small)

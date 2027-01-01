@@ -1,4 +1,5 @@
-//! The sections of the panel: one that a hand unfolds comes into sight, wherever its title was held.
+//! The sections of the panel: one that a hand unfolds comes into sight, wherever its title was held, and the Tab key
+//! goes to each title.
 
 use super::scripts::trusted;
 use super::*;
@@ -114,4 +115,88 @@ fn a_section_already_in_sight_does_not_move(cx: &mut TestAppContext) {
     assert_eq!(bench.expanded("fixings"), Some(true));
     assert_eq!(bench.bounds("fixings"), before);
     assert!(bench.bounds(FIRST_LINE).top() >= before.bottom());
+}
+
+/// The keys of the titles of the sections.
+const KEYS: [&str; 12] = [
+    "place",
+    "repeat",
+    "settings",
+    "placed",
+    "animations",
+    "pieces",
+    "fixings",
+    "rope",
+    "look",
+    "by-hand",
+    "numbers",
+    "made-of",
+];
+
+/// The titles that are drawn, from the top down.
+fn titles(bench: &mut Bench) -> Vec<String> {
+    let mut titles: Vec<(f32, String)> = Vec::new();
+    for key in KEYS {
+        let place = format!("section-{key}");
+        if bench.sees(&place) {
+            titles.push((f32::from(bench.bounds(&place).top()), key.to_owned()));
+        }
+    }
+    titles.sort_by(|one, other| one.0.total_cmp(&other.0));
+    titles.into_iter().map(|(_, key)| key).collect()
+}
+
+/// Which of `names` has the keyboard.
+fn focused(bench: &mut Bench, names: &[String]) -> Option<String> {
+    bench.cx.update(|window, _| {
+        let has_keys = |name: &&String| {
+            let found = window.try_find(SharedString::from((*name).clone()));
+            found.is_some_and(|it| it.try_focused() == Ok(Some(true)))
+        };
+        names.iter().find(has_keys).cloned()
+    })
+}
+
+/// Those of `names` that `key` goes to, one after the other, until it is back at the first.
+fn walk(bench: &mut Bench, key: &str, names: &[String]) -> Vec<String> {
+    let mut went: Vec<String> = Vec::new();
+    for _ in 0..300 {
+        bench.tap(key);
+        bench.pass(0);
+        let Some(name) = focused(bench, names) else {
+            continue;
+        };
+        if went.first() == Some(&name) {
+            return went;
+        }
+        went.push(name);
+    }
+    panic!("{key} never comes back to the first: {went:?}");
+}
+
+#[gpui_kit::test]
+fn the_tab_key_goes_through_the_whole_panel_and_back(cx: &mut TestAppContext) {
+    let mut bench = opened(cx);
+    let titles = titles(&mut bench);
+    assert!(titles.contains(&"fixings".to_owned()), "{titles:?}");
+    let sliders: Vec<String> = (1..=14)
+        .map(|at| format!("setting-length_{at}-track"))
+        .collect();
+    let names: Vec<String> = titles.iter().chain(&sliders).cloned().collect();
+    let forth = walk(&mut bench, "tab", &names);
+    assert_eq!(forth.len(), names.len(), "{forth:?}");
+    // From the first title, each in its order.
+    let mut from_top = forth.clone();
+    let first = from_top.iter().position(|name| *name == titles[0]);
+    from_top.rotate_left(first.expect("the first title"));
+    let among = |these: &[String]| -> Vec<String> {
+        let kept = from_top.iter().filter(|name| these.contains(name));
+        kept.cloned().collect()
+    };
+    assert_eq!(among(&titles), titles, "{forth:?}");
+    assert_eq!(among(&sliders), sliders, "{forth:?}");
+    let back = walk(&mut bench, "shift-tab", &names);
+    let mut reversed = forth.clone();
+    reversed.reverse();
+    assert_eq!(back, reversed);
 }

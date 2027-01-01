@@ -293,7 +293,6 @@ impl ModelView {
 
     /// The choice changed: a model that the hand put under the panel comes out of it.
     pub(super) fn chose(&mut self, cx: &mut Context<Self>) {
-        self.fixings.let_go();
         if self.parts.on().is_some() {
             self.pose.look_again(moment(cx));
         }
@@ -301,6 +300,7 @@ impl ModelView {
     }
 
     fn show_choice(&mut self, cx: &mut Context<Self>) {
+        self.fixings.let_go();
         if self.parts.on().is_some() {
             self.outlined.0 = self.parts.pieces();
             self.changing.is_judged = false;

@@ -77,6 +77,8 @@ impl ModelView {
                 if let (Some(over), Some(file)) = (over, self.places_file()) {
                     self.stands_over(&file, &over);
                 }
+                // Before the library looks at what the script is to run with.
+                self.runs_as_saved();
             }
             self.show_changed(&changed, cx);
             cx.notify();

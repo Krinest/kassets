@@ -877,10 +877,13 @@ fn the_buttons_of_the_line_are_reached_by_the_keyboard(cx: &mut TestAppContext) 
 }
 
 #[gpui_kit::test]
-fn a_pile_that_is_dragged_into_a_crate_is_said_once(cx: &mut TestAppContext) {
+fn a_pile_that_is_turned_into_a_crate_is_said_once(cx: &mut TestAppContext) {
     let (mut bench, _) = piles(cx);
-    // What stands on the lowest one goes with it, and rests on the lid of the other.
+    // The lowest one stands against the other, and what stands on it goes with it.
     drags_low(&mut bench, Vec3::X * 2.4, Modifiers::alt());
+    says(&mut bench, 0);
+    // Turned, its corners go in, and what stands on it is over the lid of the other.
+    bench.press("r");
     let said = says(&mut bench, 1);
     assert!(said[0].starts_with("low goes through \"yard/other\" by "));
     assert_eq!(colour(&bench, "low"), Some(RED));
