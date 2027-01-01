@@ -10,6 +10,7 @@ use serde_json::Value;
 use super::disk::Before;
 use super::pieces::made_from;
 use super::{Build, Place};
+use crate::content::Number;
 
 /// The parts of an output that are not those of the last build, by their identities in it: the empty text for
 /// its root. One that was moved, or painted again, is the same.
@@ -86,6 +87,34 @@ impl Place {
             (of.is_lost() || !of.came.is_empty()).then_some(of)
         };
         build.outputs.iter().filter_map(of_output).collect()
+    }
+
+    /// The outputs that changed by what rests in them alone: their descriptions are the same without `rests`, and
+    /// their FBX is too, as the `content` of before tells with the description of before.
+    pub(super) fn rests_alone(&self, before: &Before, build: &Build) -> Vec<String> {
+        if !before.is_whole {
+            return Vec::new();
+        }
+        let is_alone = |output: &super::Output| {
+            let was = before.outputs.get(&output.id)?;
+            if was.content == output.content {
+                return None;
+            }
+            let bytes = self.description_bytes(&was.file)?;
+            let mut number = Number::default();
+            number.add(&bytes);
+            let model = output.model.as_ref().and_then(|it| build.files.get(it));
+            number.add(model.map_or(&[][..], Vec::as_slice));
+            if number.digits() != was.content {
+                return None;
+            }
+            let mut was: Value = serde_json::from_slice(&bytes).ok()?;
+            let mut now: Value = serde_json::from_slice(build.files.get(&output.file)?).ok()?;
+            let was_rests = was.as_object_mut()?.remove("rests");
+            let now_rests = now.as_object_mut()?.remove("rests");
+            (was == now && was_rests != now_rests).then(|| output.id.clone())
+        };
+        build.outputs.iter().filter_map(is_alone).collect()
     }
 }
 

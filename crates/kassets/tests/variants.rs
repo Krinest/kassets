@@ -200,6 +200,24 @@ fn a_variant_is_renamed_duplicated_and_deleted() {
 }
 
 #[test]
+fn a_variant_is_renamed_by_its_name_without_accents() {
+    let project = Project::new();
+    project.keep("table.gltf", "Tall");
+    let lock = project.keep("table.gltf", "Écluse").file + ".toml";
+
+    let told = project.told(&["rename", "ecluse", "Écluse haute"]);
+    assert_eq!(told["action"], "written");
+    assert_eq!(told["variant"]["file"], lock.as_str());
+    let told = project.told(&["duplicate", "ECLUSE HAUTE", "Bief"]);
+    assert_eq!(told["variant"]["name"], "Bief");
+    let told = project.told(&["delete", "ecluse haute"]);
+    assert_eq!(told["action"], "removed");
+    assert!(project.files().iter().all(|(name, _)| *name != lock));
+    let why = project.refused(&["delete", "ecluse"], 2);
+    assert!(why.contains("no variant is `ecluse`"), "{why}");
+}
+
+#[test]
 fn a_name_that_another_variant_of_the_model_has_is_refused() {
     let project = Project::new();
     project.keep("seats/chair.gltf", "Blue");

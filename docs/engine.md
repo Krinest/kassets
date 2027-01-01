@@ -72,6 +72,9 @@ kassets/build: 1 new, 1 changed, 2 the same, 1 not asked for any more
 - **A file that is missing from the build, or that has another size, is said**, and is written again: its output is
   changed then. A picture and the `.gitignore` are of no output, and are said alone. The plan reads none of them: one
   that was changed and kept its size is not known there, and the build, which compares them all, writes it again.
+- **An output that changed by [what rests in it](pieces.md#what-rests-on-another-part) alone is said**: `only what rests
+  in them changed: yard`. Its description is the same but for `rests`, and its FBX too, as after a version of Kassets
+  that did not say them, or the other way round.
 - **The materials and the pictures that changed are said apart**: an output that wears a picture is the same when
   that picture is painted again, and the build still writes it.
 - **When only what the index says of the outputs changed, it is said too**: a lamp that a yard places, and that is now

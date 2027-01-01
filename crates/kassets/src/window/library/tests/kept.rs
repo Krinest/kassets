@@ -609,7 +609,7 @@ fn two_windows_do_not_cover_each_other(cx: &mut TestAppContext) {
     bench.tries(SEAT, 0.25);
     bench.pass(250);
     bench.settle();
-    assert_eq!(bench.titles(), ["Another window has changed chair too"]);
+    assert_eq!(bench.titles(), ["Something else has changed chair too"]);
     assert_eq!(on_disk(&bench.home, &file), theirs);
     // Theirs is taken.
     bench.click("toast-1-action-2");
@@ -628,6 +628,27 @@ fn two_windows_do_not_cover_each_other(cx: &mut TestAppContext) {
     bench.click("toast-2-action");
     assert_eq!(on_disk(&bench.home, &file), bench.tried());
     assert!(bench.titles().is_empty());
+}
+
+#[gpui_kit::test]
+fn the_window_says_that_something_else_ended_the_trial(cx: &mut TestAppContext) {
+    let (mut bench, file) = chair(cx);
+    bench.tries(SEAT, 0.5);
+    bench.pass(250);
+    bench.settle();
+    assert_eq!(on_disk(&bench.home, &file), bench.tried());
+    // `ka variants reset` gives it up, as a command does: the model as opened is on the disk.
+    let folder = Folder::open(file.parent().unwrap()).unwrap();
+    let model = fs::canonicalize(&file).unwrap();
+    let trials = Trials::beside(&state_in(&bench.home));
+    let opened = trials.open(&folder, &model).unwrap();
+    opened.file.give(Changes::default());
+    opened.file.write().unwrap();
+    bench.tries(SEAT, 0.25);
+    bench.pass(250);
+    bench.settle();
+    assert_eq!(bench.titles(), ["Something else has changed chair too"]);
+    assert_eq!(on_disk(&bench.home, &file), Changes::default());
 }
 
 #[gpui_kit::test]

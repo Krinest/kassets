@@ -2,7 +2,9 @@
 
 use kassets_core::project::FILE;
 
+use super::scripts::{ENDLESS, a_box, trusted};
 use super::*;
+use crate::window::view::RUN_LATE;
 
 impl Bench {
     /// What the line says: a name or how many, then the category.
@@ -100,6 +102,27 @@ fn the_line_says_the_chosen_model(cx: &mut TestAppContext) {
     bench.press("enter");
     assert_eq!(bench.tabs().1, 1);
     assert_eq!(bench.line(), said("stool", "Chairs"));
+}
+
+#[gpui_kit::test]
+fn the_title_is_of_the_model_in_the_picture(cx: &mut TestAppContext) {
+    let model = a_box("1");
+    let (mut bench, _) = trusted(&[("a.kasset", &*model), ("b.kasset", ENDLESS)], cx);
+    bench.wait("the model", |bench| bench.draws() > 0);
+    bench.settle();
+    assert_eq!(bench.label("line-name"), "a");
+    // The next one takes seconds: the picture and the panel are of the one before meanwhile, and so is the title.
+    bench.tap("down");
+    bench.pass(RUN_LATE.as_millis() as u64);
+    bench.pass(200);
+    assert!(bench.sees("running"));
+    assert_eq!(bench.shown().as_deref(), Some("a"));
+    assert_eq!(bench.label("line-name"), "a");
+    // What comes in its place brings its name.
+    bench.click("stop-script");
+    bench.wait("the end", |bench| bench.told().is_some());
+    bench.settle();
+    assert_eq!(bench.label("line-name"), "b");
 }
 
 #[gpui_kit::test]

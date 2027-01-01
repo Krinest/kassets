@@ -17,6 +17,8 @@ const TAKEN: Vec3 = Vec3::new(0.1, 0.5, 0.5);
 pub(crate) struct Yard {
     pub model: Model,
     pub stands: Vec<Stand>,
+    /// The parts that draw a rope.
+    pub ropes: Vec<usize>,
 }
 
 impl Yard {
@@ -25,6 +27,7 @@ impl Yard {
         let mut yard = Self {
             model: Model::default(),
             stands: Vec::new(),
+            ropes: Vec::new(),
         };
         yard.put("yard", None, Place::HERE, None);
         yard.put("slab", Some(0), at([0.0, -0.1, 0.0]), Some([8.0, 0.1, 8.0]));
@@ -86,6 +89,9 @@ impl Yard {
         let stands = Stands {
             parts: self.stands.clone(),
             pieces: Arc::default(),
+            ropes: (0..self.stands.len())
+                .map(|part| self.ropes.contains(&part))
+                .collect(),
         };
         Placer::new(&self.model, Arc::new(stands))
     }
@@ -206,6 +212,27 @@ fn a_piece_that_a_hand_put_under_all_is_no_ground_for_itself() {
     // The check has the same ground.
     let ground = Ground::of(&yard.model, &placer, (&pieces, &puts));
     assert!(ground.holds(-0.1) && ground.holds(0.0) && !ground.holds(-3.0));
+}
+
+#[test]
+fn a_rope_that_hangs_low_is_no_ground() {
+    let mut yard = Yard::new();
+    yard.put("crate", Some(0), at([-2.0, 0.0, 0.0]), Some([1.0; 3]));
+    // It sags 2 m under the slab, beside it, from a post that is on it.
+    yard.put("post", Some(0), at([3.9, 0.0, 0.0]), Some([0.1, 2.0, 0.1]));
+    let rope = yard.put(
+        "rope",
+        Some(0),
+        at([4.5, -2.0, 0.0]),
+        Some([1.0, 4.0, 0.03]),
+    );
+    yard.ropes.push(rope);
+    let mut slide = yard.take(Vec3::new(-2.0, 0.0, 0.0));
+    // Past the slab, it stands as low as the slab, and not where the rope sags.
+    let there = slide.follow(to(Vec3::new(-5.0, -0.1, 1.0)));
+    assert_eq!(there, [-5.0, -0.1, 1.0]);
+    let ground = Ground::of(&yard.model, &yard.placer(), (&[], &Puts::default()));
+    assert!(ground.holds(-0.1) && !ground.holds(-2.0));
 }
 
 #[test]
@@ -561,6 +588,44 @@ fn a_crate_never_goes_behind_the_post_it_is_dragged_to() {
     let longest = feet.windows(2).map(|two| two[0].distance(two[1]));
     let longest = longest.fold(0.0, f64::max);
     assert!(longest < 0.2, "{longest} m");
+}
+
+/// Drums 0.3 m wide and 1 m high, in a row along Z from the origin, 0.7 m apart, as one surface.
+fn drums(count: u32) -> Surface {
+    let mut row = Surface::default();
+    for drum in 0..count {
+        let shape = lathe(&[[0.0, 0.3], [1.0, 0.3]], 16);
+        let (first, along) = (row.positions.len() as u32, -0.7 * drum as f32);
+        let corners = shape.positions.iter().map(|it| *it + Vec3::Z * along);
+        row.positions.extend(corners);
+        let triangles = shape.triangles.iter().map(|it| it.map(|at| at + first));
+        row.triangles.extend(triangles);
+    }
+    row
+}
+
+#[test]
+fn a_crate_dragged_to_a_drum_of_a_dense_part_stands_against_it() {
+    let mut yard = Yard::new();
+    yard.put("crate", Some(0), at([0.2, 0.0, -2.6]), Some([1.0; 3]));
+    let row = yard.mesh(drums(3));
+    yard.part("drums", Some(0), Place::HERE, Some(row));
+    let mut slide = yard.take(Vec3::new(0.2, 0.0, -2.6));
+    // Behind the row, it is seen over the last drum as it is taken.
+    assert!(!slide.before.is_empty());
+    // To the face of the first one: the line goes on through the row, which it never leaves, and lands
+    // between the drums.
+    let there = slide.follow(towards(&slide, on_face(0.3, 16, 0, 0.6)));
+    // It comes on its way until it is against the last one, and goes into none.
+    assert!(there[2] > -2.25, "{there:?}");
+    for drum in [0.0, -0.7, -1.4] {
+        let off = |from: f64, to: f64| ((from - to).abs() - 0.5).max(0.0);
+        let far = off(there[0], 0.0).hypot(off(there[2], drum));
+        assert!(far >= 0.29, "{there:?} is {far} m from the drum at {drum}");
+    }
+    // It stays there as the pointer goes on.
+    let again = slide.follow(towards(&slide, on_face(0.3, 16, 1, 0.5)));
+    assert!(again[2] < -2.1, "{again:?}");
 }
 
 #[test]
