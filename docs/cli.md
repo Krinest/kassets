@@ -1607,14 +1607,16 @@ add up to more than the whole, and the last line says so.
 
 - **What is taken is what would be made**, to the byte: an entry is taken only when all it was made from is as it was,
   with the same version of Kassets. What is made in a moment is not kept.
-- **It may be deleted at any time.** Past its size, what was used the longest ago goes. An entry that is damaged is as
-  if it was not there, two commands at once keep one entry or the other whole, and a disk that is full keeps nothing.
-  `ka remove` takes it away.
+- **It may be deleted at any time.** Past its size, what was used the longest ago goes, but nothing that was used the
+  same day: a project larger than the cache keeps what it made first, and makes the rest each time. An entry that is
+  damaged is as if it was not there, two commands at once keep one entry or the other whole, and a disk that is full
+  keeps nothing. `ka remove` takes it away.
 - **A project that is not trusted keeps no movement.** Its pieces are kept, as nothing of the project is read to find
   them: only the shapes of the part.
 - **The window takes and keeps only the pieces, in a build that it makes**: what it shows is made again.
 - **What was taken is said**: [the plan](engine.md#the-plan) names the outputs under `movements kept` and
-  `pieces kept`, and `KASSETS_TIMES` says `kept` on its lines.
+  `pieces kept`, and `KASSETS_TIMES` says `kept` on its lines. The plan counts the parts that gave pieces; the times
+  count those that gave none too, as their refusal was kept.
 
 ## The cores
 
