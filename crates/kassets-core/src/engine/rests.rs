@@ -14,6 +14,9 @@ use crate::model::Surface;
 use crate::report::quoted;
 use crate::solids::{Resting, Unrested, rests, too_many_at_one_place};
 
+/// What a file says of a part: what it was made from, and the envelopes of its pieces.
+type Read = (String, Arc<Vec<Surface>>);
+
 /// A part that is broken, among all those that an output holds.
 struct Of {
     /// Of the model that was run.
@@ -46,8 +49,7 @@ pub(super) fn of(
     let root = root.world.as_dmat4().inverse();
     let mut files: HashMap<Option<&str>, OfFile> = HashMap::new();
     // What a file says of a part, read once for all the occurrences of its output.
-    let mut read: HashMap<(Option<&str>, String), Option<(String, Arc<Vec<Surface>>)>> =
-        HashMap::new();
+    let mut read: HashMap<(Option<&str>, String), Option<Read>> = HashMap::new();
     // Those of one model that is placed rest on each other in that model: by the first step of their paths.
     let mut groups: HashMap<String, u32> = HashMap::new();
     let (mut parts, mut of_group) = (Vec::new(), Vec::new());

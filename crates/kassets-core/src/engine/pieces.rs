@@ -446,10 +446,12 @@ impl<'a> OfFile<'a> {
     }
 }
 
+/// What a part was made from, and the envelope of each of its pieces, in their order.
+pub(super) type Envelopes = ([u8; 32], Vec<Surface>);
+
 impl OfFile<'_> {
-    /// What the part was made from, and the envelope of each of its pieces, in their order. None when it has
-    /// none there.
-    pub fn envelopes(&self, id: &str) -> Result<Option<([u8; 32], Vec<Surface>)>, String> {
+    /// Those of a part. None when it has none there.
+    pub fn envelopes(&self, id: &str) -> Result<Option<Envelopes>, String> {
         let Some(&part) = self.parts.get(id.as_bytes()) else {
             return Ok(None);
         };
