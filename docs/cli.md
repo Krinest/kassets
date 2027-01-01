@@ -1068,7 +1068,7 @@ moves once, and a part of one that is named goes with it.
   is no such thing: what lies on a mat goes with the mat. No link is written: it is looked for at each command. When
   there is too much to look at, nothing goes with the piece, and it is said.
 - **A piece that goes back where its script puts it, and as turned, has no table any more**, as under a hand, unless [it says
-  something else](assemblies.md#places-given-by-hand). What it meant goes too: there, it meets what its script makes it meet.
+  something else](assemblies.md#places-given-by-hand). The movements that it was right not to go along go too: it goes along them again.
 - **Only the tables of the pieces that the gesture places change.** The comments, the order and the way the other numbers
   are written stay. A new table goes before the first one whose key comes after its own.
 - **A script that asks for no places gets the line**, `placed = "./yard.placed.toml"`, after its `version`, when it writes
