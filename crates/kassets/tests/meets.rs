@@ -1013,7 +1013,6 @@ fn place_says_that_the_copies_of_a_piece_do_not_go_along_a_movement() {
     assert!(!said.contains("has movements"), "{said}");
 }
 
-<<<<<<< HEAD
 /// A frame of two posts, and a leaf between them that a setting lifts.
 const DOOR: &str = "\
 return ka.model({ version = 1, settings = { ka.switch('leaf', true), ka.length('lift', 0, { min = 0, max = 2 }) }, make = function(s)
@@ -1092,7 +1091,8 @@ fn a_piece_whose_settings_are_kept_is_told_what_its_move_adds() {
     let what = "door_1 goes through \"yard/wall\" by 320 mm";
     assert_eq!(said.len(), 1, "{said:?}");
     assert!(said[0].starts_with(what), "{said:?}");
-=======
+}
+
 /// A gate whose leaf goes up by 2 m in 2 s, under a lintel 500 mm over it, and a door that slides by 2 m in
 /// 2 s, 3 m behind it.
 const LIFTED: &str = "\
@@ -1168,5 +1168,4 @@ fn a_piece_that_was_not_in_the_way_and_now_is_is_said() {
     let what = "crate_1 is in the way of \"yard/door\", from 1.4 s of slide";
     let expected = [["in_the_way", PLACE, what]];
     assert_eq!(said_of(LIFTED, GATE, &put("[2.6, 0, 3]")), expected);
->>>>>>> origin/fix/trial-18
 }
