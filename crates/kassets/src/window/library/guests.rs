@@ -104,7 +104,7 @@ impl Library {
     }
 
     /// Two models that are chosen are compared. Otherwise the comparison ends, or the list opens.
-    fn compare_by_key(&mut self, cx: &mut Context<Self>) {
+    pub(super) fn compare_by_key(&mut self, cx: &mut Context<Self>) {
         if let Some((first, second)) = self.two_chosen() {
             self.choose(first, How::Alone, cx);
             if let Some(of) = self.of_row(&second, cx) {
@@ -125,7 +125,7 @@ impl Library {
     }
 
     /// When there are two of them: where the first one is in the list, and the other one.
-    fn two_chosen(&self) -> Option<(usize, Row)> {
+    pub(super) fn two_chosen(&self) -> Option<(usize, Row)> {
         if !self.tabs.is_library() || self.rows.count_chosen() != 2 {
             return None;
         }

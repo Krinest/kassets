@@ -59,6 +59,23 @@ pub fn or_which<'a>(written: &str, all: impl IntoIterator<Item = &'a str> + Clon
     format!(": there are {}{end}", names.join(", "))
 }
 
+/// What ends the sentence of a function, an option or a version that this Kassets does not know.
+pub const LATER: &str = ": it may be of a later Kassets, `ka update` installs it";
+
+/// The same as `or_which`, but for the name of a function or an option that is near none of them and
+/// is known nowhere: a script of a later Kassets, more likely than a mistake. A key that is no name is
+/// no later function.
+pub fn or_later<'a>(
+    written: &str,
+    all: impl IntoIterator<Item = &'a str> + Clone,
+    is_known: bool,
+) -> String {
+    match written.is_empty() || is_known || nearest(written, all.clone()).is_some() {
+        true => or_which(written, all),
+        false => LATER.to_owned(),
+    }
+}
+
 /// The key of a table, in a sentence.
 pub fn key(key: &Value) -> String {
     match key {

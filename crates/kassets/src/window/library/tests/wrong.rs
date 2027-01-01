@@ -162,6 +162,21 @@ fn an_error_in_a_script_it_uses_opens_its_tab(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
+fn the_window_says_it_under_the_error(cx: &mut TestAppContext) {
+    let (mut bench, folder) = trusted(&[("a.kasset", &a_box("1"))], cx);
+    bench.wait("the model", |bench| bench.draws() > 0);
+    bench.settle();
+    // A function of a later Kassets, near none that this one knows.
+    let later = a_box("1").replacen("ka.box", "ka.trampoline", 1);
+    bench.save(&folder.join("a.kasset"), &later);
+    bench.waits_for_wrong();
+    assert!(bench.sees("wrong"));
+    let (_, what) = bench.wrong().unwrap();
+    let end = "it may be of a later Kassets, `ka update` installs it.";
+    assert!(what.ends_with(end), "{what}");
+}
+
+#[gpui_kit::test]
 fn a_long_run_can_be_stopped(cx: &mut TestAppContext) {
     let text = format!("local wide = 1\nwhile wide == 7 do end\n{}", a_box("wide"));
     let (mut bench, _) = typing(&text, cx);

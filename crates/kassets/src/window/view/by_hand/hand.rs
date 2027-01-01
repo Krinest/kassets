@@ -9,7 +9,8 @@ use std::sync::Arc;
 
 use gpui_design_system::{Toast, toast};
 use gpui_kit::{
-    Context, KeyDownEvent, MouseButton, MouseMoveEvent, Pixels, Point, SharedString, Window,
+    Context, KeyDownEvent, Keystroke, MouseButton, MouseMoveEvent, Pixels, Point, SharedString,
+    Window,
 };
 use kassets_core::by_hand::carrying::{Load, Taken, around, over_nothing};
 use kassets_core::by_hand::lining::{Line, Near};
@@ -905,6 +906,9 @@ impl ModelView {
         if self.is_piece_held() {
             return true;
         }
+        if self.waits_for_pieces(pressed, event.is_held, cx) {
+            return true;
+        }
         let Some((part, piece, (at, turn))) = self.piece_to_move(cx) else {
             return true;
         };
@@ -927,6 +931,55 @@ impl ModelView {
             }
         }
         true
+    }
+
+    /// While the pieces are made ready, a key is kept for the pieces that are chosen, and said. One that is held
+    /// goes on: it is not kept again. Whether it waits.
+    fn waits_for_pieces(
+        &mut self,
+        pressed: &Keystroke,
+        is_held: bool,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let chosen = self
+            .chosen_to_place()
+            .filter(|chosen| !chosen.pieces.is_empty());
+        let Some(chosen) = chosen.filter(|_| self.are_pieces_coming()) else {
+            return false;
+        };
+        if !is_held {
+            let keys = chosen.pieces.iter().map(|(_, key)| key.clone()).collect();
+            self.by_hand.waiting.push((keys, pressed.clone()));
+            self.say_by_hand(COMING, None, cx);
+        }
+        true
+    }
+
+    /// Once the pieces are there, a key that waited is done for the pieces that were chosen at the press, one at
+    /// each image: each starts where the one before left them. It is dropped when they are not all there any more.
+    pub(super) fn settle_waiting(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.by_hand.waiting.is_empty() {
+            return;
+        }
+        if !self.is_placing() {
+            return self.by_hand.waiting.clear();
+        }
+        if self.are_pieces_coming() || self.is_piece_held() {
+            return;
+        }
+        let (keys, keystroke) = self.by_hand.waiting.remove(0);
+        let chosen = self.chosen_to_place();
+        let is_chosen =
+            chosen.is_some_and(|chosen| chosen.pieces.iter().map(|(_, key)| key).eq(&keys));
+        if is_chosen || self.choose_these(&keys, cx) {
+            let event = KeyDownEvent {
+                keystroke,
+                is_held: false,
+                prefer_character_input: false,
+            };
+            self.place_key(&event, window, cx);
+        }
+        cx.notify();
     }
 
     /// An arrow moves one more piece before it is put down: it rests on what is under it, as under a pointer.
@@ -969,7 +1022,7 @@ impl ModelView {
         }
         // The copy before is still being made: this one goes on from it, once it is chosen.
         if self.by_hand.chooses.is_some() && !self.is_made_as_placed() {
-            self.by_hand.waiting += 1;
+            self.by_hand.copies += 1;
             return true;
         }
         if self.piece_to_move(cx).is_some() {

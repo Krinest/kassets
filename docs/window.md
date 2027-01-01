@@ -21,6 +21,10 @@ no script made are apart, in [`Files`](#the-files). In a folder without a script
 | From the list to the grid, and back | The button beside the search | G |
 | A wider or a narrower list | Drag the line, two clicks for its usual width | On the line: ← →, Shift ← →, Home, End |
 
+The menu of a model has, in this order and each with its key: `Open in a tab`, `Compare the two` when two are
+chosen, `Favourite`, `Category…`, `Export…` for one script whose project runs its scripts, `Choose all` and `Size…`.
+Each does what its key does.
+
 The list has the keyboard when a folder opens, and Tab goes from it to the picture, its bar, then the
 line. Shift Tab goes to `New script`, the search, then to the column of the categories.
 
@@ -75,7 +79,7 @@ is of what is wrong. [`For the engine`](#for-the-engine) is under them all: it i
 |---|---|---|
 | A category alone, or `All` | Click | In the column: ↑ ↓, Home, End |
 | Back to `All`, then to the list | | Escape; Enter goes to the list at once |
-| Put models in a category | Drag them on it | C, then its name |
+| Put models in a category | Drag them on it, or `Category…` in their menu | C, then its name |
 | Put models in a new category | Drag them on `New category`, then type its name | C, then its name |
 | Rename a category | Two clicks | F2 |
 | Merge a category into another | Drag it on the other, or give it the name of the other | F2, then that name |
@@ -105,7 +109,7 @@ of 1400 or more.
 
 | | Mouse | Keys |
 |---|---|---|
-| A favourite, or no longer one | The star of the line over the picture | F |
+| A favourite, or no longer one | The star of the line over the picture, or `Favourite` in the menu of the model | F |
 | Add models to the favourites | Drag them on `Favourites` | F |
 | The favourites alone | `Favourites`, over the categories | In the column: ↑ ↓ |
 
@@ -390,7 +394,7 @@ is there in the library and in the tab of a model.
 | Look at [a variant](#keeping-it-as-a-variant), or wear it | The list at the left of the category | |
 | Change the category | The list at the right: one that is there, or a new name | C opens it, then ↑ ↓, Enter, Escape |
 | Favourite | The star | F |
-| [Export](#exporting-a-script) a script | `Export`, after the star | Tab, then Enter |
+| [Export](#exporting-a-script) a script | `Export`, after the star, or `Export…` in the menu of the model | Tab, then Enter |
 | Open [the panel](#the-panel), or close it | The button at the end | P |
 | Undo a change of category | `Undo`, for four seconds | Ctrl Z, as long as the folder is open |
 
@@ -1464,6 +1468,9 @@ it. The script is not touched, but for the line that asks for that text, the fir
   plant in its pot.
 - **Escape goes back one step at a time**: from what is on the panel to its list, from the list to the picture with what is
   chosen, then out of the mode.
+- **R and the arrows pressed while the pieces are made ready wait**, said by `The pieces are being made ready.`, and are
+  done once they are, in their order, for the pieces that were chosen at the press. One whose pieces are not there any
+  more is dropped. G is `Place` wherever the keyboard is in the tab, but in a field.
 - **Brought to the side of something, a wall or a crate that hides the place, a piece stands against it**, and none of
   it goes in: turned, by its corner. It stands against the shape of what is under the pointer, a post, a barrel, the
   corner of a wall, coming along the way out of the face that is there; from the side of the eye, when that face looks
@@ -2289,7 +2296,7 @@ is written, the model as it is now, or any other of the folder.
 | | Mouse | Keys |
 |---|---|---|
 | Choose what to compare with | `Compare` in the bar, then a line of its list | X, then type or ↑ ↓, and Enter |
-| Compare two models of the library | | X, once both are [chosen](#the-models) |
+| Compare two models of the library | `Compare the two`, in the menu of one of them | X, once both are [chosen](#the-models) |
 | Compare with another one | The name in the line over the bar | |
 | One beside the other, or one over the other | `Beside`, `Curtain` | |
 | Move the line of the curtain | Drag it, two clicks for the middle | On the line: ← →, Shift ← →, Home, End |

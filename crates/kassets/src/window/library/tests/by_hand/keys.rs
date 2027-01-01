@@ -200,3 +200,73 @@ fn a_run_leaves_a_new_piece_where_the_arrows_put_it(cx: &mut TestAppContext) {
     let away = aside(pivot(&bench, &name), there);
     assert!(away < 2e-3, "{away} m aside");
 }
+
+/// The turn that a text gives to a piece that it moves.
+fn turn_in(text: &str, key: &str) -> Option<f64> {
+    let read = read(text).ok()?;
+    let piece = read.pieces.iter().find(|piece| &*piece.key == key)?;
+    match &piece.does {
+        Does::Moves(moved) => Some(moved.turn),
+        _ => None,
+    }
+}
+
+#[gpui_kit::test]
+fn g_in_a_tab_is_place_wherever_the_keyboard_is(cx: &mut TestAppContext) {
+    let (mut bench, _) = yard_with(None, cx);
+    for id in [
+        "place-mode",
+        "bar-more",
+        "favourite",
+        "export-pill",
+        "panel-button",
+    ] {
+        tabs_to(&mut bench, id);
+        bench.press("g");
+        assert!(is_placing(&bench), "G on {id}");
+        bench.press("g");
+        assert!(!is_placing(&bench), "G again on {id}");
+    }
+    // Never in a field: the text of the script takes the letter.
+    bench.press("ctrl-e");
+    assert!(bench.is_typed());
+    bench.press("g");
+    assert!(!is_placing(&bench));
+}
+
+#[gpui_kit::test]
+fn g_in_the_library_is_still_the_grid(cx: &mut TestAppContext) {
+    let (mut bench, _) = yard_with(None, cx);
+    bench.press("ctrl-tab");
+    let is_grid = |bench: &Bench| bench.read(|library| library.widths.is_grid());
+    bench.press("g");
+    assert!(is_grid(&bench) && !is_placing(&bench));
+    bench.press("g");
+    assert!(!is_grid(&bench));
+}
+
+#[gpui_kit::test]
+fn r_while_the_pieces_are_made_ready_turns_once_they_are(cx: &mut TestAppContext) {
+    // A yard that takes a while to make: its run still goes on when R is pressed.
+    let slow = YARD.replace(
+        "make = function()\n",
+        "make = function()\nfor _ = 1, 1e7 do end\n",
+    );
+    let files = [
+        ("yard.kasset", &*slow),
+        ("yard_crate.kasset", CRATE),
+        ("yard_shed.kasset", SHED),
+    ];
+    let (mut bench, folder) = placing_in(&files, cx);
+    super::several::picks_all(&mut bench, &["yard/crate_2"]);
+    // One more beside it: only a run makes it.
+    bench.tap("ctrl-d");
+    bench.pass(16);
+    bench.tap("r");
+    assert_eq!(told(&bench), "The pieces are being made ready.");
+    // For the crate that was chosen at the press, though the new one is chosen once it is made.
+    bench.wait("the turn", |bench| {
+        let text = unsaved(bench, &folder).unwrap_or_default();
+        turn_in(&text, "yard/crate_2") == Some(15.0)
+    });
+}

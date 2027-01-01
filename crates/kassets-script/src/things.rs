@@ -26,7 +26,7 @@ use crate::error::Said;
 use crate::lines::Calls;
 use crate::points::Points;
 use crate::settings::{Given, Setting};
-use crate::words::{key, or_which, quoted};
+use crate::words::{key, or_later, or_which, quoted};
 
 /// Where Luau keeps the functions of these, out of reach of the scripts.
 pub const METHODS: &str = "methods";
@@ -548,7 +548,8 @@ fn method(lua: &Lua, on: On, kind: &str, name: &Value) -> Result<Value> {
         _ => String::new(),
     };
     let names = FUNCTIONS.iter().filter(|it| it.is_on(on));
-    let which = or_which(&written, names.map(|it| it.name));
+    let is_known = FUNCTIONS.iter().any(|it| it.name == written);
+    let which = or_later(&written, names.map(|it| it.name), is_known);
     Err(Said::failed(format!("{kind} has no {}{which}", key(name))).into())
 }
 

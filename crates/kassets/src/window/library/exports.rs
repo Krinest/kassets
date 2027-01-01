@@ -451,6 +451,16 @@ impl Library {
             .is_some_and(|(worn, is_unkept)| is_unkept && worn.variant.is_none())
     }
 
+    /// The list, from the menu of the model: as a click on `Export` opens it.
+    pub(super) fn show_exports(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let popover = self.exporting.popover.clone();
+        if popover.read(cx).is_open() {
+            return;
+        }
+        self.open_exports(window, cx);
+        popover.update(cx, |popover, cx| popover.open(window, cx));
+    }
+
     /// The list opens.
     fn open_exports(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.exporting.renew_form();
@@ -977,10 +987,14 @@ impl Library {
         toast(Toast::notice("Nothing was undone").detail(detail), cx);
     }
 
+    /// Whether this model has `Export`: a script of a project whose scripts run.
+    pub(super) fn can_export(&self, path: &Path) -> bool {
+        self.exporting.is_trusted && is_script(path)
+    }
+
     /// The button on the line, for a script that runs. None for a file, which is exported already.
     pub(super) fn export_pill(&self, path: &Path) -> Option<AnyElement> {
-        let is_there = self.exporting.is_trusted && is_script(path);
-        is_there.then(|| {
+        self.can_export(path).then(|| {
             let popover = div().flex_none().child(self.exporting.popover.clone());
             enter("export-there", 0, popover).into_any_element()
         })

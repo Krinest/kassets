@@ -232,6 +232,10 @@ turned by half a circle, and it is the -Z. A GLB is left to its reader.
 **Everything is a value.** `:move` gives another shape and leaves the first as it is, so one armrest makes
 two. What is done is done in the order it is written.
 
+**A name that this Kassets does not know proposes the one near it**: `ka.bxo` says `"box"?`. A function or an
+option near none, that no function knows, and a `version` greater than this one say that it may be of a later
+Kassets, and that `ka update` installs it, in the command as in the window. Which version has it is not known.
+
 | Settings | |
 |---|---|
 | `ka.length(name, value, options)` | Metres. `min` and `max` are asked for |

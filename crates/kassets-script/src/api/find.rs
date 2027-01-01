@@ -1,7 +1,7 @@
 //! Finds a function by what somebody writes of it.
 
 use super::{FUNCTIONS, Function, On};
-use crate::words::{nearest, quoted};
+use crate::words::{LATER, nearest, quoted};
 
 /// The function of that name: `box`, `ka.box` or `:move`. `point` is that of `ka`, and `:point` the one on
 /// a part. The name of something that only one function takes finds it too. Otherwise a sentence, with
@@ -35,7 +35,8 @@ pub fn find(written: &str) -> Result<&'static Function, String> {
     });
     let which = match near {
         Some(near) => format!(": {near:?}?"),
-        None => ": `ka api` says them all".to_owned(),
+        None if name.is_empty() => ": `ka api` says them all".to_owned(),
+        None => LATER.to_owned(),
     };
     Err(format!("there is no function {}{which}", quoted(written)))
 }
@@ -73,7 +74,7 @@ mod tests {
             ),
             (
                 "cylinder",
-                "there is no function \"cylinder\": `ka api` says them all",
+                "there is no function \"cylinder\": it may be of a later Kassets, `ka update` installs it",
             ),
             ("", "there is no function \"\": `ka api` says them all"),
         ] {

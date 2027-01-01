@@ -5,6 +5,7 @@ use gpui_kit::{ElementId, Role, SharedString};
 
 use super::breaking::{ON, yard};
 use super::objects::{TROLLEY, id, opened, trolley};
+use super::scripts::{a_box, trusted};
 use super::*;
 
 /// The widths of the window that the buttons are walked at.
@@ -37,6 +38,22 @@ impl Bench {
             all.extend(buttons);
         }
         all
+    }
+
+    /// Each entry of the menu that is open, as it reads, from the top. Each one is there.
+    fn entries(&mut self, ids: &[&str]) -> Vec<String> {
+        let mut top: Option<Pixels> = None;
+        let mut said = Vec::new();
+        for id in ids {
+            let at = self.bounds(id).origin.y;
+            assert!(
+                top.is_none_or(|top| at > top),
+                "{id} is over the one before"
+            );
+            top = Some(at);
+            said.push(self.label(id));
+        }
+        said
     }
 }
 
@@ -74,4 +91,45 @@ fn all_the_models_are_chosen_from_the_menu_of_one(cx: &mut TestAppContext) {
     bench.right_click(&format!("model-{}", folder.join("lamp.glb").display()));
     bench.click("model-all");
     assert_eq!(bench.read(|library| library.rows.count_chosen()), 3);
+}
+
+#[gpui_kit::test]
+fn the_menu_of_a_model_says_its_keys(cx: &mut TestAppContext) {
+    let (a, b) = (a_box("1"), a_box("2"));
+    let (mut bench, folder) = trusted(&[("a.kasset", &a), ("b.kasset", &b)], cx);
+    bench.wait("the model", |bench| bench.draws() > 0);
+    bench.settle();
+    let model = |name: &str| format!("model-{}", folder.join(name).display());
+    bench.right_click(&model("a.kasset"));
+    let ids = [
+        "model-open",
+        "model-favourite",
+        "model-category",
+        "model-export",
+        "model-all",
+        "model-size",
+    ];
+    let said = bench.entries(&ids);
+    let words = [
+        ("Open in a tab", "Enter"),
+        ("Favourite", "F"),
+        ("Category…", "C"),
+        ("Export…", ""),
+        ("Choose all", "Ctrl A"),
+        ("Size…", ""),
+    ];
+    for (said, (words, key)) in said.iter().zip(words) {
+        assert!(said.starts_with(words) && said.contains(key), "{said}");
+    }
+    // Two are not compared with one.
+    assert!(!bench.sees("model-compare"));
+
+    bench.press("escape");
+    bench.click_with(&folder.join("b.kasset"), Modifiers::control());
+    bench.right_click(&model("b.kasset"));
+    let ids = ["model-open", "model-compare", "model-favourite"];
+    let said = bench.entries(&ids);
+    assert!(said[1].starts_with("Compare the two") && said[1].contains('X'));
+    // One export is for one script.
+    assert!(!bench.sees("model-export"));
 }

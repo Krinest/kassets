@@ -14,13 +14,13 @@ use kassets_core::report::FindingKind;
 use kassets_core::solids::{Budget, Detail, Refusal, grouped};
 use mlua::{Lua, Table, Value};
 
-use crate::api::{Function, Kind, On, Unit};
+use crate::api::{FUNCTIONS, Function, Kind, On, Unit};
 use crate::error::{Said, ScriptErrorKind};
 use crate::instead::{Makings, Trying};
 use crate::lines::{self, Calls};
 use crate::remembered::Remembered;
 use crate::things::{Look, Part, Substance, held};
-use crate::words::{key, kind_of, or_which, plain, quoted};
+use crate::words::{key, kind_of, or_later, or_which, plain, quoted};
 
 /// The letters of a name, and those of a sentence.
 const LONGEST_NAME: usize = 100;
@@ -390,7 +390,15 @@ fn take_options(
                         ": a model that is placed has the matter that its own script says"
                             .to_owned()
                     }
-                    _ => or_which(&written, of.options.iter().map(|entry| entry.name)),
+                    _ => {
+                        let mut entries = FUNCTIONS.iter().flat_map(Function::entries);
+                        let is_known = entries.any(|entry| entry.name == written);
+                        or_later(
+                            &written,
+                            of.options.iter().map(|entry| entry.name),
+                            is_known,
+                        )
+                    }
                 };
                 let name = key(&name);
                 return Err(Said::failed(format!(
