@@ -6094,6 +6094,8 @@ class Kassets:
         colors.write_text(LIGHT)
         until("the light theme", 20, lambda: difference(dark, self.pixels(), 0) > 0.1)
         self.shot(f"{self.environment['SCENE'].removesuffix('_dark')}-light")
+        # A window that the scene opens next starts as this one did.
+        colors.unlink()
 
     def crash(self):
         """Ends the process at once: nothing of it runs any more, as when it fails."""
