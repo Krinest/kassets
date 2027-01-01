@@ -2467,6 +2467,27 @@ mod tests {
     }
 
     #[test]
+    fn a_piece_whose_faces_hold_more_places_than_it_has_corners_is_taken() {
+        let folder = tempfile::tempdir().unwrap();
+        // A pole of 100 sides, long enough to be worth an entry: each piece has the 200 corners of both of its ends,
+        // and each face of its envelope its own copy of those that it has, with its normal.
+        let line = [0.0, 50.0].map(|end| [0.2, end, 0.0]);
+        let pole = turned(&line, Some(100.0), Detail::Light, &mut Budget::default()).unwrap();
+        let own = part_of(vec![pole], 0.5, 1);
+        assert!(KeptPieces::is_worth(&own));
+        let broken = own.pieces().unwrap();
+        let places = broken.pieces.iter().map(|it| it.envelope.positions.len());
+        assert!(places.max().unwrap() > crate::model::MOST_CORNERS);
+        breaks(std::slice::from_ref(&own));
+        let all = Budget::default().looks;
+        let (made, count) = said_with(&own, all, Some(kept_in(folder.path(), "one")));
+        assert!(made.starts_with("Ok("), "{made}");
+        assert_eq!(count, 1);
+        let kept = Some(kept_in(folder.path(), "one"));
+        assert_eq!(said_with(&own, all, kept), (made, 0));
+    }
+
+    #[test]
     fn a_damaged_entry_is_not_taken() {
         let folder = tempfile::tempdir().unwrap();
         let own = wall(2.0, 1);
