@@ -1644,6 +1644,64 @@ fn what_a_command_breaks_has_one_limit_for_all() {
     workshop.refuses("yard.kasset", &["--broken", "0"], 1, &wanted);
 }
 
+/// A block of 1,728 pieces with a cap on it, a little longer by `grow`: too much twenty times together, as
+/// [`BLOCKS`], and each one under all the limits alone.
+const CAPPED: &str = "\
+local stone = ka.matter('stone', { pieces = 1 })
+return ka.model({ version = 1,
+	settings = { ka.length('grow', 0, { min = 0, max = 1 }) },
+	make = function(s)
+		return ka.part('block', {
+			ka.part('stone', { ka.box(12 + s.grow, 12, 12):move(0, 6, 0) }),
+			ka.part('cap', { ka.box(2, 0.5, 2):move(0, 12.25, 0) }),
+		}, { matter = stone })
+	end,
+})
+";
+
+#[test]
+fn a_large_building_says_what_rests_in_each_of_its_models() {
+    let workshop = Workshop::new(ON);
+    workshop.put("block.kasset", CAPPED);
+    let yard = "\
+local block = require('./block.kasset')
+return ka.model({ version = 1, make = function()
+	local blocks = {}
+	for at = 1, 20 do
+		blocks[at] = block:make({ grow = at / 100 }):move(at * 20, 0, 0):named('block_' .. at)
+	end
+	return ka.part('yard', blocks)
+end })
+";
+    workshop.put("yard.kasset", yard);
+    // Each is an output of its own in a build, with all of the limit.
+    let found = workshop.says(&["inspect", "yard.kasset", "--pieces", "--json"]);
+    assert_eq!(
+        found["pieces_stopped"],
+        Value::Null,
+        "{}",
+        found["pieces_stopped"]
+    );
+    for at in 1..=20 {
+        let pieces = &part(&found, &format!("yard/block_{at}/stone"))["pieces"];
+        assert!(pieces["count"].as_u64() > Some(1_000), "{at}: {pieces}");
+    }
+    let rests = found["rests"].as_array().unwrap();
+    let between = rests.iter().map(|it| it["between"].clone());
+    let wanted = (1..=20).map(|at| {
+        json!([
+            format!("yard/block_{at}/stone"),
+            format!("yard/block_{at}/cap")
+        ])
+    });
+    assert_eq!(
+        between.collect::<Vec<Value>>(),
+        wanted.collect::<Vec<Value>>()
+    );
+    let said = text(&workshop.run(&["inspect", "yard.kasset", "--pieces"]).stdout);
+    assert!(said.contains("rests      "), "{said}");
+}
+
 #[test]
 fn what_is_only_inside_a_part_that_is_refused_is_not_in_the_build() {
     let workshop = Workshop::new(ON);

@@ -839,8 +839,9 @@ fn ropes_of(
 
 /// Breaks the parts of a script, and says of each what it gives. The script is run again with the shapes of
 /// those parts, which a model does not keep. `became` is what each part is now, once the changes are put on it.
-/// All of them have one limit: it gives where it stopped, and what the pieces of two parts rest on when it did not. The
-/// fixings get the pieces that carry them, or `findings` says why they do not.
+/// The parts of each model, those that no model that it places holds, have one limit, as in a build, where each model
+/// is an output: it gives where it stopped, and what the pieces of two parts rest on when it did not. The fixings get
+/// the pieces that carry them, or `findings` says why they do not.
 fn count_pieces(
     script: &Script,
     run_with: &kassets_script::Asked,
@@ -875,21 +876,36 @@ fn count_pieces(
     // are said once.
     let mut apart: HashMap<usize, Vec<usize>> = HashMap::new();
     let mut said_apart: HashMap<String, usize> = HashMap::new();
-    let (mut together, mut stopped) = (Together::keeping(kept_pieces::kept()), None);
-    let to_break = all.parts.iter().flatten().filter(|it| it.is_ok()).count();
-    let mut done = 0;
+    let kept = kept_pieces::kept();
+    let output = outputs_of(model, &made.made_of);
+    // Each output has all of the limit to itself, as when the build breaks it, the one after the other.
+    let mut togethers: HashMap<Option<usize>, Together> = HashMap::new();
+    let mut stopped = None;
+    let mut to_break: HashMap<Option<usize>, usize> = HashMap::new();
+    for (part, asked) in all.parts.iter().enumerate() {
+        if asked.as_ref().is_some_and(Result::is_ok) {
+            *to_break.entry(output[part]).or_default() += 1;
+        }
+    }
+    let mut done: HashMap<Option<usize>, usize> = HashMap::new();
     // The envelopes of each break, and the parts that have pieces with their breaks, in their order.
     let mut envelopes: HashMap<usize, Vec<Surface>> = HashMap::new();
     let mut broken_parts: Vec<(usize, usize, usize)> = Vec::new();
     // The parts that are broken where they are counted are in it, and say what was taken from the cache too.
     times::spent(times::PIECES, || {
         // Those of the parts that the changes took away too: they are few, and say nothing of the others.
-        let mut ahead = together.ahead(all.breaks.iter().collect(), &|| true, cores());
+        let ahead = Together::keeping(kept.clone());
+        let mut ahead = ahead.ahead(all.breaks.iter().collect(), &|| true, cores());
         for (before, asked) in all.parts.into_iter().enumerate() {
             let now = became.map_or(Some(before), |became| became[before]);
             let (Some(now), Some(asked)) = (now, asked) else {
                 continue;
             };
+            let of = output[before];
+            let together = togethers
+                .entry(of)
+                .or_insert_with(|| Together::keeping(kept.clone()));
+            let done = done.entry(of).or_default();
             let part = &mut parts[now];
             let at = asked.as_ref().ok().map(|own| own.at);
             part.pieces = Some(match asked {
@@ -899,7 +915,7 @@ fn count_pieces(
                 },
                 Ok(own) => match &known[own.at] {
                     Some((first, said)) => {
-                        done += usize::from(said.count.is_some());
+                        *done += usize::from(said.count.is_some());
                         for &at in apart.get(&own.at).into_iter().flatten() {
                             findings[at].count += 1;
                         }
@@ -912,7 +928,7 @@ fn count_pieces(
                     None => {
                         let said = match together.pieces_ahead(&mut ahead, own.at, &|| true) {
                             Ok(broken) => {
-                                done += 1;
+                                *done += 1;
                                 let all = broken.pieces.iter().map(|it| it.envelope.clone());
                                 envelopes.insert(own.at, all.collect());
                                 if on_fixings.contains(&own.at) {
@@ -954,7 +970,7 @@ fn count_pieces(
                                 PiecesFacts::default()
                             }
                             Err(Unbroken::Together) => {
-                                let why = too_much(done, to_break);
+                                let why = too_much(*done, to_break[&of]);
                                 stopped = Some(PiecesStopped {
                                     at: part.path.clone(),
                                     why: format!("the parts are too much, all together: {why}"),
@@ -1013,6 +1029,23 @@ fn count_pieces(
         Some(_) => Rests::default(),
     };
     Ok((stopped, rests))
+}
+
+/// The output that each part of a model is in, as a build cuts it: the model that places it last, by its source, or
+/// None for the one of the script. Those of one source are one output however many times it is placed.
+fn outputs_of(model: &Model, made_of: &MadeOf) -> Vec<Option<usize>> {
+    let mut outputs: Vec<Option<usize>> = Vec::with_capacity(model.parts.len());
+    for (part, it) in model.parts.iter().enumerate() {
+        let placed = made_of.parts.get(part).and_then(Option::as_ref);
+        let placed = placed.and_then(|ranks| ranks.first().copied());
+        let output = match (it.parent, placed) {
+            (Some(_), Some(source)) => Some(source),
+            (Some(parent), None) => outputs[parent],
+            (None, _) => None,
+        };
+        outputs.push(output);
+    }
+    outputs
 }
 
 /// What the pieces of two parts rest on, as a build finds it, in the whole model: each occurrence of a model has its

@@ -554,8 +554,11 @@ impl Library {
         let key = dispute_key(&place);
         let (library, other) = (cx.weak_entity(), cx.weak_entity());
         let its = place.clone();
-        let failure = Toast::failure(format!("Another window has changed {name} too"))
-            .detail("What is tried here is not written until you choose.")
+        // A command that kept the trial or gave it up writes it as a window does: which one did is not known.
+        let failure = Toast::failure(format!("Something else has changed {name} too"))
+            .detail(
+                "Another window, or a command. What is tried here is not written until you choose.",
+            )
             .primary_action("Keep this one", move |_, cx: &mut App| {
                 let _ = library.update(cx, |library, cx| {
                     library.keep_this_one(place.clone(), cx);

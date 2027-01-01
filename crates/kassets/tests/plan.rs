@@ -11,6 +11,7 @@ use std::process::Output;
 use std::thread;
 use std::time::{Duration, SystemTime};
 
+use kassets_core::content::Number;
 use serde_json::{Value, json};
 use tempfile::TempDir;
 
@@ -1412,4 +1413,53 @@ fn the_plan_says_what_ran() {
     assert_eq!(ran(), wanted([0, 1, 0, 0], [0, 0, 1, 0]));
     let said = text(&workshop.run(&["export", "--all", "--plan"]).stdout);
     assert!(said.contains("pieces kept: wall\n"), "{said}");
+}
+
+#[test]
+fn an_output_changed_by_what_rests_in_it_alone_is_said_so() {
+    // Two courses of a wall, the one on the other.
+    let wall = "\
+local concrete = ka.matter('concrete', { pieces = 0.2 })
+return ka.model({ version = 1, make = function()
+	return ka.part('wall', {
+		ka.part('course_0', { ka.box(1, 0.25, 0.25) }, { matter = concrete }):move(0, 0.125, 0),
+		ka.part('course_1', { ka.box(1, 0.25, 0.25) }, { matter = concrete }):move(0, 0.375, 0),
+	})
+end })
+";
+    let workshop = Workshop::with(&[("wall.kasset", wall)]);
+    workshop.put("kassets.toml", "[modules]\ndestruction = true\n");
+    workshop.says("wall.kasset", "always");
+    workshop.builds();
+    // As a build of a version that did not say what rests left it.
+    let index_file = format!("{BUILD}/index.json");
+    let mut index: Value = serde_json::from_str(&workshop.read(&index_file)).unwrap();
+    let outputs = index["outputs"].as_array_mut().unwrap();
+    let output = outputs.iter_mut().find(|it| it["id"] == "wall").unwrap();
+    let file = format!("{BUILD}/{}", output["file"].as_str().unwrap());
+    let mut described: Value = serde_json::from_str(&workshop.read(&file)).unwrap();
+    let rests = described.as_object_mut().unwrap().remove("rests");
+    assert!(rests.is_some(), "{described:#}");
+    let bytes = serde_json::to_vec_pretty(&described).unwrap();
+    let mut number = Number::default();
+    number.add(&bytes);
+    let model = file
+        .replace("/outputs/", "/models/")
+        .replace(".json", ".fbx");
+    number.add(&fs::read(workshop.at(&model)).unwrap_or_default());
+    output["content"] = json!(number.digits());
+    workshop.put(&file, &bytes);
+    workshop.put(&index_file, serde_json::to_vec_pretty(&index).unwrap());
+
+    let plan = workshop.plan(0);
+    assert_eq!(of(&plan["outputs"], "wall")["state"], "changed", "{plan:#}");
+    assert_eq!(plan["rests_alone"], json!(["wall"]), "{plan:#}");
+    let said = text(&workshop.run(&["export", "--all", "--plan"]).stdout);
+    assert!(
+        said.contains("\nonly what rests in them changed: wall\n"),
+        "{said}"
+    );
+    // Once built again, it is the same.
+    workshop.builds();
+    assert_eq!(workshop.plan(0)["rests_alone"], json!([]));
 }

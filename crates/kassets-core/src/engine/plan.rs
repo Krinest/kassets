@@ -172,6 +172,8 @@ pub struct Plan {
     pub pieces_gone: Vec<String>,
     /// The parts that went, that came and that have other pieces, of the outputs that [changed](State::Changed).
     pub parts: Vec<PartsOf>,
+    /// Those of the outputs that changed by what rests in them alone.
+    pub rests_alone: Vec<String>,
     /// What the build does not say as the models do, one sentence each.
     pub lost: Vec<String>,
     /// Whether the index of the last build is the one that this build would write, to the byte.
@@ -584,6 +586,8 @@ impl Plan {
         plan.parts = place.parts_since(&before, build);
         let made: HashSet<&str> = plan.outputs.iter().map(|it| it.id.as_str()).collect();
         plan.parts.retain(|it| made.contains(it.output.as_str()));
+        plan.rests_alone = place.rests_alone(&before, build);
+        plan.rests_alone.retain(|it| made.contains(it.as_str()));
         Ok(plan)
     }
 }

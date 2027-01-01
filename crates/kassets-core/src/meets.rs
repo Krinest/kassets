@@ -180,14 +180,16 @@ struct Left<'a> {
 }
 
 /// The movements of the script itself that leave behind a piece that a hand put, as it does not go along them. It
-/// stands on what looks up within what is let through under the middle of its foot, at rest; what does not move with
-/// the movement holds it up all along. It is left behind from the first moment when none of that is under its foot
-/// any more, or else when the point under its foot goes by more than what is let through on all of that which still
-/// holds it up, as on a floor that turns. Cut as the work is.
+/// stands on what looks up within what is let through under the middle of its foot, at rest, by the box of each
+/// part, and on the parts that it `rests_on`; what does not move with the movement holds it up all along. It is left
+/// behind from the first moment when none of that is under its foot any more, or else when the point under its foot
+/// goes by more than what is let through on all of that which still holds it up, as on a floor that turns. Cut as the
+/// work is.
 fn left_behind<'a>(
     model: &Model,
     behind: &Behind<'a>,
     piece: &Body,
+    rests_on: &[usize],
     work: &mut Work,
 ) -> Result<Vec<Left<'a>>, Cut> {
     let bounds = piece.bounds(When::Now);
@@ -205,7 +207,9 @@ fn left_behind<'a>(
     });
     let others = (0..model.parts.len()).filter(|part| !piece.parts.contains(part));
     let under = others.filter_map(|part| Some((part, boxes[part]?)));
-    let under = under.filter(|(_, it)| (f64::from(it.max.y) - f64::from(foot.y)).abs() <= LET);
+    let under = under.filter(|(part, it)| {
+        rests_on.contains(part) || (f64::from(it.max.y) - f64::from(foot.y)).abs() <= LET
+    });
     let under: Vec<(usize, Bounds)> = under.filter(|(_, it)| is_under(it, foot)).collect();
     let mut left = Vec::new();
     for along in &behind.movements {
@@ -257,6 +261,61 @@ fn left_behind<'a>(
         }
     }
     Ok(left)
+}
+
+/// The parts that a piece rests on, or goes into from above, where the vertical under the middle of its foot meets
+/// them: the box of a part says nothing of a deck under a high back, nor of a top that the piece is sunk in. Only
+/// the trees that were made for what is near it are looked at: what is farther holds nothing up.
+fn rests_on(
+    model: &Model,
+    bodies: &[Body],
+    piece: usize,
+    work: &mut Work,
+) -> Result<Vec<usize>, Cut> {
+    let body = &bodies[piece];
+    let (Some(bounds), Some(own)) = (body.bounds(When::Now), body.shape(When::Now)) else {
+        return Ok(Vec::new());
+    };
+    let own = own.clone();
+    let foot = ((bounds.min + bounds.max) / 2.0).with_y(bounds.min.y);
+    let (low, top) = (f64::from(foot.y), f64::from(bounds.max.y));
+    work.looks += bodies.len() / PASSED;
+    let heights = own.heights(foot.as_dvec3(), [low - LET, top], false, work)?;
+    // Between its lowest face there and the next one over it is inside it; without any, its foot is all.
+    let lowest = heights.iter().copied().fold(f64::INFINITY, f64::min);
+    let [from, to] = match lowest.is_finite() {
+        true => {
+            let over = heights.iter().copied().filter(|it| *it > lowest + LET);
+            [lowest - LET, over.fold(top, f64::min)]
+        }
+        false => [low - LET, low + LET],
+    };
+    let mut parts = Vec::new();
+    for (at, other) in bodies.iter().enumerate() {
+        let around = other.bounds(When::Now).filter(|it| {
+            is_under(it, foot) && f64::from(it.max.y) >= from && f64::from(it.min.y) <= to
+        });
+        let Some(shape) = other
+            .shape(When::Now)
+            .filter(|_| at != piece && around.is_some())
+        else {
+            continue;
+        };
+        // A face that looks down holds nothing up, as the foot of a post that it is against.
+        for height in shape.heights(foot.as_dvec3(), [from, to], true, work)? {
+            for &part in &other.parts {
+                let Some(around) = model.part_bounds(part) else {
+                    continue;
+                };
+                let is_there = f64::from(around.min.y) - LET <= height
+                    && height <= f64::from(around.max.y) + LET;
+                if is_there && is_under(&around, foot) && !parts.contains(&part) {
+                    parts.push(part);
+                }
+            }
+        }
+    }
+    Ok(parts)
 }
 
 /// Whether a box is under a foot, along the vertical.
@@ -610,8 +669,19 @@ fn said(
             body.is_moved || body.is_added || space.homes.is_none()
         });
         // Once the work is over, nothing more is looked at.
-        let by_hand =
-            by_hand.map(|body| left_behind(model, &behind, &space.bodies[body], &mut space.work));
+        let by_hand = by_hand.map(|body| {
+            let rests_on = match behind.movements.is_empty() {
+                true => Vec::new(),
+                false => rests_on(model, &space.bodies, body, &mut space.work)?,
+            };
+            left_behind(
+                model,
+                &behind,
+                &space.bodies[body],
+                &rests_on,
+                &mut space.work,
+            )
+        });
         let gone = by_hand.and_then(Result::ok).unwrap_or_default();
         for Left {
             movement,
@@ -1897,6 +1967,48 @@ impl Shape {
         Ok(turns)
     }
 
+    /// The heights at which the vertical through a point crosses its faces, between two heights: only those that look
+    /// up when it is `up`.
+    fn heights(
+        &self,
+        at: DVec3,
+        [low, high]: [f64; 2],
+        up: bool,
+        work: &mut Work,
+    ) -> Result<Vec<f64>, Cut> {
+        let from = at.with_y(high);
+        let mut heights = Vec::new();
+        let mut next = vec![0_u32];
+        while let Some(node) = next.pop() {
+            work.look()?;
+            let Some(node) = self.nodes.get(node as usize) else {
+                continue;
+            };
+            let [min, max] = node.bounds().map(|corner| corner.as_dvec3());
+            let is_aside = at.x < min.x || at.x > max.x || at.z < min.z || at.z > max.z;
+            if is_aside || max.y < low || min.y > high {
+                continue;
+            }
+            if let Some(inside) = node.inside {
+                next.extend(inside);
+                continue;
+            }
+            for &face in self.faces_of(node) {
+                let Triangle { corners, normal } = self.triangle(face);
+                let is_out = normal.y == 0.0 || (up && normal.y < 0.0);
+                if is_out || !crosses(corners, from, DVec3::NEG_Y) {
+                    continue;
+                }
+                let aside = (at - corners[0]).with_y(0.0);
+                let height = corners[0].y - aside.dot(normal) / normal.y;
+                if height >= low {
+                    heights.push(height);
+                }
+            }
+        }
+        Ok(heights)
+    }
+
     /// How far another body is, when it is nearer than `bound`, and the two faces that are so near.
     /// Under [`LET`], any that is.
     fn nearest(
@@ -2670,7 +2782,7 @@ mod tests {
         let behind = Behind::of(&[moving]);
         let mut work = Work::endless();
         let left = pieces.iter().map(|piece| {
-            let left = left_behind(model, &behind, piece, &mut work).expect("endless");
+            let left = left_behind(model, &behind, piece, &[], &mut work).expect("endless");
             left.into_iter().map(|it| (it.goes_by, it.from)).collect()
         });
         let left = left.collect();

@@ -1228,6 +1228,43 @@ fn a_piece_that_stands_on_what_a_movement_takes_away_is_said() {
 }
 
 #[test]
+fn a_crate_on_a_cart_that_pushes_it_is_said_to_be_left_too() {
+    let on_cart = "crate_1 stands on \"yard/cart\", which the movement \"roll\" takes away from under it from ";
+    // Its back comes against the crate, and makes the box of the cart higher than its deck.
+    let back = "ka.box(0.1, 0.8, 0.8):move(-0.55, 0.8, 0)";
+    let yard = carted("crate:make():move(-5, 0, -5):named('crate_1'),", back);
+    let said = said_of(&yard, GATE, &put("[0, 0.4, 0]"));
+    let kinds: Vec<&str> = said.iter().map(|it| it[0].as_str()).collect();
+    assert_eq!(kinds, ["in_the_way", "out_of_motion"], "{said:?}");
+    assert!(
+        said[0][2].starts_with("crate_1 is in the way of \"yard/cart\""),
+        "{said:?}"
+    );
+    assert!(said[1][2].starts_with(on_cart), "{said:?}");
+    // Each has its word.
+    let meant = |word: &str| format!("{}meant = [\"{word}\"]\n", put("[0, 0.4, 0]"));
+    let said = said_of(&yard, GATE, &meant("yard/cart"));
+    assert!(
+        said.len() == 1 && said[0][2].starts_with(on_cart),
+        "{said:?}"
+    );
+    let said = said_of(&yard, GATE, &meant("roll"));
+    assert!(said.len() == 1 && said[0][0] == "in_the_way", "{said:?}");
+
+    // Sunk in the deck by 32 mm, it goes through the cart, which still carries it.
+    let yard = carted("crate:make():move(-5, 0, -5):named('crate_1'),", "");
+    let said = said_of(&yard, GATE, &put("[0, 0.368, 0]"));
+    let kinds: Vec<&str> = said.iter().map(|it| it[0].as_str()).collect();
+    assert_eq!(kinds.first(), Some(&"goes_through"), "{said:?}");
+    let left = said.iter().filter(|it| it[0] == "out_of_motion");
+    assert!(left.clone().count() == 1, "{said:?}");
+    assert!(
+        left.clone().all(|it| it[2].starts_with(on_cart)),
+        "{said:?}"
+    );
+}
+
+#[test]
 fn a_piece_that_rides_with_its_model_is_not_said() {
     let none: [[&str; 3]; 0] = [];
     // In the cart, a hand moved it, and the cart carries it.

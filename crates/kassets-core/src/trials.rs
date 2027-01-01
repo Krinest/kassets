@@ -144,7 +144,7 @@ impl fmt::Display for TrialError {
             Self::OfAnother(model) => {
                 write!(f, "the file is of another trial, for {}", model.display())
             }
-            Self::Changed => f.write_str("another window has changed the trial of this model"),
+            Self::Changed => f.write_str("something else has changed the trial of this model"),
             Self::NotSetAside(why, error) => write!(f, "{why}. It cannot be set aside: {error}"),
             Self::Io(error) => write!(f, "the trial cannot be kept: {}", own_file::refusal(error)),
         }

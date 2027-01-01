@@ -2080,9 +2080,9 @@ the tabs and the favourites. What a button writes, a variant or a view, is not t
 says why it is not kept, and what is tried stays. What is not understood in the file of a trial is said too.
 
 **Two windows on one folder** do not cover each other. When the other one has changed the trial of the
-same model, this one says it and writes nothing of it until one of the two is chosen: `Keep this one`
-or `Take the other`. Without an answer, the one on the disk stays. So it is when [a
-command](cli.md#what-is-tried) has kept the trial or given it up.
+same model, this one says that something else has, and writes nothing of it until one of the two is chosen:
+`Keep this one` or `Take the other`. Without an answer, the one on the disk stays. So it is when [a
+command](cli.md#what-is-tried) has kept the trial or given it up: which of the two it was is not known.
 
 ### Closing a tab
 
