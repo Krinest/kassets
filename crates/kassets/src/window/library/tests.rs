@@ -41,6 +41,7 @@ mod looks;
 mod made_of;
 mod marks;
 mod motions;
+mod newer;
 mod nothing_lost;
 mod objects;
 mod openers;

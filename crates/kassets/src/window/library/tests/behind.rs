@@ -16,7 +16,7 @@ const STARTED: Identity = Identity {
 };
 
 /// The file of a program that the test replaces, what the one there says, and what is opened.
-struct Swapped {
+pub(super) struct Swapped {
     state: PathBuf,
     inside: Mutex<Inside>,
 }
@@ -32,9 +32,9 @@ struct Inside {
 
 /// What was opened again, and what the disk held as it was.
 #[derive(Debug)]
-struct Opened {
-    folder: Option<PathBuf>,
-    tabs: Vec<PathBuf>,
+pub(super) struct Opened {
+    pub(super) folder: Option<PathBuf>,
+    pub(super) tabs: Vec<PathBuf>,
     texts: usize,
 }
 
@@ -55,7 +55,7 @@ impl Swapped {
         self.inside.lock().unwrap().asked
     }
 
-    fn opened(&self) -> Option<Opened> {
+    pub(super) fn opened(&self) -> Option<Opened> {
         self.inside.lock().unwrap().opened.take()
     }
 }
@@ -88,7 +88,7 @@ impl Program for Swapped {
 
 impl Bench {
     /// The window follows a program that the test replaces.
-    fn follows(&mut self) -> Arc<Swapped> {
+    pub(super) fn follows(&mut self) -> Arc<Swapped> {
         let program = Arc::new(Swapped {
             state: state_in(&self.home),
             inside: Mutex::new(Inside {

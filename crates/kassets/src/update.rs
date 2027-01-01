@@ -4,11 +4,14 @@
 mod version;
 
 use std::cmp::Reverse;
+use std::collections::HashMap;
 use std::fs::{self, File};
 use std::io::{self, IsTerminal};
 use std::path::{Path, PathBuf};
-use std::process::{Command, Output};
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::process::{Command, Output, Stdio};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::thread;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use kassets_core::settings::{Channel, Settings};
 use kassets_core::solids::grouped;
@@ -37,6 +40,7 @@ pub struct Options {
 }
 
 /// A published build, and the file it runs from.
+#[derive(Clone)]
 struct Installed {
     version: Version,
     file: PathBuf,
@@ -50,11 +54,28 @@ struct World<'a> {
     settings: Option<PathBuf>,
     /// Asks a question to whoever is at the terminal; `None` when nobody is.
     confirm: Option<&'a mut dyn FnMut(&str) -> bool>,
+    /// What the window sees of a download, and how it stops it. `None` for the command.
+    watch: Option<&'a Watch>,
 }
 
-#[derive(Debug, PartialEq, Eq, Serialize)]
+/// How far the archive of a download has come, and what stops it. Nothing is replaced once it is
+/// stopped.
+#[derive(Default)]
+pub struct Watch {
+    /// Its bytes that are on the disk.
+    pub fetched: AtomicU64,
+    pub stop: AtomicBool,
+}
+
+impl Watch {
+    fn is_stopped(watch: Option<&Self>) -> bool {
+        watch.is_some_and(|watch| watch.stop.load(Ordering::Relaxed))
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
-enum Action {
+pub enum Action {
     Installed,
     Available,
     Current,
@@ -62,21 +83,25 @@ enum Action {
     Declined,
 }
 
-#[derive(Debug, Serialize)]
-struct Update {
-    from: String,
-    to: Option<String>,
-    channel: &'static str,
-    action: Action,
-    older: bool,
-    changes: Vec<String>,
+#[derive(Clone, Debug, Serialize)]
+pub struct Update {
+    pub from: String,
+    pub to: Option<String>,
+    pub channel: &'static str,
+    pub action: Action,
+    pub older: bool,
+    pub changes: Vec<String>,
     /// The changes that are not listed.
-    more: usize,
+    pub more: usize,
+    /// In bytes, the archive of `to`, when GitHub says it.
+    #[serde(skip)]
+    pub size: Option<u64>,
 }
 
 struct Release {
     version: Version,
     changes: Vec<String>,
+    size: Option<u64>,
 }
 
 pub fn run(options: &Options, json: bool) -> Result<Code, Failure> {
@@ -88,6 +113,7 @@ pub fn run(options: &Options, json: bool) -> Result<Code, Failure> {
         curl: "curl".into(),
         settings: Settings::path(env("XDG_CONFIG_HOME").as_deref(), env("HOME").as_deref()),
         confirm: attended.then_some(&mut ask as &mut dyn FnMut(&str) -> bool),
+        watch: None,
     };
     let done = update(options, world)?;
     Ok(if json {
@@ -107,6 +133,138 @@ fn this_build() -> Option<Installed> {
 /// Whether this build is one that an update replaces.
 pub fn is_published() -> bool {
     this_build().is_some()
+}
+
+/// Whether `program` is in the home folder, where `tools/install.sh` and `ka update` put it. Out of
+/// it, a package of the system put it there.
+pub fn is_in_home(program: &Path, home: &Path) -> bool {
+    let whole = |path: &Path| fs::canonicalize(path).unwrap_or_else(|_| path.to_owned());
+    whole(program).starts_with(whole(home))
+}
+
+/// What the window asks of this build, by the code of the command.
+#[derive(Clone)]
+pub struct Here {
+    installed: Option<Installed>,
+    curl: PathBuf,
+    settings: Option<PathBuf>,
+    home: Option<PathBuf>,
+}
+
+impl Here {
+    pub fn of_this_build() -> Self {
+        let env = |name| std::env::var_os(name);
+        Self {
+            installed: this_build(),
+            curl: "curl".into(),
+            settings: Settings::path(env("XDG_CONFIG_HOME").as_deref(), env("HOME").as_deref()),
+            home: env("HOME").map(PathBuf::from),
+        }
+    }
+
+    /// A published build in `file`, with its own `curl`, settings and home.
+    #[cfg(test)]
+    pub fn given(
+        version: &str,
+        file: PathBuf,
+        curl: PathBuf,
+        settings: PathBuf,
+        home: PathBuf,
+    ) -> Self {
+        Self {
+            installed: Some(Installed {
+                version: Version::parse(version).expect("a version"),
+                file,
+            }),
+            curl,
+            settings: Some(settings),
+            home: Some(home),
+        }
+    }
+
+    /// None for a build that was not published.
+    pub fn version(&self) -> Option<String> {
+        let installed = self.installed.as_ref()?;
+        Some(installed.version.to_string())
+    }
+
+    /// A build that a package of the system put there: it is updated with the other packages.
+    pub fn is_of_a_package(&self) -> bool {
+        let (Some(installed), Some(home)) = (&self.installed, &self.home) else {
+            return false;
+        };
+        !is_in_home(&installed.file, home)
+    }
+
+    /// The channel the command would look at: the one chosen last, or that of this build.
+    pub fn channel(&self) -> Option<Channel> {
+        let installed = self.installed.as_ref()?;
+        let settings = self.settings.as_deref().map(Settings::read);
+        let kept = settings.and_then(|settings| settings.ok()?.channel().ok()?);
+        Some(kept.unwrap_or(installed.version.channel()))
+    }
+
+    /// Whether the window looks for a new version as it starts.
+    pub fn looks_at_start(&self) -> bool {
+        let settings = self.settings.as_deref().map(Settings::read);
+        let settings = settings.and_then(Result::ok);
+        settings.is_none_or(|settings| settings.looks_at_start())
+    }
+
+    /// Kept at once, as `ka update --channel` keeps it once it has installed.
+    pub fn choose(&self, channel: Channel) -> Result<(), Failure> {
+        self.keep(|settings| settings.set_channel(channel))
+    }
+
+    pub fn look_at_start(&self, looks: bool) -> Result<(), Failure> {
+        self.keep(|settings| settings.set_looks_at_start(looks))
+    }
+
+    fn keep(&self, change: impl FnOnce(&mut Settings)) -> Result<(), Failure> {
+        let Some(path) = &self.settings else {
+            let what = "the settings are not kept: HOME is not set";
+            return Err(Failure::of_kind(Code::Unreadable, "settings", None, what));
+        };
+        let failed = |error: io::Error| {
+            Failure::of_kind(Code::Unreadable, "settings", Some(path), error.to_string())
+        };
+        let mut settings = Settings::read(path).map_err(failed)?;
+        change(&mut settings);
+        settings.write(path).map_err(failed)
+    }
+
+    /// What `ka update --check` says.
+    pub fn look(&self) -> Result<Update, Failure> {
+        let options = Options {
+            channel: None,
+            check: true,
+            to: None,
+            yes: false,
+        };
+        update(&options, self.world(None))
+    }
+
+    /// What `ka update --version <to> --yes` does: `to` was looked for, and a lower one was asked
+    /// about first.
+    pub fn install(&self, to: &str, watch: &Watch) -> Result<Update, Failure> {
+        let options = Options {
+            channel: None,
+            check: false,
+            to: Some(to.to_owned()),
+            yes: true,
+        };
+        update(&options, self.world(Some(watch)))
+    }
+
+    fn world<'a>(&self, watch: Option<&'a Watch>) -> World<'a> {
+        World {
+            installed: self.installed.clone(),
+            curl: self.curl.clone(),
+            settings: self.settings.clone(),
+            confirm: None,
+            watch,
+        }
+    }
 }
 
 /// A build of `try`, or of a developer, is not one that was published.
@@ -170,11 +328,14 @@ fn update(options: &Options, world: World) -> Result<Update, Failure> {
         older: false,
         changes: Vec::new(),
         more: 0,
+        size: None,
     };
     let Some(target) = target else {
         return Ok(done);
     };
     done.older = target < from;
+    let release = releases.iter().find(|release| release.version == target);
+    done.size = release.and_then(|release| release.size);
     (done.changes, done.more) = changes(&releases, channel, from, target);
 
     if options.check {
@@ -200,7 +361,7 @@ fn update(options: &Options, world: World) -> Result<Update, Failure> {
                 return Ok(done);
             }
         }
-        install(&world.curl, &installed.file, target)?;
+        install(&world.curl, &installed.file, target, world.watch)?;
         done.action = Action::Installed;
     }
     // By the current version too: the one that installed it may not know of the entry.
@@ -229,6 +390,13 @@ fn releases(curl: &Path) -> Result<Vec<Release>, Failure> {
         tag_name: String,
         draft: bool,
         body: Option<String>,
+        #[serde(default)]
+        assets: Vec<Asset>,
+    }
+    #[derive(Deserialize)]
+    struct Asset {
+        name: String,
+        size: u64,
     }
     let doing = "the releases cannot be read";
     let mut all = Vec::new();
@@ -236,7 +404,7 @@ fn releases(curl: &Path) -> Result<Vec<Release>, Failure> {
         let url = format!(
             "https://api.github.com/repos/{REPOSITORY}/releases?per_page={PAGE}&page={page}"
         );
-        let listed = fetch(curl, &url, MOST_LIST, None, doing)?;
+        let listed = fetch(curl, &url, MOST_LIST, None, None, doing)?;
         let listed: Vec<Listed> = serde_json::from_slice(&listed)
             .map_err(|error| not_given(format!("{doing}: {error}")))?;
         let last = listed.len() < PAGE;
@@ -245,11 +413,24 @@ fn releases(curl: &Path) -> Result<Vec<Release>, Failure> {
             break;
         }
     }
-    Ok(parsed(
-        all.into_iter()
-            .filter(|release| !release.draft)
-            .map(|release| (release.tag_name, release.body.unwrap_or_default())),
-    ))
+    let all: Vec<Listed> = all.into_iter().filter(|release| !release.draft).collect();
+    let sizes: HashMap<&str, u64> = all
+        .iter()
+        .flat_map(|release| &release.assets)
+        .map(|asset| (asset.name.as_str(), asset.size))
+        .collect();
+    let mut releases = parsed(all.iter().map(|release| {
+        let notes = release.body.clone().unwrap_or_default();
+        (release.tag_name.clone(), notes)
+    }));
+    for release in &mut releases {
+        release.size = sizes.get(archive_of(release.version).as_str()).copied();
+    }
+    Ok(releases)
+}
+
+fn archive_of(version: Version) -> String {
+    format!("kassets-{version}-x86_64-linux.tar.gz")
 }
 
 fn parsed(published: impl Iterator<Item = (String, String)>) -> Vec<Release> {
@@ -261,7 +442,11 @@ fn parsed(published: impl Iterator<Item = (String, String)>) -> Vec<Release> {
                 .filter_map(|line| line.trim_end().strip_prefix("- "))
                 .map(str::to_owned)
                 .collect();
-            Some(Release { version, changes })
+            Some(Release {
+                version,
+                changes,
+                size: None,
+            })
         })
         .collect()
 }
@@ -303,6 +488,7 @@ fn fetch(
     url: &str,
     most: u64,
     to: Option<&Path>,
+    watch: Option<&Watch>,
     doing: &str,
 ) -> Result<Vec<u8>, Failure> {
     let mut command = Command::new(curl);
@@ -318,12 +504,20 @@ fn fetch(
     if let Some(to) = to {
         command.arg("--output").arg(to);
     }
-    let output = command.arg(url).output().map_err(|error| {
+    command.arg(url);
+    let output = match watch {
+        None => command.output().map(Some),
+        Some(watch) => watched(&mut command, to, watch),
+    };
+    let output = output.map_err(|error| {
         not_given(match error.kind() {
             io::ErrorKind::NotFound => "curl is needed: install it, then try again".into(),
             _ => format!("curl does not start: {error}"),
         })
     })?;
+    let Some(output) = output else {
+        return Err(stopped(doing));
+    };
     let (headers, body) = answer(&output.stdout);
     if output.status.success() {
         return Ok(body.to_vec());
@@ -345,6 +539,40 @@ fn fetch(
         }
         _ => format!("{doing}: {said}"),
     }))
+}
+
+/// How often a download that is watched is looked at.
+const WATCHED: Duration = Duration::from_millis(50);
+
+/// `output`, the size of `to` noted as it grows. None once it is stopped: curl is then ended.
+fn watched(command: &mut Command, to: Option<&Path>, watch: &Watch) -> io::Result<Option<Output>> {
+    // Only the headers and a line of error come through them: they never fill.
+    let mut child = command
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()?;
+    loop {
+        if Watch::is_stopped(Some(watch)) {
+            let _ = child.kill();
+            let _ = child.wait();
+            return Ok(None);
+        }
+        let is_done = child.try_wait()?.is_some();
+        if let Some(to) = to {
+            let size = fs::metadata(to).map_or(0, |about| about.len());
+            watch.fetched.store(size, Ordering::Relaxed);
+        }
+        if is_done {
+            return child.wait_with_output().map(Some);
+        }
+        thread::sleep(WATCHED);
+    }
+}
+
+fn stopped(doing: &str) -> Failure {
+    let what = format!("{doing}: it was stopped, so nothing is changed");
+    Failure::of_kind(Code::ModelErrors, "stopped", None, what)
 }
 
 /// The headers of the last answer, and what follows them: a proxy and a redirection answer first.
@@ -409,7 +637,12 @@ impl Drop for Staging {
 
 /// Puts `version` in the place of `file`, in one step, once it is checked. A window that is open
 /// keeps the file it was started from.
-fn install(curl: &Path, file: &Path, version: Version) -> Result<(), Failure> {
+fn install(
+    curl: &Path,
+    file: &Path,
+    version: Version,
+    watch: Option<&Watch>,
+) -> Result<(), Failure> {
     let unwritable = |path: &Path, error: io::Error| {
         let what = format!("it cannot be replaced, so nothing is changed: {error}");
         Failure::of_kind(Code::ModelErrors, "not_writable", Some(path), what)
@@ -419,13 +652,20 @@ fn install(curl: &Path, file: &Path, version: Version) -> Result<(), Failure> {
     let staging = Staging::beside(folder).map_err(|error| unwritable(folder, error))?;
     let staged = &staging.0;
 
-    let archive = format!("kassets-{version}-x86_64-linux.tar.gz");
+    let archive = archive_of(version);
     let sum = format!("{archive}.sha256");
     let from = format!("https://github.com/{REPOSITORY}/releases/download/v{version}");
     let doing = format!("{version} cannot be downloaded");
     for (name, most) in [(&sum, MOST_SUM), (&archive, MOST_ARCHIVE)] {
         let to = staged.join(name);
-        fetch(curl, &format!("{from}/{name}"), most, Some(&to), &doing)?;
+        fetch(
+            curl,
+            &format!("{from}/{name}"),
+            most,
+            Some(&to),
+            watch,
+            &doing,
+        )?;
     }
 
     let damaged = |what: &str| {
@@ -454,6 +694,10 @@ fn install(curl: &Path, file: &Path, version: Version) -> Result<(), Failure> {
         .map(|output| String::from_utf8_lossy(&output.stdout).into_owned());
     if !said.is_some_and(|said| said.starts_with(&expected)) {
         return Err(damaged("does not start here, or is not what it says"));
+    }
+    // The last moment a stop changes nothing.
+    if Watch::is_stopped(watch) {
+        return Err(stopped(&doing));
     }
     File::open(&new)
         .and_then(|new| new.sync_all())
@@ -495,6 +739,7 @@ fn text(done: &Update, options: &Options) -> String {
         older,
         changes,
         more,
+        size: _,
     } = done;
     let to = to.as_deref().unwrap_or_default();
     let older = if *older { " (an older version)" } else { "" };
@@ -520,4 +765,4 @@ fn text(done: &Update, options: &Options) -> String {
 }
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;

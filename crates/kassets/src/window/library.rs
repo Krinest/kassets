@@ -21,6 +21,7 @@ mod limiting;
 mod line;
 mod listing;
 mod looks;
+mod newer;
 mod pixels;
 mod placing;
 mod putting;
@@ -89,6 +90,7 @@ use self::kept::Kept;
 use self::limiting::Limiting;
 use self::listing::List;
 use self::looks::Styling;
+use self::newer::Newer;
 use self::putting::Putting;
 use self::recent::Recent;
 use self::references::Referring;
@@ -151,6 +153,8 @@ pub struct Library {
     back: Back,
     /// Whether Kassets was updated under the window.
     behind: Behind,
+    /// The version of Kassets, and a newer one of its channel.
+    newer: Newer,
     following: Following,
     page: Page,
     tabs: OpenTabs,
@@ -551,6 +555,7 @@ impl Library {
             again: Again::default(),
             back: Back::new(keeper, window),
             behind: Behind::default(),
+            newer: Newer::new(cx),
             following: Following::default(),
             page: Page::NoFolder,
             tabs: OpenTabs::default(),
@@ -1535,9 +1540,18 @@ impl Library {
             // What was just done on a tab is often done again on the next one, while it is said.
             .child(toast::uncovered("tabs-uncovered"))
             .child(
-                tabs.on_choose(on(Self::go))
-                    .on_close(on(Self::close))
-                    .on_menu(offer),
+                div()
+                    .flex()
+                    .items_center()
+                    .child(
+                        div().flex_1().min_w_0().child(
+                            tabs.on_choose(on(Self::go))
+                                .on_close(on(Self::close))
+                                .on_menu(offer),
+                        ),
+                    )
+                    // In every tab, and over nothing.
+                    .children(self.version_at_the_end()),
             )
     }
 }

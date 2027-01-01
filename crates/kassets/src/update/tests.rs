@@ -9,15 +9,15 @@ use tempfile::TempDir;
 
 use super::*;
 
-/// A home with an installed version, and what is published.
-struct Home {
+/// A home with an installed version, and what is published. The tests of the window use it too.
+pub(crate) struct Home {
     folder: TempDir,
     /// The newest last.
     released: Vec<serde_json::Value>,
 }
 
 impl Home {
-    fn new(installed: &str) -> Self {
+    pub(crate) fn new(installed: &str) -> Self {
         let folder = TempDir::new().unwrap();
         let curl = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/common/false-curl.sh");
         symlink(curl, folder.path().join("curl")).unwrap();
@@ -32,7 +32,7 @@ impl Home {
         home
     }
 
-    fn path(&self, name: &str) -> PathBuf {
+    pub(crate) fn path(&self, name: &str) -> PathBuf {
         self.folder.path().join(name)
     }
 
@@ -71,16 +71,20 @@ impl Home {
             .status()
             .unwrap();
         assert!(status.success());
-        self.list_tag(&format!("v{version}"), notes);
+        let size = fs::metadata(release.join(&archive)).unwrap().len();
+        let assets = json!([{"name": archive, "size": size}]);
+        let tag = format!("v{version}");
+        self.released
+            .push(json!({"tag_name": tag, "draft": false, "body": notes, "assets": assets}));
         self.list();
     }
 
-    fn publish(&mut self, version: &str) {
+    pub(crate) fn publish(&mut self, version: &str) {
         let says = format!("kassets {version} (beta, 0123456789ab)");
         self.publish_saying(version, &says, &format!("- feat: of {version}\n"));
     }
 
-    fn settings(&self) -> PathBuf {
+    pub(crate) fn settings(&self) -> PathBuf {
         self.path("config/kassets/settings.toml")
     }
 
@@ -93,11 +97,18 @@ impl Home {
             curl: self.path("curl"),
             settings: Some(self.settings()),
             confirm: None,
+            watch: None,
         }
     }
 
+    /// What the window is given, for a build installed in this home.
+    pub(crate) fn here(&self, installed: &str) -> Here {
+        let (file, curl) = (self.path("bin/ka"), self.path("curl"));
+        Here::given(installed, file, curl, self.settings(), self.path(""))
+    }
+
     /// What the installed file holds: the version it says, or what `new` wrote.
-    fn installed(&self) -> String {
+    pub(crate) fn installed(&self) -> String {
         let text = fs::read_to_string(self.path("bin/kassets")).unwrap();
         match text.split_once("kassets ") {
             Some((_, rest)) => rest.split(' ').next().unwrap().to_owned(),
@@ -106,7 +117,7 @@ impl Home {
     }
 
     /// The arguments of each `curl`, one line for each.
-    fn asked(&self) -> Vec<String> {
+    pub(crate) fn asked(&self) -> Vec<String> {
         let asked = fs::read_to_string(self.path("asked")).unwrap_or_default();
         asked.lines().map(str::to_owned).collect()
     }
@@ -133,7 +144,7 @@ impl Home {
         (version.unwrap_or("none".into()), said)
     }
 
-    fn nothing_left(&self) {
+    pub(crate) fn nothing_left(&self) {
         let mut names: Vec<_> = fs::read_dir(self.path("bin"))
             .unwrap()
             .map(|entry| entry.unwrap().file_name())
@@ -542,4 +553,50 @@ fn a_damaged_file_of_settings_stops_the_update() {
     assert_eq!(code, 3);
     assert_eq!(home.installed(), "old");
     assert_eq!(fs::read_to_string(home.settings()).unwrap(), "channel = ");
+}
+
+#[test]
+fn a_download_that_is_watched_says_how_far_and_can_be_stopped() {
+    let mut home = Home::new("old");
+    home.publish("0.1.0-beta.2");
+    let here = home.here("0.1.0-beta.1");
+    let found = here.look().unwrap();
+    assert_eq!(found.action, Action::Available);
+    let archive = home.path("releases/v0.1.0-beta.2/kassets-0.1.0-beta.2-x86_64-linux.tar.gz");
+    let size = fs::metadata(archive).unwrap().len();
+    assert_eq!(found.size, Some(size));
+
+    let watch = Watch::default();
+    watch.stop.store(true, Ordering::Relaxed);
+    let (message, code) = refused(here.install("0.1.0-beta.2", &watch));
+    assert_eq!(
+        message,
+        "0.1.0-beta.2 cannot be downloaded: it was stopped, so nothing is changed"
+    );
+    assert_eq!(code, 1);
+    assert_eq!(home.installed(), "old");
+    home.nothing_left();
+
+    let watch = Watch::default();
+    let done = here.install("0.1.0-beta.2", &watch).unwrap();
+    assert_eq!(done.action, Action::Installed);
+    assert_eq!(home.installed(), "0.1.0-beta.2");
+    assert_eq!(watch.fetched.load(Ordering::Relaxed), size);
+    home.nothing_left();
+}
+
+#[test]
+fn a_build_out_of_the_home_is_of_a_package() {
+    let home = Home::new("old");
+    assert!(!home.here("0.1.0").is_of_a_package());
+    let elsewhere = TempDir::new().unwrap();
+    let file = home.path("bin/ka");
+    let here = Here::given(
+        "0.1.0",
+        file,
+        home.path("curl"),
+        home.settings(),
+        elsewhere.path().into(),
+    );
+    assert!(here.is_of_a_package());
 }

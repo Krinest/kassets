@@ -1,0 +1,943 @@
+//! The version of Kassets, at the end of the row of the tabs, and a newer one of its channel: what
+//! changed, and what installs it, by the code of `ka update`. It is looked for as the window starts,
+//! once a day at most and in the background; what fails then is not said, as nobody asked.
+
+use std::collections::HashMap;
+use std::path::PathBuf;
+use std::sync::Arc;
+use std::sync::atomic::Ordering;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
+
+use gpui_design_system::motion::HOVER;
+use gpui_design_system::popover::Toggle;
+use gpui_design_system::{
+    Button, Icon, Popover, Progress, ProgressRing, Switch, Type, changed, enter, fade, growing,
+    icon, look, palette, presence, pressable,
+};
+use gpui_kit::{
+    AnyElement, AppContext, Context, Div, ElementId, Entity, FocusHandle, Hsla, InteractiveElement,
+    IntoElement, ParentElement, Role, SharedString, Stateful, StatefulInteractiveElement, Styled,
+    TestSupportExt, Window, div, px,
+};
+use kassets_core::settings::Channel;
+use kassets_core::solids::grouped;
+use kassets_core::state;
+
+use super::Library;
+use super::unsaved::name_of;
+use crate::output::shown;
+use crate::update::{Action, Here, Update, Watch};
+use crate::window::said::sentence;
+
+/// Between two looks at start.
+const DAY: u64 = 24 * 60 * 60;
+/// How many lines of what changed the card says: then how many more.
+const MOST_CHANGES: usize = 6;
+/// How many of what is not kept the card names.
+const MOST_KEPT: usize = 4;
+/// The width of what the card holds.
+const WIDTH: f32 = 324.0;
+/// How often a download is looked at.
+const BEAT: Duration = Duration::from_millis(100);
+
+const CHANNELS: [(Channel, &str, &str); 3] = [
+    (
+        Channel::Stable,
+        "Stable",
+        "The versions that were tried and accepted. The fewest changes.",
+    ),
+    (
+        Channel::Beta,
+        "Beta",
+        "Each change as soon as it is merged, before it is accepted.",
+    ),
+    (
+        Channel::Next,
+        "Next",
+        "The version after the one being tried, while it is made.",
+    ),
+];
+
+/// The stops of the Tab key in the card, by the ids of their buttons.
+const STOPS: [&str; 10] = [
+    "version-install",
+    "version-stop",
+    "version-again",
+    "version-retry",
+    "version-look",
+    "version-notes",
+    "version-channels",
+    "version-channel-stable",
+    "version-channel-beta",
+    "version-channel-next",
+];
+
+pub struct Newer {
+    /// None until the window is told what it runs: nothing is drawn then.
+    here: Option<Here>,
+    popover: Entity<Popover>,
+    stage: Stage,
+    /// None for a build that was not published.
+    channel: Option<Channel>,
+    looks_at_start: bool,
+    /// The channels and the switch are in sight.
+    is_unfolded: bool,
+    is_looking: bool,
+    /// Goes up with each question: the answer to one before is dropped.
+    aim: u64,
+    stops: HashMap<&'static str, FocusHandle>,
+}
+
+enum Stage {
+    /// Nothing newer is known, and why when it is said.
+    Quiet(Option<String>),
+    Out(Update),
+    Fetching(Update, Arc<Watch>),
+    Installed(Update),
+    Failed(Update, String),
+}
+
+impl Newer {
+    pub fn new(cx: &mut Context<Library>) -> Self {
+        let (pill, card) = (cx.weak_entity(), cx.weak_entity());
+        let popover = cx.new(|cx| {
+            Popover::new(
+                "version-card",
+                move |is_open, toggle, window, cx| {
+                    // The library draws it: it is there.
+                    let drawn = pill.update(cx, |library, cx| {
+                        library.pill_of_version(is_open, toggle, window, cx)
+                    });
+                    drawn.unwrap_or_else(|_| div().into_any_element())
+                },
+                move |window, cx| {
+                    let drawn = card.update(cx, |library, cx| library.card_of_version(window, cx));
+                    drawn.unwrap_or_else(|_| div().into_any_element())
+                },
+                cx,
+            )
+            .label("Version of Kassets")
+        });
+        let stops = STOPS.map(|id| (id, cx.focus_handle().tab_stop(true)));
+        Self {
+            here: None,
+            popover,
+            stage: Stage::Quiet(None),
+            channel: None,
+            looks_at_start: true,
+            is_unfolded: false,
+            is_looking: false,
+            aim: 0,
+            stops: stops.into_iter().collect(),
+        }
+    }
+
+    fn version(&self) -> String {
+        let here = self.here.as_ref().and_then(Here::version);
+        here.unwrap_or_else(|| crate::version().to_owned())
+    }
+
+    /// Whether it is looked for at all: a build of a package is updated with the other packages, and
+    /// one that was not published is not updated.
+    fn is_updated_here(&self) -> bool {
+        let here = self.here.as_ref();
+        here.is_some_and(|here| here.version().is_some() && !here.is_of_a_package())
+    }
+}
+
+/// Whether a day went by since it was looked for. A clock that went back looks again.
+fn is_due(state: &std::path::Path, now: u64) -> bool {
+    match state::version_looked_at(state) {
+        Some(then) => now < then || now - then >= DAY,
+        None => true,
+    }
+}
+
+fn now() -> u64 {
+    let since = SystemTime::now().duration_since(UNIX_EPOCH);
+    since.map_or(0, |since| since.as_secs())
+}
+
+fn title_of(channel: Channel) -> &'static str {
+    let found = CHANNELS.iter().find(|(it, ..)| *it == channel);
+    found.map_or("", |(_, title, _)| title)
+}
+
+impl Library {
+    /// Says the version of this build at the end of the tabs, and looks for a newer one when the
+    /// window starts: once a day at most, as `state` keeps it, and unless it was turned off.
+    pub fn follow_versions(&mut self, here: Here, state: Option<PathBuf>, cx: &mut Context<Self>) {
+        self.newer.channel = here.channel();
+        self.newer.looks_at_start = here.looks_at_start();
+        self.newer.here = Some(here);
+        cx.notify();
+        let Some(state) = state else {
+            return;
+        };
+        if !self.newer.is_updated_here() || !self.newer.looks_at_start {
+            return;
+        }
+        let now = now();
+        cx.spawn(async move |library, cx| {
+            let due = cx.background_spawn(async move {
+                let is_due = is_due(&state, now);
+                // Kept as it is asked: one that fails is not asked again before the next day.
+                if is_due {
+                    let _ = state::keep_version_looked_at(&state, now);
+                }
+                is_due
+            });
+            if due.await {
+                // The window may be closed.
+                let _ = library.update(cx, |library, cx| library.look_for_versions(false, cx));
+            }
+        })
+        .detach();
+    }
+
+    /// What `ka update --check` says, in the background. What fails is said only when it was asked.
+    fn look_for_versions(&mut self, is_asked: bool, cx: &mut Context<Self>) {
+        let Some(here) = self.newer.here.clone() else {
+            return;
+        };
+        self.newer.aim += 1;
+        let aim = self.newer.aim;
+        self.newer.is_looking = true;
+        cx.notify();
+        cx.spawn(async move |library, cx| {
+            let found = cx.background_spawn(async move { here.look() }).await;
+            let found = found.map_err(|failure| failure.into_error().message().to_owned());
+            // The window may be closed.
+            let _ = library.update(cx, |library, cx| {
+                library.versions_looked(aim, is_asked, found, cx);
+            });
+        })
+        .detach();
+    }
+
+    fn versions_looked(
+        &mut self,
+        aim: u64,
+        is_asked: bool,
+        found: Result<Update, String>,
+        cx: &mut Context<Self>,
+    ) {
+        let newer = &mut self.newer;
+        if aim != newer.aim {
+            return;
+        }
+        newer.is_looking = false;
+        cx.notify();
+        // What is being installed, or is, stays.
+        if !matches!(newer.stage, Stage::Quiet(_) | Stage::Out(_)) {
+            return;
+        }
+        newer.stage = match found {
+            Ok(found) if found.action == Action::Available => Stage::Out(found),
+            Ok(found) => Stage::Quiet(Some(match found.action {
+                Action::NoVersion => format!("No version in the {} channel yet.", found.channel),
+                _ => format!("The latest {}.", found.channel),
+            })),
+            Err(why) if is_asked => Stage::Quiet(Some(sentence(&why))),
+            Err(_) => return,
+        };
+    }
+
+    /// Installs what was found, as `ka update` does. Nothing else moves meanwhile.
+    pub(super) fn install_version(&mut self, cx: &mut Context<Self>) {
+        let found = match &self.newer.stage {
+            Stage::Out(found) | Stage::Failed(found, _) => found.clone(),
+            _ => return,
+        };
+        let (Some(here), Some(to)) = (self.newer.here.clone(), found.to.clone()) else {
+            return;
+        };
+        let watch = Arc::new(Watch::default());
+        self.newer.stage = Stage::Fetching(found, watch.clone());
+        self.newer.aim += 1;
+        self.newer.is_looking = false;
+        cx.notify();
+        let watched = watch.clone();
+        cx.spawn(async move |library, cx| {
+            let installing = cx.background_spawn(async move { here.install(&to, &watched) });
+            let done = installing.await;
+            let done = done.map_err(|failure| failure.into_error().message().to_owned());
+            // The window may be closed.
+            let _ = library.update(cx, |library, cx| library.version_installed(done, cx));
+        })
+        .detach();
+        // How far it is, while it is.
+        cx.spawn(async move |library, cx| {
+            loop {
+                cx.background_executor().timer(BEAT).await;
+                let is_fetching = library.update(cx, |library, cx| {
+                    cx.notify();
+                    matches!(library.newer.stage, Stage::Fetching(..))
+                });
+                if !is_fetching.unwrap_or(false) {
+                    break;
+                }
+            }
+        })
+        .detach();
+    }
+
+    fn version_installed(&mut self, done: Result<Update, String>, cx: &mut Context<Self>) {
+        let Stage::Fetching(found, watch) = &self.newer.stage else {
+            return;
+        };
+        let found = found.clone();
+        let is_stopped = watch.stop.load(Ordering::Relaxed);
+        self.newer.stage = match done {
+            Ok(_) => Stage::Installed(found),
+            // As it was before the click.
+            Err(_) if is_stopped => Stage::Out(found),
+            Err(why) => Stage::Failed(found, why),
+        };
+        cx.notify();
+    }
+
+    pub(super) fn stop_fetching(&mut self, cx: &mut Context<Self>) {
+        if let Stage::Fetching(_, watch) = &self.newer.stage {
+            watch.stop.store(true, Ordering::Relaxed);
+            cx.notify();
+        }
+    }
+
+    /// Kept at once, then looked at.
+    fn choose_channel(&mut self, channel: Channel, cx: &mut Context<Self>) {
+        let Some(here) = &self.newer.here else {
+            return;
+        };
+        if let Err(failure) = here.choose(channel) {
+            let why = failure.into_error().message().to_owned();
+            self.newer.stage = Stage::Quiet(Some(sentence(&why)));
+            return cx.notify();
+        }
+        self.newer.channel = Some(channel);
+        if matches!(self.newer.stage, Stage::Quiet(_) | Stage::Out(_)) {
+            self.newer.stage = Stage::Quiet(None);
+            self.look_for_versions(true, cx);
+        }
+        cx.notify();
+    }
+
+    fn switch_looking(&mut self, cx: &mut Context<Self>) {
+        let Some(here) = &self.newer.here else {
+            return;
+        };
+        let looks = !self.newer.looks_at_start;
+        match here.look_at_start(looks) {
+            Ok(()) => self.newer.looks_at_start = looks,
+            Err(failure) => {
+                let why = failure.into_error().message().to_owned();
+                self.newer.stage = Stage::Quiet(Some(sentence(&why)));
+            }
+        }
+        cx.notify();
+    }
+
+    /// At the end of the row of the tabs. Nothing until the window knows what it runs.
+    pub(super) fn version_at_the_end(&self) -> Option<AnyElement> {
+        self.newer.here.as_ref()?;
+        let popover = div()
+            .flex_none()
+            .px(px(6.0))
+            .child(self.newer.popover.clone());
+        Some(popover.into_any_element())
+    }
+
+    /// What the pill says, whether it failed, and whether it waits for an answer.
+    fn said_of_version(&self) -> (SharedString, bool, bool) {
+        let version = self.newer.version();
+        let to = |found: &Update| found.to.clone().unwrap_or_default();
+        match &self.newer.stage {
+            Stage::Quiet(_) => (version.into(), false, false),
+            Stage::Out(found) => (format!("{} is out", to(found)).into(), false, true),
+            Stage::Fetching(found, _) => (format!("Fetching {}", to(found)).into(), false, false),
+            Stage::Installed(found) => {
+                (format!("Open again for {}", to(found)).into(), false, true)
+            }
+            Stage::Failed(found, _) => (format!("{} not installed", to(found)).into(), true, true),
+        }
+    }
+
+    fn pill_of_version(
+        &mut self,
+        is_open: bool,
+        toggle: Toggle,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let (colors, sizes) = (palette(cx), look().sizes);
+        let (words, is_failed, has_dot) = self.said_of_version();
+        let is_quiet = matches!(self.newer.stage, Stage::Quiet(_));
+        let has_keys = toggle.focus().is_focused(window) && window.last_input_was_keyboard();
+        let lit = fade("version-lit", is_open || has_keys, HOVER, window, cx);
+        let read = changed(&ElementId::from("version-words"), &words, window, cx);
+        let ink = match (is_failed, is_quiet) {
+            (true, _) => colors.fail,
+            (_, true) => colors.faint,
+            _ => colors.text,
+        };
+        let dot = has_dot.then(|| {
+            let (kind, dot_ink) = match is_failed {
+                true => ("fail", colors.fail),
+                false => ("new", colors.acc),
+            };
+            let dot = div().flex_none().size(px(6.0)).rounded_full().bg(dot_ink);
+            enter(SharedString::from(format!("version-dot-{kind}")), 0, dot)
+        });
+        let share = match &self.newer.stage {
+            Stage::Fetching(found, watch) => Some(share_of(found, watch)),
+            _ => None,
+        };
+        let meter = share.map(|share| match share {
+            Some(share) => div()
+                .flex()
+                .items_center()
+                .gap(px(6.0))
+                .child(Progress::new("version-meter", share).w(px(34.0)))
+                .child(
+                    div()
+                        .mono(11.0)
+                        .child(format!("{}%", (share * 100.0) as u32)),
+                )
+                .into_any_element(),
+            None => ProgressRing::unknown("version-ring").into_any_element(),
+        });
+        let said = match share {
+            Some(Some(share)) => format!("{words}, {}%", (share * 100.0) as u32),
+            _ => words.to_string(),
+        };
+        // The number alone is in figures of the same width.
+        let text = match is_quiet {
+            true => div().mono(11.5),
+            false => div(),
+        };
+        // The meter says it, with its number.
+        let is_measured = matches!(share, Some(Some(_)));
+        let words = (!is_measured).then(|| text.opacity(read).child(words));
+        let pill = div()
+            .id("version-pill")
+            .flex_none()
+            .h(sizes.pill)
+            .px(px(9.0))
+            .flex()
+            .items_center()
+            .gap(px(7.0))
+            .ui_text()
+            .text_size(px(12.0))
+            .text_color(ink)
+            .cursor_pointer();
+        let pill = pressable(pill, move |pill, hover, pressed| {
+            let on = lit.max(hover).max(pressed);
+            pill.rounded(px(7.0))
+                .bg(colors.hover.opacity(on))
+                .children(dot)
+                .children(meter)
+                .children(words)
+        });
+        // The popover gives its trigger a focus that the Tab key passes by.
+        let focus = toggle.focus().clone().tab_stop(true);
+        // The focus is given around what is drawn, after `test_support`: the kit wraps what it draws
+        // in its own, which would tell a test nothing of a focus given before.
+        div()
+            .id("version")
+            .role(Role::Button)
+            .aria_label(said)
+            .aria_expanded(is_open)
+            .flex_none()
+            .flex()
+            .on_click(move |_, window, cx| toggle.call(window, cx))
+            .child(pill)
+            .test_support()
+            .track_focus(&focus)
+            .into_any_element()
+    }
+
+    fn card_of_version(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+        let colors = palette(cx);
+        let mut drawn = Vec::new();
+        let inside = self.inside_of_card(&mut drawn, cx);
+        let foot = self.foot_of_card(&mut drawn, cx);
+        self.keep_keys_in_card(&drawn, window, cx);
+        div()
+            .w(px(WIDTH))
+            .flex()
+            .flex_col()
+            .ui_text()
+            .text_color(colors.text)
+            .child(growing("version-card-size", inside))
+            .children(foot)
+            .into_any_element()
+    }
+
+    /// The keyboard never stays on a button that went away with what it did: Escape would close
+    /// nothing.
+    fn keep_keys_in_card(
+        &self,
+        drawn: &[&'static str],
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let stops = &self.newer.stops;
+        let is_lost = stops
+            .iter()
+            .any(|(id, focus)| !drawn.contains(id) && focus.is_focused(window));
+        let first = drawn.first().and_then(|id| stops.get(id)).cloned();
+        if let (true, Some(first)) = (is_lost, first) {
+            window.defer(cx, move |window, cx| window.focus(&first, cx));
+        }
+    }
+
+    fn button(&self, id: &'static str, button: Button, drawn: &mut Vec<&'static str>) -> Button {
+        drawn.push(id);
+        button.track_focus(&self.newer.stops[id])
+    }
+
+    fn inside_of_card(&self, drawn: &mut Vec<&'static str>, cx: &mut Context<Self>) -> Div {
+        let colors = palette(cx);
+        let version = self.newer.version();
+        let channel = self.newer.channel.map_or("", Channel::name);
+        let have = format!("You have {version}, on the {channel} channel");
+        let card = div()
+            .px(px(14.0))
+            .pt(px(13.0))
+            .pb(px(12.0))
+            .flex()
+            .flex_col();
+        let to = |found: &Update| found.to.clone().unwrap_or_default();
+        match &self.newer.stage {
+            Stage::Quiet(why) => {
+                let here = self.newer.here.as_ref();
+                let is_package = here.is_some_and(Here::is_of_a_package);
+                let sub = match why {
+                    _ if is_package => {
+                        "From a package of the system: it is updated with the other packages, not from here.".to_owned()
+                    }
+                    _ if !self.newer.is_updated_here() => {
+                        "This build was not published, so it is not updated.".to_owned()
+                    }
+                    Some(why) => why.clone(),
+                    None if self.newer.looks_at_start => {
+                        "Looked for at start, once a day at most.".to_owned()
+                    }
+                    None => "Not looked for: it is off below.".to_owned(),
+                };
+                let card = card
+                    .child(title("version-title", format!("Kassets {version}"), None))
+                    .child(line("version-sub", sub, colors.faint, 12.0));
+                if !self.newer.is_updated_here() {
+                    return card;
+                }
+                let looking = presence(
+                    "version-looking",
+                    self.newer.is_looking,
+                    div()
+                        .pt(px(8.0))
+                        .flex()
+                        .items_center()
+                        .gap(px(8.0))
+                        .text_size(px(12.5))
+                        .text_color(colors.mute)
+                        .child(ProgressRing::unknown("version-looking-ring"))
+                        .child(format!("Looking at the {channel} channel")),
+                );
+                let look = self.button(
+                    "version-look",
+                    Button::secondary("version-look", "Look now").disabled(self.newer.is_looking),
+                    drawn,
+                );
+                let look = look.on_click(cx.listener(|library, _, _, cx| {
+                    library.look_for_versions(true, cx);
+                }));
+                card.child(looking).child(acts(
+                    look.into_any_element(),
+                    Some("ka update --check"),
+                    cx,
+                ))
+            }
+            Stage::Out(found) => {
+                let to = to(found);
+                let mut card = card
+                    .child(title("version-title", format!("Kassets {to} is out"), None))
+                    .child(line("version-sub", have, colors.faint, 12.0));
+                if found.older {
+                    let asked = format!("{to} is older than {version}. Install it?");
+                    card = card.child(line("version-older", asked, colors.wait, 12.5).pt(px(8.0)));
+                }
+                let install = Button::primary("version-install", format!("Install {to}"))
+                    .leading(Icon::Lucide("download"));
+                let install = self.button("version-install", install, drawn);
+                let install = install.on_click(cx.listener(|library, _, _, cx| {
+                    library.install_version(cx);
+                }));
+                card.child(self.changes(found, drawn, cx)).child(acts(
+                    install.into_any_element(),
+                    Some("ka update"),
+                    cx,
+                ))
+            }
+            Stage::Fetching(found, watch) => {
+                let to = to(found);
+                let share = share_of(found, watch);
+                let bar = match share {
+                    Some(share) => Progress::new("version-progress", share),
+                    None => Progress::indeterminate("version-progress"),
+                };
+                let bar = bar.label(format!("Fetching {to}"));
+                let megabytes = |bytes: u64| format!("{:.1}", bytes as f64 / 1e6);
+                let fetched = watch.fetched.load(Ordering::Relaxed);
+                let how_far = match found.size {
+                    Some(size) => format!("{} of {} MB. ", megabytes(fetched), megabytes(size)),
+                    None => String::new(),
+                };
+                let said = format!(
+                    "{how_far}The window goes on meanwhile; nothing changes until it is all there and checked."
+                );
+                let is_stopped = watch.stop.load(Ordering::Relaxed);
+                let stop = Button::secondary("version-stop", "Stop fetching").disabled(is_stopped);
+                let stop = self.button("version-stop", stop, drawn);
+                let stop =
+                    stop.on_click(cx.listener(|library, _, _, cx| library.stop_fetching(cx)));
+                card.child(title("version-title", format!("Fetching {to}"), None))
+                    .child(line("version-sub", have, colors.faint, 12.0))
+                    .child(div().pt(px(12.0)).child(bar))
+                    .child(line("version-how-far", said, colors.mute, 12.5).pt(px(8.0)))
+                    .child(acts(stop.into_any_element(), None, cx))
+            }
+            Stage::Installed(found) => {
+                let to = to(found);
+                let glyph = icon(Icon::Lucide("circle-check"))
+                    .size(px(14.0))
+                    .text_color(colors.faint);
+                let again = self.button(
+                    "version-again",
+                    Button::primary("version-again", "Open again"),
+                    drawn,
+                );
+                let again = again.on_click(cx.listener(|library, _, window, cx| {
+                    library.open_again(window, cx);
+                }));
+                let sub = format!("This window goes on with {version} until it opens again.");
+                card.child(title(
+                    "version-title",
+                    format!("Kassets {to} is installed"),
+                    Some(glyph.into_any_element()),
+                ))
+                .child(line("version-sub", sub, colors.faint, 12.0))
+                .child(self.what_comes_back(cx))
+                .child(acts(again.into_any_element(), None, cx))
+            }
+            Stage::Failed(found, why) => {
+                let to = to(found);
+                let glyph = icon(Icon::Warning).size(px(14.0)).text_color(colors.fail);
+                let retry = self.button(
+                    "version-retry",
+                    Button::primary("version-retry", "Try again"),
+                    drawn,
+                );
+                let retry = retry.on_click(cx.listener(|library, _, _, cx| {
+                    library.install_version(cx);
+                }));
+                let before =
+                    format!("{version} is as it was. `ka update`, in a terminal, says the same.");
+                card.child(title(
+                    "version-title",
+                    format!("{to} is not installed"),
+                    Some(glyph.into_any_element()),
+                ))
+                .child(line("version-sub", have, colors.faint, 12.0))
+                .child(line("version-why", sentence(why), colors.fail, 12.5).pt(px(8.0)))
+                .child(line("version-before", before, colors.mute, 12.5).pt(px(8.0)))
+                .child(acts(retry.into_any_element(), None, cx))
+            }
+        }
+    }
+
+    /// What changed, as `ka update` says it, six lines at most, then how many more and all the notes.
+    fn changes(
+        &self,
+        found: &Update,
+        drawn: &mut Vec<&'static str>,
+        cx: &mut Context<Self>,
+    ) -> Div {
+        let colors = palette(cx);
+        let shown_here = found.changes.iter().take(MOST_CHANGES);
+        let lines = shown_here.enumerate().map(|(at, change)| {
+            let id = SharedString::from(format!("version-change-{at}"));
+            line(id, format!("• {}", shown(change)), colors.mute, 12.5)
+        });
+        let more = found.changes.len().saturating_sub(MOST_CHANGES) + found.more;
+        let to = found.to.clone().unwrap_or_default();
+        let notes = self.button(
+            "version-notes",
+            Button::quiet("version-notes", format!("All the notes of {to}"))
+                .leading(Icon::Lucide("external-link")),
+            drawn,
+        );
+        let page = format!("https://github.com/Krinest/kassets/releases/tag/v{to}");
+        let notes = notes.on_click(move |_, _, cx| cx.open_url(&page));
+        let more = (more > 0).then(|| {
+            line(
+                "version-more",
+                format!("and {} more", grouped(more as u64)),
+                colors.faint,
+                12.0,
+            )
+        });
+        let foot = div()
+            .flex()
+            .items_center()
+            .gap(px(6.0))
+            .children(more)
+            .child(notes);
+        div()
+            .pt(px(9.0))
+            .flex()
+            .flex_col()
+            .gap(px(2.0))
+            .children(lines)
+            .child(foot)
+    }
+
+    /// Where the window opens again, and what is not kept and comes back with it.
+    fn what_comes_back(&self, cx: &mut Context<Self>) -> Div {
+        let colors = palette(cx);
+        let folder = self.opened_folder();
+        let name = folder.as_deref().and_then(|folder| folder.file_name());
+        let name = name.map(|name| shown(&name.to_string_lossy()));
+        let mut models: Vec<PathBuf> = self
+            .tabs
+            .models()
+            .map(|(_, row)| row.place.path.to_path_buf())
+            .collect();
+        for tried in self.kept.every_tried() {
+            if !models.iter().any(|model| model == tried) {
+                models.push(tried.to_owned());
+            }
+        }
+        let waiting: Vec<(SharedString, &'static str)> = models
+            .iter()
+            .filter_map(|model| Some((name_of(model), self.kept.unkept(model)?)))
+            .collect();
+        let opens = match (&name, waiting.is_empty()) {
+            (Some(name), true) => format!("It opens again on {name}, with its tabs."),
+            (Some(name), false) => {
+                format!("It opens again on {name}, as it is now. Nothing of this is lost:")
+            }
+            (None, _) => "It opens again as it is now.".to_owned(),
+        };
+        let rows = waiting
+            .iter()
+            .take(MOST_KEPT)
+            .enumerate()
+            .map(|(at, (model, words))| {
+                let id = SharedString::from(format!("version-kept-{at}"));
+                div()
+                    .id(id)
+                    .role(Role::ListItem)
+                    .aria_label(format!("{model}, {words}"))
+                    .flex()
+                    .items_center()
+                    .gap(px(8.0))
+                    .px(px(10.0))
+                    .py(px(3.0))
+                    .text_size(px(12.5))
+                    .child(
+                        div()
+                            .flex_none()
+                            .size(px(6.0))
+                            .rounded_full()
+                            .bg(colors.mute),
+                    )
+                    .child(div().flex_1().min_w_0().truncate().child(model.clone()))
+                    .child(
+                        div()
+                            .flex_none()
+                            .text_size(px(12.0))
+                            .text_color(colors.faint)
+                            .child(*words),
+                    )
+                    .test_support()
+            });
+        let more = waiting.len().saturating_sub(MOST_KEPT);
+        let more = (more > 0).then(|| {
+            line(
+                "version-kept-more",
+                format!("and {} more", grouped(more as u64)),
+                colors.faint,
+                12.0,
+            )
+            .px(px(10.0))
+        });
+        let list = (!waiting.is_empty()).then(|| {
+            div()
+                .id("version-kept")
+                .mt(px(8.0))
+                .py(px(4.0))
+                .rounded(px(8.0))
+                .border_1()
+                .border_color(colors.line)
+                .role(Role::List)
+                .children(rows)
+                .children(more)
+        });
+        div()
+            .child(line("version-opens", opens, colors.mute, 12.5).pt(px(8.0)))
+            .children(list)
+    }
+
+    /// The channel and the switch, folded at the foot. Not while it is fetched, nor where nothing is
+    /// looked for.
+    fn foot_of_card(&self, drawn: &mut Vec<&'static str>, cx: &mut Context<Self>) -> Option<Div> {
+        let colors = palette(cx);
+        let channel = self
+            .newer
+            .channel
+            .filter(|_| self.newer.is_updated_here())?;
+        if matches!(self.newer.stage, Stage::Fetching(..)) {
+            return None;
+        }
+        let looks = match self.newer.looks_at_start {
+            true => "looks once a day",
+            false => "does not look",
+        };
+        let is_unfolded = self.newer.is_unfolded;
+        let line_of = Button::quiet(
+            "version-channels",
+            format!("{} channel · {looks}", title_of(channel)),
+        )
+        .expanded(is_unfolded)
+        .full_width();
+        let line_of = self.button("version-channels", line_of, drawn);
+        let line_of = line_of.on_click(cx.listener(|library, _, _, cx| {
+            library.newer.is_unfolded = !library.newer.is_unfolded;
+            cx.notify();
+        }));
+        let choices: Vec<Button> = CHANNELS
+            .iter()
+            .map(|(it, name, _)| {
+                let id = match it {
+                    Channel::Stable => "version-channel-stable",
+                    Channel::Beta => "version-channel-beta",
+                    Channel::Next => "version-channel-next",
+                };
+                let it = *it;
+                let choice = Button::choice(id, *name, it == channel);
+                let choice = if is_unfolded {
+                    self.button(id, choice, drawn)
+                } else {
+                    choice
+                };
+                choice.on_click(cx.listener(move |library, _, _, cx| {
+                    if library.newer.channel != Some(it) {
+                        library.choose_channel(it, cx);
+                    }
+                }))
+            })
+            .collect();
+        let sentence_of = CHANNELS.iter().find(|(it, ..)| *it == channel);
+        let sentence_of = sentence_of.map_or("", |(_, _, sentence)| sentence);
+        let switch = Switch::new(
+            "version-looks",
+            self.newer.looks_at_start,
+            "Look for a new version at start",
+        )
+        .hint("Once a day at most, in the background. GitHub is asked which versions exist; nothing is sent, nothing is installed without a click.")
+        .tab_stop()
+        .on_click(cx.listener(|library, _, _, cx| library.switch_looking(cx)));
+        let body = div()
+            .px(px(14.0))
+            .pb(px(12.0))
+            .flex()
+            .flex_col()
+            .gap(px(8.0))
+            .child(
+                div()
+                    .id("version-channel")
+                    .flex()
+                    .gap(px(6.0))
+                    .role(Role::RadioGroup)
+                    .aria_label("Channel")
+                    .children(choices),
+            )
+            .child(line(
+                "version-channel-said",
+                sentence_of.to_owned(),
+                colors.faint,
+                12.0,
+            ))
+            .child(
+                div()
+                    .pt(px(6.0))
+                    .border_t_1()
+                    .border_color(colors.line)
+                    .child(switch),
+            );
+        Some(
+            div()
+                .border_t_1()
+                .border_color(colors.line)
+                .flex()
+                .flex_col()
+                .child(div().px(px(4.0)).py(px(4.0)).child(line_of))
+                .child(presence("version-foot", is_unfolded, body)),
+        )
+    }
+}
+
+/// The share of the archive that is there: None when its size is not known.
+fn share_of(found: &Update, watch: &Watch) -> Option<f32> {
+    let size = found.size.filter(|size| *size > 0)?;
+    let fetched = watch.fetched.load(Ordering::Relaxed);
+    Some((fetched as f64 / size as f64).clamp(0.0, 1.0) as f32)
+}
+
+fn title(id: &'static str, words: String, glyph: Option<AnyElement>) -> impl IntoElement {
+    div()
+        .id(id)
+        .role(Role::Heading)
+        .aria_label(words.clone())
+        .flex()
+        .items_center()
+        .gap(px(8.0))
+        .text_size(px(14.0))
+        .line_height(px(20.0))
+        .semibold()
+        .children(glyph)
+        .child(words)
+        .test_support()
+}
+
+fn line(id: impl Into<ElementId>, words: String, ink: Hsla, size: f32) -> Stateful<Div> {
+    div()
+        .id(id)
+        .role(Role::Label)
+        .aria_label(words.clone())
+        .text_size(px(size))
+        .line_height(px(size + 6.5))
+        .text_color(ink)
+        .child(words)
+        .test_support()
+}
+
+/// The button of the card, and the command that does the same beside it.
+fn acts(button: AnyElement, command: Option<&'static str>, cx: &mut Context<Library>) -> Div {
+    let colors = palette(cx);
+    let command = command.map(|command| {
+        div()
+            .ml_auto()
+            .mono(11.0)
+            .text_color(colors.faint)
+            .child(command)
+    });
+    div()
+        .pt(px(12.0))
+        .flex()
+        .items_center()
+        .gap(px(8.0))
+        .child(button)
+        .children(command)
+}

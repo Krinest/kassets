@@ -120,7 +120,7 @@ impl Library {
 
     /// Writes all that closing writes. Then the window closes, and the program that is there now opens
     /// on the same folder; when something is not written, nothing is closed, and it is said.
-    fn open_again(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn open_again(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.behind.is_opening {
             return;
         }
@@ -180,7 +180,7 @@ impl Library {
     }
 
     /// The folder the window shows, or tried to.
-    fn opened_folder(&self) -> Option<PathBuf> {
+    pub(super) fn opened_folder(&self) -> Option<PathBuf> {
         match &self.page {
             Page::NoFolder => None,
             Page::Open(open) => Some(match &open.folder {

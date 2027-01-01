@@ -18,6 +18,7 @@ use crate::own_file;
 
 const LAST_FOLDER: &str = "last_folder";
 const WINDOW: &str = "window";
+const VERSION_LOOKED_AT: &str = "version_looked_at";
 
 /// The size of the window, whether it takes the whole screen, and whether its panel is there. Its
 /// place is not known: the desktop chooses it.
@@ -95,6 +96,20 @@ pub fn keep_window(state: &Path, kept: &WindowState) -> io::Result<()> {
     put(table, "height", Some(decimal(kept.height)));
     put(table, "maximized", Some(kept.is_maximized.into()));
     put(table, "panel", Some(kept.has_panel.into()));
+    own_file::write(&document, state)
+}
+
+/// When the window last asked which versions of Kassets exist, in seconds since 1970. None when it
+/// never did, or when it cannot be read.
+pub fn version_looked_at(state: &Path) -> Option<u64> {
+    let document = own_file::read_or_set_aside(state).ok()?;
+    let seconds = document.get(VERSION_LOOKED_AT)?.as_integer()?;
+    u64::try_from(seconds).ok()
+}
+
+pub fn keep_version_looked_at(state: &Path, seconds: u64) -> io::Result<()> {
+    let mut document = own_file::read_or_set_aside(state)?;
+    document[VERSION_LOOKED_AT] = value(i64::try_from(seconds).unwrap_or(i64::MAX));
     own_file::write(&document, state)
 }
 

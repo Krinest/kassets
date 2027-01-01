@@ -337,7 +337,7 @@ impl Report {
             let why = "this build was not published: it goes as it came";
             return self.leave(program, PROGRAM, why);
         }
-        if !program.starts_with(&home) {
+        if !update::is_in_home(program, &home) {
             let why =
                 "it is out of the home folder: it goes as it came, with a package for instance";
             return self.leave(program, PROGRAM, why);
