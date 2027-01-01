@@ -181,40 +181,16 @@ fn walk(bench: &mut Bench, key: &str, names: &[String], count: usize) -> Vec<Str
 #[gpui_kit::test]
 fn the_tab_key_goes_through_the_whole_panel_and_back(cx: &mut TestAppContext) {
     let mut bench = opened(cx);
-<<<<<<< ours
-    let titles = titles(&mut bench);
-    assert!(titles.contains(&"fixings".to_owned()), "{titles:?}");
-    // What the panel holds, then the titles, which are drawn over it.
-    let sliders = (1..=14).map(|at| format!("setting-length_{at}-track"));
-    let names: Vec<String> = sliders.chain(titles).collect();
+    let titles = stops(&mut bench);
+    assert!(titles.contains(&"fixings-stop".to_owned()), "{titles:?}");
+    // `Settings`, then its sliders, then the titles of the sections under it.
+    let (settings, under) = titles.split_at(1);
+    let names: Vec<String> = [settings, &sliders(), under].concat();
     let forth = walk(&mut bench, "tab", &names, names.len());
     assert_eq!(forth, names);
     // It is on the last one.
     let back = walk(&mut bench, "shift-tab", &names, names.len() - 1);
     let reversed: Vec<String> = names.iter().rev().skip(1).cloned().collect();
-=======
-    let titles = stops(&mut bench);
-    assert!(titles.contains(&"fixings-stop".to_owned()), "{titles:?}");
-    let sliders: Vec<String> = (1..=14)
-        .map(|at| format!("setting-length_{at}-track"))
-        .collect();
-    let names: Vec<String> = titles.iter().chain(&sliders).cloned().collect();
-    let forth = walk(&mut bench, "tab", &names);
-    assert_eq!(forth.len(), names.len(), "{forth:?}");
-    // From the first title, each in its order.
-    let mut from_top = forth.clone();
-    let first = from_top.iter().position(|name| *name == titles[0]);
-    from_top.rotate_left(first.expect("the first title"));
-    let among = |these: &[String]| -> Vec<String> {
-        let kept = from_top.iter().filter(|name| these.contains(name));
-        kept.cloned().collect()
-    };
-    assert_eq!(among(&titles), titles, "{forth:?}");
-    assert_eq!(among(&sliders), sliders, "{forth:?}");
-    let back = walk(&mut bench, "shift-tab", &names);
-    let mut reversed = forth.clone();
-    reversed.reverse();
->>>>>>> theirs
     assert_eq!(back, reversed);
 }
 
@@ -230,7 +206,7 @@ fn a_title_comes_before_what_it_holds(cx: &mut TestAppContext) {
     let titles = stops(&mut bench);
     let sliders = sliders();
     let names: Vec<String> = titles.iter().chain(&sliders).cloned().collect();
-    let mut forth = walk(&mut bench, "tab", &names);
+    let mut forth = walk(&mut bench, "tab", &names, names.len());
     let first = forth.iter().position(|name| *name == titles[0]);
     forth.rotate_left(first.expect("the first title"));
     // `Settings`, then its sliders, then the titles of the sections under it.
