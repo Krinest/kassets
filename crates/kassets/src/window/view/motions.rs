@@ -425,9 +425,9 @@ impl ModelView {
             }
             let (model, made_of) = (read.model.clone(), read.script.made_of.clone());
             let (asked, of, folder) = (motion.clone(), noted.clone(), folder.clone());
-            let found = cx.background_spawn(async move {
-                tries::of_noted(&asked, (&*model, &*made_of), &folder, &of)
-            });
+            let found = cx
+                .background_executor()
+                .spawn(async move { tries::of_noted(&asked, (&*model, &*made_of), &folder, &of) });
             let (name, of) = (motion.name.clone(), noted.clone());
             let task = cx.spawn(async move |view, cx| {
                 let said: Arc<[Finding]> = found.await.into();
