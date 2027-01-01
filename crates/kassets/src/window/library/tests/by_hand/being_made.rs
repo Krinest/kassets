@@ -108,7 +108,7 @@ fn a_click_in_the_panel_does_not_give_up_what_is_being_made(cx: &mut TestAppCont
     assert_near(all[0].1, ON_IT);
 }
 
-/// Chooses the model in the list, with the pointer elsewhere on the picture, then clicks on the list, away from the entry,
+/// Chooses the model in the list, with the pointer elsewhere on the picture, then clicks on its row, away from the entry,
 /// `after` a while or at once, when it is drawn as it closes. Where the piece is put down, and the step is taken back.
 fn puts_down_on_the_list(bench: &mut Bench, folder: &Path, after: Option<u64>) -> [f64; 3] {
     let elsewhere = in_window(bench, Vec3::new(-3.0, 0.0, 2.4));
@@ -117,7 +117,7 @@ fn puts_down_on_the_list(bench: &mut Bench, folder: &Path, after: Option<u64>) -
         .simulate_mouse_move(elsewhere, None, Modifiers::none());
     bench.cx.run_until_parked();
     bench.click("put-down-open");
-    let list = bench.bounds("put-down-menu");
+    let entry = bench.bounds("put-down-yard_crate.kasset");
     // Not `Bench::click`, which lets a second go by: the list would be gone.
     let id = SharedString::from("put-down-yard_crate.kasset");
     bench.cx.update(|window, cx| window.click(id, cx));
@@ -130,10 +130,10 @@ fn puts_down_on_the_list(bench: &mut Bench, folder: &Path, after: Option<u64>) -
         }
     }
     // Not where the entry was clicked: a second press there is the same gesture going on, not a click.
-    let at = list.origin + point(px(8.0), px(4.0));
+    let at = point(entry.left() + px(10.0), entry.center().y);
     assert!(
         of_view(bench, |view| view.picture().contains(&at)),
-        "{list:?} is not over the picture"
+        "{entry:?} is not over the picture"
     );
     clicks_at(bench, at);
 
