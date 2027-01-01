@@ -1463,9 +1463,14 @@ it. The script is not touched, but for the line that asks for that text, the fir
 - **Escape goes back one step at a time**: from what is on the panel to its list, from the list to the picture with what is
   chosen, then out of the mode.
 - **Brought to the side of something, a wall or a crate that hides the place, a piece stands against it**, and none of
-  it goes in: turned, by its corner. It slides along that side, and does not jump as the pointer goes from the floor up
-  to it. Only its own shape is looked at, not what goes with it. Where another side is behind it, nearer than it is wide,
-  it is where the pointer is. What it is lined up with does not pull it into that side.
+  it goes in: turned, by its corner. It stands against the shape of what is under the pointer, a post, a barrel, the
+  corner of a wall, coming along the way out of the face that is there; from the eye, when that face looks away, seen
+  over what it is of. A shape with too many triangles near it for one move stands it against the face. It slides along
+  that side, and does not jump as the pointer goes from the floor up to it. Only its own shape is looked at, not what
+  goes with it. Where another side is behind it, nearer than it is wide, it is where the pointer is. In a corner, a
+  piece that would go into the other side by less than half of its width is moved out of it along the first one, and
+  stands against both, unless something is where it would go. What it is lined up with does not pull it into that
+  side.
 - **A piece that is held stays under the pointer when the camera moves**: by the wheel, by a view, or as the panel comes or
   goes. One that follows the pointer without a button waits while a button moves the camera, and comes once it is
   released.

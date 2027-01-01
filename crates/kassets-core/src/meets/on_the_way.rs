@@ -25,6 +25,10 @@ use crate::motions::{Noted, ONE_PLACE, Place, Track};
 /// piece by [`LET`] and half of it, at any moment, is seen.
 const STEP: f64 = 2.0 * LET;
 
+/// How much sooner a part may come to a piece that a hand moved than to where its script puts it, along the
+/// way of the point of the part that goes the farthest, in metres: less is not clearly worse.
+const SOONER: f64 = 0.1;
+
 /// The movements that a script gives to its own pieces, once a hand put some elsewhere, as a run would note
 /// them: it puts a piece at every value of a setting, over what the script does with it. `fixed` are the
 /// parts of those that have an `at`: they stay there, and only their turn and their size are left. One that
@@ -316,7 +320,7 @@ impl<'a> Ways<'a> {
                 let is_meant = is_meant(mover.part, mover.piece);
                 let known = first.map_or(f64::INFINITY, |it| it.1);
                 let until = if is_meant { f64::INFINITY } else { known };
-                let Some(from) = way.meets(space, piece, at, until)? else {
+                let Some(from) = way.meets(space, (piece, When::Now), at, until)? else {
                     continue;
                 };
                 // What it goes through at rest is said already. It is asked of the part alone: what holds
@@ -326,7 +330,7 @@ impl<'a> Ways<'a> {
                 }
                 if is_meant {
                     found.meant.push((mover.part, mover.piece));
-                } else if from < known {
+                } else if from < known && !way.was_met(space, piece, at, from)? {
                     first = Some((mover.part, from));
                 }
             }
@@ -578,16 +582,16 @@ impl Way<'_> {
         Some([(low - more).as_vec3(), (high + more).as_vec3()])
     }
 
-    /// When a part first goes through a piece, in seconds from the start. What comes from `until` on is not
-    /// looked for.
+    /// When a part first goes through a piece, where it is then, in seconds from the start. What comes from
+    /// `until` on is not looked for.
     fn meets(
         &self,
         space: &mut Space<'_>,
-        piece: usize,
+        (piece, when): (usize, When),
         mover: usize,
         until: f64,
     ) -> Result<Option<f64>, Cut> {
-        let Some(Bounds { min, max }) = space.bodies[piece].bounds(When::Now) else {
+        let Some(Bounds { min, max }) = space.bodies[piece].bounds(when) else {
             return Ok(None);
         };
         let is_far = |around: [Vec3; 2]| gap(around, [min, max]) > 0.0;
@@ -621,7 +625,7 @@ impl Way<'_> {
                 // Its end is the start of the next one.
                 let end_too = (is_last && to == 1.0).then_some(to);
                 for share in iter::once(from).chain(end_too) {
-                    if self.goes_through(space, piece, mover, moment, share)? {
+                    if self.goes_through(space, (piece, when), mover, moment, share)? {
                         return Ok(Some(start + (end - start) * share));
                     }
                 }
@@ -633,13 +637,46 @@ impl Way<'_> {
     fn goes_through(
         &self,
         space: &mut Space<'_>,
-        piece: usize,
+        piece: (usize, When),
         mover: usize,
         moment: usize,
         share: f64,
     ) -> Result<bool, Cut> {
         let now = self.place(mover, moment, share) * self.movers[mover].shape_back;
         self.crosses(space, piece, mover, now)
+    }
+
+    /// Whether the script has a piece that a hand moved in the way of the same part already, and the part
+    /// comes to it now sooner by [`SOONER`] at most: it is not said again. Only of a part that the script
+    /// puts where it is: no piece of a hand holds it.
+    fn was_met(
+        &self,
+        space: &mut Space<'_>,
+        piece: usize,
+        mover: usize,
+        from: f64,
+    ) -> Result<bool, Cut> {
+        let body = &space.bodies[piece];
+        if !body.is_moved || body.is_added || self.movers[mover].piece.is_some() {
+            return Ok(false);
+        }
+        let before = self.meets(space, (piece, When::ByScript), mover, f64::INFINITY)?;
+        Ok(before.is_some_and(|before| self.gone(mover, [from, before]) <= SOONER))
+    }
+
+    /// The most that a point of a part goes between two times, in seconds from the start: nothing when the
+    /// second one is sooner.
+    fn gone(&self, mover: usize, [from, to]: [f64; 2]) -> f64 {
+        let times = &self.noted.times;
+        let mut gone = 0.0;
+        for (moment, &(_, far)) in self.movers[mover].boxes.iter().enumerate() {
+            let [start, end] = [moment, moment + 1].map(|moment| f64::from(times[moment]));
+            let shared = end.min(to) - start.max(from);
+            if shared > 0.0 && end > start {
+                gone += far * shared / (end - start);
+            }
+        }
+        gone
     }
 
     /// Whether a part goes through a piece where it is at rest.
@@ -654,14 +691,14 @@ impl Way<'_> {
             return Ok(space.through(piece, it.body, When::Now)?.is_some());
         }
         let rest = space.model.parts[it.part].world.as_dmat4() * it.shape_back;
-        self.crosses(space, piece, mover, rest)
+        self.crosses(space, (piece, When::Now), mover, rest)
     }
 
-    /// Whether a part goes through a piece, once its shape is put so in the model.
+    /// Whether a part goes through a piece, where that is, once the shape of the part is put so in the model.
     fn crosses(
         &self,
         space: &mut Space<'_>,
-        piece: usize,
+        (piece, when): (usize, When),
         mover: usize,
         now: DMat4,
     ) -> Result<bool, Cut> {
@@ -671,9 +708,10 @@ impl Way<'_> {
         if !undone.is_finite() {
             return Ok(false);
         }
-        space.look_at(piece, When::Now)?;
+        space.look_at(piece, when)?;
         space.look_at(body, When::Now)?;
-        let shapes = [piece, body].map(|at| space.bodies[at].shape(When::Now));
+        let shapes = [(piece, when), (body, When::Now)];
+        let shapes = shapes.map(|(at, when)| space.bodies[at].shape(when));
         let [Some(one), Some(two)] = shapes else {
             return Ok(false);
         };

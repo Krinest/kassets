@@ -256,11 +256,21 @@ fn own_version() -> String {
     )
 }
 
+/// The version of this build, as `--version` says it and as what it writes does.
+fn version() -> &'static str {
+    version_or_local(option_env!("KASSETS_VERSION"))
+}
+
+fn version_or_local(version: Option<&str>) -> &str {
+    let version = version.filter(|it| !it.is_empty());
+    version.unwrap_or(env!("CARGO_PKG_VERSION"))
+}
+
 /// CI passes the three at build time. An empty one counts as absent: a workflow sets a variable
 /// to nothing rather than leave it out.
 fn version_line(version: Option<&str>, channel: Option<&str>, commit: Option<&str>) -> String {
     let set = |value: &&str| !value.is_empty();
-    let version = version.filter(set).unwrap_or(env!("CARGO_PKG_VERSION"));
+    let version = version_or_local(version);
     match (channel.filter(set), commit.filter(set)) {
         (Some(channel), Some(commit)) => {
             let commit = commit.get(..12).unwrap_or(commit);
@@ -272,7 +282,7 @@ fn version_line(version: Option<&str>, channel: Option<&str>, commit: Option<&st
 
 #[cfg(test)]
 mod tests {
-    use super::version_line;
+    use super::{version_line, version_or_local};
 
     #[test]
     fn a_ci_build_says_its_version_channel_and_commit() {
@@ -281,6 +291,13 @@ mod tests {
             version_line(Some("0.1.0-beta.7"), Some("beta"), Some(commit)),
             "kassets 0.1.0-beta.7 (beta, 0123456789ab)"
         );
+    }
+
+    #[test]
+    fn what_a_published_kassets_writes_says_its_version() {
+        assert_eq!(version_or_local(Some("1.8.0")), "1.8.0");
+        assert_eq!(version_or_local(None), env!("CARGO_PKG_VERSION"));
+        assert_eq!(version_or_local(Some("")), env!("CARGO_PKG_VERSION"));
     }
 
     #[test]

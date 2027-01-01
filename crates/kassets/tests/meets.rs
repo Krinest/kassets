@@ -1013,6 +1013,7 @@ fn place_says_that_the_copies_of_a_piece_do_not_go_along_a_movement() {
     assert!(!said.contains("has movements"), "{said}");
 }
 
+<<<<<<< HEAD
 /// A frame of two posts, and a leaf between them that a setting lifts.
 const DOOR: &str = "\
 return ka.model({ version = 1, settings = { ka.switch('leaf', true), ka.length('lift', 0, { min = 0, max = 2 }) }, make = function(s)
@@ -1091,4 +1092,81 @@ fn a_piece_whose_settings_are_kept_is_told_what_its_move_adds() {
     let what = "door_1 goes through \"yard/wall\" by 320 mm";
     assert_eq!(said.len(), 1, "{said:?}");
     assert!(said[0].starts_with(what), "{said:?}");
+=======
+/// A gate whose leaf goes up by 2 m in 2 s, under a lintel 500 mm over it, and a door that slides by 2 m in
+/// 2 s, 3 m behind it.
+const LIFTED: &str = "\
+local crate = require('./crate.kasset')
+return ka.model({
+	version = 1,
+	placed = './yard.placed.toml',
+	settings = {
+		ka.length('lift', 0, { min = 0, max = 2 }),
+		ka.length('slide', 0, { min = 0, max = 2 }),
+	},
+	motions = {
+		ka.motion('lift', 'lift', 0, 2, { seconds = 2 }),
+		ka.motion('slide', 'slide', 0, 2, { seconds = 2 }),
+	},
+	make = function(s)
+		return ka.part('yard', {
+			ka.part('slab', { ka.box(12, 0.1, 12):move(0, -0.05, 0) }),
+			ka.part('gate', { ka.part('leaf', { ka.box(2, 2, 0.05):move(0, 1, 0) }):move(0, s.lift, 0) }),
+			ka.part('lintel', { ka.box(2.4, 0.6, 0.4):move(0, 0.3, 0) }):move(0, 2.5, 0),
+			ka.part('door', { ka.box(2, 2, 0.05):move(0, 1, 0) }):move(s.slide, 0, 3),
+			crate:make():move(-5, 0, -5):named('crate_1'),
+		})
+	end,
+})
+";
+
+/// What is said of the lintel put there.
+fn said_of_lintel(at: &str) -> Vec<[String; 3]> {
+    let at = format!("at = {at}");
+    said_of(LIFTED, GATE, &tables(&[("lintel", at.as_str())]))
+}
+
+#[test]
+fn a_piece_that_its_script_puts_in_the_way_is_not_said_once_barely_moved() {
+    let none: [[&str; 3]; 0] = [];
+    assert_eq!(said_of_lintel("[0, 2.5, 0]"), none);
+    for at in [
+        "[0.002, 2.5, 0]",
+        "[-0.002, 2.5, 0]",
+        "[0, 2.502, 0]",
+        "[0, 2.498, 0]",
+        "[0, 2.5, 0.002]",
+        "[0, 2.5, -0.002]",
+    ] {
+        assert_eq!(said_of_lintel(at), none, "{at}");
+    }
+}
+
+#[test]
+fn a_piece_that_its_script_puts_in_the_way_is_not_said_lowered_by_two_centimetres() {
+    let none: [[&str; 3]; 0] = [];
+    assert_eq!(said_of_lintel("[0, 2.48, 0]"), none);
+}
+
+#[test]
+fn a_piece_that_its_script_puts_in_the_way_is_said_lowered_by_thirty_centimetres() {
+    let what = "lintel is in the way of \"yard/gate/leaf\", from 0.2 s of lift";
+    let expected = [["in_the_way", PLACE, what]];
+    assert_eq!(said_of_lintel("[0, 2.2, 0]"), expected);
+}
+
+#[test]
+fn a_piece_that_its_script_puts_in_the_way_is_said_in_the_way_of_another_movement() {
+    // On the slab, where the door comes at 1.3 s: far from the gate.
+    let what = "lintel is in the way of \"yard/door\", from 1.3 s of slide";
+    let expected = [["in_the_way", PLACE, what]];
+    assert_eq!(said_of_lintel("[3.5, 0, 3]"), expected);
+}
+
+#[test]
+fn a_piece_that_was_not_in_the_way_and_now_is_is_said() {
+    let what = "crate_1 is in the way of \"yard/door\", from 1.4 s of slide";
+    let expected = [["in_the_way", PLACE, what]];
+    assert_eq!(said_of(LIFTED, GATE, &put("[2.6, 0, 3]")), expected);
+>>>>>>> origin/fix/trial-18
 }
