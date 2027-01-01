@@ -1,6 +1,7 @@
 //! What a command says of its time with `KASSETS_TIMES`: a line for each piece of work, in the order it was
 //! done, then the whole. Milliseconds come first, so that the lines sort.
 
+use std::cmp::Reverse;
 use std::env;
 use std::fmt::Write as _;
 use std::time::{Duration, Instant};
@@ -52,7 +53,7 @@ fn said(spent: &[Spent], whole: Duration, on_threads: bool) -> String {
     let noted: Duration = spent.iter().map(|it| it.took).sum();
     line(whole.saturating_sub(noted), REST, String::new());
     // Stable: of two equal sums, the one done first comes first.
-    sums.sort_by(|one, other| other.1.cmp(&one.1));
+    sums.sort_by_key(|(_, took)| Reverse(*took));
     let largest = sums.iter().take(LARGEST);
     let largest = largest.map(|(kind, took)| format!("{kind} {:.1}", millis(*took)));
     let largest = largest.collect::<Vec<_>>().join(", ");
