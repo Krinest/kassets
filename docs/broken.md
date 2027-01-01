@@ -161,9 +161,10 @@ shows](window.md#what-a-model-breaks-into) in pieces is broken as it was: it nei
   pieces when another part of the model changed. What they wear is drawn again: a wall that is painted again keeps them.
 - **What is said is the same, to the byte**: a part that is taken takes what breaking it took from [the
   limit](pieces.md#what-is-not-broken) of the parts that are broken together, so what fits, what is refused and the
-  sentences are those of a command without the cache, on one core as on sixteen. Nothing is kept of a part that is
-  refused or stopped. Of the part that goes past the limit with the others, what it makes alone is kept: the next
-  command knows that it goes past without breaking it.
+  sentences are those of a command without the cache, on one core as on sixteen. Why a part gives no pieces of its
+  own fault is kept too, with what breaking it took, and said again without breaking it; nothing is kept of a part
+  that the limit refused or that was stopped. Of the part that goes past the limit with the others, what it makes
+  alone is kept: the next command knows that it goes past without breaking it.
 - **A part that is broken in some milliseconds is not kept**: its triangles and 20 for each cell are 2,000 at least,
   about a hundred cells.
 - **The cache may be deleted at any time.** An entry that is cut, changed, of another version or too large is as if it

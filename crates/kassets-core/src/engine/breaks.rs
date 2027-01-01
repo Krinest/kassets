@@ -1,6 +1,7 @@
 //! What the parts of a model are broken into, for a build and for whoever looks at the model: what is seen is
 //! what an engine gets.
 
+use std::cell::Cell;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
@@ -99,14 +100,15 @@ impl Break {
         let kept = kept.zip(entry.as_ref().map(|entry| &entry.key[..]));
         let is_found = found.is_some();
         let broken = match found {
-            Some(broken) => Ok(broken),
+            Some(found) => found,
             None => self.broken(budget, go_on, kept),
         };
         let drawn = broken.and_then(|broken| self.dressed(broken, budget, go_on));
         (drawn, is_found)
     }
 
-    /// Breaks it, and keeps what it made in `kept`, under its key there.
+    /// Breaks it, and keeps what it made in `kept`, under its key there, or why it made nothing when that is of
+    /// its own: neither the budget, nor the others that are broken at once, nor a stop.
     fn broken(
         &self,
         budget: &mut Budget,
@@ -118,11 +120,25 @@ impl Break {
         let (size, into) = (self.size, self.into);
         let before = budget.clone();
         let pieces = Pieces { size, into };
-        let broken = BrokenPart::of(&self.shapes, pieces, self.seed, INSIDE, budget, go_on)?;
+        // Whatever a stop makes it say.
+        let is_stopped = Cell::new(false);
+        let asked = || {
+            let goes_on = go_on();
+            is_stopped.set(is_stopped.get() || !goes_on);
+            goes_on
+        };
+        let broken = BrokenPart::of(&self.shapes, pieces, self.seed, INSIDE, budget, &asked);
         if let Some((kept, key)) = kept {
-            kept.keep(key, self, &broken, (&less(&before, budget), before.looks));
+            let made = (&less(&before, budget), before.looks);
+            match &broken {
+                Ok(broken) => kept.keep(key, self, broken, made),
+                Err(why) if !why.over_budget && !is_stopped.get() => {
+                    kept.keep_refused(key, why, made)
+                }
+                Err(_) => {}
+            }
         }
-        Ok(broken)
+        broken
     }
 
     /// Its pieces with what they draw, or why it gives none.
@@ -608,7 +624,13 @@ impl KeptPieces {
     /// Their folder in the cache of the user.
     pub const KIND: &'static str = "pieces";
     /// Raised when what an entry holds changes its meaning.
-    const VERSION: u32 = 1;
+    const VERSION: u32 = 2;
+    /// The last byte of an entry that holds pieces.
+    const PIECES: u8 = 0;
+    /// That of an entry that holds why a part gives none.
+    const REFUSED: u8 = 1;
+    /// The words of a refusal, at most: some lines.
+    const MOST_WORDS: usize = 4096;
     /// All the entries together: a wall of 192 pieces takes about a megabyte, by estimate.
     const LIMIT: u64 = 2 << 30;
     /// One entry: some million triangles of pieces, twice what the limit lets a part make.
@@ -648,37 +670,82 @@ impl KeptPieces {
         }
         let key = self.key(own);
         let bytes = self.store.find(&key);
-        let kept = bytes.and_then(|bytes| BrokenPart::from_kept(&bytes, &own.shapes, INSIDE));
+        let kept = bytes.and_then(|bytes| Self::read(&bytes, own));
         Some(Entry { key, kept })
+    }
+
+    /// What an entry holds, as hostile as any file: its pieces, or the words of why it gives none, which are text
+    /// and bounded, with what breaking it took and the looks that its budget had.
+    fn read(bytes: &[u8], own: &Break) -> Option<Kept> {
+        let (&kind, bytes) = bytes.split_last()?;
+        if kind == Self::PIECES {
+            let (broken, taken, bound) = BrokenPart::from_kept(bytes, &own.shapes, INSIDE)?;
+            return Some((Ok(broken), taken, bound));
+        }
+        let (numbers, words) = bytes.split_at_checked(32)?;
+        let number = |at: usize| {
+            let bytes = numbers.get(at * 8..at * 8 + 8)?;
+            Some(u64::from_le_bytes(bytes.try_into().ok()?))
+        };
+        let taken = Budget {
+            triangles: number(0)?,
+            bytes: number(1)?,
+            looks: number(2)?,
+        };
+        if kind != Self::REFUSED {
+            return None;
+        }
+        let words = std::str::from_utf8(words).ok();
+        let words = words.filter(|words| !words.is_empty() && words.len() <= Self::MOST_WORDS)?;
+        Some((Err(words.to_owned()), taken, number(3)?))
     }
 
     /// Keeps what breaking it made, with what that took of a budget that had so many looks. A disk that is full or
     /// cannot be written keeps nothing.
     fn keep(&self, key: &[u8], own: &Break, broken: &BrokenPart, made: (&Budget, u64)) {
-        if let Some(bytes) = broken.kept(&own.shapes, made) {
+        if let Some(mut bytes) = broken.kept(&own.shapes, made) {
+            bytes.push(Self::PIECES);
             self.store.keep(key, &bytes);
         }
     }
+
+    /// Keeps why breaking it made nothing, the same way.
+    fn keep_refused(&self, key: &[u8], why: &Refusal, (taken, bound): (&Budget, u64)) {
+        if why.what.is_empty() || why.what.len() > Self::MOST_WORDS {
+            return;
+        }
+        let mut bytes = Vec::new();
+        for number in [taken.triangles, taken.bytes, taken.looks, bound] {
+            bytes.extend(number.to_le_bytes());
+        }
+        bytes.extend(why.what.as_bytes());
+        bytes.push(Self::REFUSED);
+        self.store.keep(key, &bytes);
+    }
 }
+
+/// What breaking a part made, or the words of why it made nothing, with what that took and the looks that its
+/// budget had.
+type Kept = (Result<BrokenPart, String>, Budget, u64);
 
 /// What the cache of the user holds for a break.
 struct Entry {
     key: Vec<u8>,
-    /// Its pieces, what breaking them took, and the looks that its budget had then.
-    kept: Option<(BrokenPart, Budget, u64)>,
+    kept: Option<Kept>,
 }
 
 impl Entry {
-    /// Its pieces, when breaking it with `budget` would make them: what breaking it took is then taken from the
-    /// budget, and from the pool of those that are broken at once.
-    fn found(&mut self, budget: &mut Budget) -> Option<BrokenPart> {
+    /// What breaking it with `budget` would give, when it is what is kept: what breaking it took is then taken from
+    /// the budget, and from the pool of those that are broken at once.
+    fn found(&mut self, budget: &mut Budget) -> Option<Result<BrokenPart, Refusal>> {
         let (_, taken, bound) = self.kept.as_ref()?;
         // With more looks than it had, one that ran out of them would not, and its volume would be another.
         let is_found = budget.looks <= *bound && budget.take_again(taken);
-        is_found
-            .then(|| self.kept.take())
-            .flatten()
-            .map(|(broken, ..)| broken)
+        let (kept, ..) = is_found.then(|| self.kept.take()).flatten()?;
+        Some(kept.map_err(|what| Refusal {
+            what,
+            over_budget: false,
+        }))
     }
 
     /// Whether breaking it with `left` would be refused for its triangles or its memory: it goes the way the kept
@@ -1305,7 +1372,6 @@ impl<'a> Mirrors<'a> {
 mod tests {
     use glam::Mat4;
 
-    use std::cell::Cell;
     use std::fs;
     use std::ptr;
     use std::sync::LazyLock;
@@ -1998,7 +2064,7 @@ mod tests {
             4,
         );
         assert_eq!(breaks(&all), [1, 1, 1, 1]);
-        let entries = fs::read_dir(folder.path().join("pieces/1")).unwrap();
+        let entries = fs::read_dir(folder.path().join("pieces/2")).unwrap();
         assert_eq!(entries.count(), 3);
         // What is made, what is refused and what is left, to the last bit, as without a cache.
         let plain = counted(&Budget::default(), &all, 4);
@@ -2013,6 +2079,66 @@ mod tests {
             assert_eq!(counted_by(kept, &all, threads), made, "{threads}");
             assert_eq!(breaks(&all), [0, 0, 0, 1], "{threads}");
         }
+    }
+
+    #[test]
+    fn a_part_refused_for_its_own_fault_is_refused_again_without_being_broken() {
+        let folder = tempfile::tempdir().unwrap();
+        // Too many pieces, whatever is broken with it, beside a wall that breaks.
+        let all = vec![part_of(vec![block([1.0; 3])], 0.05, 1), wall(2.0, 2)];
+        let plain = counted(&Budget::default(), &all, 1);
+        let is_own = plain[0].starts_with("Err(Alone(Refusal { what: \"pieces of ");
+        assert!(
+            is_own && plain[0].contains("over_budget: false"),
+            "{}",
+            plain[0]
+        );
+        let kept = || Together::keeping(Some(kept_in(folder.path(), "one")));
+        breaks(&all);
+        let made = counted_by(kept(), &all, 1);
+        assert_eq!(breaks(&all), [1, 1]);
+        // The same words, to the byte, as without a cache.
+        assert_eq!(
+            made.join("\n").replace("Some(KeptPieces)", "None"),
+            plain.join("\n")
+        );
+        for threads in [1, 4] {
+            assert_eq!(counted_by(kept(), &all, threads), made, "{threads}");
+            assert_eq!(breaks(&all), [0, 0], "{threads}");
+        }
+    }
+
+    #[test]
+    fn a_stop_and_a_limit_that_ran_out_keep_nothing() {
+        let folder = tempfile::tempdir().unwrap();
+        let all = vec![wall(2.0, 1)];
+        let kept = Some(kept_in(folder.path(), "one"));
+        // A stop makes a break say that it was stopped, which is not why it gives nothing.
+        let stopped = Together::keeping(kept.clone()).pieces(&all[0], &|| false);
+        assert!(matches!(stopped, Err(Unbroken::Stopped)), "{stopped:?}");
+        // What the limit refuses, that left to it or that the others took at once, is refused the same way.
+        let little = Budget {
+            triangles: 1_000,
+            ..Budget::default()
+        };
+        let mut together = Together {
+            kept: kept.clone(),
+            ..Together::new(little)
+        };
+        let refused = together.pieces(&all[0], &|| true);
+        assert!(
+            matches!(&refused, Err(Unbroken::Alone(why)) if why.over_budget),
+            "{refused:?}"
+        );
+        let is_empty = match fs::read_dir(folder.path().join("pieces/2")) {
+            Ok(mut entries) => entries.next().is_none(),
+            Err(_) => true,
+        };
+        assert!(is_empty);
+        // The next command breaks it, and gives its pieces.
+        breaks(&all);
+        assert!(Together::keeping(kept).pieces(&all[0], &|| true).is_ok());
+        assert_eq!(breaks(&all), [1]);
     }
 
     #[test]
