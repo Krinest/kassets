@@ -115,10 +115,10 @@ pub enum Unwritten {
 }
 
 /// A movement as `note` notes it, in the words of an export.
-pub fn noted_of(
+pub fn noted_of<T>(
     motion: &Motion,
-    note: impl FnOnce() -> Result<Noted, Unnoted>,
-) -> Result<Noted, Unwritten> {
+    note: impl FnOnce() -> Result<T, Unnoted>,
+) -> Result<T, Unwritten> {
     let noted = times::spent_with(times::MOTION, || motion.name.clone(), note);
     noted.map_err(|error| match error {
         Unnoted::Stopped => Unwritten::Stopped,
@@ -190,8 +190,8 @@ pub fn moves_of(
         if is_over() {
             return Ok(None);
         }
-        let noted = noted_of(motion, || script.note(motion, &rest, &asked, &mut runs));
-        let noted = noted.map_err(|why| match why {
+        let noted = noted_of(motion, || script.noting(motion, &rest, &asked, &mut runs));
+        let (noted, is_kept) = noted.map_err(|why| match why {
             Unwritten::Refused(what) => of_source(project, source, &what),
             Unwritten::Stopped => of_source(project, source, "it was stopped"),
         })?;
@@ -199,6 +199,7 @@ pub fn moves_of(
             name: motion.name.clone(),
             seconds: motion.seconds,
             noted,
+            is_kept,
         });
     }
     let is_mirrored = rest.made_of.mirrored.first().copied();

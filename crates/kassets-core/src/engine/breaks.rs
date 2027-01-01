@@ -274,6 +274,8 @@ pub struct Together {
     heavy: u32,
     /// Where the pieces that commands made before are found, and those that are made kept.
     kept: Option<Arc<KeptPieces>>,
+    /// The parts whose pieces were taken from there.
+    found: usize,
 }
 
 /// What a break took of what was left, whether it gave pieces or not: see [`Together::again`].
@@ -301,6 +303,7 @@ impl Together {
             whole,
             heavy: 0,
             kept: None,
+            found: 0,
         }
     }
 
@@ -311,6 +314,11 @@ impl Together {
             kept,
             ..Self::default()
         }
+    }
+
+    /// The parts that gave pieces taken from a command before.
+    pub fn found(&self) -> usize {
+        self.found
     }
 
     /// Breaks one more, which may take seconds. `go_on` is as in [`Solid::broken_while`].
@@ -367,6 +375,7 @@ impl Together {
         if is_found {
             times::kept_pieces(1);
         }
+        self.found += usize::from(is_found && made.is_ok());
         let why = match made {
             Ok(made) => return Ok(made),
             Err(_) if !go_on() => return Err(Unbroken::Stopped),
@@ -494,6 +503,7 @@ impl Together {
         if found {
             times::kept_pieces(1);
         }
+        self.found += usize::from(found && made.is_ok());
         match made {
             Ok(made) => Ok(made),
             Err(_) if !go_on() => Err(Unbroken::Stopped),

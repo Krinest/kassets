@@ -8,7 +8,8 @@ use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Output;
-use std::time::SystemTime;
+use std::thread;
+use std::time::{Duration, SystemTime};
 
 use serde_json::{Value, json};
 use tempfile::TempDir;
@@ -1313,4 +1314,73 @@ fn a_foreign_folder_is_refused_before_a_script_runs() {
         assert!(!said.contains("the script ran"), "{said}");
     }
     assert!(workshop.files() == before);
+}
+
+/// A door on a hinge: its movement is noted by a command, and taken by the next one.
+const DOOR: &str = "\
+return ka.model({
+	version = 1,
+	settings = { ka.angle('open', 30, { min = 0, max = 90 }) },
+	motions = { ka.motion('open', 'open', 0, 90, { seconds = 2 }) },
+	make = function(s)
+		local door = ka.part('door', { ka.box(0.8, 2, 0.04):move(0.4, 1, 0) }):turn('y', -s.open)
+		return ka.part('frame', { ka.part('post', { ka.box(0.1, 2.2, 0.1) }), door:move(0.1, 0, 0) })
+	end,
+})
+";
+
+/// A wall of stone, `long` metres long: large enough for its pieces to be kept.
+fn stone_wall(long: &str) -> String {
+    format!(
+        "local stone = ka.matter('stone', {{ pieces = 0.2 }})\n\
+         return ka.model({{ version = 1, make = function()\n\
+         \treturn ka.part('site', {{ ka.part('wall', {{ ka.box({long}, 2, 0.2) }}) }}, {{ matter = stone }})\n\
+         end }})\n"
+    )
+}
+
+#[test]
+fn the_plan_says_what_ran() {
+    let rules = "[modules]\ndestruction = true\n\n[engine.models]\n\
+                 \"door.kasset\" = \"always\"\n\"wall.kasset\" = \"always\"\n";
+    let wall = stone_wall("3");
+    let workshop = Workshop::with(&[
+        ("kassets.toml", rules),
+        ("door.kasset", DOOR),
+        ("wall.kasset", &wall),
+    ]);
+    // A file written just before a command may have been read either way: its movement is not kept.
+    let settled = || thread::sleep(Duration::from_millis(100));
+    settled();
+    // For each output: its movements noted and kept, its parts broken and kept.
+    let ran = || {
+        let plan = workshop.plan(0);
+        let outputs = plan["outputs"].as_array().unwrap().iter();
+        let ran = outputs.map(|it| {
+            let keys = ["noted", "movements_kept", "broken", "pieces_kept"];
+            let counts = keys.map(|key| it["ran"][key].as_u64().unwrap());
+            (it["id"].as_str().unwrap().to_owned(), counts)
+        });
+        ran.collect::<BTreeMap<String, [u64; 4]>>()
+    };
+    let wanted = |door: [u64; 4], wall: [u64; 4]| {
+        BTreeMap::from([("door".to_owned(), door), ("wall".to_owned(), wall)])
+    };
+    assert_eq!(ran(), wanted([1, 0, 0, 0], [0, 0, 1, 0]));
+
+    let said = text(&workshop.run(&["export", "--all", "--plan"]).stdout);
+    for line in ["movements kept: door\n", "pieces kept: wall\n"] {
+        assert!(said.contains(line), "{line}{said}");
+    }
+    for word in ["movements noted", "pieces broken"] {
+        assert!(!said.contains(word), "{word}: {said}");
+    }
+    assert_eq!(ran(), wanted([0, 1, 0, 0], [0, 0, 0, 1]));
+
+    // Its script runs all the same: a wall that changed is broken again, and the door keeps its movement.
+    workshop.put("wall.kasset", stone_wall("4"));
+    settled();
+    assert_eq!(ran(), wanted([0, 1, 0, 0], [0, 0, 1, 0]));
+    let said = text(&workshop.run(&["export", "--all", "--plan"]).stdout);
+    assert!(said.contains("pieces kept: wall\n"), "{said}");
 }

@@ -2020,6 +2020,7 @@ With `--all --plan`, what the text says, and more. Nothing in it is cut:
 | `outputs[].needed_by` | The identities of all that places it, sorted |
 | `outputs[].state` | `new`, `changed` or `same`. One whose file is in `damaged` is `changed` |
 | `outputs[].pieces` | The file of [its pieces](pieces.md), from `folder`, or `null` |
+| `outputs[].ran` | What was done for it, as its script ran: `noted`, how many of its movements were noted, and `movements_kept`, how many were [taken from a command before](movements.md#what-the-next-command-takes); `broken`, how many of its parts were broken, and `pieces_kept`, how many had [their pieces taken](broken.md#what-the-next-command-takes) |
 | `stopped` | Those that are never made and are needed, by what is made or by another one that is stopped: when there is one, nothing would be written. `id`, `name`, `source`, `variant`, `needed_by` (`id`, `name` and `source` of each) and `settle`, the command that lets it be made, as it is typed in a shell from the current folder |
 | `shared` | Outputs that part, or that become one: `before` and `now`, their identities, and `who`, pairs of what places one and of the output that it now gets |
 | `gone` | The identities of the outputs of the last build that nobody asks for any more. Empty when no model is asked for: that build stays |

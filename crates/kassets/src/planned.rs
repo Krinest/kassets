@@ -3,7 +3,7 @@
 use std::path::Path;
 
 use kassets_core::engine::parts::PartsOf;
-use kassets_core::engine::plan::{Needer, Plan, Shared, State, Wanted, Why};
+use kassets_core::engine::plan::{Needer, Plan, Shared, State, Wanted, Why, Work};
 use kassets_core::project;
 use kassets_core::solids::grouped;
 use serde::Serialize;
@@ -78,6 +78,8 @@ struct Output<'a> {
     state: State,
     /// The file of its pieces, from the folder of the build.
     pieces: Option<&'a str>,
+    /// What was noted and broken for it now, and what was taken from a command before.
+    ran: Work,
 }
 
 #[derive(Serialize)]
@@ -157,6 +159,7 @@ impl<'a> Report<'a> {
                 needed_by: &it.needed_by,
                 state: it.state,
                 pieces: it.pieces.as_deref(),
+                ran: it.work,
             }
         });
         let stopped = plan.stopped.iter().map(|it| Stopped {
@@ -278,6 +281,20 @@ fn text(root: &Path, plan: &Plan) -> String {
             "pieces that leave the build: {}",
             plan.pieces_gone.join(", ")
         ));
+    }
+    // What was done for the outputs, and what was taken from a command before.
+    let work: [(&str, fn(&Work) -> bool); 4] = [
+        ("movements noted", |it| it.noted > 0),
+        ("movements kept", |it| it.movements_kept > 0),
+        ("pieces broken", |it| it.broken > 0),
+        ("pieces kept", |it| it.pieces_kept > 0),
+    ];
+    for (what, is_it) in work {
+        let ids = plan.outputs.iter().filter(|it| is_it(&it.work));
+        let ids: Vec<&str> = ids.map(|it| it.id.as_str()).collect();
+        if !ids.is_empty() {
+            said.push(format!("{what}: {}", ids.join(", ")));
+        }
     }
     if !plan.gone.is_empty() {
         said.push(

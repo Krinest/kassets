@@ -38,6 +38,7 @@ use self::breaks::{
 use self::cut::{Cut, cut, is_occurrence, with_textures};
 use self::held::Held;
 use self::pieces::{Breaking, Pieces};
+use self::plan::Work;
 use self::same::{Worn, number_of};
 use self::text::{Field, Holds, Number, document, line, numbers};
 use self::tied::Tied;
@@ -154,6 +155,8 @@ pub struct Moving {
     pub name: String,
     pub seconds: f64,
     pub noted: Noted,
+    /// Whether it was taken from a command before: nothing ran for it.
+    pub is_kept: bool,
 }
 
 /// Runs a source alone, and notes its movements. None when it cannot be run alone.
@@ -188,6 +191,7 @@ pub struct Output {
     pub places: Vec<(String, String)>,
     /// What tells it from what it was, as the index says it.
     pub content: String,
+    pub work: Work,
 }
 
 impl Output {
@@ -242,6 +246,7 @@ struct Made {
     from: String,
     /// What it does not say as its model does, a sentence each, once it is in the build.
     lost: Vec<String>,
+    work: Work,
 }
 
 impl Made {
@@ -603,7 +608,8 @@ impl<'a> Building<'a> {
         let id = if is_folded { key.clone() } else { asked_as };
         let identities = &cutting.identities;
         let moves = (source, key.as_str(), is_mirrored);
-        let (clips, movements) = self.movements(ran, at, moves, &cut, &mut shown, identities)?;
+        let (clips, movements, mut work) =
+            self.movements(ran, at, moves, &cut, &mut shown, identities)?;
 
         let has_model = !clips.is_empty() || shapes(&shown.model).next().is_some();
         let file = has_model.then(|| model_file(&id));
@@ -687,6 +693,7 @@ impl<'a> Building<'a> {
             &breaking,
             (&mut shown, &mut not_broken),
             (from.as_str(), of.as_str()),
+            &mut work,
         )?;
         if let Some(bytes) = &pieces {
             let mut number = content::Number::default();
@@ -764,6 +771,7 @@ impl<'a> Building<'a> {
             is_folded,
             from,
             lost,
+            work,
         };
         let made = Arc::new(made);
         self.events.push(Event::Made(id.clone(), Arc::clone(&made)));
@@ -956,13 +964,14 @@ impl<'a> Building<'a> {
     /// Breaks the parts of an output. Gives the file of their pieces, or None when there are none. One that is
     /// refused is said, is added to those that are not broken, and leaves no other out. What all of them take
     /// has a limit, and the one that goes past it with the others stops the build: nothing says which of them
-    /// to leave out.
+    /// to leave out. `work` gets those that were broken, and those whose pieces were taken.
     fn pieces(
         &mut self,
         ran: &Ran,
         breaking: &[Breaking],
         (shown, refused): (&mut Shown, &mut Vec<String>),
         (from, of): (&str, &str),
+        work: &mut Work,
     ) -> Result<Option<Vec<u8>>, EngineError> {
         let mut pieces = Pieces::default();
         let mut together = Together::keeping(ran.kept.clone());
@@ -1033,6 +1042,8 @@ impl<'a> Building<'a> {
             .extend(several_ones.map(|(several, (path, count))| {
                 in_places(format!("the part {path} {several}"), count)
             }));
+        work.pieces_kept = together.found();
+        work.broken = done.saturating_sub(work.pieces_kept);
         Ok((!pieces.is_empty()).then(|| pieces.bytes()))
     }
 
@@ -1153,7 +1164,8 @@ impl<'a> Building<'a> {
         })
     }
 
-    /// The movements that a model declares, as the clips of its FBX and as its description says them.
+    /// The movements that a model declares, as the clips of its FBX and as its description says them, with how
+    /// many of them were noted and taken.
     fn movements(
         &mut self,
         ran: &Ran,
@@ -1162,8 +1174,8 @@ impl<'a> Building<'a> {
         cut: &Cut,
         shown: &mut Shown,
         identities: &[String],
-    ) -> Result<(Vec<Clip>, Vec<String>), EngineError> {
-        let nothing = (Vec::new(), Vec::new());
+    ) -> Result<(Vec<Clip>, Vec<String>, Work), EngineError> {
+        let nothing = (Vec::new(), Vec::new(), Work::default());
         if source.motions == 0 {
             return Ok(nothing);
         }
@@ -1196,7 +1208,7 @@ impl<'a> Building<'a> {
         let became: Vec<Option<usize>> = (cut.own.iter().enumerate())
             .map(|(rank, own)| own.filter(|_| rank > 0).and_then(|own| shown.became[own]))
             .collect();
-        let (mut clips, mut lines) = nothing;
+        let (mut clips, mut lines, mut work) = nothing;
         for moving in &moves.movements {
             let name = quoted(&moving.name);
             let mut noted = moving.noted.of_parts(&became);
@@ -1240,8 +1252,12 @@ impl<'a> Building<'a> {
                 name: moving.name.clone(),
                 noted,
             });
+            match moving.is_kept {
+                true => work.movements_kept += 1,
+                false => work.noted += 1,
+            }
         }
-        Ok((clips, lines))
+        Ok((clips, lines, work))
     }
 
     fn source_line<'s>(&self, source: &'s Source) -> text::SourceLine<'s> {
@@ -1332,6 +1348,7 @@ impl<'a> Building<'a> {
                 is_whole,
                 places: made.nodes,
                 content,
+                work: made.work,
                 id,
             };
             output_lines.push(line(&text::OutputLine {

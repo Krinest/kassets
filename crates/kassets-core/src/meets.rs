@@ -1993,6 +1993,7 @@ mod tests {
                     }],
                     stays: Vec::new(),
                 },
+                is_kept: false,
             }],
         };
         let moved = Moved {
@@ -2312,6 +2313,7 @@ mod tests {
                     }],
                     stays: Vec::new(),
                 },
+                is_kept: false,
             }],
         };
         let moved = (0..8).map(|at| Moved {

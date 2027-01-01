@@ -225,13 +225,25 @@ impl Script {
         asked: &Asked,
         runs: &mut Runs,
     ) -> Result<Noted, Unnoted> {
+        let (noted, _) = self.noting(motion, rest, asked, runs)?;
+        Ok(noted)
+    }
+
+    /// The same, and whether it was taken: a plan says so.
+    pub fn noting(
+        &self,
+        motion: &Motion,
+        rest: &Made,
+        asked: &Asked,
+        runs: &mut Runs,
+    ) -> Result<(Noted, bool), Unnoted> {
         let (folder, path, kept) = (self.folder(), self.path(), self.kept());
         let found =
             kept.and_then(|kept| kept.find(folder, path, (motion, asked), rest, &self.used()));
         if let Some((noted, files)) = found {
             lock(&self.used).also(&files);
             times::kept();
-            return Ok(noted);
+            return Ok((noted, true));
         }
         let run = |asked: &Asked| self.run(asked).map(|(made, _)| made);
         let noted = note(motion, rest, asked, &Stop::default(), runs, run)?;
@@ -241,7 +253,7 @@ impl Script {
             let noting = (&noted, &self.used(), began);
             kept.keep(folder, path, (motion, asked), rest, noting);
         }
-        Ok(noted)
+        Ok((noted, false))
     }
 
     /// The parts that some changes say, that the shown model does not have, and that come back with

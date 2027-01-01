@@ -591,10 +591,10 @@ fn of_motions(script: &Script, made: &Made) -> (Vec<Finding>, Vec<Moving>) {
     let mut movements = Vec::new();
     let mut runs = Runs::new(script.runs_at_once());
     for motion in &made.motions {
-        let noted = || script.note(motion, made, &Asked::default(), &mut runs);
+        let noted = || script.noting(motion, made, &Asked::default(), &mut runs);
         let noted = times::spent_with(times::MOTION, || motion.name.clone(), noted);
         let (kind, what) = match noted {
-            Ok(noted) => {
+            Ok((noted, is_kept)) => {
                 let model = &made.reading.model;
                 found.extend(moves_nothing(motion, model, &noted));
                 found.extend(far_pivot(motion, model, &noted));
@@ -603,6 +603,7 @@ fn of_motions(script: &Script, made: &Made) -> (Vec<Finding>, Vec<Moving>) {
                     name: motion.name.clone(),
                     seconds: motion.seconds,
                     noted,
+                    is_kept,
                 });
                 continue;
             }
