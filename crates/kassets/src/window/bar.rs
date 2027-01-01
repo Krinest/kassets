@@ -196,7 +196,7 @@ pub enum Room {
 }
 
 /// What a button of the bar does, and its line in the menu too.
-pub type Act = Rc<dyn Fn(&mut Window, &mut App)>;
+pub type Does = Rc<dyn Fn(&mut Window, &mut App)>;
 
 /// Something that the bar offers and may have no room for: then it is a line of its menu.
 #[derive(Clone)]
@@ -210,7 +210,7 @@ pub struct Offered {
     pub is_on: Option<bool>,
     /// Why it does nothing now.
     pub why_not: Option<SharedString>,
-    pub act: Act,
+    pub act: Does,
 }
 
 /// Its button, and where it goes when the bar has no room for it.
