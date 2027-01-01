@@ -3343,7 +3343,7 @@ end })
 fn the_pieces_read_back_write_the_same_bytes() {
     let workshop = Workshop::with_yard(KEPT);
     // What a command says with the cache of `cache`, and how many parts its time says that it took from there, of
-    // the three.
+    // the two that are worth keeping: as the plan, it does not count the crate.
     let said = |args: &[&str], cache: &Path| {
         let binary = Path::new(env!("CARGO_BIN_EXE_kassets"));
         let mut command = command(binary, workshop.project.path(), &workshop.home);
@@ -3358,7 +3358,7 @@ fn the_pieces_read_back_write_the_same_bytes() {
         let kept = times.lines().map(|line| {
             let words: Vec<&str> = line.split_whitespace().collect();
             match words[..] {
-                [_, "ms", "pieces", .., count, "of", "3", "kept"] => {
+                [_, "ms", "pieces", .., count, "of", "2", "kept"] => {
                     count.parse::<usize>().unwrap()
                 }
                 _ => 0,

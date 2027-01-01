@@ -1,11 +1,13 @@
 //! What Kassets keeps in the cache folder of the user for a kind of work, beside the thumbnails: a folder for
-//! each version of its entries, and a file for each entry, named after its key. There is no list of them.
+//! each version of its entries, and a file for each entry, named after what it is of and after its key. There is
+//! no list of them.
 //!
 //! An entry may go at any time, deleted by the user or by another command that needs room: what is not
 //! found is made again. What is found may be damaged, or made by someone else: an entry whose bytes are not
 //! whole, or whose key is not the one asked for, is not there. Only its bytes are given: what they say is
 //! checked by whoever reads them.
 
+use std::collections::{HashMap, HashSet};
 use std::ffi::OsStr;
 use std::fs::{self, DirBuilder, OpenOptions};
 use std::io::{self, Read as _, Write as _};
@@ -13,7 +15,7 @@ use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Mutex, PoisonError};
+use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use rustix::fs::OFlags;
@@ -23,7 +25,8 @@ use crate::trust::flags;
 
 const MAGIC: &[u8] = b"kassets entry\n";
 /// What was used this recently is the work of now, which no new entry takes the place of: a command, and the one
-/// after it. What was made before, even the same day, makes room.
+/// after it. What was made before, even the same day, makes room, and so does an entry that a younger one of the
+/// same thing stands for.
 const RECENT: Duration = Duration::from_secs(10 * 60);
 /// An entry is marked as used at most this often, so that reading writes almost nothing: well within [`RECENT`],
 /// so that what a command takes is still the work of now for the next one.
@@ -47,6 +50,8 @@ pub struct Store {
     clock: Box<dyn Fn() -> SystemTime + Send + Sync>,
     /// None until the entries are counted.
     held: Mutex<Option<Held>>,
+    /// The files of the entries that this store found or kept: it never takes them away, however long the command.
+    taken: Mutex<HashSet<PathBuf>>,
 }
 
 struct Held {
@@ -80,6 +85,7 @@ impl Store {
             most: u64::MAX,
             clock: Box::new(clock),
             held: Mutex::new(None),
+            taken: Mutex::default(),
         }
     }
 
@@ -88,21 +94,23 @@ impl Store {
         Self { most, ..self }
     }
 
-    /// The name of an entry says nothing of its key, which may be a path of the user.
-    fn file(&self, key: &[u8]) -> PathBuf {
+    /// The name of an entry says nothing of its key, which may be a path of the user, nor of what it is `of`, but
+    /// that two of the same thing have the same first number.
+    fn file(&self, of: u64, key: &[u8]) -> PathBuf {
         let hash = Sha256::digest(key);
-        let name: String = hash[..16]
+        let hash: String = hash[..16]
             .iter()
             .map(|byte| format!("{byte:02x}"))
             .collect();
+        let name = format!("{of:016x}-{hash}");
         self.folder.join(self.version.to_string()).join(name)
     }
 
-    /// The bytes kept under this key, if they are whole and `room` holds the bytes of their file, which are
-    /// all that is read. Their entry is then the last used. One of another user is not there: it could be
-    /// made to be taken.
-    pub fn find(&self, key: &[u8], room: impl FnOnce(u64) -> bool) -> Option<Vec<u8>> {
-        let path = self.file(key);
+    /// The bytes kept under this key for what they are `of`, if they are whole and `room` holds the bytes of their
+    /// file, which are all that is read. Their entry is then the last used. One of another user is not there: it
+    /// could be made to be taken.
+    pub fn find(&self, of: u64, key: &[u8], room: impl FnOnce(u64) -> bool) -> Option<Vec<u8>> {
+        let path = self.file(of, key);
         // What is checked is what was opened: a link, or a pipe, does not make it wait.
         let file = OpenOptions::new()
             .read(true)
@@ -126,12 +134,14 @@ impl Store {
             // Without it, the entry only goes sooner.
             let _ = file.set_modified(now);
         }
+        self.taken().insert(path);
         Some(bytes)
     }
 
-    /// Keeps these bytes under this key, in the place of what was kept there. Whether they are kept: a disk
-    /// that is full or cannot be written, or bytes past the limits, are no reason to stop.
-    pub fn keep(&self, key: &[u8], bytes: &[u8]) -> bool {
+    /// Keeps these bytes under this key for what they are `of`, a number that two entries of the same thing share,
+    /// in the place of what was kept there. Whether they are kept: a disk that is full or cannot be written, or
+    /// bytes past the limits, are no reason to stop.
+    pub fn keep(&self, of: u64, key: &[u8], bytes: &[u8]) -> bool {
         let Some(heading) = heading(key, bytes) else {
             return false;
         };
@@ -141,7 +151,7 @@ impl Store {
         if size > self.largest {
             return false;
         }
-        let file = self.file(key);
+        let file = self.file(of, key);
         let replaced = fs::symlink_metadata(&file).ok().filter(|it| it.is_file());
         if replaced.is_none() && self.is_full(size) {
             return false;
@@ -152,10 +162,19 @@ impl Store {
         };
         let kept =
             self.make_room(size, replaced.map(|it| it.len())) && fs::rename(&beside, &file).is_ok();
-        if !kept {
-            let _ = fs::remove_file(&beside);
+        match kept {
+            true => {
+                self.taken().insert(file);
+            }
+            false => {
+                let _ = fs::remove_file(&beside);
+            }
         }
         kept
+    }
+
+    fn taken(&self) -> MutexGuard<'_, HashSet<PathBuf>> {
+        self.taken.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
     /// Writes these bytes, one after the other, beside the entry, under a name that no other thread nor command
@@ -188,8 +207,8 @@ impl Store {
         }
     }
 
-    /// Whether there was no room for one of so many bytes when they were last counted, as all of them were used in the
-    /// last minutes: it is then neither written nor are they counted again for it, but once in a while.
+    /// Whether there was no room for one of so many bytes when they were last counted, as none of them could go: it is
+    /// then neither written nor are they counted again for it, but once in a while.
     fn is_full(&self, size: u64) -> bool {
         let mut held = self.held.lock().unwrap_or_else(PoisonError::into_inner);
         let Some(held) = held
@@ -237,9 +256,11 @@ impl Store {
         true
     }
 
-    /// Counts the entries of all the versions, and removes the oldest used when there is no room for one
-    /// of `size` bytes. Then a tenth of the limits is freed at once, so that it is not done for each
-    /// entry. The bytes and the entries that are left.
+    /// Counts the entries of all the versions, and makes room for one of `size` bytes when there is none: never with
+    /// what this store found or kept; first with the entries that a younger one of the same thing stands for,
+    /// however recent, as the pieces of a part before its shape changed; then with the oldest used, but for the work
+    /// of now. Then a tenth of the limits is freed at once, so that it is not done for each entry. The bytes and
+    /// the entries that are left.
     fn clean(&self, size: u64) -> (u64, u64) {
         let now = (self.clock)();
         let mut files = Vec::new();
@@ -277,13 +298,37 @@ impl Store {
         }
         let mut entries = files.len() as u64;
         if held + size > self.limit || entries >= self.most {
+            // The last used of each thing, and of those, the last by its name when they were used at once.
+            let mut youngest: HashMap<&OsStr, (SystemTime, &Path)> = HashMap::new();
+            for (used, _, file) in &files {
+                if let Some(of) = of_name(file) {
+                    let it = youngest.entry(of).or_insert((*used, file.as_path()));
+                    *it = (*it).max((*used, file.as_path()));
+                }
+            }
+            let is_stood_for = |used: SystemTime, file: &Path| {
+                of_name(file).is_some_and(|of| youngest.get(of) != Some(&(used, file)))
+            };
+            let mut files: Vec<_> = files
+                .iter()
+                .map(|(used, bytes, file)| {
+                    (!is_stood_for(*used, file.as_path()), *used, *bytes, file)
+                })
+                .collect();
             files.sort();
             let wanted = self.limit - self.limit / 10;
             let most = self.most - self.most / 10;
-            for (used, bytes, file) in files {
+            let taken = self.taken();
+            for (is_youngest, used, bytes, file) in files {
+                if held + size <= wanted && entries < most {
+                    break;
+                }
+                if taken.contains(file) {
+                    continue;
+                }
                 // The work of now, which a new entry is not worth. It is not kept.
                 let is_recent = now.duration_since(used).is_ok_and(|since| since < RECENT);
-                if held + size <= wanted && entries < most || is_recent {
+                if is_youngest && is_recent {
                     break;
                 }
                 if fs::remove_file(file).is_ok() {
@@ -294,6 +339,26 @@ impl Store {
         }
         (held, entries)
     }
+}
+
+/// A short number of what an entry is of, from the texts that tell it: two entries of the same thing share it.
+pub fn number_of(texts: &[&[u8]]) -> u64 {
+    let mut number = Sha256::new();
+    for text in texts {
+        number.update((text.len() as u64).to_le_bytes());
+        number.update(text);
+    }
+    let number = number.finalize();
+    u64::from_le_bytes(number[..8].try_into().expect("a SHA-256 has 32 bytes"))
+}
+
+/// What the name of the file of an entry says it is of. None for a name of another form.
+fn of_name(file: &Path) -> Option<&OsStr> {
+    let name = file.file_name()?.as_bytes();
+    let (of, _) = name
+        .split_at_checked(16)
+        .filter(|(_, rest)| rest.starts_with(b"-"))?;
+    Some(OsStr::from_bytes(of))
 }
 
 /// What an entry begins with: what tells it, the number that says it is whole, then the length of the key,
@@ -346,36 +411,52 @@ mod tests {
                     + DAY * days.load(Ordering::Relaxed) as u32
             }
         };
-        let store = Store::new(folder.path().join("kind"), 1, (10_000, 2_000), clock);
+        // A command each time: what one found or kept, it never takes away.
+        let command = || {
+            Store::new(
+                folder.path().join("kind"),
+                1,
+                (10_000, 2_000),
+                clock.clone(),
+            )
+        };
         let key = |at: usize| format!("entry {at}").into_bytes();
         let bytes = vec![7; 900];
         for at in 0..30 {
             // Two days later each time: the first one is found on the way, and is the last used.
             days.fetch_add(2, Ordering::Relaxed);
-            assert!(store.keep(&key(at), &bytes), "{at}");
+            let store = command();
+            assert!(store.keep(at as u64, &key(at), &bytes), "{at}");
             assert!(held(&store.folder) <= 10_000, "{at}");
             assert_eq!(
-                store.find(&key(0), |_| true).as_deref(),
+                store.find(0, &key(0), |_| true).as_deref(),
                 Some(&bytes[..]),
                 "{at}"
             );
         }
-        assert_eq!(store.find(&key(29), |_| true).as_deref(), Some(&bytes[..]));
-        assert!(store.find(&key(1), |_| true).is_none());
+        let store = command();
+        assert_eq!(
+            store.find(29, &key(29), |_| true).as_deref(),
+            Some(&bytes[..])
+        );
+        assert!(store.find(1, &key(1), |_| true).is_none());
         // Past what one may take, nothing is written.
-        assert!(!store.keep(&key(30), &[7; 2_000]));
-        assert!(store.find(&key(30), |_| true).is_none());
+        assert!(!store.keep(30, &key(30), &[7; 2_000]));
+        assert!(store.find(30, &key(30), |_| true).is_none());
         // Another store of the same folder counts what the first one left.
         let again = Store::new(store.folder.clone(), 1, (5_000, 2_000), SystemTime::now);
-        assert!(again.keep(&key(31), &bytes));
+        assert!(again.keep(31, &key(31), &bytes));
         assert!(held(&store.folder) <= 5_000);
-        assert_eq!(again.find(&key(31), |_| true).as_deref(), Some(&bytes[..]));
+        assert_eq!(
+            again.find(31, &key(31), |_| true).as_deref(),
+            Some(&bytes[..])
+        );
     }
 
     /// A clock that goes on by days when it is told to.
     fn by_days() -> (
         Arc<AtomicU64>,
-        impl Fn() -> SystemTime + Send + Sync + 'static,
+        impl Fn() -> SystemTime + Clone + Send + Sync + 'static,
     ) {
         let days = Arc::new(AtomicU64::new(0));
         let clock = {
@@ -404,29 +485,37 @@ mod tests {
         let folder = tempfile::tempdir().unwrap();
         let limits = (1 << 20, 1 << 10);
         let (days, clock) = by_days();
-        let store = Store::new(folder.path().join("kind"), 1, limits, clock).at_most(10);
+        let command = || {
+            let store = Store::new(folder.path().join("kind"), 1, limits, clock.clone());
+            store.at_most(10)
+        };
         let key = |at: usize| format!("entry {at}").into_bytes();
         for at in 0..30 {
             days.fetch_add(2, Ordering::Relaxed);
-            assert!(store.keep(&key(at), b"moves"), "{at}");
+            let store = command();
+            assert!(store.keep(at as u64, &key(at), b"moves"), "{at}");
             assert!(count(&store.folder) <= 10, "{at}");
         }
-        assert!(store.find(&key(29), |_| true).is_some());
-        // What was used in the last minutes is not taken away for a new one.
+        assert!(command().find(29, &key(29), |_| true).is_some());
+        // What was used in the last minutes is not taken away for a new one, by the command after.
         for at in 30..50 {
-            store.keep(&key(at), b"moves");
+            command().keep(at as u64, &key(at), b"moves");
         }
-        assert!(store.find(&key(29), |_| true).is_some());
-        assert!(!store.keep(&key(50), b"moves"));
+        let store = command();
+        assert!(store.find(29, &key(29), |_| true).is_some());
+        assert!(!store.keep(50, &key(50), b"moves"));
         assert!(count(&store.folder) <= 10);
 
         // One that takes the place of another is not one more.
         let two = Store::new(folder.path().join("two"), 1, limits, SystemTime::now).at_most(2);
-        assert!(two.keep(&key(0), b"first"));
+        assert!(two.keep(0, &key(0), b"first"));
         for _ in 0..10 {
-            assert!(two.keep(&key(1), b"again"));
+            assert!(two.keep(1, &key(1), b"again"));
         }
-        assert!(two.find(&key(0), |_| true).is_some(), "the first one stays");
+        assert!(
+            two.find(0, &key(0), |_| true).is_some(),
+            "the first one stays"
+        );
     }
 
     /// A clock that goes on by minutes when it is told to.
@@ -445,19 +534,19 @@ mod tests {
             (10_000, 2_000),
             at_minutes(&minutes),
         );
-        assert!(store.keep(b"key", b"moves"));
+        assert!(store.keep(0, b"key", b"moves"));
         let date = || {
-            fs::metadata(store.file(b"key"))
+            fs::metadata(store.file(0, b"key"))
                 .unwrap()
                 .modified()
                 .unwrap()
         };
         let written = date();
         minutes.fetch_add(2, Ordering::Relaxed);
-        assert!(store.find(b"key", |_| true).is_some());
+        assert!(store.find(0, b"key", |_| true).is_some());
         assert_eq!(date(), written, "a moment later, nothing is written");
         minutes.fetch_add(6, Ordering::Relaxed);
-        assert!(store.find(b"key", |_| true).is_some());
+        assert!(store.find(0, b"key", |_| true).is_some());
         assert_eq!(date(), (store.clock)());
     }
 
@@ -473,14 +562,65 @@ mod tests {
             let store = Store::new(folder.path().join("kind"), 1, limits, at_minutes(&minutes));
             let key = |part: usize| format!("change {change} part {part}").into_bytes();
             for part in 0..10 {
-                assert!(store.keep(&key(part), &bytes), "{change}: {part}");
+                assert!(
+                    store.keep(part as u64, &key(part), &bytes),
+                    "{change}: {part}"
+                );
             }
             for part in 0..10 {
-                let found = store.find(&key(part), |_| true);
+                let found = store.find(part as u64, &key(part), |_| true);
                 assert!(found.is_some(), "{change}: {part}");
             }
             assert!(held(&store.folder) <= limits.0, "{change}");
         }
+    }
+
+    #[test]
+    fn a_part_whose_shape_changed_leaves_its_entry_of_before_behind() {
+        let folder = tempfile::tempdir().unwrap();
+        let minutes = Arc::new(AtomicU64::new(0));
+        // Some 1,065 bytes an entry: 30 of them fit, those of three changes.
+        let (limits, bytes) = ((33_000, 2_000), vec![7; 1_000]);
+        let command = || Store::new(folder.path().join("kind"), 1, limits, at_minutes(&minutes));
+        for change in 0..6 {
+            // One change after the other, without a pause: all of them are of the last minutes.
+            minutes.fetch_add(1, Ordering::Relaxed);
+            let key = |part: usize| format!("change {change} part {part}").into_bytes();
+            let store = command();
+            for part in 0..10 {
+                assert!(
+                    store.keep(part as u64, &key(part), &bytes),
+                    "{change}: {part}"
+                );
+            }
+            // The command after it, as it is.
+            let again = command();
+            for part in 0..10 {
+                let found = again.find(part as u64, &key(part), |_| true);
+                assert!(found.is_some(), "{change}: {part}");
+            }
+            assert!(held(&store.folder) <= limits.0, "{change}");
+        }
+    }
+
+    #[test]
+    fn what_a_command_found_or_kept_is_never_taken_away_by_it() {
+        let folder = tempfile::tempdir().unwrap();
+        let minutes = Arc::new(AtomicU64::new(0));
+        let (limits, bytes) = ((33_000, 2_000), vec![7; 1_000]);
+        let key = |part: usize| format!("part {part}").into_bytes();
+        let store = Store::new(folder.path().join("kind"), 1, limits, at_minutes(&minutes));
+        // A command of forty minutes, whose parts do not all fit.
+        for part in 0..40 {
+            minutes.fetch_add(1, Ordering::Relaxed);
+            store.keep(part as u64, &key(part), &bytes);
+        }
+        let kept: Vec<bool> = (0..40)
+            .map(|part| store.find(part as u64, &key(part), |_| true).is_some())
+            .collect();
+        let first = kept.iter().take_while(|it| **it).count();
+        assert!(first >= 27, "{kept:?}");
+        assert!(!kept[first..].contains(&true), "{kept:?}");
     }
 
     #[test]
@@ -497,9 +637,9 @@ mod tests {
             // As a build asks for its parts: one that is not found is made and kept.
             let found: Vec<bool> = (0..40)
                 .map(|part| {
-                    let is_found = store.find(&key(part), |_| true).is_some();
+                    let is_found = store.find(part as u64, &key(part), |_| true).is_some();
                     if !is_found {
-                        store.keep(&key(part), &bytes);
+                        store.keep(part as u64, &key(part), &bytes);
                     }
                     is_found
                 })
@@ -523,19 +663,19 @@ mod tests {
         let store = Store::new(folder.path().join("kind"), 1, (10_000, 2_000), clock).at_most(3);
         let key = |at: usize| format!("entry {at}").into_bytes();
         for at in 0..3 {
-            assert!(store.keep(&key(at), b"moves"));
+            assert!(store.keep(at as u64, &key(at), b"moves"));
         }
         let later = (store.clock)() + DAY * 100;
-        let file = OpenOptions::new().write(true).open(store.file(&key(0)));
+        let file = OpenOptions::new().write(true).open(store.file(0, &key(0)));
         file.unwrap().set_modified(later).unwrap();
         // Another command, which counts them again.
         let (same_day, clock) = by_days();
         same_day.store(10, Ordering::Relaxed);
         let again = Store::new(store.folder.clone(), 1, (10_000, 2_000), clock).at_most(3);
-        assert!(again.keep(&key(3), b"moves"));
-        assert!(store.find(&key(0), |_| true).is_none());
+        assert!(again.keep(3, &key(3), b"moves"));
+        assert!(store.find(0, &key(0), |_| true).is_none());
         for at in 1..4 {
-            assert!(store.find(&key(at), |_| true).is_some(), "{at}");
+            assert!(store.find(at as u64, &key(at), |_| true).is_some(), "{at}");
         }
     }
 }

@@ -62,7 +62,7 @@ libfuzzer_sys::fuzz_target!(|bytes: &[u8]| {
             payload
         }
     };
-    assert!(kept.store.keep(&kept.key, &payload));
+    assert!(kept.store.keep(kept.wall.of, &kept.key, &payload));
     let mut together = Together::keeping(Some(Arc::clone(&kept.kept)));
     match together.pieces(&kept.wall, &|| true) {
         Ok(broken) => {
@@ -98,6 +98,7 @@ fn wall() -> Break {
             inside: None,
         }),
         from: shape.broken_from(size, 1),
+        of: 0,
         shapes: vec![shape],
         size,
         into: None,
