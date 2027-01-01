@@ -2721,10 +2721,13 @@ end })
         let runs = piece.runs.iter().filter(|run| run.contact == contact);
         runs.flat_map(Run::faces).collect()
     };
-    for piece in &file.pieces {
+    // The bar goes through the block from side to side: what both hold there is counted once, and has the faces of both.
+    let shared = 0.29 * 0.1 * 0.1;
+    for (at, piece) in file.pieces.iter().enumerate() {
         let faces: Vec<[Vec3; 3]> = piece.runs.iter().flat_map(Run::faces).collect();
         assert_eq!(open_sides(&faces), 0);
-        near(volume(&faces).0, piece.volume.into(), 1e-6);
+        let twice = if at == both { shared } else { 0.0 };
+        near(volume(&faces).0 - twice, piece.volume.into(), 1e-6);
     }
     // What was between its two bits of the bar is seen from both: the section of the bar, at least twice.
     let between = faces_of(&file.pieces[both], THIN);
@@ -3061,8 +3064,7 @@ end })
 "##;
 
 /// What is said of the crate after its share.
-const THROUGH: &str =
-    ": 8 of its shapes go through each other. Make them touch, or give each a part of its own";
+const THROUGH: &str = "% of it: 8 of its shapes go through each other. Make them touch, or give each a part of its own";
 
 /// The findings of `ka inspect --pieces` that say a part hardly breaks.
 fn hardly(found: &Value) -> Vec<&Value> {
@@ -3084,7 +3086,6 @@ fn a_crate_whose_boards_go_through_its_battens_is_said() {
     let message = said["message"].as_str().unwrap();
     let share = message.strip_prefix("it breaks into 7 pieces, but one is ");
     let share = share.and_then(|it| it.strip_suffix(THROUGH));
-    let share = share.and_then(|it| it.strip_suffix('%'));
     let share: u32 = share
         .unwrap_or_else(|| panic!("{message}"))
         .parse()
