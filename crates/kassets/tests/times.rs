@@ -87,6 +87,12 @@ fn lines(bytes: &[u8]) -> (Vec<Line>, Option<String>) {
             continue;
         }
         let (kind, what) = rest.split_once("  ").unwrap_or((rest, ""));
+        // Those that the runs of a movement add up to are a time too.
+        let work = what.strip_suffix(" ms of work");
+        let what = match work.and_then(|it| it.rsplit_once(' ')) {
+            Some((before, _)) => format!("{before} … ms of work"),
+            None => what.to_owned(),
+        };
         lines.push(Line {
             kind: kind.trim().to_owned(),
             what: what.trim().to_owned(),
