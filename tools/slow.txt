@@ -43,6 +43,7 @@
 79 the_pictures_of_a_large_assembly_are_timed
 76 export::small_exports_look_like_their_changes
 71 the_options_change_the_picture
+70 window::library::tests::breaking::a_large_building_shows_its_pieces_in_the_window
 69 layers::a_layer_covers_only_what_its_mask_says
 69 window::library::tests::closing::a_trial_without_a_name_is_named_in_the_question
 67 the_commands_of_the_skill_exist
