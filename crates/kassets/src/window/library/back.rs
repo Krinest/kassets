@@ -50,7 +50,7 @@ pub struct Keeper {
     state: PathBuf,
     waiting: Mutex<Waiting>,
     /// Held while a file is read or written: the last to be written is the last that was put.
-    files: Mutex<()>,
+    pub(super) files: Mutex<()>,
     /// The last write was refused, which was said: once is enough.
     is_refused: AtomicBool,
     trials: Arc<Disk>,
@@ -93,6 +93,23 @@ impl Keeper {
         let window = state::window(&self.state);
         self.say("the size of the window is not known", window)
             .unwrap_or_default()
+    }
+
+    /// Keeps `now` as the time the versions of Kassets were looked for, when `is_due` says so of the
+    /// time before, and says whether it did. `state.toml` is written whole: without the lock, what
+    /// the window keeps at the same moment could be lost.
+    pub(super) fn keep_version_looked_at(
+        &self,
+        now: u64,
+        is_due: impl FnOnce(Option<u64>) -> bool,
+    ) -> bool {
+        let _files = lock(&self.files);
+        let is_due = is_due(state::version_looked_at(&self.state));
+        // What fails is not said: nobody asked.
+        if is_due {
+            let _ = state::keep_version_looked_at(&self.state, now);
+        }
+        is_due
     }
 
     /// The folder is the last one.
@@ -278,6 +295,11 @@ impl Back {
             is_first_chosen: false,
             is_brought: false,
         }
+    }
+
+    /// What reads and writes the state. None when there is nowhere to write.
+    pub(super) fn keeper(&self) -> Option<Arc<Keeper>> {
+        self.keeper.clone()
     }
 
     /// Where the trials are. None when there is nowhere to write.

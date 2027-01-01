@@ -88,8 +88,6 @@ pub fn run(folder: Option<&Path>) -> Result<Code, Failure> {
         env::var_os("XDG_STATE_HOME").as_deref(),
         env::var_os("HOME").as_deref(),
     );
-    // Where the day a new version was looked for is kept.
-    let looked = state.clone();
     let keeper = state.map(|state| Arc::new(Keeper::new(state)));
     let kept = keeper.clone();
     let failure = Rc::new(RefCell::new(None));
@@ -101,7 +99,7 @@ pub fn run(folder: Option<&Path>) -> Result<Code, Failure> {
         .with_windowing(WindowingRequest::Headless)
         .run(move |cx| {
             cx.spawn(async move |cx| {
-                if let Err(message) = open(screen, folder, keeper, follows, looked, cx).await {
+                if let Err(message) = open(screen, folder, keeper, follows, cx).await {
                     *failed.borrow_mut() = Some(no_window(message));
                     cx.update(|cx| cx.quit());
                 }
@@ -143,7 +141,6 @@ async fn open(
     folder: Option<PathBuf>,
     keeper: Option<Arc<Keeper>>,
     program: Option<Arc<Installed>>,
-    looked: Option<PathBuf>,
     cx: &mut AsyncApp,
 ) -> Result<(), String> {
     let connected = cx.update(|cx| cx.request_windowing(WindowingRequest::Windowed(screen)));
@@ -185,7 +182,7 @@ async fn open(
                     library.follow_program(program, started, crate::own_version());
                 }
                 // Only here: not in a test, nor for a picture drawn without a window.
-                library.follow_versions(crate::update::Here::of_this_build(), looked, cx);
+                library.follow_versions(crate::update::Here::of_this_build(), true, cx);
                 match folder {
                     Some(folder) => library.open(folder, cx),
                     None => library.list_recent(cx),

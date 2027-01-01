@@ -8,7 +8,8 @@ use std::time::SystemTime;
 
 use kassets_core::changes::{Changes, Choices, Places};
 use kassets_core::exports::{
-    Checked, Export, ExportError, Exports, Inputs, Listed, Origin, Place, Undo, check_format,
+    Checked, Export, ExportError, Exports, Inputs, Listed, Numbers, Origin, Place, Undo,
+    check_format,
 };
 use kassets_core::project::root_of;
 use kassets_core::solids::{Detail, grouped};
@@ -155,8 +156,9 @@ pub struct All {
 }
 
 impl All {
-    /// No script is run, and nothing is written.
-    pub fn read(folder: &Folder, scripts: &Scripts) -> Self {
+    /// No script is run, and nothing is written. A file of `numbers` is not read again as long as it
+    /// has the same size and the same date.
+    pub fn read(folder: &Folder, scripts: &Scripts, numbers: &mut Numbers) -> Self {
         let Ok(exports) = Exports::of(folder) else {
             return Self::default();
         };
@@ -171,7 +173,7 @@ impl All {
                 };
             }
         };
-        let checked = exports.check(&listed);
+        let checked = exports.check_with(&listed, numbers);
         let entries = entries(&exports, &listed, &checked);
         let mut orphans = HashSet::new();
         let all = listed.exports.iter().zip(&checked).zip(&entries);
@@ -215,6 +217,14 @@ impl All {
     /// Those that `ka export --all` makes again, in its order.
     pub fn late(&self) -> impl Iterator<Item = &Row> {
         self.rows.iter().filter(|row| row.state == State::Late)
+    }
+
+    /// The one of this record was made again: it is up to date until the records are read again.
+    pub fn written(&mut self, record: &str) {
+        let row = self.rows.iter_mut().find(|row| row.export.record == record);
+        if let Some(row) = row.filter(|row| row.state == State::Late) {
+            row.state = State::Current;
+        }
     }
 }
 

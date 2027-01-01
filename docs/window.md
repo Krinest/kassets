@@ -278,10 +278,11 @@ from the window, when a file of the folder changes, as the number of [a script's
 - **Out of date first**, in the order `ka export --all` makes them, then those to look at, with their reason in the
   words of its code 3: changed by something else, gone, or made by a script or a variant that is gone. They are not
   in the number, and the button never makes them. Those up to date are folded to their number.
-- **`Export the 3` writes what `ka export --all` writes**, file for file and record for record: one at a time, how far,
-  and `Stop` after the one on its way. One that fails says why on its line, and the others go on. The message has
-  `Undo` (also Ctrl Z) for all that was written, as the list of a script has. The record of one that was moved is not
-  followed by it: `ka export --all` does it.
+- **`Export the 3` writes what `ka export --all` writes**, file for file and record for record, but for those to look
+  at and the record of one that was moved and is up to date: one at a time, how far, and `Stop` after the one on its
+  way. One that fails says why on its line, and the others go on. The message has `Undo` (also Ctrl Z) for all that
+  was written, as the list of a script has. The record of one that was moved and is up to date is not followed:
+  `ka export --all` does it.
 - In a project that is not trusted, what is out of date is counted and the button is not there: `Run them` is the yes,
   as in `Checks`.
 - **A record whose script is gone** has no model to show. `Take it away` takes its record away, never its file, and the
@@ -1060,8 +1061,9 @@ which Escape closes; each of its buttons is a stop of the Tab key.
   exist, as `ka update --check` asks it, and nothing of the person or of the project is sent. A computer without a
   network sees nothing of it; `Look now` says why.
 - **At the foot of the card, folded: the channel and the switch.** Stable, beta or next, each with its sentence,
-  kept in `settings.toml` at once, as `ka update --channel` keeps it, and looked at. `Look for a new version at
-  start` turns the look at start off.
+  looked at at once, and kept in `settings.toml` only once a version of it is installed, as `ka update --channel`
+  keeps it: the card says so meanwhile, and a card closed without an install leaves `ka update` as it was. `Look
+  for a new version at start` turns the look at start off.
 - A Kassets that a package of the system put there, out of the home folder, says its version, and no other is looked
   for: it is updated with the other packages. One that was not published says its version too.
 

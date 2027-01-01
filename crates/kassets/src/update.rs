@@ -211,11 +211,6 @@ impl Here {
         settings.is_none_or(|settings| settings.looks_at_start())
     }
 
-    /// Kept at once, as `ka update --channel` keeps it once it has installed.
-    pub fn choose(&self, channel: Channel) -> Result<(), Failure> {
-        self.keep(|settings| settings.set_channel(channel))
-    }
-
     pub fn look_at_start(&self, looks: bool) -> Result<(), Failure> {
         self.keep(|settings| settings.set_looks_at_start(looks))
     }
@@ -233,10 +228,10 @@ impl Here {
         settings.write(path).map_err(failed)
     }
 
-    /// What `ka update --check` says.
-    pub fn look(&self) -> Result<Update, Failure> {
+    /// What `ka update --check` says, or `ka update --channel <channel> --check`: nothing is kept.
+    pub fn look(&self, channel: Option<Channel>) -> Result<Update, Failure> {
         let options = Options {
-            channel: None,
+            channel,
             check: true,
             to: None,
             yes: false,
@@ -244,11 +239,16 @@ impl Here {
         update(&options, self.world(None))
     }
 
-    /// What `ka update --version <to> --yes` does: `to` was looked for, and a lower one was asked
-    /// about first.
-    pub fn install(&self, to: &str, watch: &Watch) -> Result<Update, Failure> {
+    /// What `ka update --version <to> --yes` does, with `--channel <channel>` when one was chosen: `to`
+    /// was looked for, and a lower one was asked about first.
+    pub fn install(
+        &self,
+        to: &str,
+        channel: Option<Channel>,
+        watch: &Watch,
+    ) -> Result<Update, Failure> {
         let options = Options {
-            channel: None,
+            channel,
             check: false,
             to: Some(to.to_owned()),
             yes: true,
@@ -616,6 +616,7 @@ struct Staging(PathBuf);
 
 impl Staging {
     fn beside(folder: &Path) -> io::Result<Self> {
+        Self::take_away_the_dead(folder);
         let mut n = 0;
         loop {
             // Its own for each update: two at once do not mix their files.
@@ -627,6 +628,36 @@ impl Staging {
             }
         }
     }
+
+    /// What an update that was killed left: its `Drop` never ran. Only a folder of that very form whose
+    /// process is no more, never a link, nor what another update that runs is writing.
+    fn take_away_the_dead(folder: &Path) {
+        // Without it, every process would look gone.
+        if !Path::new("/proc/self").exists() {
+            return;
+        }
+        let Ok(entries) = fs::read_dir(folder) else {
+            return;
+        };
+        for entry in entries.flatten() {
+            let name = entry.file_name();
+            let Some(process) = name.to_str().and_then(process_of_staging) else {
+                continue;
+            };
+            // The type of the entry itself: a link is not followed.
+            let is_folder = entry.file_type().is_ok_and(|kind| kind.is_dir());
+            if is_folder && !Path::new("/proc").join(process).exists() {
+                let _ = fs::remove_dir_all(entry.path());
+            }
+        }
+    }
+}
+
+/// The process of a name that `Staging::beside` gives: `.kassets.<pid>.<n>`.
+fn process_of_staging(name: &str) -> Option<&str> {
+    let (process, n) = name.strip_prefix(".kassets.")?.split_once('.')?;
+    let is_number = |text: &str| !text.is_empty() && text.bytes().all(|byte| byte.is_ascii_digit());
+    (is_number(process) && is_number(n)).then_some(process)
 }
 
 impl Drop for Staging {

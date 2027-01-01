@@ -548,6 +548,7 @@ impl Library {
         });
         let sized = cx.observe_window_bounds(window, |this, window, cx| this.resized(window, cx));
         let closed = cx.on_release(|this, cx| {
+            this.end_versions();
             this.give_trials(cx);
             this.give_texts(cx);
             this.set_down(cx);

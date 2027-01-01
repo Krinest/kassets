@@ -301,8 +301,8 @@ impl Kept {
 }
 
 /// What the window notes its movements with: the cache of the commands, and the same proof, by the same
-/// code. A window stays open for hours: the trust is asked, and the files are numbered, again for each
-/// movement, never taken from what the window read before.
+/// code. A window stays open for hours: the trust is asked again for each movement, and the files are
+/// numbered once for the movements of one model at rest, never taken from a rest before.
 pub struct ForWindow {
     trust: Option<Trust>,
     /// The store, and this build.

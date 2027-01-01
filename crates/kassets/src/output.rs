@@ -70,6 +70,11 @@ impl Error {
         })
     }
 
+    /// Its word, which never changes.
+    pub fn kind(&self) -> Option<&str> {
+        self.kind.as_str()
+    }
+
     pub fn message(&self) -> &str {
         &self.message
     }

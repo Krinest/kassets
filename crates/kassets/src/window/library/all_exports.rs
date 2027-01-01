@@ -16,6 +16,7 @@ use gpui_kit::{
     InteractiveElement, IntoElement, ParentElement, Role, ScrollHandle, SharedString,
     StatefulInteractiveElement, Styled, TestSupportExt, Window, div, px,
 };
+use kassets_core::exports::Numbers;
 use kassets_core::solids::grouped;
 
 use super::Library;
@@ -43,6 +44,9 @@ struct Stops {
 pub struct AllExports {
     stops: Rc<Stops>,
     pub(super) known: All,
+    /// Of the files that were read, so that one that did not change is not read again. Away while they
+    /// are read.
+    numbers: Numbers,
     /// `known` was read once at least.
     is_counted: bool,
     is_counting: bool,
@@ -81,6 +85,7 @@ impl AllExports {
         Self {
             stops,
             known: All::default(),
+            numbers: Numbers::default(),
             is_counted: false,
             is_counting: false,
             is_due: false,
@@ -155,11 +160,16 @@ impl Library {
         self.column_entry() == Entry::Exports
     }
 
-    /// Reads the records of the project again, away from the window. No script is run.
+    /// Reads the records of the project again, away from the window. No script is run. Not while
+    /// exports are written, each of which the watch tells: what they wrote is counted, and all is read
+    /// once they end.
     pub(super) fn count_all_exports(&mut self, cx: &mut Context<Self>) {
         let Some(folder) = self.folder().cloned() else {
             return;
         };
+        if self.exporting.work.is_some() {
+            return;
+        }
         let all = &mut self.all_exports;
         if all.is_counting {
             all.is_due = true;
@@ -167,15 +177,20 @@ impl Library {
         }
         all.is_counting = true;
         let (scripts, round) = (self.loader.scripts().clone(), all.round);
+        let mut numbers = std::mem::take(&mut all.numbers);
         cx.spawn(async move |library, cx| {
-            let known = cx.background_spawn(async move { All::read(&folder, &scripts) });
-            let known = known.await;
+            let known = cx.background_spawn(async move {
+                let known = All::read(&folder, &scripts, &mut numbers);
+                (known, numbers)
+            });
+            let (known, numbers) = known.await;
             // The window may be closed.
             let _ = library.update(cx, |library, cx| {
                 let all = &mut library.all_exports;
                 if all.round != round {
                     return;
                 }
+                all.numbers = numbers;
                 all.is_counting = false;
                 if std::mem::take(&mut all.is_due) {
                     return library.count_all_exports(cx);

@@ -4,15 +4,15 @@
 
 use std::collections::HashMap;
 use std::path::PathBuf;
-use std::sync::Arc;
 use std::sync::atomic::Ordering;
+use std::sync::{Arc, mpsc};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use gpui_design_system::motion::HOVER;
 use gpui_design_system::popover::Toggle;
 use gpui_design_system::{
-    Button, Icon, Popover, Progress, ProgressRing, Switch, Type, changed, enter, fade, growing,
-    icon, look, palette, presence, pressable,
+    Button, Icon, Popover, Progress, ProgressRing, Switch, Toast, Type, changed, enter, fade,
+    growing, icon, look, palette, presence, pressable, toast,
 };
 use gpui_kit::{
     AnyElement, AppContext, Context, Div, ElementId, Entity, FocusHandle, Hsla, InteractiveElement,
@@ -21,7 +21,6 @@ use gpui_kit::{
 };
 use kassets_core::settings::Channel;
 use kassets_core::solids::grouped;
-use kassets_core::state;
 
 use super::Library;
 use super::unsaved::name_of;
@@ -39,6 +38,8 @@ const MOST_KEPT: usize = 4;
 const WIDTH: f32 = 324.0;
 /// How often a download is looked at.
 const BEAT: Duration = Duration::from_millis(100);
+/// How long a window that closes waits for a download it stops: curl is ended within a beat of it.
+const ENDING: Duration = Duration::from_secs(1);
 
 const CHANNELS: [(Channel, &str, &str); 3] = [
     (
@@ -77,8 +78,10 @@ pub struct Newer {
     here: Option<Here>,
     popover: Entity<Popover>,
     stage: Stage,
-    /// None for a build that was not published.
+    /// The one that is looked at. None for a build that was not published.
     channel: Option<Channel>,
+    /// The one that `ka update` looks at: another one chosen here is kept once it installed.
+    kept: Option<Channel>,
     looks_at_start: bool,
     /// The channels and the switch are in sight.
     is_unfolded: bool,
@@ -86,6 +89,8 @@ pub struct Newer {
     /// Goes up with each question: the answer to one before is dropped.
     aim: u64,
     stops: HashMap<&'static str, FocusHandle>,
+    /// Closed once the install that runs has ended, whatever it did.
+    installing: Option<mpsc::Receiver<()>>,
 }
 
 enum Stage {
@@ -124,11 +129,13 @@ impl Newer {
             popover,
             stage: Stage::Quiet(None),
             channel: None,
+            kept: None,
             looks_at_start: true,
             is_unfolded: false,
             is_looking: false,
             aim: 0,
             stops: stops.into_iter().collect(),
+            installing: None,
         }
     }
 
@@ -146,8 +153,8 @@ impl Newer {
 }
 
 /// Whether a day went by since it was looked for. A clock that went back looks again.
-fn is_due(state: &std::path::Path, now: u64) -> bool {
-    match state::version_looked_at(state) {
+fn is_due(then: Option<u64>, now: u64) -> bool {
+    match then {
         Some(then) => now < then || now - then >= DAY,
         None => true,
     }
@@ -165,9 +172,10 @@ fn title_of(channel: Channel) -> &'static str {
 
 impl Library {
     /// Says the version of this build at the end of the tabs, and looks for a newer one when the
-    /// window starts: once a day at most, as `state` keeps it, and unless it was turned off.
-    pub fn follow_versions(&mut self, here: Here, state: Option<PathBuf>, cx: &mut Context<Self>) {
+    /// window starts: once a day at most, as the state keeps it, and unless it was turned off.
+    pub fn follow_versions(&mut self, here: Here, is_started: bool, cx: &mut Context<Self>) {
         self.newer.channel = here.channel();
+        self.newer.kept = self.newer.channel;
         self.newer.looks_at_start = here.looks_at_start();
         self.newer.here = Some(here);
         // What was known of another build is of no use.
@@ -175,7 +183,7 @@ impl Library {
         self.newer.aim += 1;
         self.newer.is_looking = false;
         cx.notify();
-        let Some(state) = state else {
+        let Some(keeper) = self.back.keeper().filter(|_| is_started) else {
             return;
         };
         if !self.newer.is_updated_here() || !self.newer.looks_at_start {
@@ -183,13 +191,9 @@ impl Library {
         }
         let now = now();
         cx.spawn(async move |library, cx| {
+            // Kept as it is asked: one that fails is not asked again before the next day.
             let due = cx.background_spawn(async move {
-                let is_due = is_due(&state, now);
-                // Kept as it is asked: one that fails is not asked again before the next day.
-                if is_due {
-                    let _ = state::keep_version_looked_at(&state, now);
-                }
-                is_due
+                keeper.keep_version_looked_at(now, |then| is_due(then, now))
             });
             if due.await {
                 // The window may be closed.
@@ -208,8 +212,9 @@ impl Library {
         let aim = self.newer.aim;
         self.newer.is_looking = true;
         cx.notify();
+        let channel = self.newer.channel;
         cx.spawn(async move |library, cx| {
-            let found = cx.background_spawn(async move { here.look() }).await;
+            let found = cx.background_spawn(async move { here.look(channel) }).await;
             let found = found.map_err(|failure| failure.into_error().message().to_owned());
             // The window may be closed.
             let _ = library.update(cx, |library, cx| {
@@ -256,16 +261,28 @@ impl Library {
         let (Some(here), Some(to)) = (self.newer.here.clone(), found.to.clone()) else {
             return;
         };
+        // As `ka update --channel` keeps it: only once it installed.
+        let newer = &self.newer;
+        let channel = newer.channel.filter(|channel| Some(*channel) != newer.kept);
         let watch = Arc::new(Watch::default());
         self.newer.stage = Stage::Fetching(found, watch.clone());
         self.newer.aim += 1;
         self.newer.is_looking = false;
         cx.notify();
         let watched = watch.clone();
+        let (ends, ended) = mpsc::channel::<()>();
+        self.newer.installing = Some(ended);
         cx.spawn(async move |library, cx| {
-            let installing = cx.background_spawn(async move { here.install(&to, &watched) });
+            let installing = cx.background_spawn(async move {
+                let _ends = ends;
+                here.install(&to, channel, &watched)
+            });
             let done = installing.await;
-            let done = done.map_err(|failure| failure.into_error().message().to_owned());
+            let done = done.map_err(|failure| {
+                let error = failure.into_error();
+                let is_stopped = error.kind() == Some("stopped");
+                (is_stopped, error.message().to_owned())
+            });
             // The window may be closed.
             let _ = library.update(cx, |library, cx| library.version_installed(done, cx));
         })
@@ -286,17 +303,21 @@ impl Library {
         .detach();
     }
 
-    fn version_installed(&mut self, done: Result<Update, String>, cx: &mut Context<Self>) {
-        let Stage::Fetching(found, watch) = &self.newer.stage else {
+    /// `done` fails with whether it was stopped: a failure that comes after a stop is said.
+    fn version_installed(&mut self, done: Result<Update, (bool, String)>, cx: &mut Context<Self>) {
+        let Stage::Fetching(found, _) = &self.newer.stage else {
             return;
         };
         let found = found.clone();
-        let is_stopped = watch.stop.load(Ordering::Relaxed);
         self.newer.stage = match done {
-            Ok(_) => Stage::Installed(found),
+            Ok(_) => {
+                // The one it was given is kept now.
+                self.newer.kept = self.newer.channel;
+                Stage::Installed(found)
+            }
             // As it was before the click.
-            Err(_) if is_stopped => Stage::Out(found),
-            Err(why) => Stage::Failed(found, why),
+            Err((true, _)) => Stage::Out(found),
+            Err((false, why)) => Stage::Failed(found, why),
         };
         cx.notify();
     }
@@ -308,15 +329,22 @@ impl Library {
         }
     }
 
-    /// Kept at once, then looked at.
+    /// The window closes: what is fetched is stopped, and waited for a moment. The process that ends
+    /// would leave curl downloading, and its folder beside the program.
+    pub(super) fn end_versions(&mut self) {
+        if let Stage::Fetching(_, watch) = &self.newer.stage {
+            watch.stop.store(true, Ordering::Relaxed);
+        }
+        if let Some(installing) = self.newer.installing.take() {
+            let _ = installing.recv_timeout(ENDING);
+        }
+    }
+
+    /// Looked at, and kept only once a version of it is installed, as `ka update --channel` keeps it:
+    /// a card that is closed leaves `ka update` as it was.
     fn choose_channel(&mut self, channel: Channel, cx: &mut Context<Self>) {
-        let Some(here) = &self.newer.here else {
+        if self.newer.here.is_none() {
             return;
-        };
-        if let Err(failure) = here.choose(channel) {
-            let why = failure.into_error().message().to_owned();
-            self.newer.stage = Stage::Quiet(Some(sentence(&why)));
-            return cx.notify();
         }
         self.newer.channel = Some(channel);
         if matches!(self.newer.stage, Stage::Quiet(_) | Stage::Out(_)) {
@@ -333,9 +361,14 @@ impl Library {
         let looks = !self.newer.looks_at_start;
         match here.look_at_start(looks) {
             Ok(()) => self.newer.looks_at_start = looks,
+            // What is out, being installed or installed stays.
             Err(failure) => {
-                let why = failure.into_error().message().to_owned();
-                self.newer.stage = Stage::Quiet(Some(sentence(&why)));
+                let why = sentence(failure.into_error().message());
+                if matches!(self.newer.stage, Stage::Quiet(_) | Stage::Out(_)) {
+                    self.newer.stage = Stage::Quiet(Some(why));
+                } else {
+                    toast(Toast::failure("The setting is not kept").detail(why), cx);
+                }
             }
         }
         cx.notify();
@@ -842,6 +875,11 @@ impl Library {
             .collect();
         let sentence_of = CHANNELS.iter().find(|(it, ..)| *it == channel);
         let sentence_of = sentence_of.map_or("", |(_, _, sentence)| sentence);
+        let is_unkept = self.newer.kept != Some(channel);
+        let unkept = is_unkept.then(|| {
+            let said = "Looked at here. Kept once a version of it is installed, as ka update --channel keeps it.";
+            line("version-channel-kept", said.to_owned(), colors.mute, 12.0, 0.0)
+        });
         let switch = Switch::new(
             "version-looks",
             self.newer.looks_at_start,
@@ -872,6 +910,7 @@ impl Library {
                 12.0,
                 0.0,
             ))
+            .children(unkept)
             .child(
                 div()
                     .pt(px(6.0))

@@ -560,7 +560,7 @@ fn a_download_that_is_watched_says_how_far_and_can_be_stopped() {
     let mut home = Home::new("old");
     home.publish("0.1.0-beta.2");
     let here = home.here("0.1.0-beta.1");
-    let found = here.look().unwrap();
+    let found = here.look(None).unwrap();
     assert_eq!(found.action, Action::Available);
     let archive = home.path("releases/v0.1.0-beta.2/kassets-0.1.0-beta.2-x86_64-linux.tar.gz");
     let size = fs::metadata(archive).unwrap().len();
@@ -568,7 +568,7 @@ fn a_download_that_is_watched_says_how_far_and_can_be_stopped() {
 
     let watch = Watch::default();
     watch.stop.store(true, Ordering::Relaxed);
-    let (message, code) = refused(here.install("0.1.0-beta.2", &watch));
+    let (message, code) = refused(here.install("0.1.0-beta.2", None, &watch));
     assert_eq!(
         message,
         "0.1.0-beta.2 cannot be downloaded: it was stopped, so nothing is changed"
@@ -578,11 +578,47 @@ fn a_download_that_is_watched_says_how_far_and_can_be_stopped() {
     home.nothing_left();
 
     let watch = Watch::default();
-    let done = here.install("0.1.0-beta.2", &watch).unwrap();
+    let done = here.install("0.1.0-beta.2", None, &watch).unwrap();
     assert_eq!(done.action, Action::Installed);
     assert_eq!(home.installed(), "0.1.0-beta.2");
     assert_eq!(watch.fetched.load(Ordering::Relaxed), size);
     home.nothing_left();
+}
+
+#[test]
+fn what_a_killed_update_left_is_taken_away_by_the_next() {
+    let mut home = Home::new("old");
+    home.publish("0.1.0-beta.2");
+    let gone = {
+        let mut child = Command::new("true").spawn().unwrap();
+        child.wait().unwrap();
+        child.id()
+    };
+    let left = home.path(&format!("bin/.kassets.{gone}.0"));
+    fs::create_dir(&left).unwrap();
+    fs::write(
+        left.join("kassets-0.1.0-beta.2-x86_64-linux.tar.gz"),
+        "half",
+    )
+    .unwrap();
+    // The first process never ends; the others are not of that very form, or are links.
+    let running = home.path("bin/.kassets.1.0");
+    let other = home.path(&format!("bin/.kassets.{gone}"));
+    let elsewhere = home.path("elsewhere");
+    let link = home.path(&format!("bin/.kassets.{gone}.1"));
+    for folder in [&running, &other, &elsewhere] {
+        fs::create_dir(folder).unwrap();
+        fs::write(folder.join("mine"), "mine").unwrap();
+    }
+    symlink(&elsewhere, &link).unwrap();
+
+    let done = update(&plain(), home.world("0.1.0-beta.1")).unwrap();
+    assert_eq!(done.action, Action::Installed);
+    assert!(!left.exists());
+    for folder in [&running, &other, &elsewhere] {
+        assert_eq!(fs::read_to_string(folder.join("mine")).unwrap(), "mine");
+    }
+    assert!(fs::symlink_metadata(&link).unwrap().is_symlink());
 }
 
 #[test]

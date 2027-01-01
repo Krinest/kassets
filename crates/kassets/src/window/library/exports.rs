@@ -808,7 +808,17 @@ impl Library {
                 match written.await {
                     // It was stopped.
                     None => break,
-                    Some(Ok(exported)) => done.push((record, exported)),
+                    Some(Ok(exported)) => {
+                        // The window may be closed.
+                        let _ = library.update(cx, |library, cx| {
+                            let is_here = library.exporting.round == round;
+                            if let Some(record) = record.as_deref().filter(|_| is_here) {
+                                library.all_exports.known.written(record);
+                                cx.notify();
+                            }
+                        });
+                        done.push((record, exported));
+                    }
                     Some(Err(why)) => failed.push((record, why)),
                 }
             }
