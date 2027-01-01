@@ -608,8 +608,7 @@ They are drawn in place of the model: with its cracks, then away from each other
 
 - **`Apart` and `Show` are there while the pieces are.** How far apart they were is kept for when they come back.
 - **The first button of the section is there for the whole model and for a part**, whatever the width of the picture:
-  it does what Shift B does. While the pieces are made, or when no part that is seen can be broken, it waits, and its
-  tip says why.
+  it does what Shift B does. When no part that is seen can be broken, it waits, and its tip says why.
 - **Everything goes away from the foot of the model**, what is not broken too: nothing goes through anything. When the
   hand is off, the camera steps back if they left the picture. It goes back to where it was once they are together or
   let go of, out of [what is seen alone](#seen-alone) and in a tab that was left too, unless it was moved since. The
