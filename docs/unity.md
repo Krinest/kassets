@@ -735,6 +735,7 @@ written. With `-kassetsMost 0.5`, it is 1 when more than 0.5 % differs.
 
 ## Not there yet
 
+- [What rests on another part](pieces.md#what-rests-on-another-part), `rests` in the description of an output: the package does not read it yet.
 - What the sample **Hang a rope** costs in a player: it was not measured. Its joint was tested by its numbers, not by a body that falls.
   To try it in play: hang a lamp that has a `Rigidbody`, wait until it sleeps, then `LetGo` or `Cut`. It is to fall at once.
 - The tangents of the pieces: the game has Unity compute them. A test compares them with those of the intact mesh, in a

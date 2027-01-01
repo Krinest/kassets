@@ -361,6 +361,8 @@ const RUNS: usize = 3;
 const CONTACTS: usize = 4;
 const POINTS: usize = 6;
 const TRIANGLES: usize = 9;
+const ENVELOPE_POINTS: usize = 10;
+const ENVELOPE_TRIANGLES: usize = 11;
 
 /// The pieces of a part of a file, by its identity.
 pub(super) struct OfPart {
@@ -441,6 +443,46 @@ impl<'a> OfFile<'a> {
             triangles,
             cut,
         }))
+    }
+}
+
+impl OfFile<'_> {
+    /// What the part was made from, and the envelope of each of its pieces, in their order. None when it has
+    /// none there.
+    pub fn envelopes(&self, id: &str) -> Result<Option<([u8; 32], Vec<Surface>)>, String> {
+        let Some(&part) = self.parts.get(id.as_bytes()) else {
+            return Ok(None);
+        };
+        let file = &self.rows;
+        let row = file.row(PARTS, part)?;
+        let mut envelopes = Vec::new();
+        for piece in file.range(PIECES, row, 8)? {
+            let piece = file.row(PIECES, piece)?;
+            let points = file.range(ENVELOPE_POINTS, piece, 24)?;
+            let positions = points
+                .clone()
+                .map(|point| place(file.row(ENVELOPE_POINTS, point)?));
+            let positions = positions.collect::<Result<Vec<Vec3>, String>>()?;
+            let mut triangles = Vec::new();
+            for triangle in file.range(ENVELOPE_TRIANGLES, piece, 32)? {
+                let triangle = file.row(ENVELOPE_TRIANGLES, triangle)?;
+                let mut corners = [0; 3];
+                for (at, corner) in corners.iter_mut().enumerate() {
+                    *corner = word(triangle, 4 * at)?;
+                }
+                if corners.iter().any(|&it| it >= points.end - points.start) {
+                    return Err("an envelope has a corner that is none of its points".to_owned());
+                }
+                triangles.push(corners);
+            }
+            envelopes.push(Surface {
+                positions,
+                triangles,
+                ..Surface::default()
+            });
+        }
+        let from: [u8; 32] = row[24..].try_into().map_err(|_| "it is cut")?;
+        Ok(Some((from, envelopes)))
     }
 }
 

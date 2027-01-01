@@ -37,7 +37,9 @@ use crate::model::Surface;
 use crate::shape::Groups;
 pub(crate) use broken::seed_of;
 pub use broken::several::{Bit, BrokenPart, Inside, PartPiece};
-pub use broken::{Broken, Contact, Form, Piece, Pieces};
+pub use broken::{
+    Broken, Contact, Form, Piece, Pieces, Resting, Touch, Unrested, rests, too_many_at_one_place,
+};
 pub use forms::{Bar, Open, Outline, cuboid, extruded, flipped_skin, ring, skin, swept, turned};
 pub use place::{Axis, Place};
 pub use rope::{Asked as RopeAsked, Rope, rope};

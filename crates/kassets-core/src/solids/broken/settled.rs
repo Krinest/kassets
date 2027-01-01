@@ -15,6 +15,7 @@ use glam::{DVec3, Vec3};
 use super::cells::Plane;
 use super::{Measure, last_of, measure, rounded};
 use crate::model::{self, MOST_CORNERS, NotConvex, Surface, convex};
+use crate::report::quoted;
 
 /// The share of its envelope that a piece keeps at least, all its cuts counted.
 const KEPT: f64 = 0.8;
@@ -96,7 +97,7 @@ pub(super) struct Settled {
     pub touches: Vec<Touch>,
 }
 
-pub(super) struct Touch {
+pub struct Touch {
     pub pieces: [u32; 2],
     pub area: f64,
     pub centre: [f64; 3],
@@ -223,16 +224,18 @@ fn touches_of(loose: &[Loose], asked: &Asked) -> Result<Vec<Touch>, NotConvex> {
     let mut touches = Vec::new();
     for pair in near(hulls.iter().zip(shapes), TOUCH, asked)? {
         asked.goes_on()?;
-        touches.extend(touch(pair, pair.map(|at| &hulls[at]), asked)?);
+        let two = pair.map(|at| &hulls[at]);
+        touches.extend(touch(pair, two, f64::INFINITY, asked)?);
     }
     Ok(touches)
 }
 
 /// What two pieces share once one is brought a [`TOUCH`] nearer, across the plane that parts them the best:
-/// its area is seen along that plane.
+/// its area is seen along that plane. Nothing when they go deeper than `deepest` into each other along it.
 fn touch(
     pair: [usize; 2],
     [one, other]: [&Hull; 2],
+    deepest: f64,
     asked: &Asked,
 ) -> Result<Option<Touch>, NotConvex> {
     asked.take(one.planes.len() * other.corners.len())?;
@@ -243,7 +246,7 @@ fn touch(
     let of_other = of_other.map(|&(way, far)| (far - one.least(way), -way));
     let best = of_one.chain(of_other);
     let best = best.min_by_key(|&(into, _)| in_steps(into));
-    let Some((_, way)) = best.filter(|&(into, _)| into >= -TOUCH) else {
+    let Some((_, way)) = best.filter(|&(into, _)| into >= -TOUCH && into <= deepest) else {
         return Ok(None);
     };
     let nearer = other.planes.iter();
@@ -265,6 +268,123 @@ fn touch(
         centre: centre.to_array(),
         way: way.to_array(),
     }))
+}
+
+/// A piece of a part, to find what it rests on in the other parts.
+pub struct Resting<'a> {
+    /// In the space that all of them share.
+    pub envelope: &'a Surface,
+    pub part: u32,
+    /// Two pieces of one group are not looked at together: those of one part are in its contacts, and those of a
+    /// model that is placed are in what it rests on itself.
+    pub group: u32,
+}
+
+/// Why nothing is said of what rests on what.
+#[derive(Debug, PartialEq)]
+pub enum Unrested {
+    Stopped,
+    /// More looks than there were: the two parts whose pieces are the most often near each other, when some are.
+    TooLong(Option<[u32; 2]>),
+}
+
+/// The looks that finding what rests on what may take, whatever the envelopes: a wall of courses takes far less.
+const RESTING: u64 = 50_000_000;
+/// And for each triangle of the envelopes: two pieces that touch are clipped by each other.
+const RESTING_BY_TRIANGLE: u64 = 1_000;
+/// At the most: as many as the pieces of several shapes of all the parts of an output may take.
+const MOST_RESTING: u64 = 2_000_000_000;
+
+/// What the pieces of two groups share where they touch, as across two shapes of one part, by their places in
+/// `pieces`, the lower first, in that order. Two that go more than [`TOUCH`] into each other share nothing: the
+/// shallowest way out of each other is then a guess, as along a beam that is sunk in a wall.
+pub fn rests(pieces: &[Resting], go_on: &dyn Fn() -> bool) -> Result<Vec<Touch>, Unrested> {
+    let triangles = pieces.iter().map(|it| it.envelope.triangles.len() as u64);
+    let looks = triangles.sum::<u64>().saturating_mul(RESTING_BY_TRIANGLE);
+    let asked = Asked::new(RESTING.saturating_add(looks).min(MOST_RESTING), go_on);
+    let mut near: BTreeMap<[u32; 2], u64> = BTreeMap::new();
+    let found = rests_of(pieces, &asked, &mut near);
+    found.map_err(|_| match asked.left() {
+        Some(_) => Unrested::Stopped,
+        // The first of those that are as often near, in the order of the parts.
+        None => Unrested::TooLong(
+            near.iter()
+                .fold(
+                    None,
+                    |best: Option<(&[u32; 2], u64)>, (parts, &count)| match best {
+                        Some((_, most)) if most >= count => best,
+                        _ => Some((parts, count)),
+                    },
+                )
+                .map(|(parts, _)| *parts),
+        ),
+    })
+}
+
+/// What stops a build, or what a command says, when the pieces of two parts take too long: [`Unrested::TooLong`],
+/// with the names of those two parts when some are near.
+pub fn too_many_at_one_place(names: Option<[&str; 2]>) -> String {
+    let of = match names {
+        Some([one, other]) => format!("of {} and {} ", quoted(one), quoted(other)),
+        None => String::new(),
+    };
+    format!(
+        "the pieces {of}are too many at one place to find what rests on what: put the parts apart, or give them \
+         larger pieces"
+    )
+}
+
+/// The same. `near` counts the pieces of each two parts whose boxes are looked at and near.
+fn rests_of(
+    pieces: &[Resting],
+    asked: &Asked,
+    near: &mut BTreeMap<[u32; 2], u64>,
+) -> Result<Vec<Touch>, NotConvex> {
+    let boxes: Vec<[DVec3; 2]> = pieces.iter().map(|it| box_of(it.envelope)).collect();
+    let mut order: Vec<usize> = (0..boxes.len()).collect();
+    order.sort_by(|&one, &other| boxes[one][0].x.total_cmp(&boxes[other][0].x));
+    // Made once a piece is near another one: most of them are far from all the others.
+    let mut hulls: Vec<Option<Hull>> = Vec::new();
+    hulls.resize_with(pieces.len(), || None);
+    let mut rests = Vec::new();
+    // Each two are touched as soon as they are found: a list of them could take more than the looks.
+    for (at, &one) in order.iter().enumerate() {
+        asked.goes_on()?;
+        let [low, high] = boxes[one];
+        for &other in &order[at + 1..] {
+            asked.take(1)?;
+            let [from, to] = boxes[other];
+            if from.x > high.x + TOUCH {
+                break;
+            }
+            let gap = (from - high).max(low - to).max_element();
+            if gap > TOUCH || pieces[one].group == pieces[other].group {
+                continue;
+            }
+            let pair = [one.min(other), one.max(other)];
+            let mut parts = pair.map(|it| pieces[it].part);
+            parts.sort_unstable();
+            *near.entry(parts).or_default() += 1;
+            for it in pair {
+                if hulls[it].is_none() {
+                    hulls[it] = Some(Hull::counted(pieces[it].envelope, asked)?);
+                }
+            }
+            let [Some(first), Some(second)] = pair.map(|it| hulls[it].as_ref()) else {
+                continue;
+            };
+            rests.extend(touch(pair, [first, second], TOUCH, asked)?);
+        }
+    }
+    rests.sort_by_key(|it| it.pieces);
+    Ok(rests)
+}
+
+/// The lowest and the highest corner of the box around an envelope.
+fn box_of(envelope: &Surface) -> [DVec3; 2] {
+    let around = [DVec3::INFINITY, DVec3::NEG_INFINITY];
+    let corners = envelope.positions.iter().map(|it| it.as_dvec3());
+    corners.fold(around, |[low, high], it| [low.min(it), high.max(it)])
 }
 
 /// The touches between the same two pieces, as one. Its way is that of the largest: those of a piece that is

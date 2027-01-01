@@ -343,6 +343,33 @@ fn a_crate_rests_on_the_slab_of_the_yard_that_places_both() {
     }
     let area: f64 = rows.iter().map(|row| row.area).sum();
     assert!((area - 0.25).abs() < 0.0025, "{area}");
+
+    // The command finds the same, by the paths of the parts in the whole model.
+    let output = yard.run(None, &["inspect", "yard.kasset", "--pieces", "--json"]);
+    assert_eq!(output.status.code(), Some(0));
+    let found = document(&output);
+    let found = found["rests"].as_array().unwrap();
+    assert_eq!(found.len(), 1, "{found:#?}");
+    assert_eq!(found[0]["between"], json!(["yard/slab", "yard/crate"]));
+    let pieces = found[0]["pieces"].as_array().unwrap();
+    assert_eq!(pieces.len(), rows.len());
+    for (row, its) in rows.iter().zip(pieces) {
+        assert_eq!(json!(row.pieces), json!([its[0], its[1]]));
+        assert!(
+            (row.area - its[2].as_f64().unwrap()).abs() < 1e-5,
+            "{row:?}: {its}"
+        );
+    }
+    let page = text(
+        &yard
+            .run(None, &["inspect", "yard.kasset", "--pieces"])
+            .stdout,
+    );
+    let line = format!(
+        "rests      {}, between the pieces of 1 two parts",
+        rows.len()
+    );
+    assert!(page.contains(&line), "{page}");
 }
 
 #[test]
@@ -412,7 +439,7 @@ end })
     let output = yard.run(None, &["export", "heap.kasset", "--engine"]);
     assert_eq!(output.status.code(), Some(1));
     let error = text(&output.stderr);
-    let wanted = "are too many at one place to find what rests on what in ";
+    let wanted = "are too many at one place to find what rests on what: ";
     assert!(error.contains("the pieces of \"heap/box_"), "{error}");
     assert!(error.contains(wanted), "{error}");
     assert!(

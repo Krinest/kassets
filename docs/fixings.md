@@ -10,8 +10,8 @@ A build has it in the description of the output, from each side, with the piece 
 game, is outside. It belongs to [the module `destruction`](kassets-toml.md#modules).
 
 Out of it: what a fixing resists, when it gives way, what falls and what stays up. Kassets has no strength. A
-crate that only rests on another one is not fixed to it: that is a contact, which the game finds. A plate that is welded
-all along takes several fixings, one for each place.
+crate that only rests on another one is not fixed to it: that is [a rest](pieces.md#what-rests-on-another-part), which
+the build says once both break. A plate that is welded all along takes several fixings, one for each place.
 
 ## In a script
 
@@ -194,7 +194,7 @@ The numbers of the pieces are only an example. The bolt of the trolley has `["de
   the right one.
 - **What a placed part breaks into is in what places it**, by `piece` and `made_from`. So when the caster breaks in
   another way, the `content` of the trolley changes too, for its fixings alone. It is the one exception to
-  [what `content` says](engine.md#indexjson).
+  [what `content` says](engine.md#indexjson), with [what rests](pieces.md#what-rests-on-another-part) on another part.
 - **Without a fixing, the build is the same to the byte** as before there were any. The FBX and the file of pieces are
   always those of the same script without `:holds`.
 
@@ -238,7 +238,7 @@ still holds the rest**: each end has its own piece, and the game follows [the co
 | Where, and around which axis? | `position`, `rotation`, on each side |
 | Is it a hinge or a bolt? | `role`, on the node of `id` |
 | Is a body still held to the ground? | It has an anchor: it is held while one of its pieces has the `piece` of one |
-| Does the wall still stand? | Its own count, from the fixings and [the contacts](pieces.md#contacts) |
+| Does the wall still stand? | Its own count, from the fixings, [the contacts](pieces.md#contacts) and [what rests](pieces.md#what-rests-on-another-part) on what |
 | What does it bear? | Its own numbers, by `role` and by the `matter` of the parts |
 
 A rope is not a fixing: its ends are at two places, with a length between them. Each of them is one, and a list beside
