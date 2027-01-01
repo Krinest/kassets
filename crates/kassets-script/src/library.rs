@@ -1272,13 +1272,19 @@ pub fn why_not(
     {
         return format!("{why}: open a folder that holds both, with --folder on the command line");
     }
-    if !matches!(refused, FolderError::NotFound) {
-        return why;
-    }
     let Some(whole) = folder.whole(from, written) else {
         return why;
     };
-    used.missing(&whole);
+    match refused {
+        FolderError::NotFound => used.missing(&whole),
+        // A link that leads out, or a folder, may become a file that is read: as one that is not
+        // found, which a movement that is kept has to prove.
+        FolderError::Outside | FolderError::NotAFile => {
+            used.missing(&whole);
+            return why;
+        }
+        _ => return why,
+    }
     let names = folder.names_beside(&whole);
     let name = whole.file_name().and_then(|name| name.to_str());
     let near = name.and_then(|name| nearest(name, names.iter().map(String::as_str)));

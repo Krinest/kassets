@@ -62,6 +62,9 @@ pub struct Script {
     waited: Mutex<Duration>,
     /// When it first ran: a file that changed since may have been read either way.
     began: OnceLock<SystemTime>,
+    /// What its first run was asked, and what that run read: the model at rest of the movements that a
+    /// command notes.
+    first: Mutex<Option<(String, Files)>>,
     /// Where its movements are kept from a command to the next. None beside a window, with texts that were
     /// typed, and in a project that is not trusted.
     kept: OnceLock<Option<Kept>>,
@@ -86,6 +89,7 @@ impl Script {
             used: Mutex::default(),
             waited: Mutex::default(),
             began: OnceLock::new(),
+            first: Mutex::default(),
             kept: OnceLock::new(),
         }
     }
@@ -212,7 +216,18 @@ impl Script {
         };
         let (made, files) = times::script(|| self.timed(asked), run);
         lock(&self.used).also(&files);
+        let mut first = lock(&self.first);
+        if first.is_none() {
+            *first = Some((format!("{asked:?}"), files.clone()));
+        }
         Ok((made?, files))
+    }
+
+    /// What the run as `asked` read, if it was the first one.
+    fn first_read(&self, asked: &Asked) -> Option<Files> {
+        let first = lock(&self.first);
+        let (of, files) = first.as_ref()?;
+        (*of == format!("{asked:?}")).then(|| files.clone())
     }
 
     /// Notes a movement of `rest`, the model as `asked`, with what the other ones of it ran: see [`Runs`].
@@ -226,19 +241,29 @@ impl Script {
         runs: &mut Runs,
     ) -> Result<Noted, Unnoted> {
         let (folder, path, kept) = (self.folder(), self.path(), self.kept());
+        // The run at rest set it at the latest: without one, nothing is taken nor kept.
+        let began = self.began.get().copied().unwrap_or(UNIX_EPOCH);
+        let used = self.used();
         let found =
-            kept.and_then(|kept| kept.find(folder, path, (motion, asked), rest, &self.used()));
+            kept.and_then(|kept| kept.find(folder, path, (motion, asked), rest, (&used, began)));
         if let Some((noted, files)) = found {
             lock(&self.used).also(&files);
             times::kept();
             return Ok(noted);
         }
-        let run = |asked: &Asked| self.run(asked).map(|(made, _)| made);
+        // What the model at rest and the runs of this movement read, and nothing that other runs of the
+        // command did: an export from the entry lists what one without it would.
+        let read = Mutex::new(self.first_read(asked).unwrap_or(used));
+        let run = |asked: &Asked| -> Result<Made, ScriptError> {
+            let (made, files) = self.run(asked)?;
+            lock(&read).also(&files);
+            Ok(made)
+        };
+        let start = Instant::now();
         let noted = note(motion, rest, asked, &Stop::default(), runs, run)?;
         if let Some(kept) = kept {
-            // The run at rest set it at the latest: without one, nothing is kept.
-            let began = self.began.get().copied().unwrap_or(UNIX_EPOCH);
-            let noting = (&noted, &self.used(), began);
+            let read = read.into_inner().unwrap_or_else(PoisonError::into_inner);
+            let noting = (&noted, &read, began, start.elapsed());
             kept.keep(folder, path, (motion, asked), rest, noting);
         }
         Ok(noted)

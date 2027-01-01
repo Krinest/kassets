@@ -1,6 +1,7 @@
 //! What a command noted of the movements of a script is kept in the cache of the user, and taken by the next one
 //! only when nothing that it was made from changed: through the real binary, with `KASSETS_TIMES`, which says
-//! `kept` in the place of the runs of a movement.
+//! `kept` in the place of the runs of a movement. The door is noted in a moment, which a published build does
+//! not keep: a build for tests is asked to keep it all the same.
 
 // The models written by hand are of no use here: a script makes them.
 #[allow(dead_code)]
@@ -72,8 +73,15 @@ impl Project {
     }
 
     fn ka(&self, args: &[&str]) -> Output {
+        self.ka_keeping(args, true)
+    }
+
+    fn ka_keeping(&self, args: &[&str], keeps_all: bool) -> Output {
         let binary = Path::new(env!("CARGO_BIN_EXE_kassets"));
         let mut command = command(binary, self.folder.path(), &self.home);
+        if keeps_all {
+            command.env("KASSETS_TEST_KEEP_ALL", "1");
+        }
         let output = command.env("KASSETS_TIMES", "1").args(args).output();
         let output = output.expect("kassets starts");
         println!("$ ka {}", args.join(" "));
@@ -88,6 +96,17 @@ impl Project {
         let mut kept: Vec<PathBuf> = entries.map(|it| it.path()).collect();
         kept.sort();
         kept
+    }
+
+    /// The records of the exports, by their contents.
+    fn records(&self) -> Vec<String> {
+        let folder = self.folder.path().join("kassets/exports");
+        let entries = fs::read_dir(folder).into_iter().flatten().flatten();
+        let mut records: Vec<String> = entries
+            .map(|it| text(&fs::read(it.path()).unwrap()))
+            .collect();
+        records.sort();
+        records
     }
 }
 
@@ -140,7 +159,18 @@ fn a_movement_that_did_not_change_is_not_noted_again() {
 }
 
 #[test]
-fn a_build_after_a_validate_notes_nothing_again() {
+fn a_movement_noted_in_a_moment_is_not_kept() {
+    let project = Project::new();
+    let first = project.ka_keeping(&["validate", "door.kasset"], false);
+    assert!(is_noted(&first));
+    assert_eq!(project.kept(), [] as [PathBuf; 0]);
+    let again = project.ka_keeping(&["validate", "door.kasset"], false);
+    assert!(is_noted(&again));
+    assert_eq!(text(&again.stdout), text(&first.stdout));
+}
+
+#[test]
+fn an_export_after_a_validate_notes_nothing_again() {
     let project = Project::new();
     assert!(is_noted(&project.ka(&["validate", "door.kasset"])));
     // The clips of an export are the movement that was validated.
@@ -150,6 +180,12 @@ fn a_build_after_a_validate_notes_nothing_again() {
         "door.kasset",
         "--motions"
     ])));
+}
+
+#[test]
+fn a_build_after_a_build_notes_nothing_again() {
+    let project = Project::new();
+    assert!(is_noted(&project.ka(&["validate", "door.kasset"])));
     // A build runs each value on the grid of its key, as `Setting::on_step` says: another model, whose
     // movement is kept for the next build.
     let build = ["export", "--all", "--engine"];
@@ -158,6 +194,18 @@ fn a_build_after_a_validate_notes_nothing_again() {
     assert_eq!(again.status.code(), Some(0));
     assert!(is_kept(&again));
     assert!(is_kept(&project.ka(&["validate", "door.kasset"])));
+}
+
+#[test]
+fn an_export_from_the_cache_records_what_one_without_it_records() {
+    let project = Project::new();
+    assert!(is_noted(&project.ka(&["export", "door.kasset"])));
+    let records = project.records();
+    assert_eq!(records.len(), 1);
+    fs::remove_file(project.folder.path().join("door.glb")).unwrap();
+    fs::remove_dir_all(project.folder.path().join("kassets/exports")).unwrap();
+    assert!(is_kept(&project.ka(&["export", "door.kasset"])));
+    assert_eq!(project.records(), records);
 }
 
 #[test]
