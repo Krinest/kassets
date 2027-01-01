@@ -463,7 +463,10 @@ go. These are warnings, never errors: the piece stays where it was put.
   where the script puts them: a crate that stays while the table under it goes is said to hang. Of one more piece, what
   another one of the same model, with the same settings, does by the script in the same thing is not said either, but it is
   told that it touches nothing. What was taken away is not looked at: what it left over nothing is said by
-  [`ka place`](cli.md#place), when it goes.
+  [`ka place`](cli.md#place), when it goes. A piece that its script puts in the way of a part that moves, and that a
+  hand moved, is said in its way once that part comes to it sooner by more than 100 mm, along the way of its point that
+  goes the farthest: a lintel over a gate that goes up is pushed aside, or lowered by 20 mm, without a word, and is said
+  lowered by 300 mm. What another part or another movement meets of it is said as soon as it is there.
 - **A piece is judged whole, and so is what it meets**: a shed is `yard/shed`, whatever it holds, and a part that the
   script draws is itself.
 - **The ground is y = 0, and the lowest point of the model too, which no hand lowers.** A piece whose lowest point is there,
