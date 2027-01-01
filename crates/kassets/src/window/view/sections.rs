@@ -62,6 +62,26 @@ pub fn keyed(element: Stateful<Div>, id: &str, window: &mut Window, cx: &mut App
         .children(stop(is_focused))
 }
 
+/// `element` in a line whose id is `id`, that says where it is while the keyboard is in it: the stops of the kit in it
+/// are brought between the titles as Kassets' own are, and draw their own ring.
+pub fn holds(
+    id: &str,
+    element: impl IntoElement,
+    window: &mut Window,
+    cx: &mut App,
+) -> Stateful<Div> {
+    let id = SharedString::from(format!("{id}-within"));
+    let focus = window.use_keyed_state(id.clone(), cx, |_, cx| cx.focus_handle());
+    let focus = focus.read(cx).clone();
+    let has_keys = focus.contains_focused(window, cx);
+    div()
+        .id(id)
+        .relative()
+        .track_focus(&focus)
+        .child(element)
+        .children(stop(has_keys))
+}
+
 /// The stop of the Tab key of what `id` is, kept as long as it is drawn: the kit makes one only of a button that is
 /// given its focus.
 pub fn stop_of(id: &str, window: &mut Window, cx: &mut App) -> FocusHandle {
@@ -277,17 +297,14 @@ impl Sections {
         Some((scrolled - top, scrolled - top + laid.room))
     }
 
-    /// Scrolls to a line of a section, by its top and its bottom from the top of what that holds, unless it is
-    /// in sight between the titles.
+    /// Scrolls to a line of a section, by its top and its bottom from the top of what that holds, as the keyboard
+    /// is followed.
     pub fn bring(&mut self, section: Section, (top, bottom): (f32, f32), cx: &App) {
-        let place = self.laid.borrow().top(section);
-        let (Some(place), Some((from, to))) = (place, self.seen(section)) else {
+        let Some(place) = self.laid.borrow().top(section) else {
             return;
         };
-        if top < from + TITLE || bottom > to - NEAR_FOOT {
-            let middle = place + TITLE + (top + bottom) / 2.0;
-            self.glide_to(middle - (to - from) / 2.0, cx);
-        }
+        let start = place + TITLE;
+        self.follow((start + top, start + bottom), cx);
     }
 
     /// Brings the stop that the keyboard went to into sight, by its top and its bottom in what is scrolled: a title
@@ -306,12 +323,15 @@ impl Sections {
         let scrolled = -f32::from(self.scroll.offset().y);
         let under = (laid.order.len() - 1 - at) as f32 * TITLE;
         let foot = scrolled + laid.room - under;
-        let air = f32::from(space::LG);
+        // Many titles leave little room between them: the air gives way before what is brought does.
+        let between = foot - scrolled - TITLE;
+        let air = f32::from(space::LG).min((between - (bottom - top)) / 2.0);
+        let air = air.max(0.0);
         let to = match top - start < 0.5 {
             // A title starts its section.
             true if scrolled <= start && start + TITLE <= foot => return,
             true => start,
-            false if bottom - top > foot - scrolled - TITLE - 2.0 * air => top - TITLE - air,
+            false if bottom - top > between => top - TITLE,
             false if top < scrolled + TITLE + air => top - TITLE - air,
             false if bottom > foot - air => bottom - laid.room + under + air,
             false => return,
