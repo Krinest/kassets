@@ -589,12 +589,14 @@ impl ModelView {
         }
     }
 
-    /// Whether the script has to run before the pieces can move: they are being made ready.
+    /// Whether the script has to run before the pieces can move, or what they rest on and go with is still
+    /// being found in the model it made: they are being made ready.
     fn are_pieces_coming(&mut self) -> bool {
         let (Some(placer), Some(there)) = (self.placer(), self.by_hand.there.clone()) else {
             return false;
         };
-        matches!(placer.put(&there), Err(NotPut::Runs)) && self.why_waits() == COMING
+        let is_coming = self.trees().is_none() || matches!(placer.put(&there), Err(NotPut::Runs));
+        is_coming && self.why_waits() == COMING
     }
 
     fn why_unsure(&self) -> String {
