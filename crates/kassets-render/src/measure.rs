@@ -701,7 +701,7 @@ fn calls(common: &Common, scene: &Scene, request: &Request) -> (Calls, [Duration
     }
     // The tone of the picture, from its light, which is its only binding.
     (recorder.pipeline, recorder.groups) = Default::default();
-    recorder.pipeline(&pipelines.tone);
+    recorder.pipeline(&common.tones.tone);
     set(&mut recorder.calls.groups, &mut recorder.groups[0], 1);
     (recorder.calls, [choosing, boxes])
 }
