@@ -945,24 +945,26 @@ impl Dealing<'_, '_> {
     }
 
     /// Puts back one that the pool refused, as the others took what is left: once, when something is given back
-    /// to the pool, or never. The first time, the limit is likely past: those after it are begun in their order,
-    /// and what was made for those after it is given back, to be made again once those before it are.
+    /// to the pool, or never. The limit is then likely past: the others are begun in their order, and what was made
+    /// for those after it is given back, to be made again once those before it are.
     fn short(&self, state: &mut Dealt, at: usize) {
         let mut is_given = false;
-        if !state.in_order {
-            state.in_order = true;
-            let mut done = self.done.lock().unwrap_or_else(PoisonError::into_inner);
-            for (after, its) in done.iter_mut().enumerate().skip(at + 1) {
-                if let Some(Done::Made { from_pool, .. }) = its {
-                    self.pool.give(*from_pool);
-                    *its = None;
-                    // Begun twice at most, as any other.
-                    state.again[after] = true;
-                    state.next.push(after);
-                    is_given = true;
-                }
+        state.in_order = true;
+        let mut done = self.done.lock().unwrap_or_else(PoisonError::into_inner);
+        for (after, its) in done.iter_mut().enumerate().skip(at + 1) {
+            // Begun twice at most, as any other.
+            if state.again[after] {
+                continue;
+            }
+            if let Some(Done::Made { from_pool, .. }) = its {
+                self.pool.give(*from_pool);
+                *its = None;
+                state.again[after] = true;
+                state.next.push(after);
+                is_given = true;
             }
         }
+        drop(done);
         if is_given {
             self.given(state);
         }
