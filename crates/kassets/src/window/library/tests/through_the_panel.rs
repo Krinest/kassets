@@ -247,9 +247,8 @@ fn each_movement_that_tab_reaches_is_seen_with_its_ring(cx: &mut TestAppContext)
     let line = "motion-widen-line";
     assert!(shows_focus(&mut bench, line), "Shift Tab is not on {line}");
     is_in_sight(&mut bench, line);
-    // It plays for a second.
+    // What it plays then depends on its noting, which takes its time.
     bench.tap("space");
-    bench.pass(16);
     assert_eq!(moved_by(&bench).as_deref(), Some("widen"));
     is_in_sight(&mut bench, line);
 }
