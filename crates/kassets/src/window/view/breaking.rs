@@ -6,7 +6,7 @@
 //! they are asked for, and drawn in its place as long as something is seen of them.
 
 use std::collections::hash_map::Entry;
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::hash::Hash;
 use std::rc::Rc;
 use std::sync::Arc;
@@ -19,32 +19,36 @@ use gpui_design_system::{
 };
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::{
-    AnyElement, App, Bounds, ClipboardItem, ContentMask, Context, Div, EventEmitter, FontWeight,
-    Hsla, InteractiveElement, IntoElement, KeyDownEvent, Keystroke, Modifiers, ParentElement,
-    PathBuilder, Pixels, Role, SharedString, StatefulInteractiveElement, Styled, TestSupportExt,
-    Transformation, Window, div, point, px, radians, rgb, white,
+    AnyElement, App, AppContext, Bounds, ClipboardItem, ContentMask, Context, Div, EventEmitter,
+    FontWeight, Hsla, InteractiveElement, IntoElement, KeyDownEvent, Keystroke, Modifiers,
+    ParentElement, PathBuilder, Pixels, Role, SharedString, StatefulInteractiveElement, Styled,
+    TestSupportExt, Transformation, Window, div, point, px, radians, rgb, white,
 };
 use kassets_core::changes::{Changes, Looks};
 use kassets_core::engine::breaks::{hardly_breaks, in_several};
 use kassets_core::glam::{Mat4, Vec2, Vec3};
 use kassets_core::made_of::MadeOf;
 use kassets_core::matters::NotBroken;
+use kassets_core::model::Surface;
 use kassets_core::project;
-use kassets_core::solids::{self, grouped};
+use kassets_core::solids::{self, Unrested, grouped, too_many_at_one_place};
 use kassets_render::{
     Breaking as Asked, Error, Growth, InPieces, Loaded, PieceKey, Prepared, Shards, Told,
 };
 
 use super::changing::control_line;
+use super::fixings::MANY;
 use super::sections::{self, Drawn, Section};
 use super::{Model, ModelView, moment};
 use crate::output::shown;
+use crate::resting;
 use crate::unbroken::which;
 use crate::window::bar::{Droppable, Offered, Room};
 use crate::window::card::As;
 use crate::window::choice::How;
 use crate::window::said::sentence;
 use crate::window::sizes::Seen;
+use crate::window::zoned::{Way, Wish};
 
 /// At both ends of a line, as for the settings.
 pub(super) const SIDE: f32 = 14.0;
@@ -75,6 +79,8 @@ const MOST_TOUCHING: usize = 20_000;
 /// hundredths of a second. A wall has some thousands.
 const MOST_OUTLINED: usize = 50_000;
 const WAYS: [(&str, &str); 2] = [("materials", "Materials"), ("colours", "Colours")];
+/// Nearer to level than this, the way from a piece to another goes neither up nor down: along a beam, say.
+const LEVEL: f64 = 1e-3;
 
 /// The pieces of a model are to be made, with what is changed on it.
 pub struct BreakUp {
@@ -101,6 +107,42 @@ struct Wanted {
     /// from being broken.
     parts: Vec<(usize, bool, bool)>,
 }
+
+/// What the pieces of two parts rest on, as `ka inspect --pieces` says it, in the model as it stands: Y is up.
+struct Rests {
+    /// How many two pieces, and of how many two parts.
+    counts: (usize, usize),
+    /// How many two parts go too deep into each other to rest, the two that go the deepest, by their places in the
+    /// model, and how deep, in metres.
+    sunk: Option<(usize, [usize; 2], f64)>,
+    /// The same of those that nearly touch, with the nearest two and their gap.
+    near: Option<(usize, [usize; 2], f64)>,
+    /// For each part, the others that its pieces rest on, or that rest on them, with how many of its own pieces do, in
+    /// the order of the parts.
+    of_part: HashMap<usize, Vec<(usize, Lying, usize)>>,
+}
+
+/// Where another part is, for the pieces of one that it touches.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum Lying {
+    On,
+    Under,
+    Beside,
+}
+
+impl Lying {
+    fn words(self) -> &'static str {
+        match self {
+            Self::On => "on it",
+            Self::Under => "under it",
+            Self::Beside => "beside it",
+        }
+    }
+}
+
+/// Why it is not known: the two parts whose pieces are the most often near each other, by their places in the model,
+/// when some are.
+type TooLong = Option<[usize; 2]>;
 
 /// What a break gives.
 #[derive(Clone)]
@@ -411,6 +453,10 @@ pub struct Breaking {
     laid_carriers: Option<LaidCarriers>,
     /// The part and the piece of the last click, or of the last choice by the keys.
     clicked: Option<(usize, u32)>,
+    /// What the pieces of two parts rest on, by the number of the model in its pieces.
+    rests: Option<(u64, Result<Rests, TooLong>)>,
+    /// It is being found for those.
+    resting: Option<(u64, Way)>,
     /// How many parts were looked at for the lines, those at rest and those that are heard of, and how many
     /// times the lines of a piece were laid.
     #[cfg(test)]
@@ -445,6 +491,8 @@ impl Default for Breaking {
             laid: None,
             laid_carriers: None,
             clicked: None,
+            rests: None,
+            resting: None,
             #[cfg(test)]
             counts: [0; 3],
             #[cfg(test)]
@@ -519,6 +567,69 @@ impl Breaking {
             faint: 1.0 - look,
         }
     }
+}
+
+/// What the pieces of two parts rest on, once they are all made. None once it is not wanted.
+fn rests_of(
+    (model, made_of): (&kassets_core::Model, &MadeOf),
+    told: &Told,
+    is_wanted: &Wish,
+) -> Option<Result<Rests, TooLong>> {
+    let parts = told.parts.iter().enumerate();
+    let broken = parts.filter_map(|(part, own)| {
+        let at = *own.as_ref()?.as_ref().ok()?;
+        let made = told.breaks.get(at)?.as_ref()?.as_ref().ok()?;
+        let envelopes = made.broken.pieces.iter().map(|piece| &piece.envelope);
+        Some((part, envelopes.collect()))
+    });
+    let broken: Vec<(usize, Vec<&Surface>)> = broken.collect();
+    let part = |rank: u32| broken[rank as usize].0;
+    let found = match resting::of((model, made_of), &broken, &|| is_wanted.is_there()) {
+        Ok(found) => found,
+        Err(Unrested::Stopped) => return None,
+        Err(Unrested::TooLong(most)) => return Some(Err(most.map(|two| two.map(part)))),
+    };
+    // For each part and each other one, the pieces of the first that touch the second so.
+    let mut lying: BTreeMap<(usize, usize, Lying), BTreeSet<u32>> = BTreeMap::new();
+    for ([(one, piece), (other, its_piece)], touch) in &found.touches {
+        let [one, other] = [part(*one), part(*other)];
+        // The way goes from the first to the second.
+        let up = touch.way[1];
+        let (other_is, one_is) = if up > LEVEL {
+            (Lying::On, Lying::Under)
+        } else if up < -LEVEL {
+            (Lying::Under, Lying::On)
+        } else {
+            (Lying::Beside, Lying::Beside)
+        };
+        lying
+            .entry((one, other, other_is))
+            .or_default()
+            .insert(*piece);
+        lying
+            .entry((other, one, one_is))
+            .or_default()
+            .insert(*its_piece);
+    }
+    let mut of_part: HashMap<usize, Vec<(usize, Lying, usize)>> = HashMap::new();
+    for ((own, other, how), pieces) in lying {
+        of_part
+            .entry(own)
+            .or_default()
+            .push((other, how, pieces.len()));
+    }
+    let sunk = found
+        .deepest()
+        .map(|(two, depth)| (found.sunk.len(), two.map(part), depth));
+    let near = found
+        .nearest()
+        .map(|(two, gap)| (found.nearly.len(), two.map(part), gap));
+    Some(Ok(Rests {
+        counts: found.counts(),
+        sunk,
+        near,
+        of_part,
+    }))
 }
 
 /// Whether something asks to break a part, and it can be: it is known before any is.
@@ -967,6 +1078,7 @@ impl ModelView {
         self.look_at_parts();
         self.forget_changed();
         self.hear_pieces();
+        self.find_rests(cx);
 
         let there = self.pieces_wanted().filter(|id| {
             let card = self.card.as_ref();
@@ -1129,6 +1241,57 @@ impl ModelView {
             breaking.known = Known::of(told, breaking.wanted.clone());
             breaking.heard += 1;
         }
+    }
+
+    /// Finds what the pieces of two parts rest on, away from the window, once all of them are made. It is given up
+    /// with them.
+    fn find_rests(&mut self, cx: &mut Context<Self>) {
+        let made = match &self.breaking.known.end {
+            Some(Ok(made)) => Some(made.id),
+            _ => None,
+        };
+        let breaking = &mut self.breaking;
+        breaking.resting.take_if(|(of, _)| Some(*of) != made);
+        let Some(made) = made else {
+            breaking.rests = None;
+            return;
+        };
+        let is_known = breaking.rests.as_ref().is_some_and(|(of, _)| *of == made);
+        if is_known || breaking.resting.is_some() {
+            return;
+        }
+        breaking.rests = None;
+        let read = self.made_to_break().cloned();
+        let (Some(read), Some(told)) = (read, self.shards().map(|shards| shards.told())) else {
+            return;
+        };
+        let is_wanted = Wish::default();
+        let still = is_wanted.clone();
+        let found = cx.background_spawn(async move {
+            rests_of((&*read.model, &*read.script.made_of), &told, &still)
+        });
+        let task = cx.spawn(async move |view, cx| {
+            let Some(found) = found.await else {
+                return;
+            };
+            // The view may be closed.
+            let _ = view.update(cx, |view, cx| {
+                view.breaking.resting = None;
+                view.breaking.rests = Some((made, found));
+                cx.notify();
+            });
+        });
+        self.breaking.resting = Some((made, Way::new(is_wanted, task)));
+    }
+
+    /// What is known of what the pieces of two parts rest on, for those that are made.
+    fn rests(&self) -> Option<&Result<Rests, TooLong>> {
+        let made = match &self.breaking.known.end {
+            Some(Ok(made)) => made.id,
+            _ => return None,
+        };
+        let (of, rests) = self.breaking.rests.as_ref()?;
+        (*of == made).then_some(rests)
     }
 
     /// What a picture of the scene that is drawn asks of its pieces, and whether they move.
@@ -1318,6 +1481,7 @@ impl ModelView {
             }
         };
         let wrong_ones = self.wrong_lines(cx);
+        let rests = self.rests_said(cx);
         let has_whole = self.breaking.has_whole;
         let broken = self.lines_of("pieces", &lines.broken, window, cx);
         let whole = self.lines_of("pieces-whole", &lines.whole, window, cx);
@@ -1367,6 +1531,7 @@ impl ModelView {
             .flex_col()
             .child(self.pieces_controls(cx))
             .children(wrong_ones)
+            .children(rests)
             .child(broken)
             .children(fold)
             .child(presence("pieces-whole-there", has_whole, whole));
@@ -1393,6 +1558,41 @@ impl ModelView {
                 which(&paths, changed.parts.len())
             );
             said.push(says("pieces-bare", &what, cx));
+        }
+        said
+    }
+
+    /// What the pieces of two parts rest on in the whole model, once it is known, in the words of `ka inspect --pieces`.
+    fn rests_said(&self, cx: &mut Context<Self>) -> Vec<Div> {
+        let (Some(rests), Some(model)) = (self.rests(), &self.shown) else {
+            return Vec::new();
+        };
+        let path = |part: usize| {
+            model
+                .facts
+                .parts
+                .get(part)
+                .map_or("", |it| it.path.as_str())
+        };
+        let rests = match rests {
+            Ok(rests) => rests,
+            Err(most) => {
+                let what = too_many_at_one_place(most.map(|two| two.map(path)));
+                return vec![says("pieces-rests-unread", &what, cx)];
+            }
+        };
+        let mut said = Vec::new();
+        if let (rows @ 1.., twos) = rests.counts {
+            let rests = resting::rests_said(rows, twos);
+            said.push(pair("pieces-rests", "Rests", rests, cx));
+        }
+        if let Some((count, two, depth)) = rests.sunk {
+            let sunk = resting::sunk_said(count, two.map(path), depth);
+            said.push(says("pieces-sunk", &sunk, cx));
+        }
+        if let Some((count, two, gap)) = rests.near {
+            let near = resting::near_said(count, two.map(path), gap);
+            said.push(says("pieces-near", &near, cx));
         }
         said
     }
@@ -1696,10 +1896,93 @@ impl ModelView {
             .children(self.wrong_lines(cx))
             .children(several)
             .children(hardly)
+            .children(self.rests_of_part(part, window, cx))
             .child(one)
             .child(pair("pieces-matter", "Matter", asked, cx))
             .child(pair("pieces-inside", "Inside", inside, cx));
         Some((note, body))
+    }
+
+    /// The parts that the pieces of this one rest on, or that rest on them, once it is known: a click chooses one.
+    fn rests_of_part(
+        &self,
+        part: usize,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Option<Div> {
+        let Some(Ok(rests)) = self.rests() else {
+            return None;
+        };
+        let (lines, model) = (rests.of_part.get(&part)?, self.shown.as_ref()?);
+        let colors = palette(cx);
+        let there = lines.iter().take(MANY).enumerate();
+        let there = there.map(|(at, &(other, lying, pieces))| {
+            let name = model
+                .facts
+                .parts
+                .get(other)
+                .map_or("", |it| it.path.as_str());
+            let name = SharedString::from(shown(name));
+            let pieces = match pieces {
+                1 => "1 piece".to_owned(),
+                count => format!("{} pieces", grouped(count as u64)),
+            };
+            let id = SharedString::from(format!("pieces-rest-{at}"));
+            let line = div()
+                .id(id.clone())
+                .role(Role::Button)
+                .aria_label(format!("{name}, {}, {pieces}", lying.words()))
+                .flex()
+                .items_center()
+                .gap(px(8.0))
+                .h(px(LINE))
+                .px(px(SIDE))
+                .text_size(px(12.5))
+                .text_color(colors.text)
+                .cursor_pointer()
+                .on_click(cx.listener(move |view, _, _, cx| {
+                    let tree = view.parts.tree();
+                    let mut rows = (0..).take_while(|row| tree.get(*row).is_some());
+                    let row = rows.find(|row| tree.object_of(*row) == Some(other));
+                    if let Some(row) = row {
+                        view.choose_part(row, How::Alone, cx);
+                    }
+                }))
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .child(CutText::new(SharedString::from(format!("{id}-name")), name)),
+                )
+                .child(
+                    div()
+                        .flex_none()
+                        .text_size(px(11.5))
+                        .text_color(colors.mute)
+                        .child(lying.words()),
+                )
+                .child(
+                    div()
+                        .flex_none()
+                        .mono(11.5)
+                        .text_color(colors.mute)
+                        .child(pieces),
+                );
+            let line = sections::keyed(line, &id, window, cx);
+            hoverable(line, move |line, hover| {
+                line.bg(colors.hover.opacity(hover))
+            })
+        });
+        let there: Vec<AnyElement> = there.map(IntoElement::into_any_element).collect();
+        let rest = lines.len().saturating_sub(MANY);
+        let rest = (rest > 0).then(|| {
+            div()
+                .px(px(SIDE))
+                .text_size(px(11.5))
+                .text_color(colors.faint)
+                .child(format!("And {} more", grouped(rest as u64)))
+        });
+        Some(div().flex().flex_col().children(there).children(rest))
     }
 
     /// The piece that is chosen among so many, and what is known of it. The keyboard goes from one to the
@@ -1785,6 +2068,12 @@ impl ModelView {
         let laid = self.lay_carriers(self.picture(), window);
         let count = laid.map_or(0, |laid| laid.lines[0].len());
         (count, self.breaking.times_carriers)
+    }
+
+    /// Whether what the pieces of two parts rest on is known, for those that are made.
+    #[cfg(test)]
+    pub fn are_rests_known(&self) -> bool {
+        self.rests().is_some()
     }
 
     /// See [`Breaking::counts`].

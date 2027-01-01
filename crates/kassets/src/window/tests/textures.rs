@@ -85,7 +85,7 @@ pub fn dressed(view: &Entity<ModelView>, cx: &mut VisualTestContext) {
 }
 
 /// A plate of 1 m that stands, `plate.gltf`, with a texture of four pixels by four.
-fn plate_in(folder: &Path) -> PathBuf {
+pub(super) fn plate_in(folder: &Path) -> PathBuf {
     let floats = |all: &[f32]| -> Vec<u8> { all.iter().flat_map(|it| it.to_le_bytes()).collect() };
     let mut bytes = floats(&[0., 0., 0., 1., 0., 0., 1., 1., 0., 0., 1., 0.]);
     bytes.extend(floats(&[0., 0., 1., 0., 0., 1., 0., 0., 1., 0., 0., 1.]));

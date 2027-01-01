@@ -26,7 +26,7 @@ use kassets_core::ropes::{self, RopeFacts};
 use kassets_core::same::Same;
 use kassets_core::scripts::{self, is_script};
 use kassets_core::sizes::Correction;
-use kassets_core::solids::{Detail, Resting, Unrested, grouped, rests, too_many_at_one_place};
+use kassets_core::solids::{Detail, Unrested, grouped, too_many_at_one_place};
 use kassets_core::threads::cores;
 use kassets_core::times;
 use kassets_core::{Finding, FindingKind, Folder, Limits, Model, Reading, read_model, zones};
@@ -40,6 +40,7 @@ use crate::export;
 use crate::kept_pieces;
 use crate::named::Named;
 use crate::output::{self, Code, Failure, bytes, length, shown};
+use crate::resting;
 use crate::script::{self, Row, Script, SettingFacts};
 use crate::tried::{KeptFacts, TriedFacts, kept_in_words};
 use crate::tries;
@@ -716,6 +717,19 @@ pub(crate) fn said(model: &Path) -> String {
     text(&inspect(&asked, false, false).unwrap())
 }
 
+/// The same, with the pieces: `--pieces`.
+#[cfg(test)]
+pub(crate) fn said_in_pieces(model: &Path) -> String {
+    let asked = Asked {
+        model,
+        folder: None,
+        making: &Making::default(),
+        variant: None,
+        trial: false,
+    };
+    text(&inspect(&asked, false, true).unwrap())
+}
+
 /// The movements of a script, each noted along its way when `noting`, as the script was run, and what
 /// is to be said of them then.
 fn motions_of(
@@ -740,7 +754,8 @@ fn motions_of(
                 Ok(noted) => {
                     said.extend(tries::out_of_motion(motion, rest, &noted));
                     said.extend(tries::far_pivot(motion, model, &noted));
-                    said.extend(tries::left_out(script, motion, rest, &noted));
+                    let of = (model, &rest.made_of);
+                    said.extend(tries::left_out(motion, of, script.folder(), &noted));
                     NotedFacts {
                         parts: noted
                             .tracks
@@ -1017,15 +1032,14 @@ fn count_pieces(
         let what = fixings::no_carriers(fixings.len());
         findings.push(Finding::new(FindingKind::NotRead, "pieces", what));
     }
-    // A leaf is hung a few millimetres from its post: two parts that a fixing holds are not said to nearly touch.
-    let joined = made.made_of.fixings.iter();
-    let joined = joined.filter_map(|fixing| match fixing.ends.all() {
-        [one, other] => Some([one.part.min(other.part), one.part.max(other.part)]),
-        _ => None,
-    });
-    let joined: HashSet<[usize; 2]> = joined.collect();
     let rests = match stopped {
-        None => rests_of(model, &broken_parts, &envelopes, &joined, parts, findings),
+        None => rests_of(
+            (model, &made.made_of),
+            &broken_parts,
+            &envelopes,
+            parts,
+            findings,
+        ),
         Some(_) => Rests::default(),
     };
     Ok((stopped, rests))
@@ -1050,31 +1064,21 @@ fn outputs_of(model: &Model, made_of: &MadeOf) -> Vec<Option<usize>> {
 
 /// What the pieces of two parts rest on, as a build finds it, in the whole model: each occurrence of a model has its
 /// own. `broken` has the parts that have pieces, in their order, each as it is in `model` and in `parts`, with its
-/// break. What takes too long is said in `findings`. `joined` has the parts of `model` that a fixing holds together,
-/// the lower first.
+/// break. What takes too long is said in `findings`.
 fn rests_of(
-    model: &Model,
+    (model, made_of): (&Model, &MadeOf),
     broken: &[(usize, usize, usize)],
     envelopes: &HashMap<usize, Vec<Surface>>,
-    joined: &HashSet<[usize; 2]>,
     parts: &[PartFacts],
     findings: &mut Vec<Finding>,
 ) -> Rests {
-    let (mut resting, mut of_piece) = (Vec::new(), Vec::new());
-    for (rank, &(part, _, at)) in (0_u32..).zip(broken) {
-        let into = model.parts[part].world.as_dmat4();
-        for (number, envelope) in (0_u32..).zip(envelopes.get(&at).into_iter().flatten()) {
-            resting.push(Resting {
-                envelope,
-                into,
-                part: rank,
-                group: rank,
-            });
-            of_piece.push((rank, number));
-        }
-    }
+    let given = broken.iter().map(|&(part, _, at)| {
+        let own = envelopes.get(&at).into_iter().flatten();
+        (part, own.collect())
+    });
+    let given: Vec<(usize, Vec<&Surface>)> = given.collect();
     let path = |rank: u32| parts[broken[rank as usize].1].path.as_str();
-    let found = match rests(&resting, true, &|| true) {
+    let found = match resting::of((model, made_of), &given, &|| true) {
         Ok(found) => found,
         Err(Unrested::TooLong(most)) => {
             let what = too_many_at_one_place(most.map(|two| two.map(path)));
@@ -1085,9 +1089,8 @@ fn rests_of(
     };
     let said = |it: f64| (it * 1e6).round() / 1e6 + 0.0;
     let mut rows: BTreeMap<[u32; 2], Vec<RestRow>> = BTreeMap::new();
-    for touch in found.touches {
-        let [(one, piece), (other, its_piece)] = touch.pieces.map(|it| of_piece[it as usize]);
-        let back = model.parts[broken[one as usize].0]
+    for ([(one, piece), (other, its_piece)], touch) in &found.touches {
+        let back = model.parts[broken[*one as usize].0]
             .world
             .as_dmat4()
             .inverse();
@@ -1095,42 +1098,20 @@ fn rests_of(
         let way = back.transform_vector3(DVec3::from_array(touch.way));
         let [x, y, z] = centre.to_array().map(said);
         let [a, b, c] = way.normalize_or_zero().to_array().map(said);
-        let row = (piece, its_piece, said(touch.area), x, y, z, a, b, c);
-        rows.entry([one, other]).or_default().push(row);
+        let row = (*piece, *its_piece, said(touch.area), x, y, z, a, b, c);
+        rows.entry([*one, *other]).or_default().push(row);
     }
     let rests = rows.into_iter().map(|([one, other], pieces)| RestFacts {
         between: [one, other].map(|rank| path(rank).to_owned()),
         pieces,
     });
-    // The first of those that are as deep, in the order of the parts.
-    let deepest =
-        found.sunk.iter().fold(
-            None,
-            |best: Option<(&[u32; 2], f64)>, (two, &depth)| match best {
-                Some((_, most)) if most >= depth => best,
-                _ => Some((two, depth)),
-            },
-        );
-    let sunk = deepest.map(|(two, depth)| SunkFacts {
+    let sunk = found.deepest().map(|(two, depth)| SunkFacts {
         count: found.sunk.len(),
         deepest: two.map(|rank| path(rank).to_owned()),
         depth: said(depth),
     });
-    let of_model = |rank: u32| broken[rank as usize].0;
-    let nearly = found.nearly.iter().filter(|&(two, _)| {
-        let [one, other] = two.map(of_model);
-        !joined.contains(&[one.min(other), one.max(other)])
-    });
-    // The first of those that are as near, in the order of the parts.
-    let nearest = nearly.clone().fold(
-        None,
-        |best: Option<(&[u32; 2], f64)>, (two, &gap)| match best {
-            Some((_, least)) if least <= gap => best,
-            _ => Some((two, gap)),
-        },
-    );
-    let near = nearest.map(|(two, gap)| NearFacts {
-        count: nearly.count(),
+    let near = found.nearest().map(|(two, gap)| NearFacts {
+        count: found.nearly.len(),
         nearest: two.map(|rank| path(rank).to_owned()),
         gap: said(gap),
     });
@@ -1285,11 +1266,8 @@ fn text(inspection: &Inspection) -> String {
     }
     if !inspection.rests.is_empty() {
         let rows: usize = inspection.rests.iter().map(|it| it.pieces.len()).sum();
-        lines.push(format!(
-            "rests      {}, between the pieces of {} two parts",
-            grouped(rows as u64),
-            grouped(inspection.rests.len() as u64)
-        ));
+        let said = resting::rests_said(rows, inspection.rests.len());
+        lines.push(format!("rests      {said}"));
     }
     if let Some(SunkFacts {
         count,
@@ -1297,14 +1275,8 @@ fn text(inspection: &Inspection) -> String {
         depth,
     }) = &inspection.sunk
     {
-        lines.push(format!(
-            "sunk       {} two parts go too deep into each other to rest, the deepest {} and {}, \
-             {} mm in",
-            grouped(*count as u64),
-            shown(one),
-            shown(other),
-            (depth * 1e4).round() / 10.0
-        ));
+        let said = resting::sunk_said(*count, [one.as_str(), other.as_str()], *depth);
+        lines.push(format!("sunk       {said}"));
     }
     if let Some(NearFacts {
         count,
@@ -1312,14 +1284,8 @@ fn text(inspection: &Inspection) -> String {
         gap,
     }) = &inspection.near
     {
-        lines.push(format!(
-            "near       {} two parts nearly touch and rest on nothing, the nearest {} and {}, \
-             {} mm apart",
-            grouped(*count as u64),
-            shown(one),
-            shown(other),
-            (gap * 1e4).round() / 10.0
-        ));
+        let said = resting::near_said(*count, [one.as_str(), other.as_str()], *gap);
+        lines.push(format!("near       {said}"));
     }
 
     // Without a line in the project, a warning says it.
@@ -1691,10 +1657,7 @@ fn fixings_listed(lines: &mut Vec<String>, fixings: &[FixingFacts]) {
     let rows = fixings.iter().map(|fixing| {
         let ends = fixing.ends.iter().map(|end| {
             let mut said = shown(&end.path);
-            // Under half a millimetre, it is written as none.
-            if let Some(far) = end.distance.filter(|far| *far >= 5e-4) {
-                said.push_str(&format!(", {} away", length(far)));
-            }
+            said.push_str(&output::away(end.distance));
             if let Some(piece) = end.piece {
                 said.push_str(&format!(", piece {piece}"));
             }
@@ -1736,11 +1699,8 @@ fn ropes_listed(lines: &mut Vec<String>, ropes: &[RopeFacts]) {
         ];
         row.extend((rope.hangs > 0.0).then(|| format!("hangs {}", length(rope.hangs))));
         row.extend(rope.ties.iter().map(|tie| {
-            let mut said = format!("{} at {}", shown(&tie.fixing), length(tie.along));
-            if let Some(also) = tie.also {
-                said.push_str(&format!(" or {}", length(also)));
-            }
-            said
+            let along = output::along(tie.along, tie.also);
+            format!("{} at {along}", shown(&tie.fixing))
         }));
         // An end that nothing holds hangs free, which is right: it is said, and is no warning.
         let free = match rope.free() {

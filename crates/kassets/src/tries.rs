@@ -24,7 +24,7 @@ use kassets_core::project::{self, Modules};
 use kassets_core::scripts::asking::not_asked;
 use kassets_core::solids::grouped;
 use kassets_core::times;
-use kassets_core::{Finding, FindingKind, Limits, Model};
+use kassets_core::{Finding, FindingKind, Folder, Limits, Model};
 use kassets_render::{memory, memory_in_picture};
 use kassets_script::motions::{self, Runs, Unnoted};
 use kassets_script::{
@@ -603,10 +603,8 @@ fn of_motions(script: &Script, made: &Made) -> (Vec<Finding>, Vec<Moving>) {
         let noted = times::spent_with(times::MOTION, || motion.name.clone(), noted);
         let (kind, what) = match noted {
             Ok((noted, is_kept)) => {
-                let model = &made.reading.model;
-                found.extend(moves_nothing(motion, model, &noted));
-                found.extend(far_pivot(motion, model, &noted));
-                found.extend(left_out(script, motion, made, &noted));
+                let of = (&made.reading.model, &made.made_of);
+                found.extend(of_noted(motion, of, script.folder(), &noted));
                 movements.push(Moving {
                     name: motion.name.clone(),
                     seconds: motion.seconds,
@@ -627,6 +625,20 @@ fn of_motions(script: &Script, made: &Made) -> (Vec<Finding>, Vec<Moving>) {
         found.push(Finding::new(kind, "", what));
     }
     (found, movements)
+}
+
+/// What is said of a movement once it is noted, with what that gave: the window says it too.
+pub fn of_noted(
+    motion: &Motion,
+    (model, made_of): (&Model, &MadeOf),
+    folder: &Folder,
+    noted: &Noted,
+) -> Vec<Finding> {
+    let mut found = Vec::new();
+    found.extend(moves_nothing(motion, model, noted));
+    found.extend(far_pivot(motion, model, noted));
+    found.extend(left_out(motion, (model, made_of), folder, noted));
+    found
 }
 
 fn moves_nothing(motion: &Motion, model: &Model, noted: &Noted) -> Option<Finding> {
@@ -673,13 +685,17 @@ pub fn far_pivot(motion: &Motion, model: &Model, noted: &Noted) -> Option<Findin
 /// What a build for an engine leaves out of a movement, in a project that asks for one: each model that is
 /// placed is an output of its own, and a movement goes with the model that declares it. `ka inspect
 /// --motions` says it too.
-pub fn left_out(script: &Script, motion: &Motion, made: &Made, noted: &Noted) -> Option<Finding> {
-    let model = &made.reading.model;
+pub fn left_out(
+    motion: &Motion,
+    (model, made_of): (&Model, &MadeOf),
+    folder: &Folder,
+    noted: &Noted,
+) -> Option<Finding> {
     // The place of one that is placed is of what places it: only what is in it is of another output.
     let is_in_placed = |part: usize| {
         let mut above = model.parts[part].parent;
         while let Some(at) = above {
-            if at > 0 && made.made_of.kind_of(model, at) == PartKind::Occurrence {
+            if at > 0 && made_of.kind_of(model, at) == PartKind::Occurrence {
                 return true;
             }
             above = model.parts[at].parent;
@@ -690,7 +706,7 @@ pub fn left_out(script: &Script, motion: &Motion, made: &Made, noted: &Noted) ->
     let moved: Vec<usize> = moved.filter(|&part| is_in_placed(part)).collect();
     let first = *moved.first()?;
     // The project is walked: last.
-    if !plan::Choices::of(script.folder()).is_ok_and(|choices| choices.asked().next().is_some()) {
+    if !plan::Choices::of(folder).is_ok_and(|choices| choices.asked().next().is_some()) {
         return None;
     }
     let (name, path) = (&motion.name, model.part_path(first));

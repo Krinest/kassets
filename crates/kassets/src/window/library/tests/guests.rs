@@ -269,6 +269,18 @@ fn two_models_that_are_chosen_are_compared_by_the_key(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
+fn two_chosen_models_are_compared_from_their_menu(cx: &mut TestAppContext) {
+    let (mut bench, folder) = three(cx);
+    bench.click_with(&folder.join("c.kasset"), Modifiers::none());
+    bench.click_with(&folder.join("b.kasset"), Modifiers::control());
+    // The right button on one of them keeps both.
+    bench.right_click(&format!("model-{}", folder.join("b.kasset").display()));
+    bench.click("model-compare");
+    bench.wait_for_guest(3.0);
+    bench.wait_for_width(2.0);
+}
+
+#[gpui_kit::test]
 fn two_variants_of_the_library_are_compared(cx: &mut TestAppContext) {
     let (mut bench, files) = seats(cx);
     let mut reds = those_of(&files[0]).into_iter();

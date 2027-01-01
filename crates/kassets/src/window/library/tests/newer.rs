@@ -1,0 +1,515 @@
+//! The version at the end of the tabs, and a newer one: GitHub is a false `curl` that the test fills,
+//! and the program it installs is a file of the test.
+
+use std::time::{Duration, UNIX_EPOCH};
+
+use super::*;
+use crate::update::tests::Home;
+use crate::update::{Here, Watch};
+use crate::window::library::back::{Keeper, lock};
+use crate::window::said::sentence;
+
+/// What the window runs: a published build of the stable channel.
+const RUNS: &str = "1.1.0";
+
+impl Bench {
+    /// The window is told what it runs, as it starts. `is_started` when it is the start of the window,
+    /// whose day is kept: a test that only looks at the pill has none.
+    fn is_told_it_runs(&mut self, here: Here, is_started: bool) {
+        self.library.update(&mut self.cx, |library, cx| {
+            library.follow_versions(here, is_started, cx);
+        });
+        self.settle();
+    }
+
+    /// A folder open in the window, the row of the tabs with it.
+    fn with_a_folder(&mut self) -> PathBuf {
+        let folder = self.folder("models", &["lamp.glb", "chair.glb"]);
+        self.open(&folder);
+        folder
+    }
+
+    fn bounds_of(&mut self, id: &str) -> gpui_kit::Bounds<Pixels> {
+        let id = SharedString::from(id.to_owned());
+        self.cx.update(|window, _| window.find(id).bounds())
+    }
+
+    /// The stop of the Tab key that has the keyboard, among those of the card.
+    fn key_in_card(&mut self) -> String {
+        let ids = [
+            "version-install",
+            "version-notes",
+            "version-channels",
+            "version-channel-stable",
+            "version-channel-beta",
+            "version-channel-next",
+            "version-looks",
+            "version-look",
+        ];
+        let found = self.cx.update(|window, _| {
+            ids.into_iter().find(|id| {
+                let found = window.try_find(SharedString::from(*id));
+                found.is_some_and(|it| it.try_focused() == Ok(Some(true)))
+            })
+        });
+        found.unwrap_or_default().to_owned()
+    }
+
+    /// The same as a click, and no time of the window goes by: it may close.
+    fn click_once(&mut self, id: &str) {
+        let id = SharedString::from(id.to_owned());
+        self.cx.update(|window, cx| window.click(id, cx));
+        self.cx.run_until_parked();
+    }
+}
+
+/// How many times GitHub was asked which versions exist.
+fn looked(github: &Home) -> usize {
+    let asked = github.asked();
+    asked
+        .iter()
+        .filter(|it| it.contains("api.github.com"))
+        .count()
+}
+
+fn seconds_ago(seconds: u64) -> u64 {
+    let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap();
+    now.as_secs() - seconds
+}
+
+#[gpui_kit::test]
+fn the_version_is_at_the_end_of_the_tabs(cx: &mut TestAppContext) {
+    let mut bench = bench(cx);
+    bench.with_a_folder();
+    // Nothing until the window knows what it runs.
+    assert!(!bench.sees("version"));
+    let github = Home::new("old");
+    bench.is_told_it_runs(github.here(RUNS), false);
+    assert_eq!(bench.label("version"), RUNS);
+    assert_eq!(looked(&github), 0, "only at the start of the window");
+
+    let tab = bench.bounds_of("tabs-library");
+    let version = bench.bounds_of("version");
+    assert!(version.left() > tab.right(), "{version:?} {tab:?}");
+    assert!(
+        version.right() <= px(1000.0) && version.right() > px(900.0),
+        "{version:?}"
+    );
+    let middle = version.center().y;
+    assert!(
+        tab.top() <= middle && middle <= tab.bottom(),
+        "{version:?} {tab:?}"
+    );
+
+    // In the tab of a model too, at the same place.
+    bench.press("enter");
+    assert_eq!(bench.tabs().1, 1);
+    assert_eq!(bench.label("version"), RUNS);
+    assert_eq!(bench.bounds_of("version"), version);
+}
+
+#[gpui_kit::test]
+fn a_newer_version_of_the_channel_is_said_until_it_is_answered(cx: &mut TestAppContext) {
+    let mut bench = bench(cx);
+    bench.with_a_folder();
+    bench.press("enter");
+    let mut github = Home::new("old");
+    github.publish("1.2.0");
+    bench.is_told_it_runs(github.here(RUNS), true);
+    assert_eq!(looked(&github), 1);
+    assert_eq!(bench.label("version"), "1.2.0 is out");
+    assert!(bench.sees("version-dot-new"));
+
+    // Seen, and left: it stays, in every tab.
+    bench.click("version");
+    assert_eq!(bench.label("version-title"), "Kassets 1.2.0 is out");
+    bench.press("escape");
+    assert!(!bench.sees("version-title"));
+    bench.click_tab("tabs-library");
+    assert_eq!(bench.tabs().1, 0);
+    assert_eq!(bench.label("version"), "1.2.0 is out");
+
+    // Answered: it is installed, and the window is to open again.
+    bench.click("version");
+    bench.click("version-install");
+    assert_eq!(bench.label("version"), "Open again for 1.2.0");
+}
+
+#[gpui_kit::test]
+fn the_card_says_what_changed_in_the_words_of_the_command(cx: &mut TestAppContext) {
+    let mut bench = bench(cx);
+    bench.with_a_folder();
+    let mut github = Home::new("old");
+    for patch in 1..=8 {
+        github.publish(&format!("1.1.{patch}"));
+    }
+    let here = github.here(RUNS);
+    let command = here.look(None).unwrap();
+    bench.is_told_it_runs(here, true);
+    bench.click("version");
+    assert_eq!(bench.label("version-title"), "Kassets 1.1.8 is out");
+    assert_eq!(
+        bench.label("version-sub"),
+        "You have 1.1.0, on the stable channel"
+    );
+    // Six lines of what the command says, the newest first, then how many more.
+    let lines: Vec<String> = (0..6)
+        .map(|at| bench.label(&format!("version-change-{at}")))
+        .collect();
+    let said: Vec<String> = command.changes[..6]
+        .iter()
+        .map(|change| format!("• {change}"))
+        .collect();
+    assert_eq!(lines, said);
+    assert_eq!(lines[0], "• feat: of 1.1.8");
+    assert!(!bench.sees("version-change-6"));
+    assert_eq!(bench.label("version-more"), "and 2 more");
+    assert_eq!(bench.label("version-notes"), "All the notes of 1.1.8");
+
+    // Every stop of the card is reached by Tab, and Escape closes it.
+    let mut seen = Vec::new();
+    for _ in 0..3 {
+        bench.press("tab");
+        seen.push(bench.key_in_card());
+    }
+    seen.sort();
+    assert_eq!(
+        seen,
+        ["version-channels", "version-install", "version-notes"]
+    );
+    bench.press("escape");
+    assert!(!bench.sees("version-install"));
+}
+
+#[gpui_kit::test]
+fn installing_from_the_card_does_what_the_command_does(cx: &mut TestAppContext) {
+    let mut bench = bench(cx);
+    bench.with_a_folder();
+    let mut github = Home::new("old");
+    github.publish("1.2.0");
+    bench.is_told_it_runs(github.here(RUNS), true);
+    bench.click("version");
+    assert_eq!(bench.label("version-install"), "Install 1.2.0");
+    bench.click("version-install");
+    assert_eq!(github.installed(), "1.2.0");
+    github.nothing_left();
+    // The sum, then the archive, as the command asks them.
+    let asked = github.asked();
+    let downloads: Vec<&String> = asked
+        .iter()
+        .filter(|it| it.contains("/download/"))
+        .collect();
+    assert_eq!(downloads.len(), 2, "{asked:?}");
+    assert!(downloads[0].ends_with("kassets-1.2.0-x86_64-linux.tar.gz.sha256"));
+    assert!(downloads[1].ends_with("kassets-1.2.0-x86_64-linux.tar.gz"));
+    assert_eq!(bench.label("version-title"), "Kassets 1.2.0 is installed");
+    assert_eq!(
+        bench.label("version-sub"),
+        "This window goes on with 1.1.0 until it opens again."
+    );
+    // No channel was chosen: none is kept.
+    assert!(!github.settings().exists());
+}
+
+#[gpui_kit::test]
+fn a_fetch_that_is_stopped_leaves_the_version_as_it_was(cx: &mut TestAppContext) {
+    let mut bench = bench(cx);
+    bench.with_a_folder();
+    let mut github = Home::new("old");
+    github.publish("1.2.0");
+    bench.is_told_it_runs(github.here(RUNS), true);
+    bench.click("version");
+    bench.library.update(&mut bench.cx, |library, cx| {
+        library.install_version(cx);
+        library.stop_fetching(cx);
+    });
+    bench.settle();
+    assert_eq!(github.installed(), "old");
+    github.nothing_left();
+    // As it was before the click: it can be installed again.
+    assert_eq!(bench.label("version"), "1.2.0 is out");
+    assert_eq!(bench.label("version-install"), "Install 1.2.0");
+    bench.click("version-install");
+    assert_eq!(github.installed(), "1.2.0");
+}
+
+#[gpui_kit::test]
+fn a_window_that_closes_stops_what_is_fetched(cx: &mut TestAppContext) {
+    let mut bench = bench(cx);
+    bench.with_a_folder();
+    let mut github = Home::new("old");
+    github.publish("1.2.0");
+    bench.is_told_it_runs(github.here(RUNS), true);
+    bench
+        .library
+        .update(&mut bench.cx, |library, cx| library.install_version(cx));
+    let _home = bench.close();
+    // Neither a new program, nor what was on its way beside it.
+    assert_eq!(github.installed(), "old");
+    github.nothing_left();
+}
+
+#[gpui_kit::test]
+fn a_failure_that_comes_after_a_stop_is_said(cx: &mut TestAppContext) {
+    let mut bench = bench(cx);
+    bench.with_a_folder();
+    let mut github = Home::new("old");
+    github.publish("1.2.0");
+    bench.is_told_it_runs(github.here(RUNS), true);
+    bench.click("version");
+    // It fails before anything is fetched, so before the stop is looked at.
+    fs::write(github.path("offline"), "").unwrap();
+    bench.library.update(&mut bench.cx, |library, cx| {
+        library.install_version(cx);
+        library.stop_fetching(cx);
+    });
+    bench.settle();
+    assert_eq!(github.installed(), "old");
+    assert_eq!(bench.label("version"), "1.2.0 not installed");
+    let why = bench.label("version-why");
+    assert!(why.contains("GitHub cannot be reached"), "{why}");
+}
+
+#[gpui_kit::test]
+fn a_setting_that_is_not_kept_leaves_what_was_installed(cx: &mut TestAppContext) {
+    let mut bench = bench(cx);
+    bench.with_a_folder();
+    let mut github = Home::new("old");
+    github.publish("1.2.0");
+    bench.is_told_it_runs(github.here(RUNS), true);
+    bench.click("version");
+    bench.click("version-install");
+    assert_eq!(bench.label("version"), "Open again for 1.2.0");
+    // A folder in the place of the settings: they can be neither read nor written.
+    fs::create_dir_all(github.settings()).unwrap();
+    bench.click("version-channels");
+    bench.click("version-looks");
+    assert_eq!(bench.label("version"), "Open again for 1.2.0");
+    assert_eq!(bench.label("version-title"), "Kassets 1.2.0 is installed");
+    let toasts = bench.toasts();
+    let said = toasts
+        .iter()
+        .find(|said| said.starts_with("The setting is not kept | "));
+    assert!(said.is_some(), "{toasts:?}");
+}
+
+#[gpui_kit::test]
+fn once_it_is_installed_the_window_opens_again_where_it_was(cx: &mut TestAppContext) {
+    let mut bench = bench(cx);
+    let program = bench.follows();
+    let folder = bench.with_a_folder();
+    bench.press("enter");
+    bench.rest();
+    let mut github = Home::new("old");
+    github.publish("1.2.0");
+    bench.is_told_it_runs(github.here(RUNS), true);
+    bench.click("version");
+    bench.click("version-install");
+    assert_eq!(
+        bench.label("version-opens"),
+        "It opens again on models, with its tabs."
+    );
+    bench.click_once("version-again");
+    let opened = program.opened().expect("it is opened again");
+    let root = fs::canonicalize(&folder).unwrap();
+    assert_eq!(opened.folder.as_deref(), Some(root.as_path()));
+    assert_eq!(opened.tabs.len(), 1);
+}
+
+#[gpui_kit::test]
+fn a_failure_says_why_and_can_be_tried_again(cx: &mut TestAppContext) {
+    let mut bench = bench(cx);
+    bench.with_a_folder();
+    let mut github = Home::new("old");
+    github.publish("1.2.0");
+    bench.is_told_it_runs(github.here(RUNS), true);
+    bench.click("version");
+    fs::write(github.path("offline"), "").unwrap();
+    bench.click("version-install");
+    assert_eq!(github.installed(), "old");
+    github.nothing_left();
+    assert_eq!(bench.label("version"), "1.2.0 not installed");
+    assert!(bench.sees("version-dot-fail"));
+    assert_eq!(bench.label("version-title"), "1.2.0 is not installed");
+    // In the words of the command.
+    let why = bench.label("version-why");
+    let command = github.here(RUNS).install("1.2.0", None, &Watch::default());
+    let said = command.err().unwrap().into_error().message().to_owned();
+    assert_eq!(why, sentence(&said));
+    assert!(why.contains("GitHub cannot be reached"), "{why}");
+    assert_eq!(
+        bench.label("version-before"),
+        "1.1.0 is as it was. `ka update`, in a terminal, says the same."
+    );
+
+    fs::remove_file(github.path("offline")).unwrap();
+    bench.click("version-retry");
+    assert_eq!(github.installed(), "1.2.0");
+    assert_eq!(bench.label("version"), "Open again for 1.2.0");
+}
+
+#[gpui_kit::test]
+fn it_is_looked_for_once_a_day_and_not_when_it_is_turned_off(cx: &mut TestAppContext) {
+    let mut bench = bench(cx);
+    bench.with_a_folder();
+    let github = Home::new("old");
+    let state = state_in(&bench.home);
+    bench.is_told_it_runs(github.here(RUNS), true);
+    assert_eq!(looked(&github), 1);
+    // Started again the same day.
+    bench.is_told_it_runs(github.here(RUNS), true);
+    assert_eq!(looked(&github), 1);
+    // A day later.
+    state::keep_version_looked_at(&state, seconds_ago(DAY_AND_A_BIT)).unwrap();
+    bench.is_told_it_runs(github.here(RUNS), true);
+    assert_eq!(looked(&github), 2);
+
+    // Turned off, at the foot of the card.
+    bench.click("version");
+    assert_eq!(
+        bench.label("version-channels"),
+        "Stable channel · looks once a day"
+    );
+    bench.click("version-channels");
+    bench.click("version-looks");
+    assert_eq!(
+        fs::read_to_string(github.settings()).unwrap(),
+        "look_at_start = false\n"
+    );
+    assert_eq!(
+        bench.label("version-channels"),
+        "Stable channel · does not look"
+    );
+    bench.press("escape");
+    state::keep_version_looked_at(&state, seconds_ago(DAY_AND_A_BIT)).unwrap();
+    bench.is_told_it_runs(github.here(RUNS), true);
+    assert_eq!(looked(&github), 2);
+    // What a hand asks is looked at all the same.
+    bench.click("version");
+    bench.click("version-look");
+    assert_eq!(looked(&github), 3);
+}
+
+const DAY_AND_A_BIT: u64 = 25 * 60 * 60;
+
+#[test]
+fn the_day_is_kept_under_the_lock_of_the_state() {
+    let home = tempfile::tempdir().unwrap();
+    let keeper = Arc::new(Keeper::new(state_in(&home)));
+    let held = lock(&keeper.files);
+    let asking = {
+        let keeper = keeper.clone();
+        thread::spawn(move || keeper.keep_version_looked_at(42, |then| then.is_none()))
+    };
+    thread::sleep(Duration::from_millis(300));
+    // What the window writes meanwhile is not written over.
+    assert!(!asking.is_finished(), "it waits for the lock");
+    drop(held);
+    assert!(asking.join().unwrap());
+    assert_eq!(state::version_looked_at(&state_in(&home)), Some(42));
+    assert!(!keeper.keep_version_looked_at(43, |then| then.is_none()));
+    assert_eq!(state::version_looked_at(&state_in(&home)), Some(42));
+}
+
+#[gpui_kit::test]
+fn without_a_network_nothing_is_said(cx: &mut TestAppContext) {
+    let mut bench = bench(cx);
+    bench.with_a_folder();
+    let github = Home::new("old");
+    fs::write(github.path("offline"), "").unwrap();
+    bench.is_told_it_runs(github.here(RUNS), true);
+    assert_eq!(looked(&github), 1);
+    assert_eq!(bench.label("version"), RUNS);
+    assert!(bench.toasts().is_empty());
+    bench.click("version");
+    assert_eq!(
+        bench.label("version-sub"),
+        "Looked for at start, once a day at most."
+    );
+
+    // Asked by a hand, it says why.
+    bench.click("version-look");
+    let why = bench.label("version-sub");
+    assert!(why.contains("GitHub cannot be reached"), "{why}");
+    assert_eq!(bench.label("version"), RUNS);
+}
+
+#[gpui_kit::test]
+fn a_channel_that_is_chosen_is_looked_at_and_kept_once_installed(cx: &mut TestAppContext) {
+    let mut bench = bench(cx);
+    bench.with_a_folder();
+    let mut github = Home::new("old");
+    github.publish("1.2.0-beta.1");
+    bench.is_told_it_runs(github.here(RUNS), true);
+    // Nothing newer in the stable channel.
+    assert_eq!(bench.label("version"), RUNS);
+    bench.click("version");
+    bench.click("version-channels");
+    assert_eq!(
+        bench.label("version-channel-said"),
+        "The versions that were tried and accepted. The fewest changes."
+    );
+    assert!(!bench.sees("version-channel-kept"));
+    bench.click("version-channel-beta");
+    assert_eq!(looked(&github), 2);
+    assert_eq!(bench.label("version"), "1.2.0-beta.1 is out");
+    assert_eq!(
+        bench.label("version-sub"),
+        "You have 1.1.0, on the beta channel"
+    );
+    // Looked at, and not kept: `ka update` in a terminal looks at the stable channel still.
+    assert!(!github.settings().exists());
+    assert_eq!(
+        bench.label("version-channel-kept"),
+        "Looked at here. Kept once a version of it is installed, as ka update --channel keeps it."
+    );
+    bench.press("escape");
+    assert!(!github.settings().exists());
+    // Installed: kept, as the command keeps it.
+    bench.click("version");
+    bench.click("version-install");
+    assert_eq!(github.installed(), "1.2.0-beta.1");
+    assert_eq!(
+        fs::read_to_string(github.settings()).unwrap(),
+        "channel = \"beta\"\n"
+    );
+
+    // A channel that gives an older version says so, and asks.
+    bench.press("escape");
+    let mut github = Home::new("old");
+    github.publish("1.2.0");
+    bench.is_told_it_runs(github.here("1.3.0-beta.1"), true);
+    bench.click("version");
+    bench.click("version-look");
+    assert_eq!(bench.label("version"), "1.2.0 is out");
+    assert_eq!(
+        bench.label("version-older"),
+        "1.2.0 is older than 1.3.0-beta.1. Install it?"
+    );
+}
+
+#[gpui_kit::test]
+fn a_version_of_a_package_is_not_looked_for(cx: &mut TestAppContext) {
+    let mut bench = bench(cx);
+    bench.with_a_folder();
+    let mut github = Home::new("old");
+    github.publish("1.2.0");
+    let elsewhere = tempfile::tempdir().unwrap();
+    let file = github.path("bin/ka");
+    let here = Here::given(
+        RUNS,
+        file,
+        github.path("curl"),
+        github.settings(),
+        elsewhere.path().into(),
+    );
+    bench.is_told_it_runs(here, true);
+    assert_eq!(looked(&github), 0);
+    assert_eq!(bench.label("version"), RUNS);
+    bench.click("version");
+    assert_eq!(
+        bench.label("version-sub"),
+        "From a package of the system: it is updated with the other packages, not from here."
+    );
+    assert!(!bench.sees("version-look") && !bench.sees("version-channels"));
+}

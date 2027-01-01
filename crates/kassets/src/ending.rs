@@ -11,6 +11,7 @@ use kassets_core::trials::{Opened, TrialError, Trials};
 use kassets_core::variants::{VARIANTS, Variant, VariantError, folded, name_of};
 use serde::Serialize;
 
+use crate::asked::{self, Asked, Making};
 use crate::giving::real_of;
 use crate::named::{ENDING, typed_path, word};
 use crate::output::{self, Code, Failure, shown};
@@ -30,6 +31,11 @@ pub struct Keep {
     /// Write over the variant of the model that has this name already
     #[arg(long, requires = "name")]
     replace: bool,
+    /// With a script, the value of one of its settings, over what is tried, as `ka render --set` takes
+    /// it. With any model, a zone: `zone.Seat={ object = "chair", steps = [{ region = [0, 0.45, 0.1] }],
+    /// tint = "#3f6a8c" }`. It may be given several times
+    #[arg(long = "set", value_name = "NAME=VALUE", value_parser = asked::setting)]
+    settings: Vec<(String, String)>,
 }
 
 #[derive(Args)]
@@ -214,11 +220,11 @@ fn unwritten(model: &Path, why: &TrialError) -> Failure {
 
 /// The settings that the script of a model does not have any more, by their names. None are known of a file,
 /// nor of a script that does not run: `ka validate` says them then.
-fn not_in_script(model: &Path, changes: &Changes) -> BTreeSet<String> {
+fn not_in_script(model: &Path, folder: Option<&Path>, changes: &Changes) -> BTreeSet<String> {
     if changes.choices().is_empty() || !is_script(model) {
         return BTreeSet::new();
     }
-    let Ok(script) = Script::named(model, None) else {
+    let Ok(script) = Script::named(model, folder) else {
         return BTreeSet::new();
     };
     let asked = kassets_script::Asked {
@@ -241,11 +247,27 @@ pub fn keep(asked: &Keep, project: &Project) -> Result<(Variant, Besides), Failu
         return Err(Failure::usage_of(model, what));
     }
     let changes = trial.opened.changes.without_placed();
+    let is_tried = trial.opened.changes != trial.start();
+    let changes = match asked.settings.is_empty() {
+        true => changes,
+        false => {
+            let making = Making::of_settings(asked.settings.clone());
+            let over = Asked {
+                model,
+                folder: project.given,
+                making: &making,
+                variant: None,
+                trial: true,
+            };
+            over.over(trial.variant.clone(), changes)?
+        }
+    };
     let placed = trial.opened.changes.placed().clone();
     if changes == trial.start() {
-        let what = match placed.is_empty() {
-            true => format!("nothing is tried on {}", trial.on()),
-            false => format!(
+        let what = match (placed.is_empty(), asked.settings.is_empty()) {
+            (_, false) => format!("nothing differs from {} with what is given", trial.on()),
+            (true, true) => format!("nothing is tried on {}", trial.on()),
+            (false, true) => format!(
                 "only single pieces are tried on {}, and no variant keeps them: `ka place` keeps them \
                  beside their places",
                 trial.on()
@@ -329,7 +351,12 @@ pub fn keep(asked: &Keep, project: &Project) -> Result<(Variant, Besides), Failu
         }
         false => trial.start(),
     };
-    if let Err(why) = trial.end(rest.with_placed(&placed)) {
+    // Nothing was tried: there is no trial to end.
+    let ended = match is_tried {
+        true => trial.end(rest.with_placed(&placed)),
+        false => Ok(()),
+    };
+    if let Err(why) = ended {
         let mut failure = unwritten(model, &why);
         // The trial still wears what was copied for the variant.
         let worn = [trial.opened.changes.clone()];
@@ -350,7 +377,7 @@ pub fn keep(asked: &Keep, project: &Project) -> Result<(Variant, Besides), Failu
         (true, Some(before)) => changed_in_words(&Changes::default(), &before.changes),
         _ => Vec::new(),
     };
-    let gone = not_in_script(model, &changes);
+    let gone = not_in_script(model, project.given, &changes);
     let kept_words = changed_in_words(&Changes::default(), &changes).into_iter();
     let not_in_script = kept_words.filter_map(|(about, what)| match about {
         About::Setting(name) if gone.contains(&name) => Some(what),

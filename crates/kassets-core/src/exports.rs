@@ -622,7 +622,16 @@ impl Exports {
 
     /// What there is to say of each export of a list, in its order. Nothing is run nor written.
     pub fn check(&self, listed: &Listed) -> Vec<Checked> {
-        let mut contents = self.contents();
+        self.check_with(listed, &mut Numbers::default())
+    }
+
+    /// The same, for who looks again and again: a file that was read before is not read again as long
+    /// as it has the same size and the same date, as [`Exports::filed`] does.
+    pub fn check_with(&self, listed: &Listed, numbers: &mut Numbers) -> Vec<Checked> {
+        let mut contents = Contents {
+            before: mem::take(numbers),
+            ..self.contents()
+        };
         let all: Vec<&Export> = listed.exports.iter().collect();
         let checked = self.look_at(&all, &mut contents);
         let (current, mut places): (Vec<_>, Vec<_>) = checked
@@ -630,6 +639,8 @@ impl Exports {
             .map(|it| (it.is_current, it.place))
             .unzip();
         self.find_moved(listed, &mut places, &mut contents);
+        // Those of the files that are no longer looked at go.
+        *numbers = contents.read;
         let checked = current.into_iter().zip(places).zip(&listed.exports);
         checked
             .map(|((is_current, place), export)| {
@@ -1338,6 +1349,23 @@ impl Exports {
         // Once the lock is no longer held in it. One where something else came stays.
         kept::remove_empty(&undo.folders);
         Ok(())
+    }
+
+    /// Takes the record of an export away, and never its file, nor its pictures: nothing would say any
+    /// more that they are out of date. What puts the record back is given.
+    pub fn forget(&self, export: &Export) -> Result<Undo, ExportError> {
+        let _lock = self.lock()?;
+        let step = Step {
+            path: self.files.path_of(&export.record)?,
+            before: Some(export.bytes.clone()),
+            after: None,
+        };
+        // A record that something else wrote since is left.
+        rewrite::all(std::slice::from_ref(&step))?;
+        Ok(Undo {
+            steps: vec![step],
+            folders: Vec::new(),
+        })
     }
 
     /// The pictures that the records list, by their whole paths, but for those of the records that an

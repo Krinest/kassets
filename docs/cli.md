@@ -32,7 +32,7 @@ ka variants duplicate <name or file> [<new name>]
 ka variants delete <name or file>
 ka variants give <model> [<other model>]
 ka variants give <model> [--object <gone> <new>] [--material <gone> <new>]
-ka variants keep <model> [<name>] [--variant <name or file>] [--replace]
+ka variants keep <model> [<name>] [--variant <name or file>] [--replace] [--set <name>=<value>]…
 ka variants reset <model> [--variant <name or file>] [--check]
 ka references [<model>] [--folder <path>] [--json]
 ka references add <model> <picture> [--name <name>] [--view <name> | --camera <json or file>] [--over [--opacity <0 to 1>] [--move <right>,<down>] [--scale <n>]]
@@ -843,6 +843,7 @@ of each. `ka variant` is the same command.
 | `give <model> --object <gone> <new>` | What was set on an object that the model [does not have any more](changes.md#a-part-that-is-gone) goes to one that it has, in every variant. `--material` does so for a material, and with both, for the material of that object alone |
 | `keep <model> <name>` | What is [tried](#what-is-tried) on the model and not kept goes in a new variant of that name, as `Keep` does in the window |
 | `keep <model> --variant <name or file>` | What is tried on that variant is written over it. With a name, it goes in a new variant, and the one it was tried on stays as it is, as `As new` does |
+| `keep <model> <name> --set <name>=<value>…` | The settings that are given, and [zones](#a-zone), go in the variant over what is tried, as `render --set` comes over `--trial`: see [what is tried](#what-is-tried) |
 | `reset <model>` | What is tried on the model is given up, and each thing is said, as `All as opened` does. With `--variant`, what is tried on that variant, as `All as kept` does |
 
 `give` writes the trials of the model too, and all the files or none. The parts are named as
@@ -855,7 +856,7 @@ the same without its case and accents: of one model, when only one is, and for `
 the whole project. When several have the name, of one model or not, the command is wrong, and the message gives their
 files with their models. The project is the one of the
 current folder, or of `--folder`, [from it up](variants.md#the-root-of-the-project). No model is read
-but by `give`, and a variant whose model is gone can be changed too.
+but by `give`, and by `keep`, which runs a script to know its settings; a variant whose model is gone can be changed too.
 
 A name that another variant of the same model has, whatever the case and the accents, is a wrong command. A file
 that is not understood is a warning, and does not stop the rest. It is never written over.
@@ -915,6 +916,14 @@ $ ka variants reset yard.kasset --json | jq -c '{error, action, variant, tried}'
 {"error":null,"action":"given_up","variant":null,"tried":["yard/lamp_2: high = 4"]}
 ```
 
+- **`--set` gives settings without a trial**, as [`render`](#render) takes them: `ka variants keep bench.kasset Narrow
+  --set width=0.62 --set back=false`, and `--set zone.Seat='{ … }'` for [a zone](#a-zone), on any model. They come over
+  what is tried, on the model or on the variant of `--variant`, and all of it is kept; without a trial, over the model
+  as opened or over that variant. The variant is what `Keep` writes for the same settings in the window, to the byte:
+  only what differs from the script, and the script's own value takes back the one that is tried. A setting that the script
+  does not take, or a value out of its limits, is a wrong command in the words of `render`, and so is a setting of one
+  piece, `--set yard/lamp_2:high=4`, which [`ka place --setting`](#place) keeps. What is given that changes nothing is a
+  wrong command too. Refused, it writes nothing: neither the variant nor the trial.
 - **The model is as it was opened again** once what is tried on it is kept, and the variant is as it was kept once
   what is tried on it is kept over it. A model made by a script and a file are the same here. A texture from outside the
   project is copied in it, as the window copies it, and its folder is said: `copied: kassets/textures/wood/`.
@@ -1153,6 +1162,10 @@ For what a picture shows to be what is seen in the window, three things have to 
 What is tried on the model is only there with `--trial`, what is tried on [one of its
 pieces](assemblies.md#other-settings-tried-on-one) too. A piece that is not there any more is a warning.
 
+The window writes the line itself: [`Copy the command`](window.md#the-command-of-the-picture), in the menu at the end
+of its bar, gives the one that draws what it shows, with its camera, its light and the size of its picture, to be run
+in the folder it has opened.
+
 ### The light of the inside
 
 The light of the studio comes from outside of the model, and a roof stops it: a closed room is nearly black.
@@ -1253,8 +1266,8 @@ ka render chair.glb --set zone.Seat='{ object = "chair", steps = [{ region = [0,
 ```
 
 - `ka inspect --json` gives the `box` of each part, in the coordinates that the places are in.
-- Once it is right, the same keys go in the file of a [variant](variants.md), under
-  `on = { object = "chair", zone = "Seat" }`. The command does not write one.
+- Once it is right, [`ka variants keep <model> <name> --set zone.Seat='{ … }'`](#what-is-tried) keeps it in a
+  [variant](variants.md), under `on = { object = "chair", zone = "Seat" }`.
 - It comes over those of `--variant` or `--trial`, in place of one of the same name.
 - A key that is not known, or a value that is wrong, is a wrong command.
 - `ka export` does not take it: a zone is exported with the variant that holds it.
@@ -1429,6 +1442,9 @@ its detail. The project is the one that `--folder`, or the current folder, is in
 - One that cannot be made does not stop the others, and keeps its file.
 - The record of one that was moved follows it. One that is nowhere is said, and not made again: `ka export` on its
   script does it, or its record is to be removed.
+- The window lists them, and makes them again, in [`Exports`](window.md#the-exports-of-the-project): what it counts is
+  what `--check` counts, and what it writes is what `--all` writes, but for those to look at and the record of a moved
+  one that is up to date.
 
 **`--check` only says them**: no script is run, trusted or not, and nothing is written.
 
@@ -1444,6 +1460,20 @@ at by somebody: its script or its variant is not there any more, its script is [
 1.4](moving-to-kasset.md), which is said with its new name, its file is not there or was changed by something
 else, or a record is not understood. One that was only moved is right, and an FBX that lacks one of its pictures is
 out of date.
+
+Each export is one of four, and the window counts the same: **out of date**, **to look at** (its file is gone, was
+changed by something else, is there twice, or its record names a script of before 1.4), **up to date**, and those that
+**nobody can tell**, whose script or variant is gone. A file that is gone or changed is to look at whatever its
+script: it is never up to date, nor made again. The text counts those that nobody can tell among those to look at, as
+the window lists them, and says how many they are:
+
+```text
+$ ka export --all --check
+warning: furniture/stool.glb: it is nowhere in the project. Export it again, or take its record away
+warning: furniture/bench.glb: nobody can tell whether it is up to date: …
+
+4 exports: 2 up to date, 0 out of date, 2 to look at (1 that nobody can tell)
+```
 
 **`--engine` writes what an engine needs of the scripts that are named**, and of all that they place, in one folder:
 [the build](engine.md), in `kassets/build/` or where [`kassets.toml`](kassets-toml.md#engine) says. It takes several
@@ -1524,7 +1554,8 @@ be installed.
 `--check` only says what would be installed. `--version <X>` goes to that version. Going to a lower
 version is asked for in a terminal; elsewhere, and under `--json`, it needs `--yes`.
 
-It is the only command that uses the network. It asks GitHub through `curl`, without an account and
+It is the only command that uses the network, with [the window](window.md#a-new-version), which asks the same by
+the same code. It asks GitHub through `curl`, without an account and
 over https only; it sends no token, even when there is one. The proxy and the other settings of
 `curl` (`~/.curlrc`, `https_proxy`) hold. GitHub answers 60 questions an hour to one address: an
 update takes one, two past a hundred releases, and when they are used up it says how long to wait.
@@ -1642,7 +1673,8 @@ add up to more than the whole, and the last line says so.
   keeps nothing. `ka remove` takes it away.
 - **A project that is not trusted keeps no movement.** Its pieces are kept, as nothing of the project is read to find
   them: only the shapes of the part.
-- **The window takes and keeps only the pieces, in a build that it makes**: what it shows is made again.
+- **The window takes and keeps the movements of what it shows**, as a command, and the pieces only in a build that it
+  makes: the pieces of what it shows are made again.
 - **What was taken is said**: [the plan](engine.md#the-plan) names the outputs under `movements kept` and
   `pieces kept`, and `KASSETS_TIMES` says `kept` on its lines. The plan counts the parts that gave pieces; the times
   count those that gave none too, as their refusal was kept.
@@ -2112,13 +2144,13 @@ With `--all`:
 |---|---|
 | `project` | The same |
 | `exports` | By file, as they are once the command ends: see below |
-| `counts` | `exports`, then `up_to_date`, `out_of_date` and `unknown`, and `written`: those written now |
+| `counts` | `exports`, then `up_to_date`, `out_of_date`, `to_look_at` and `unknown`, as the states below, and `written`: those written now. Before 1.12, a file that is gone or changed was in `up_to_date` or `out_of_date` |
 | `unread_records` | The records that are not understood: `file` (from the root of the project) and `message` |
 | `complete` | `false` when a record was not read |
 | `scripts_not_run` | `null`, or the scripts of a project that is not trusted: `scripts` (from its root) and `why` (it cannot be, or `null` when nobody said that it is) |
 | `exports[].file`, `record`, `script` | From the root of the project. `file` is where it is now |
 | `exports[].variant` | The file of its variant, or `null` |
-| `exports[].state` | `up_to_date`, `out_of_date`, or `unknown` when what it was made from is not there |
+| `exports[].state` | `up_to_date`, `out_of_date`, `to_look_at` when its file is gone, was changed by something else, is there twice or its record names a script of before 1.4, whatever its script, or `unknown` when what it was made from is not there. Before 1.12, such a file was `up_to_date` or `out_of_date` by its script |
 | `exports[].written` | Whether it was written now |
 | `exports[].moved_from` | Where it was before somebody moved it, or `null` |
 | `exports[].problem` | What is to be looked at, a sentence, or `null` |

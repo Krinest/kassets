@@ -3,6 +3,7 @@
 
 mod acting;
 mod again;
+mod all_exports;
 pub mod back;
 mod behind;
 mod checking;
@@ -21,6 +22,7 @@ mod limiting;
 mod line;
 mod listing;
 mod looks;
+mod newer;
 mod pixels;
 mod placing;
 mod putting;
@@ -73,6 +75,7 @@ use kassets_core::unsaved::Listed as Typed;
 use kassets_render::{Loaded, Loader, Unread};
 
 use self::again::Again;
+use self::all_exports::AllExports;
 use self::back::{Back, Keeper};
 use self::behind::Behind;
 use self::checking::Checks;
@@ -89,6 +92,7 @@ use self::kept::Kept;
 use self::limiting::Limiting;
 use self::listing::List;
 use self::looks::Styling;
+use self::newer::Newer;
 use self::putting::Putting;
 use self::recent::Recent;
 use self::references::Referring;
@@ -151,6 +155,8 @@ pub struct Library {
     back: Back,
     /// Whether Kassets was updated under the window.
     behind: Behind,
+    /// The version of Kassets, and a newer one of its channel.
+    newer: Newer,
     following: Following,
     page: Page,
     tabs: OpenTabs,
@@ -212,6 +218,8 @@ pub struct Library {
     column: Column,
     /// What is wrong with the models of the folder.
     checks: Checks,
+    /// The exports of the whole project.
+    all_exports: AllExports,
     toasts: Entity<ToastStack>,
     /// How many models there are in the list.
     count: Entity<PulsingLabel>,
@@ -540,6 +548,7 @@ impl Library {
         });
         let sized = cx.observe_window_bounds(window, |this, window, cx| this.resized(window, cx));
         let closed = cx.on_release(|this, cx| {
+            this.end_versions();
             this.give_trials(cx);
             this.give_texts(cx);
             this.set_down(cx);
@@ -551,6 +560,7 @@ impl Library {
             again: Again::default(),
             back: Back::new(keeper, window),
             behind: Behind::default(),
+            newer: Newer::new(cx),
             following: Following::default(),
             page: Page::NoFolder,
             tabs: OpenTabs::default(),
@@ -586,6 +596,7 @@ impl Library {
             recent: Recent::new(cx),
             column: Column::new(cx),
             checks: Checks::new(cx),
+            all_exports: AllExports::new(cx),
             toasts: cx.new(ToastStack::new),
             count: cx.new(|cx| PulsingLabel::new("", false, cx)),
             is_used: false,
@@ -755,6 +766,7 @@ impl Library {
         self.leave_waiting(cx);
         self.column.leave();
         self.checks.leave();
+        self.all_exports.leave();
         self.back.leave();
         self.list.back_to_the_top();
         self.is_used = false;
@@ -1409,9 +1421,14 @@ impl Library {
         self.offer_to_put(cx);
         self.tell_adrift(cx);
         let is_there = is_library || share > 0.0;
-        let column = (is_there && !is_engine).then(|| match self.is_checking() {
-            true => self.checks_pane(width, window, cx),
-            false => self.models_pane(width, cx).into_any_element(),
+        let column = (is_there && !is_engine).then(|| {
+            if self.is_checking() {
+                self.checks_pane(width, window, cx)
+            } else if self.is_exporting_all() {
+                self.all_exports_pane(width, window, cx)
+            } else {
+                self.models_pane(width, cx).into_any_element()
+            }
         });
         if column.is_none()
             && let Some(pictures) = &mut self.pictures
@@ -1535,9 +1552,18 @@ impl Library {
             // What was just done on a tab is often done again on the next one, while it is said.
             .child(toast::uncovered("tabs-uncovered"))
             .child(
-                tabs.on_choose(on(Self::go))
-                    .on_close(on(Self::close))
-                    .on_menu(offer),
+                div()
+                    .flex()
+                    .items_center()
+                    .child(
+                        div().flex_1().min_w_0().child(
+                            tabs.on_choose(on(Self::go))
+                                .on_close(on(Self::close))
+                                .on_menu(offer),
+                        ),
+                    )
+                    // In every tab, and over nothing.
+                    .children(self.version_at_the_end()),
             )
     }
 }

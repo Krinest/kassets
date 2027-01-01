@@ -61,15 +61,7 @@ takes one back out of the table. What a kept setting alone brings it into, as a 
 picture.
 
 A variant is kept with `Keep` in the window, or with `ka variants keep <model> <name>`, which keeps what is tried on the
-model; `ka variants reset <model>` gives it up and says each thing it was. When you are asked for one, it is a file,
-`kassets/variants/bench-no-back.toml` at the root of the project:
-
-```toml
-version = 1
-name = "No back"
-model = "bench.kasset"
-
-[[change]]
-on = { object = "bench/back" }
-hidden = true
-```
+model; `ka variants reset <model>` gives it up and says each thing it was. To keep settings found with `ka render`,
+give them to it the same way: `ka variants keep bench.kasset Narrow --set width=0.62 --set back=false`, and
+`--set zone.Seat='{ … }'` for a zone. It writes the file as the window does, so do not write one by hand; what `--set`
+does not give, as a part that is hidden, is kept in the window.

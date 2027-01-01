@@ -848,6 +848,44 @@ fn an_export_that_did_not_change_is_read_once() {
 }
 
 #[test]
+fn a_hundred_records_and_one_change_read_one_file() {
+    let project = Project::new();
+    let origin = project.plain();
+    let files: Vec<String> = (0..100)
+        .map(|n| format!("furniture/chair-{n}.glb"))
+        .collect();
+    for (n, file) in files.iter().enumerate() {
+        project.export(&origin, file, 1.0 + n as f32).unwrap();
+    }
+    let exports = project.exports();
+    let listed = exports.list().unwrap();
+    let there =
+        |checked: Vec<Checked>| checked.iter().filter(|it| it.place == Place::There).count();
+    let mut numbers = Numbers::default();
+    assert_eq!(there(exports.check_with(&listed, &mut numbers)), 100);
+
+    // Each file gets another content under the same size and the same date: only one that is read
+    // says so.
+    let change = |file: &str, later: Duration| {
+        let path = project.at(file);
+        let date = fs::metadata(&path).unwrap().modified().unwrap();
+        let mut bytes = fs::read(&path).unwrap();
+        *bytes.last_mut().unwrap() ^= 1;
+        fs::write(&path, bytes).unwrap();
+        let file = fs::File::options().write(true).open(&path).unwrap();
+        file.set_modified(date + later).unwrap();
+    };
+    for file in &files[1..] {
+        change(file, Duration::ZERO);
+    }
+    // One is changed as anybody changes it.
+    change(&files[0], Duration::from_secs(1));
+    assert_eq!(there(exports.check_with(&listed, &mut numbers)), 99);
+    // Without what was read before, each is read.
+    assert_eq!(there(exports.check(&listed)), 0);
+}
+
+#[test]
 fn the_project_is_found_by_its_exports() {
     let project = Project::new();
     project.export(&project.plain(), FILE, 1.0).unwrap();

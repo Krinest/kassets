@@ -1,0 +1,253 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Kassets mockup: the exports of the project</title>
+<style>
+*{box-sizing:border-box;margin:0}
+html,body{height:100%}
+body{display:flex;flex-direction:column;background:#3b3f46;color:#f2f3f5;font:13px/1.5 Geist,system-ui,sans-serif;font-feature-settings:"tnum";overflow:hidden}
+button,input{font:inherit;color:inherit}
+/* ---- outside of the window: what is asked, the switch of the mockup, and what is decided */
+.ask{flex:none;padding:8px 18px;background:#24272c;border-bottom:1px solid #41454d;font-size:12.5px;line-height:18px;color:#e6e8eb}
+.ask b{color:#fff}
+.mock{flex:none;display:flex;flex-wrap:wrap;gap:4px 18px;align-items:center;padding:8px 14px;background:#2c2f35;font-size:12px}
+.mock div{display:flex;flex-wrap:wrap;gap:2px;align-items:center}.mock em{font-style:normal;color:#a9aeb7;padding:0 4px}
+.mock button{border:0;background:none;padding:3px 8px;border-radius:5px;cursor:pointer;color:#d3d6db}
+.mock button:hover{background:#41454d}.mock button[aria-pressed=true]{background:#f2f3f5;color:#17181a}
+.mock button:focus-visible,.said summary:focus-visible{outline:2px solid #fff;outline-offset:1px}
+.said{flex:none;max-height:32vh;overflow:auto;background:#2c2f35;border-top:1px solid #41454d;padding:6px 18px 8px;font-size:12px;color:#d3d6db}
+.said summary{cursor:pointer}.said ol{padding:4px 0 0 20px}.said p{padding-top:4px}.said code{font:11.5px "Geist Mono",ui-monospace,monospace;color:#fff}
+.stage{flex:1;min-height:0;overflow:auto;display:grid;place-items:center;padding:14px}
+/* ---- the window: every colour is a token of the kit */
+.win{--body:#0b0b0b;--bg:#141414;--rail:#101010;--side:#121212;--card:#1b1b1b;--card2:#222;--line:#262626;--line2:#303030;--hover:#212121;--sel:#262626;--text:#ececec;--mute:#a3a3a3;--faint:#8a8a8a;--acc:#ececec;--on-acc:#111;--field:#121212;--field-line:#2a2a2a;--focus-line:#3a3a3a;--wait:#f5a524;--fail:#f87171;--fail-bg:#362222;--shadow:#000;
+--ease:cubic-bezier(.215,.61,.355,1);--enter:240ms;--panel:280ms;--hov:140ms;
+position:relative;width:1240px;height:min(760px,calc(100vh - 200px));min-height:520px;display:flex;flex-direction:column;overflow:hidden;background:var(--bg);color:var(--text);font-size:13.5px;box-shadow:0 12px 40px #0005;user-select:none}
+.win.small{width:860px;height:min(620px,calc(100vh - 200px))}
+.win[data-theme=light]{--body:#ebebea;--bg:#fbfbfa;--rail:#f2f2f1;--side:#f5f5f4;--card:#f4f4f3;--card2:#ebebea;--line:#e2e2e0;--line2:#d4d4d2;--hover:#ededec;--sel:#e5e5e3;--text:#171717;--mute:#4f4f4e;--faint:#636362;--acc:#1c1c1c;--on-acc:#fafafa;--field:#fdfdfd;--field-line:#dadad8;--focus-line:#b8b8b6;--wait:#8f5200;--fail:#b3261e;--fail-bg:#fbe7e5;--shadow:#0000004d}
+.win :focus{outline:none}.win :focus-visible{outline:2px solid var(--text);outline-offset:1px}
+svg.i{width:15px;height:15px;flex:none;fill:none;stroke:currentColor;stroke-width:1.75;stroke-linecap:round;stroke-linejoin:round}
+.mono{font-family:"Geist Mono",ui-monospace,monospace;font-size:11.5px}
+.cut{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.tabs{flex:none;display:flex;height:40px;padding:0 8px;background:var(--rail);border-bottom:1px solid var(--line)}
+.tabs button{padding:0 12px;border:0;border-bottom:2px solid transparent;background:none;color:var(--faint);font-size:12.5px;cursor:pointer}
+.tabs [aria-selected=true]{color:var(--text);border-color:var(--acc)}
+.body{flex:1;min-height:0;display:flex}
+.cats{flex:none;width:168px;padding:0 8px;background:var(--rail);border-right:1px solid var(--line)}.small .cats{width:148px}
+.head{flex:none;display:flex;align-items:center;gap:6px;height:46px}
+.cat{display:flex;align-items:center;width:100%;height:28px;padding:0 9px;border:0;border-radius:7px;background:none;color:var(--mute);font-size:13px;cursor:pointer;transition:background var(--hov),color var(--hov)}
+.cat:hover{background:var(--hover)}.cat span:first-child{flex:1;text-align:left}.cat .mono{color:var(--faint)}.cat .mono.late{color:var(--wait)}
+.cat[aria-selected=true]{background:var(--sel);color:var(--text)}.gap{height:14px}
+.list{flex:none;width:420px;display:flex;flex-direction:column;background:var(--side);border-right:1px solid var(--line)}.small .list{width:340px}
+.list .head{padding:0 8px}
+.find{flex:1;display:flex;align-items:center;gap:7px;height:30px;padding:0 9px;border:1px solid var(--field-line);border-radius:8px;background:var(--field);color:var(--faint)}
+.icon{width:28px;height:28px;flex:none;display:grid;place-items:center;border:0;border-radius:7px;background:none;color:var(--mute);cursor:pointer;transition:background var(--hov),color var(--hov)}
+.icon:hover{background:var(--hover);color:var(--text)}
+.top{flex:none;padding:10px 14px 12px;border-bottom:1px solid var(--line)}
+.top .sum{display:flex;align-items:center;gap:10px}.top .sum p{flex:1;min-width:0;font-size:13px}
+.top .sum p .mono{color:var(--faint)}.top .note{margin-top:6px;color:var(--faint);font-size:12px;line-height:17px}
+.top .note b{font-weight:500;color:var(--mute)}
+.bar{height:3px;margin-top:10px;border-radius:2px;background:var(--line2);overflow:hidden}.bar i{display:block;height:100%;background:var(--text);transition:width var(--panel) var(--ease)}
+.ask-run{margin-top:10px;padding:10px 12px;border:1px solid var(--line2);border-radius:9px;background:var(--card);display:flex;gap:10px;align-items:center}
+.ask-run div{flex:1;min-width:0}.ask-run b{display:block;font-weight:500;font-size:13px}.ask-run span{display:block;color:var(--mute);font-size:12px;line-height:17px}
+.rows{flex:1;min-height:0;overflow:auto;padding:4px 8px 12px}
+.rows h3{display:flex;align-items:center;gap:8px;padding:0 10px;font-size:12.5px;line-height:32px;font-weight:600}.rows h3 .mono{color:var(--faint);font-weight:400}
+.rows h3 button{margin-left:auto}
+.ex{display:flex;align-items:flex-start;gap:10px;width:100%;padding:7px 6px 7px 10px;border:0;border-radius:8px;background:none;text-align:left;cursor:pointer;transition:background var(--hov)}
+.ex:hover{background:var(--hover)}.ex[aria-selected=true]{background:var(--sel)}
+.ex>svg.i{margin-top:2px}.ex .w{flex:1;min-width:0}.ex b{display:block;font-weight:500;font-size:13px;line-height:18px}
+.ex .mono{display:block;color:var(--faint);line-height:17px}.ex .why{display:block;color:var(--mute);font-size:12px;line-height:17px;margin-top:2px}
+.ex.wait>svg.i{color:var(--wait)}.ex.look>svg.i{color:var(--mute)}.ex.bad>svg.i,.ex.bad .why{color:var(--fail)}.ex.ok>svg.i{color:var(--faint)}
+.ex.turn>svg.i{animation:turn 1s linear infinite}@keyframes turn{to{transform:rotate(360deg)}}
+.ex .icon{margin:-3px 0}
+.view{flex:1;min-width:0;display:flex;flex-direction:column}
+.who{flex:none;display:flex;align-items:center;gap:10px;height:46px;padding:0 10px 0 16px;border-bottom:1px solid var(--line)}
+.who div{flex:1;min-width:0;line-height:18px}.who div b{display:block;font-weight:600}.who .mono{color:var(--faint);font-size:11px}
+.pic{flex:1;min-height:0;display:grid;place-items:center;background:#b0b2b5;position:relative}.pic svg.model{width:44%;max-height:66%}
+.say{flex:1;display:grid;place-content:center;justify-items:center;gap:6px;padding:32px;text-align:center;position:relative}
+.say>svg.i{width:32px;height:32px;color:var(--faint)}.say h2{font-size:15px;font-weight:500}.say p{color:var(--mute);font-size:13px;line-height:20px;max-width:420px}
+.acts{display:flex;gap:8px;justify-content:center;margin-top:8px}
+.btn{flex:none;height:30px;padding:0 12px;border-radius:7px;border:1px solid var(--line2);background:transparent;font-size:13px;font-weight:500;cursor:pointer;display:inline-flex;align-items:center;gap:6px;white-space:nowrap;transition:background var(--hov)}
+.btn:hover{background:var(--hover)}.btn.primary{background:var(--acc);border-color:var(--acc);color:var(--on-acc)}.btn:disabled{opacity:.38;cursor:default}
+.btn.small{height:26px;padding:0 9px;font-size:12.5px}
+.btn .n{font:11px "Geist Mono",ui-monospace,monospace;color:var(--wait)}
+.pop{position:absolute;z-index:12;right:10px;top:42px;width:340px;padding:8px;background:var(--card);border:1px solid var(--line2);border-radius:10px;box-shadow:0 8px 24px color-mix(in srgb,var(--shadow) 40%,transparent);opacity:0;visibility:hidden;transform:translateY(6px);transition:opacity var(--panel) var(--ease),transform var(--panel) var(--ease),visibility 0s var(--panel)}
+.pop.on{opacity:1;visibility:visible;transform:none;transition-delay:0s}
+.pop h4{padding:4px 8px 6px;font-size:12.5px;font-weight:600}.pop .ex{cursor:default}.pop .ex:hover{background:none}
+.pop .foot{display:flex;justify-content:flex-end;padding:8px 4px 2px;border-top:1px solid var(--line);margin-top:4px}
+.toast{position:absolute;right:16px;bottom:16px;z-index:11;width:340px;display:flex;align-items:center;gap:10px;padding:10px 10px 10px 13px;background:var(--card);border:1px solid var(--line2);border-radius:10px;box-shadow:0 8px 24px color-mix(in srgb,var(--shadow) 40%,transparent);opacity:0;visibility:hidden;transform:translateY(8px);transition:opacity var(--panel) var(--ease),transform var(--panel) var(--ease),visibility 0s var(--panel)}
+.toast.on{opacity:1;visibility:visible;transform:none;transition-delay:0s}.toast div{flex:1;min-width:0}.toast b{display:block;font-weight:500;font-size:13px}.toast span{display:block;color:var(--faint);font-size:12px;line-height:17px}
+.toast.bad>svg.i{color:var(--fail)}
+/* ---- way B: a page across, as For the engine */
+.page{flex:1;min-width:0;display:flex;flex-direction:column}
+.page .top{padding:12px 18px}
+.table{flex:1;min-height:0;overflow:auto;padding:6px 10px 12px}
+.tr{display:grid;grid-template-columns:22px minmax(0,1.2fr) minmax(0,1.3fr) minmax(0,.8fr) 90px;gap:10px;align-items:center;padding:7px 8px;border-radius:8px}
+.small .tr{grid-template-columns:22px minmax(0,1.3fr) minmax(0,1.2fr) 80px}.small .tr .v{display:none}
+.tr.th{color:var(--faint);font-size:12px;padding-top:2px;padding-bottom:2px}.tr:not(.th):hover{background:var(--hover)}
+.tr .mono{color:var(--faint)}.tr .st{font-size:12.5px}.tr.wait svg.i,.tr.wait .st{color:var(--wait)}.tr.look .st{color:var(--mute)}
+.tr .why{grid-column:2/-1;color:var(--mute);font-size:12px;line-height:17px;margin-top:-4px}
+@media (prefers-reduced-motion:reduce){.win *{transition:none!important;animation:none!important}}
+</style>
+</head>
+<body>
+<div class="ask" lang="fr"><b>Ce qui vous est demandé :</b> choisir entre les deux façons de montrer les exports du projet (A est conseillée, B est son autre possibilité).<br>
+Passer les états de A un par un (la bande du haut), en clair et en sombre, à 1280 et à 900 de large, et dire ce qui manque ou est de trop.<br>
+Répondre aux deux questions du bas de page, et dire si les mots de la fenêtre sont les bons.</div>
+<div class="mock"><div id="ways"></div><div id="states"></div><div id="themes"></div><div id="sizes"></div></div>
+<div class="stage"><div class="win" id="win" data-theme="dark"></div></div>
+<details class="said"><summary>What is decided</summary>
+<ol>
+<li><b>A, advised: the exports are a list of the library, as <code>Checks</code> is, and the picture stays beside.</b> Who comes back to sixty models sees what is late, what to look at, and each model, without leaving the page, and <code>Export the 3</code> does the rest.</li>
+<li><code>Exports 3</code> is under <code>Checks</code>, only when the project has a record. Its number is how many are out of date, as <code>ka export --all --check</code> counts them, and needs no script to run: it is there in a project that is not trusted too. With none out of date, the line has no number; with no record, there is no line.</li>
+<li>Out of date first, then those to look at, with their reason in the words of <code>--check</code> (its code 3), then those up to date, folded to their number. What is to look at is not in the number, and is never made by the button.</li>
+<li><code>Export the 3</code> does what <code>ka export --all</code> does: one at a time, how far, <code>Stop</code>; one that fails says why on its line and the others go on; the message has <code>Undo</code> for all that was written, as the list of a script has.</li>
+<li>A click on a line shows its model beside, with the <code>Export</code> button of the script over it: that is the script's own list. Two clicks open the model in a tab. The folder on a line shows the file in the folder of the desktop.</li>
+<li><b>How it is told from <code>For the engine</code></b>, written under the title: <code>Exports</code> keeps up to date the files that were exported one by one, each where it was written; <code>For the engine</code> writes the one folder that an engine reads.</li>
+</ol>
+<p><b>B, put aside: a page of its own, across the list and the picture, as <code>For the engine</code>.</b> It reads more columns at once, but it looks like the page of the engine, which it must not be taken for, and the model of a line is one more click away.</p>
+<p><b>Questions.</b> 1. A record whose script is gone: should the window take the record away (with <code>Undo</code>), or only show it, as here? 2. Should the count of <code>Exports</code> come back in the title of the window, or the tab of the library, when it changes while another page is looked at?</p>
+</details>
+<script>
+const I={
+box:'<path d="M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z"/><path d="m3.3 7 8.7 5 8.7-5M12 22V12"/>',
+search:'<path d="m21 21-4.34-4.34"/><circle cx="11" cy="11" r="8"/>',
+late:'<path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"/><path d="M8 16H3v5"/>',
+alert:'<path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"/><path d="M12 9v4M12 17h.01"/>',
+check:'<path d="M20 6 9 17l-5-5"/>',
+folder:'<path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/>',
+fail:'<circle cx="12" cy="12" r="10"/><path d="m15 9-6 6M9 9l6 6"/>',
+ok:'<circle cx="12" cy="12" r="10"/><path d="m16 9-5.5 5.5L8 12"/>',
+gone:'<path d="M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z"/><path d="M14 2v5a1 1 0 0 0 1 1h5M14.5 12.5l-5 5M9.5 12.5l5 5"/>',
+lock:'<rect width="18" height="11" x="3" y="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/>'};
+const icon=n=>`<svg class="i" viewBox="0 0 24 24" aria-hidden="true">${I[n]}</svg>`;
+/* The models are drawn, and false. */
+const PIC={
+crate:'<svg class="model" viewBox="0 0 200 200"><path d="M40 70 100 40l60 30v70l-60 30-60-30Z" fill="#a27a4c"/><path d="M40 70l60 30 60-30-60-30Z" fill="#c29663"/><path d="M100 100v70l60-30V70Z" fill="#8a6440"/><g stroke="#6b4c2f" stroke-width="5" fill="none"><path d="M40 70l60 30 60-30M100 100v70M40 105l60 30M100 135l60-30"/></g></svg>',
+bench:'<svg class="model" viewBox="0 0 220 160"><path d="M20 60h180l-10 22H30Z" fill="#b98f61"/><path d="M30 82h160v8H30Z" fill="#8a6943"/><g stroke="#6f5234" stroke-width="12" stroke-linecap="round"><path d="M45 90v55M175 90v55"/></g></svg>',
+lamp:'<svg class="model" viewBox="0 0 160 240"><path d="M80 60v160" stroke="#3b3f46" stroke-width="9"/><path d="M50 222h60" stroke="#3b3f46" stroke-width="12" stroke-linecap="round"/><path d="M52 60h56l-10-34H62Z" fill="#4a4f57"/><ellipse cx="80" cy="66" rx="18" ry="6" fill="#f5d48a"/></svg>'};
+const esc=t=>t.replace(/[&<"]/g,c=>({'&':'&amp;','<':'&lt;','"':'&quot;'})[c]);
+/* The exports of the project, as their records say. */
+const LATE=[
+{file:'props/crate.glb',script:'props/crate.kasset',model:'crate',what:'Fine',when:'9 days ago'},
+{file:'props/crate-painted.glb',script:'props/crate.kasset',model:'crate',what:'Painted · Light',when:'9 days ago'},
+{file:'furniture/bench.fbx',script:'furniture/bench.kasset',model:'bench',what:'Fine',when:'12 days ago'}];
+const CHANGED={file:'yard/lamp.glb',script:'yard/lamp.kasset',model:'lamp',what:'Fine',when:'3 weeks ago',why:'Something else has written it since it was exported: it is left.'};
+const GONE={file:'props/barrel.glb',script:'props/barrel.kasset',model:null,what:'Light',when:'a month ago',why:'Its script, props/barrel.kasset, is not in the project any more. Export it again from where it went, or take its record away.'};
+const FAILS='furniture/bench.kasset:14: attempt to index nil with "seat"';
+const STATES={
+current:['All up to date',{late:0}],
+late:['Some are late',{}],
+changed:['Changed by another',{look:[CHANGED]}],
+gone:['Script gone',{look:[GONE]}],
+locked:['Not trusted',{locked:1}],
+making:['Being made',{run:1}],
+done:['Done',{run:3}],
+failed:['One failed',{run:3,fails:1}],
+none:['No export',{none:1}]};
+const TOTAL=60;
+let s={},theme='dark',size='wide',way='a',state='late';
+const $=q=>document.querySelector(q);
+const name=f=>f.split('/').pop();
+const folder=f=>f.includes('/')?f.slice(0,f.lastIndexOf('/')):'workshop';
+const plural=(n,one,many)=>n===1?one:many;
+function column(){
+  const n=s.late.length,ex=s.none?'':`<button class="cat" id="exports" aria-selected="${s.page}" title="The exports of the project"><span>Exports</span><span class="mono late">${n||''}</span></button>`;
+  return `<div class="cats"><div class="head"><b style="padding:0 9px;font-weight:500">workshop</b></div>
+<button class="cat" id="all" aria-selected="${!s.page}"><span>All</span><span class="mono">64</span></button><button class="cat"><span>Favourites</span><span class="mono">3</span></button><button class="cat"><span>Checks</span><span class="mono"></span></button>${ex}
+<div class="gap"></div><button class="cat"><span>furniture</span><span class="mono">18</span></button><button class="cat"><span>props</span><span class="mono">29</span></button><button class="cat"><span>yard</span><span class="mono">17</span></button>
+<div class="gap"></div><button class="cat"><span>For the engine</span><span class="mono"></span></button></div>`;
+}
+function line(e,kind){
+  const mark={wait:'late',look:e.model?'alert':'gone',bad:'fail',ok:'check',turn:'late'}[kind];
+  const why=kind==='bad'?'Not exported: '+FAILS:kind==='turn'?'Exporting':e.why||'';
+  return `<button class="ex ${kind}" data-file="${e.file}" aria-selected="${s.chosen===e.file}">${icon(mark)}<span class="w"><b class="cut">${name(e.file)}</b><span class="mono cut">${folder(e.file)} · ${e.what} · ${e.when}</span>${why?`<span class="why">${esc(why)}</span>`:''}</span>${e.model||kind!=='look'?`<span class="icon" role="button" tabindex="0" aria-label="Show ${name(e.file)} in its folder" title="Show in its folder">${icon('folder')}</span>`:''}</button>`;
+}
+/* What is over the list: how many, the one button, and what keeps it from being pressed. */
+function over(){
+  const n=s.late.length,look=s.look.length,all=TOTAL;
+  const words=[n&&`${n} out of date`,look&&`${look} to look at`,`${all-n-look} up to date`].filter(Boolean).join(' · ');
+  let act='';
+  if(s.working)act=`<button class="btn" id="stop">Stop</button>`;
+  else if(n&&!s.locked)act=`<button class="btn primary" id="go" title="Writes again the ${n} that are out of date, as ka export --all">Export the ${n}</button>`;
+  const doing=s.working?`<p class="mono" style="margin-top:8px">Exporting ${s.at+1} of ${s.todo} · ${name(s.queue[s.at].file)}</p><div class="bar"><i style="width:${(s.at+.5)/s.todo*100}%"></i></div>`:'';
+  const ask=s.locked&&n?`<div class="ask-run">${icon('lock')}<div><b>A script runs only once somebody says so</b><span>The ${n} are counted without running anything. To make them again, the scripts of workshop run.</span></div><button class="btn primary" id="run">Run them</button></div>`:'';
+  const p=!n&&!look?`The ${all} exports are up to date.`:words;
+  return `<div class="top"><div class="sum"><p>${p}</p>${act}</div><p class="note">The files exported from scripts, each where it was written. The folder that an engine reads is in <b>For the engine</b>.</p>${doing}${ask}</div>`;
+}
+function rows(){
+  const g=(title,n,body,more='')=>`<h3>${title}<span class="mono">${n}</span>${more}</h3>${body}`;
+  let h='';
+  const late=s.late.map(e=>line(e,s.working&&s.queue[s.at]===e?'turn':e.failed?'bad':'wait'));
+  if(s.late.length)h+=g('Out of date',s.late.length,late.join(''));
+  if(s.look.length)h+=g('To look at',s.look.length,s.look.map(e=>line(e,'look')).join(''));
+  if(s.written.length)h+=g('Written now',s.written.length,s.written.map(e=>line({...e,now:1,when:'now'},'ok')).join(''));
+  const up=TOTAL-s.late.length-s.look.length-s.written.length;
+  h+=g('Up to date',up,s.open?['furniture/stool.glb','yard/fence.glb','yard/gate.fbx','props/cart.glb'].map(f=>line({file:f,what:'Fine',when:'2 weeks ago',model:'crate'},'ok')).join(''):'',`<button class="btn small" id="show">${s.open?'Hide':'Show'}</button>`);
+  return h;
+}
+function view(){
+  if(s.none)return `<div class="view"><div class="who"><div><b>crate</b><span class="mono">props</span></div><button class="btn small">Export</button></div><div class="pic">${PIC.crate}</div></div>`;
+  const all=[...s.late,...s.look,...s.written],e=all.find(x=>x.file===s.chosen)||all[0]||LATE[0];
+  if(!e.model)return `<div class="view"><div class="who"><div><b>${name(e.script).replace('.kasset','')}</b><span class="mono">${esc(e.script)}</span></div></div><div class="say">${icon('gone')}<h2>Its script is not there any more</h2><p>${esc(e.file)} was exported from ${esc(e.script)}. Its record is ${esc('kassets/exports/barrel-4e1a.toml')}.</p><div class="acts"><button class="btn">Show the record in its folder</button></div></div></div>`;
+  const own=[...s.late,...s.look,...s.written].filter(x=>x.script===e.script),late=own.filter(x=>s.late.includes(x));
+  const locked=s.locked;
+  return `<div class="view" style="position:relative"><div class="who"><div><b>${e.model}</b><span class="mono">${folder(e.script)}</span></div>${locked?'':`<button class="btn small" id="own" aria-expanded="${!!s.pop}" title="The exports of ${e.model}">Export${late.length?` <span class="n">${late.length}</span>`:''}</button>`}</div>
+${locked?`<div class="say"><h2>Run the scripts of workshop?</h2><p>${esc(e.script)} is a script: Kassets runs it to show its model.</p><div class="acts"><button class="btn primary" id="run2">Run them</button></div></div>`:`<div class="pic">${PIC[e.model]}</div>`}
+<div class="pop${s.pop?' on':''}" id="pop" role="dialog" aria-label="The exports of ${e.model}"><h4>The exports of ${e.model}</h4>${own.map(x=>line(x,s.late.includes(x)?'wait':x.why?'look':'ok')).join('')}${late.length>1?`<div class="foot"><button class="btn primary">Export the ${late.length}</button></div>`:''}</div></div>`;
+}
+function wayA(){
+  if(s.none)return column()+`<div class="list"><div class="head"><div class="find">${icon('search')}Search</div></div><div class="rows">${['crate','bench','lamp','stool','fence'].map((m,i)=>`<button class="ex ok" aria-selected="${i===0}">${icon('box')}<span class="w"><b>${m}</b><span class="mono">KASSET</span></span></button>`).join('')}</div></div>`+view();
+  if(!s.page)return column()+`<div class="list"><div class="head"><div class="find">${icon('search')}Search</div></div><div class="rows">${['crate','bench','lamp','stool','fence'].map((m,i)=>`<button class="ex ok" aria-selected="${m===s.model}">${icon('box')}<span class="w"><b>${m}</b><span class="mono">KASSET</span></span></button>`).join('')}</div></div>`+view();
+  return column()+`<div class="list"><div class="head"><div class="find">${icon('search')}Search the exports</div></div>${over()}<div class="rows" role="listbox" aria-label="The exports of the project">${rows()}</div></div>`+view();
+}
+function wayB(){
+  const tr=(e,kind)=>`<div class="tr ${kind}">${icon(kind==='wait'?'late':kind==='look'?'alert':'check')}<span class="cut"><b style="font-weight:500">${name(e.file)}</b> <span class="mono">${folder(e.file)}</span></span><span class="mono cut">${e.script}</span><span class="mono cut v">${e.what}</span><span class="st">${kind==='wait'?'Out of date':kind==='look'?'To look at':'Up to date'}</span>${e.why?`<span class="why">${esc(e.why)}</span>`:''}</div>`;
+  return column()+`<div class="page"><div class="head" style="padding:0 18px;border-bottom:1px solid var(--line)"><b style="font-weight:600">The exports of the project</b></div>${over()}<div class="table"><div class="tr th"><span></span><span>File</span><span>Script</span><span class="v">Variant · detail</span><span>State</span></div>${LATE.map(e=>tr(e,'wait')).join('')}${[CHANGED,GONE].map(e=>tr(e,'look')).join('')}<div class="tr th" style="padding-top:10px"><span></span><span>${TOTAL-5} up to date</span></div></div></div>`;
+}
+function draw(){
+  const w=$('#win');w.dataset.theme=theme;w.className='win'+(size==='small'?' small':'');
+  w.innerHTML=`<div class="tabs" role="tablist"><button role="tab" aria-selected="true">Library</button></div><div class="body">${way==='a'?wayA():wayB()}</div><div class="toast${s.toast&&s.toast.bad?' bad':''}" id="toast" role="status">${icon(s.toast&&s.toast.bad?'fail':'ok')}<div><b></b><span></span></div><button class="btn" id="undo">Undo</button></div>`;
+  wire();if(s.toast)say(s.toast);
+}
+function wire(){
+  const on=(q,f)=>{const e=$(q);if(e)e.onclick=f};
+  on('#exports',()=>{s.page=1;s.pop=0;draw()});on('#all',()=>{s.page=0;s.pop=0;draw()});
+  on('#show',()=>{s.open=!s.open;draw()});on('#go',()=>exportAll());on('#stop',()=>{clearTimeout(s.timer);finish(true)});
+  on('#run',()=>{s.locked=0;draw()});on('#run2',()=>{s.locked=0;draw()});on('#own',()=>{s.pop=!s.pop;draw()});on('#undo',undo);
+  document.querySelectorAll('.rows [data-file]').forEach(e=>{e.onclick=()=>{s.chosen=e.dataset.file;s.pop=0;draw()};e.ondblclick=()=>{s.chosen=e.dataset.file;s.page=0;s.model=([...s.late,...s.look,...s.written].find(x=>x.file===s.chosen)||{}).model;draw()}});
+}
+/* One at a time, as ka export --all: one that fails does not stop the others. */
+function exportAll(){s.before={late:s.late.map(e=>({...e})),written:[...s.written]};s.queue=[...s.late];s.working=1;s.at=0;s.todo=s.queue.length;s.toast=null;draw();step()}
+function advance(){const e=s.queue[s.at];if(s.fails&&e.file==='furniture/bench.fbx')e.failed=1;else{s.late=s.late.filter(x=>x!==e);s.written=[...s.written,e]}s.at++}
+function step(){s.timer=setTimeout(()=>{advance();if(s.at>=s.todo)return finish(false);draw();step()},900)}
+function finish(stopped){
+  const done=s.written.filter(e=>!s.before.written.includes(e)),first=done[0]?name(done[0].file):'';s.working=0;
+  if(stopped)s.toast={title:`${done.length} of ${s.todo} exported. It was stopped.`,detail:'What was written stays. Undo takes it back.'};
+  else if(s.fails)s.toast={title:`${done.length} of ${s.todo} exported`,detail:'bench.fbx: '+FAILS,bad:1};
+  else s.toast={title:`${done.length} exports written`,detail:`${first} and ${done.length-1} more, where they were`};
+  draw();
+}
+function say(t){const e=$('#toast');e.querySelector('b').textContent=t.title;e.querySelector('span').textContent=t.detail;requestAnimationFrame(()=>e.classList.add('on'))}
+function undo(){if(!s.before)return;s.late=s.before.late.map(e=>({...e,failed:0}));s.written=s.before.written;s.before=null;s.toast=null;draw()}
+function show(k){
+  state=k;const d=STATES[k][1];
+  s={page:!d.none,late:d.late===0?[]:LATE.map(e=>({...e})),look:d.look||[],written:[],locked:d.locked,none:d.none,fails:d.fails,chosen:(d.look||[])[0]?.file||'props/crate.glb'};
+  if(d.late===0)s.chosen='furniture/bench.fbx',s.written=[];
+  if(d.run){exportAll();clearTimeout(s.timer);for(let n=0;n<d.run;n++)advance();if(d.run===3)finish(false);else draw();return strip()}
+  draw();strip();
+}
+function strip(){
+  const row=(id,label,all,now,set)=>{$(id).innerHTML=`<em>${label}</em>`;for(const[k,v]of all){const b=document.createElement('button');b.textContent=v;b.setAttribute('aria-pressed',k===now);b.onclick=()=>set(k);$(id).append(b)}};
+  row('#ways','Way',[['a','A, advised: beside the picture'],['b','B: a page of its own']],way,k=>{way=k;show(k==='b'?'gone':'late')});
+  row('#states','State',Object.entries(STATES).map(([k,v])=>[k,v[0]]),way==='a'?state:'',k=>{way='a';show(k)});
+  row('#themes','',[['dark','Dark'],['light','Light']],theme,k=>{theme=k;draw();strip()});
+  row('#sizes','',[['wide','1240 x 760'],['small','860 x 620']],size,k=>{size=k;draw();strip()});
+}
+const asked=new URLSearchParams(location.hash.slice(1));
+theme=asked.get('theme')||theme;size=asked.get('size')||(innerWidth<1200?'small':'wide');way=asked.get('way')==='b'?'b':'a';
+show(way==='b'?'gone':STATES[asked.get('state')]?asked.get('state'):'late');
+</script>
+</body>
+</html>

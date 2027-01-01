@@ -39,6 +39,8 @@ const LAMP: usize = 6;
 
 /// The lines of the list.
 const TOP_LINE: &str = "fixing-gate/hinge_top";
+/// What that of the top hinge says once it is looked at: it is 2.5 mm from each of its parts.
+const TOP_SAID: &str = "hinge_top, hinge, post, 0.3 cm away, leaf, 0.3 cm away";
 const FOOT_LINE: &str = "fixing-gate/foot";
 
 /// A model in its tab, in a window that has room for all of its panel. `modules` is what the project says.
@@ -192,8 +194,11 @@ impl Bench {
 fn the_fixings_of_a_model_are_listed(cx: &mut TestAppContext) {
     let mut bench = gate(GATE, ON, cx);
     assert_eq!(bench.label("fixings"), "Fixings, 3");
-    assert_eq!(bench.fixing_said(0), "hinge_top, hinge, post, leaf");
-    assert_eq!(bench.fixing_said(1), "hinge_low, hinge, post, leaf");
+    assert_eq!(bench.fixing_said(0), TOP_SAID);
+    assert_eq!(
+        bench.fixing_said(1),
+        "hinge_low, hinge, post, 0.3 cm away, leaf, 0.3 cm away"
+    );
     assert_eq!(bench.fixing_said(2), "foot, footing, post, outside");
     assert!(!bench.sees("fixings-off"));
     // Of a part, those that it is in. Of a point, its own.
@@ -207,15 +212,34 @@ fn the_fixings_of_a_model_are_listed(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
+fn a_fixing_line_says_how_far_its_part_is(cx: &mut TestAppContext) {
+    // The top hinge 0.4 mm from the post and 4.6 mm from the leaf, the low one 6 mm from the post and in the leaf.
+    let text = GATE.replace("hinge:move(0.0625, 1.1, 0)", "hinge:move(0.0604, 1.1, 0)");
+    let text = text.replace("hinge:move(0.0625, 0.3, 0)", "hinge:move(0.066, 0.3, 0)");
+    let mut bench = gate(&text, ON, cx);
+    assert_eq!(bench.label("fixings"), "Fixings, 3");
+    // Under half a millimetre, as `ka inspect` writes it, it is none.
+    assert_eq!(
+        bench.fixing_said(0),
+        "hinge_top, hinge, post, leaf, 0.5 cm away"
+    );
+    assert_eq!(
+        bench.fixing_said(1),
+        "hinge_low, hinge, post, 0.6 cm away, leaf"
+    );
+    assert_eq!(bench.fixing_said(2), "foot, footing, post, outside");
+}
+
+#[gpui_kit::test]
 fn a_fixing_that_holds_nothing_is_said_first(cx: &mut TestAppContext) {
     let away = GATE.replace("hinge:move(0.0625, 0.3, 0)", "hinge:move(0.1, 0.3, 0)");
     let mut bench = gate(&away, ON, cx);
     assert_eq!(bench.label("fixings"), "Fixings, 3, 1 holds nothing");
     let why = "The fixing \"hinge_low\" is 0.04 m from the part \"post\": 0.01 m at most. Move the point, \
                or name the part that it is on.";
-    let said = format!("hinge_low, hinge, post, leaf, {why}");
+    let said = format!("hinge_low, hinge, post, 4 cm away, leaf, {why}");
     assert_eq!(bench.fixing_said(0), said);
-    assert_eq!(bench.fixing_said(1), "hinge_top, hinge, post, leaf");
+    assert_eq!(bench.fixing_said(1), TOP_SAID);
 
     // A part that is hidden takes its fixings away, and says it.
     bench.click_row(LEAF);
@@ -223,7 +247,7 @@ fn a_fixing_that_holds_nothing_is_said_first(cx: &mut TestAppContext) {
     bench.press("escape");
     assert_eq!(bench.label("fixings"), "Fixings, 3, 2 left out");
     let why = "The fixing \"hinge_top\" is left out: the part \"leaf\" is hidden.";
-    let said = format!("hinge_top, hinge, post, leaf, {why}");
+    let said = format!("hinge_top, hinge, post, 0.3 cm away, leaf, {why}");
     assert_eq!(bench.fixing_said(0), said);
 }
 
@@ -295,7 +319,7 @@ fn a_mark_chooses_the_line_of_its_fixing(cx: &mut TestAppContext) {
 fn the_pieces_that_carry_a_fixing_are_lit_with_it(cx: &mut TestAppContext) {
     let mut bench = gate(GATE, ON, cx);
     // Before they are made, the parts are said alone.
-    assert_eq!(bench.fixing_said(0), "hinge_top, hinge, post, leaf");
+    assert_eq!(bench.fixing_said(0), TOP_SAID);
     bench.press("shift-b");
     bench.wait("its pieces", |bench| {
         bench.of_fixings(|view| view.pieces_drawn().is_some())
@@ -303,7 +327,7 @@ fn the_pieces_that_carry_a_fixing_are_lit_with_it(cx: &mut TestAppContext) {
     bench.settle();
     let pieces = bench.carried(0);
     let said = format!(
-        "hinge_top, hinge, post, piece {}, leaf, piece {}",
+        "hinge_top, hinge, post, 0.3 cm away, piece {}, leaf, 0.3 cm away, piece {}",
         pieces[0].0, pieces[1].0
     );
     assert_eq!(bench.fixing_said(0), said);
@@ -324,7 +348,7 @@ fn the_pieces_that_carry_a_fixing_are_lit_with_it(cx: &mut TestAppContext) {
 
     // Let go of, the parts again.
     bench.press("shift-b");
-    assert_eq!(bench.fixing_said(0), "hinge_top, hinge, post, leaf");
+    assert_eq!(bench.fixing_said(0), TOP_SAID);
     bench.goes_over(TOP_LINE);
     assert_eq!(bench.fixing_lit(), (vec![POST, LEAF], 0));
 }
@@ -335,7 +359,7 @@ fn without_destruction_what_a_build_leaves_out_is_said(cx: &mut TestAppContext) 
     let off =
         "3 fixings, \"hinge_top\" first, are left out, as kassets.toml says destruction = false.";
     assert_eq!(bench.label("fixings-off"), off);
-    assert_eq!(bench.fixing_said(0), "hinge_top, hinge, post, leaf");
+    assert_eq!(bench.fixing_said(0), TOP_SAID);
     assert!(!bench.sees("section-pieces"));
     bench.click_row(FOOT);
     let off = "The anchor \"foot\" is left out, as kassets.toml says destruction = false.";
@@ -561,7 +585,7 @@ fn what_is_shown_again_is_not_said_to_be_hidden(cx: &mut TestAppContext) {
     bench.settle();
     assert_eq!(heard(&bench), first);
     assert_eq!(bench.label("fixings"), "Fixings, 3");
-    assert_eq!(bench.fixing_said(0), "hinge_top, hinge, post, leaf");
+    assert_eq!(bench.fixing_said(0), TOP_SAID);
 }
 
 #[gpui_kit::test]
@@ -636,7 +660,8 @@ fn an_occurrence_that_is_turned_or_mirrored_lights_its_own_parts(cx: &mut TestAp
     let line = |name: &str, point: &str| format!("fixing-drive/{name}/{point}");
     for (name, root) in roots {
         let [hinge, latch] = ["hinge_top", "latch"].map(|point| line(name, point));
-        let said = format!("{name}/hinge_top, hinge, {name}/post, {name}/leaf");
+        let said =
+            format!("{name}/hinge_top, hinge, {name}/post, 0.3 cm away, {name}/leaf, 0.3 cm away");
         assert_eq!(bench.label(&hinge), said);
         bench.goes_over(&hinge);
         assert_eq!(bench.fixing_lit(), (vec![root + POST, root + LEAF], 0));
@@ -652,7 +677,7 @@ fn an_occurrence_that_is_turned_or_mirrored_lights_its_own_parts(cx: &mut TestAp
         let ends = bench.carried(first);
         // A hair may decide one, which is then said after it.
         let said = format!(
-            "{name}/hinge_top, hinge, {name}/post, piece {}, {name}/leaf, piece {}",
+            "{name}/hinge_top, hinge, {name}/post, 0.3 cm away, piece {}, {name}/leaf, 0.3 cm away, piece {}",
             ends[0].0, ends[1].0
         );
         let label = bench.label(&hinge);
@@ -794,7 +819,7 @@ fn a_part_that_is_hidden_takes_the_pieces_of_its_fixings(cx: &mut TestAppContext
     assert_eq!(bench.label("fixings"), "Fixings, 3, 2 left out");
     let said = bench.fixing_said(0);
     assert!(
-        said.starts_with("hinge_top, hinge, post, leaf, The fixing"),
+        said.starts_with("hinge_top, hinge, post, 0.3 cm away, leaf, The fixing"),
         "{said}"
     );
     let said = bench.fixing_said(2);
@@ -877,10 +902,10 @@ fn the_panel_of_a_rope_says_its_length_and_what_holds_it(cx: &mut TestAppContext
     assert!(bench.sees("section-rope"));
     bench.click_row(STAY);
     assert_eq!(bench.label("rope-length"), "Length: 6.503 m");
-    assert_eq!(bench.label("rope-width"), "Width: 0.012 m");
+    assert_eq!(bench.label("rope-width"), "Width: 1.2 cm");
     // It is taut.
     assert!(!bench.sees("rope-hangs"));
-    assert_eq!(bench.label("rope-tie-0"), "Tied to pole, at 0.00 m");
+    assert_eq!(bench.label("rope-tie-0"), "Tied to pole, at 0 cm");
     let foot = "Tied to what is outside, at 6.503 m";
     assert_eq!(bench.label("rope-tie-1"), foot);
     assert!(!bench.sees("rope-free-start") && !bench.sees("rope-free-end"));
@@ -888,18 +913,31 @@ fn the_panel_of_a_rope_says_its_length_and_what_holds_it(cx: &mut TestAppContext
     // By the metres, and not in the order of the script.
     let mut bench = gate(STREET, ON, cx);
     bench.click_row(CORD);
-    assert_eq!(bench.label("rope-length"), "Length: 6.10 m");
+    assert_eq!(bench.label("rope-length"), "Length: 6.1 m");
     let hangs = bench.label("rope-hangs");
-    assert!(hangs.starts_with("Hangs: 0.42"), "{hangs}");
-    assert!(hangs.ends_with(" m from a straight line"), "{hangs}");
+    assert!(hangs.starts_with("Hangs: 42"), "{hangs}");
+    assert!(hangs.ends_with(" cm from a straight line"), "{hangs}");
     let ties = [
-        "Tied to post_left, at 0.00 m",
+        "Tied to post_left, at 0 cm",
         "Tied to lamp, at 3.05 m",
-        "Tied to post_right, at 6.10 m",
+        "Tied to post_right, at 6.1 m",
     ];
     for (at, tie) in ties.into_iter().enumerate() {
         assert_eq!(bench.label(&format!("rope-tie-{at}")), tie);
     }
+}
+
+#[gpui_kit::test]
+fn a_rope_is_said_in_the_units_of_inspect(cx: &mut TestAppContext) {
+    // Centimetres under a metre and metres from there, to the millimetre: 12 mm wide, 6.1 m long.
+    let mut bench = gate(STREET, ON, cx);
+    bench.click_row(CORD);
+    assert_eq!(bench.label("rope-width"), "Width: 1.2 cm");
+    assert_eq!(bench.label("rope-length"), "Length: 6.1 m");
+    let hangs = bench.label("rope-hangs");
+    assert!(hangs.ends_with(" cm from a straight line"), "{hangs}");
+    assert_eq!(bench.label("rope-tie-0"), "Tied to post_left, at 0 cm");
+    assert_eq!(bench.label("rope-tie-2"), "Tied to post_right, at 6.1 m");
 }
 
 #[gpui_kit::test]
@@ -983,7 +1021,7 @@ fn a_rope_is_said_where_the_module_is_off(cx: &mut TestAppContext) {
         assert!(!bench.sees("fixings-off") && !bench.sees("pieces-unsaid"));
         bench.click_row(STAY);
         assert!(!bench.sees("fixings-off"));
-        assert_eq!(bench.label("rope-tie-0"), "Tied to pole, at 0.00 m");
+        assert_eq!(bench.label("rope-tie-0"), "Tied to pole, at 0 cm");
 
         // What is said is of the others.
         let mut bench = gate(&standing, says, cx);
@@ -1013,10 +1051,13 @@ end })
     assert_eq!(bench.label("fixings"), "Fixings, 2");
     let why = "The fixing \"tie\" is as near to the rope \"cord\" at 2 m and at 6.03 m, and takes 2 m: move the point \
                to one of them.";
-    assert_eq!(bench.fixing_said(0), format!("tie, ring, cord, {why}"));
+    // The cord is 5 mm away on each side, as near as its faces are.
+    let said = bench.fixing_said(0);
+    assert!(said.starts_with("tie, ring, cord, 0."), "{said}");
+    assert!(said.ends_with(&format!(" cm away, {why}")), "{said}");
     assert_eq!(bench.fixing_said(1), "corner, cord, outside");
     bench.click_row(1);
-    let tie = "Tied to ring, at 2.00 m or 6.03 m";
+    let tie = "Tied to ring, at 2 m or 6.03 m";
     assert_eq!(bench.label("rope-tie-0"), tie);
 }
 
@@ -1108,7 +1149,7 @@ fn a_rope_that_is_shown_again_is_said_to_be_free(cx: &mut TestAppContext) {
     }
     bench.click_row(LOOSE);
     bench.settle();
-    assert_eq!(bench.label("rope-length"), "Length: 2.20 m");
+    assert_eq!(bench.label("rope-length"), "Length: 2.2 m");
     assert!(bench.sees("rope-free-start") && bench.sees("rope-free-end"));
 }
 
@@ -1323,7 +1364,7 @@ fn a_group_that_is_chosen_has_the_fixings_of_what_it_holds(cx: &mut TestAppConte
     assert_eq!(bench.fixing_said(0), "foot, footing, fence/post, outside");
     assert_eq!(
         bench.fixing_said(1),
-        "fence/hinge, hinge, fence/post, fence/leaf"
+        "fence/hinge, hinge, fence/post, 0.3 cm away, fence/leaf, 0.3 cm away"
     );
     assert_eq!(marked_rows(&bench), [4, 5]);
     bench.goes_over("fixing-yard/fence/hinge");
@@ -1368,9 +1409,9 @@ fn a_part_has_the_ropes_that_are_tied_to_what_it_holds(cx: &mut TestAppContext) 
             bench.settle();
         }
         assert_eq!(bench.label("rope-name"), "Rope: lamp_1/cord");
-        assert_eq!(bench.label("rope-tie-0"), "Tied to beam, at 0.00 m");
+        assert_eq!(bench.label("rope-tie-0"), "Tied to beam, at 0 cm");
         let tie = bench.label("rope-tie-1");
-        assert!(tie.starts_with("Tied to lamp_1/shade, at 0.70"), "{tie}");
+        assert!(tie.starts_with("Tied to lamp_1/shade, at 70"), "{tie}");
     }
     // The lamp: what holds it to the beam first.
     bench.click_row(LAMP_1);

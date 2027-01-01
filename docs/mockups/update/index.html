@@ -1,0 +1,301 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Kassets mockup: a new version</title>
+<style>
+*{box-sizing:border-box;margin:0}
+body{background:#3b3f46;color:#f2f3f5;font:13px/1.5 Geist,system-ui,sans-serif;font-feature-settings:"tnum"}
+button,input{font:inherit;color:inherit}
+/* ---- outside of the window: what is asked, the switches of the mockup, what is decided */
+.ask{display:flex;flex-wrap:wrap;gap:10px 24px;align-items:flex-start;justify-content:space-between;padding:14px 18px;background:#24272c;border-bottom:1px solid #41454d}
+.ask ol{max-width:760px;padding-left:20px;font-size:14px;line-height:21px}.ask b{color:#fff}
+.part{padding:22px 0 8px}.part>h2,.part>p{padding:0 18px}.part>h2{font-size:17px;font-weight:600}.part>p{max-width:860px;color:#c4c8cf;font-size:13px}
+.mock{display:flex;flex-wrap:wrap;gap:4px 18px;align-items:center;margin-top:10px;padding:8px 14px;background:#2c2f35;font-size:12px}
+.mock div{display:flex;flex-wrap:wrap;gap:2px;align-items:center}.mock em{font-style:normal;color:#a9aeb7;padding:0 4px}
+.mock button{border:0;background:none;padding:3px 8px;border-radius:5px;cursor:pointer;color:#d3d6db}
+.mock button:hover{background:#41454d}.mock button[aria-pressed=true]{background:#f2f3f5;color:#17181a}.mock button:disabled{opacity:.4;cursor:default;background:none}
+.mock button:focus-visible{outline:2px solid #fff;outline-offset:1px}
+.said{padding:6px 18px 8px;background:#2c2f35;border-top:1px solid #41454d;font-size:12.5px;color:#d3d6db}.said b{color:#fff;font-weight:600}
+.stage{display:grid;place-items:center;padding:14px}
+/* ---- the window: every colour is a token of the kit */
+.win{--body:#0b0b0b;--bg:#141414;--rail:#101010;--side:#121212;--card:#1b1b1b;--card2:#222;--line:#262626;--line2:#303030;--hover:#212121;--sel:#262626;--text:#ececec;--mute:#a3a3a3;--faint:#8a8a8a;--acc:#ececec;--on-acc:#111;--field:#121212;--field-line:#2a2a2a;--focus-line:#3a3a3a;--wait:#f5a524;--fail:#f87171;--fail-bg:#362222;--shadow:#000;
+--ease:cubic-bezier(.215,.61,.355,1);--panel:280ms;--hov:140ms;
+position:relative;width:min(1280px,100%);height:780px;display:flex;flex-direction:column;overflow:hidden;background:var(--bg);color:var(--text);font-size:13.5px;box-shadow:0 12px 40px #0005;user-select:none}
+.win.short{height:560px}.win.crop{height:330px}
+.win[data-theme=light]{--body:#ebebea;--bg:#fbfbfa;--rail:#f2f2f1;--side:#f5f5f4;--card:#f4f4f3;--card2:#ebebea;--line:#e2e2e0;--line2:#d4d4d2;--hover:#ededec;--sel:#e5e5e3;--text:#171717;--mute:#4f4f4e;--faint:#636362;--acc:#1c1c1c;--on-acc:#fafafa;--field:#fdfdfd;--field-line:#dadad8;--focus-line:#b8b8b6;--wait:#8f5200;--fail:#b3261e;--fail-bg:#fbe7e5;--shadow:#0000004d}
+.win :focus{outline:none}.win :focus-visible{outline:2px solid var(--text);outline-offset:1px}
+svg.i{width:15px;height:15px;flex:none;fill:none;stroke:currentColor;stroke-width:1.75;stroke-linecap:round;stroke-linejoin:round}
+.mono{font-family:"Geist Mono",ui-monospace,monospace;font-size:11.5px}
+.cut{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.dot{flex:none;width:6px;height:6px;border-radius:50%;background:var(--text)}
+/* the row of the tabs */
+.tabs{flex:none;display:flex;align-items:stretch;height:40px;padding:0 8px;background:var(--rail);border-bottom:1px solid var(--line)}
+.tab{display:flex;align-items:center;gap:8px;padding:0 12px;border:0;border-bottom:2px solid transparent;background:none;color:var(--faint);font-size:12.5px;cursor:pointer}
+.tab[aria-selected=true]{color:var(--text);border-color:var(--acc)}
+.tabs .end{margin-left:auto;display:flex;align-items:center}
+.ver{display:flex;align-items:center;gap:7px;height:26px;padding:0 9px;border:0;border-radius:7px;background:none;color:var(--faint);font-size:12px;cursor:pointer;white-space:nowrap;transition:background var(--hov),color var(--hov)}
+.ver:hover,.ver[aria-expanded=true]{background:var(--hover);color:var(--text)}.ver.new{color:var(--text)}.ver.fail{color:var(--fail)}.ver.fail .dot{background:var(--fail)}
+.ver .dot{animation:come var(--panel) var(--ease)}@keyframes come{from{opacity:0;transform:scale(.4)}}
+.meter{position:relative;display:block;height:4px;border-radius:2px;background:var(--line2);overflow:hidden}.meter i{position:absolute;inset:0;background:var(--text);transform-origin:0 0;transform:scaleX(var(--p));transition:transform var(--panel) var(--ease)}
+.ver .meter{width:34px}
+/* the library */
+.body{flex:1;min-height:0;display:flex}
+.cats{flex:none;width:168px;display:flex;flex-direction:column;padding:0 8px;background:var(--rail);border-right:1px solid var(--line)}
+.models{flex:none;width:320px;display:flex;flex-direction:column;background:var(--side);border-right:1px solid var(--line)}
+.narrow .cats{width:150px}.narrow .models{width:240px}
+.away .cats,.away .models{display:none}
+.head{flex:none;display:flex;align-items:center;gap:6px;height:46px}.models .head{padding:0 8px}
+.cat{display:flex;align-items:center;width:100%;height:28px;padding:0 9px;border:0;border-radius:7px;background:none;color:var(--mute);font-size:13px;cursor:pointer}
+.cat span:first-child{flex:1;text-align:left}.cat .mono,.count{color:var(--faint)}.cat[aria-selected=true]{background:var(--sel);color:var(--text)}
+.cfoot{margin:auto -8px 0;padding:10px 12px 12px;border-top:1px solid var(--line);animation:come var(--panel) var(--ease)}
+.cfoot b{display:flex;align-items:center;gap:7px;font-weight:500;font-size:12.5px}.cfoot span{display:block;color:var(--faint);font-size:12px}.cfoot .quiet{margin:4px 0 0 -7px}
+.find{flex:1;display:flex;align-items:center;gap:7px;height:30px;padding:0 9px;border:1px solid var(--field-line);border-radius:8px;background:var(--field);color:var(--faint)}
+.rows{flex:1;min-height:0;overflow:hidden;padding:0 8px}.rows h3{padding:0 10px;font-size:12.5px;line-height:30px;font-weight:600}
+.it{display:flex;align-items:center;gap:10px;width:100%;height:42px;padding:0 10px 0 6px;border:0;border-radius:8px;background:none;text-align:left;cursor:pointer}
+.it[aria-selected=true]{background:var(--sel)}.it i{flex:none;width:44px;height:32px;border-radius:5px;background:var(--card2);display:grid;place-items:center;color:var(--faint)}
+.it b{flex:1;font-weight:500;font-size:13px}.it .mono{color:var(--faint)}
+/* the view, the line over the picture */
+.view{flex:1;min-width:0;display:flex;flex-direction:column}
+.who{flex:none;display:flex;align-items:center;gap:8px;height:46px;padding:0 10px 0 16px;border-bottom:1px solid var(--line)}
+.who>div{flex:1;min-width:0;line-height:17px}.who b{font-weight:600}.who .mono{display:block;color:var(--faint);font-size:11px}
+.pill{display:flex;align-items:center;gap:6px;height:28px;padding:0 9px;border:1px solid var(--field-line);border-radius:7px;background:var(--field);font-size:12.5px;white-space:nowrap;transition:opacity var(--hov)}.pill svg.i{width:12px;height:12px;color:var(--faint)}
+.btn{height:28px;padding:0 11px;border-radius:7px;border:1px solid var(--line2);background:transparent;font-size:12.5px;font-weight:500;cursor:pointer;white-space:nowrap;transition:background var(--hov)}
+.btn:hover{background:var(--hover)}.btn.primary{background:var(--acc);border-color:var(--acc);color:var(--on-acc)}
+.quiet{display:inline-flex;align-items:center;gap:5px;height:24px;padding:0 7px;border:0;border-radius:6px;background:none;color:var(--mute);font-size:12px;cursor:pointer;white-space:nowrap;text-decoration:none;transition:background var(--hov),color var(--hov)}.quiet:hover{background:var(--hover);color:var(--text)}.quiet svg.i{width:12px;height:12px}
+.icon{flex:none;width:26px;height:26px;display:grid;place-items:center;border:0;border-radius:7px;background:none;color:var(--mute);cursor:pointer;transition:background var(--hov),color var(--hov),opacity var(--hov),transform var(--hov) var(--ease)}
+.icon:hover,.icon[aria-expanded=true]{background:var(--hover);color:var(--text)}
+/* The arrow to undo has its place kept without it: nothing moves when it comes. */
+.slot{position:relative;flex:none;width:26px;height:26px}.slot .icon{position:absolute;inset:0;opacity:0;visibility:hidden;transform:scale(.7)}.slot .icon.on{opacity:1;visibility:visible;transform:none}
+.tip{position:absolute;right:-4px;top:34px;z-index:13;display:flex;align-items:center;gap:10px;padding:6px 9px;background:var(--acc);color:var(--on-acc);border-radius:7px;font-size:12px;white-space:nowrap;opacity:0;visibility:hidden;transform:translateY(-4px);transition:opacity var(--hov),transform var(--hov) var(--ease),visibility 0s var(--hov)}
+.tip kbd{font:11px "Geist Mono",ui-monospace,monospace;opacity:.7}
+.slot:hover .tip,.tip.on{opacity:1;visibility:visible;transform:none;transition-delay:0s}
+/* the picture: its colours never change with the theme */
+.pic{position:relative;flex:1;min-width:0;overflow:hidden;background:#b0b2b5;display:grid;place-items:center}
+.pic svg.model{width:min(300px,52%);max-height:72%;overflow:visible}
+.pic .shade{transition:transform 600ms var(--ease)}
+.bar{position:absolute;left:50%;bottom:14px;transform:translateX(-50%);display:flex;gap:2px;padding:4px;background:var(--card);border:1px solid var(--line2);border-radius:10px;box-shadow:0 8px 24px #0004}
+.split{position:relative;display:flex}.split .icon:first-child{border-radius:7px 0 0 7px}.split .more{width:16px;border-radius:0 7px 7px 0}.split .more svg.i{width:11px;height:11px}
+.menu{position:absolute;bottom:38px;left:50%;z-index:12;width:210px;padding:4px;background:var(--card);border:1px solid var(--line2);border-radius:9px;box-shadow:0 8px 24px color-mix(in srgb,var(--shadow) 40%,transparent);opacity:0;visibility:hidden;transform:translate(-50%,6px);transition:opacity var(--panel) var(--ease),transform var(--panel) var(--ease),visibility 0s var(--panel)}
+.menu.on{opacity:1;visibility:visible;transform:translate(-50%,0);transition-delay:0s}
+.menu button{display:flex;align-items:center;justify-content:space-between;width:100%;height:30px;padding:0 9px;border:0;border-radius:6px;background:none;font-size:12.5px;cursor:pointer;text-align:left}.menu button:hover{background:var(--hover)}.menu button:disabled{opacity:.4;cursor:default;background:none}
+.menu kbd{font:11px "Geist Mono",ui-monospace,monospace;color:var(--faint)}
+/* the card of the version, under its place at the end of the tabs */
+.pop{position:absolute;top:44px;right:8px;z-index:12;width:352px;max-height:calc(100% - 52px);overflow:auto;background:var(--card);border:1px solid var(--line2);border-radius:10px;box-shadow:0 8px 24px color-mix(in srgb,var(--shadow) 40%,transparent);opacity:0;visibility:hidden;transform:translateY(-6px);transition:opacity var(--panel) var(--ease),transform var(--panel) var(--ease),visibility 0s var(--panel)}
+.pop.on{opacity:1;visibility:visible;transform:none;transition-delay:0s}
+.pop .in{padding:13px 14px 12px}
+.pop h4{display:flex;align-items:center;gap:8px;font-size:14px;font-weight:600;line-height:20px}.pop h4 svg.i{color:var(--faint)}
+.pop .sub{color:var(--faint);font-size:12px;line-height:18px}
+.pop ul{margin:9px 0 0;padding-left:17px;font-size:12.5px;line-height:19px;color:var(--mute)}.pop ul li::marker{color:var(--faint)}
+.pop .more{display:flex;align-items:center;gap:6px;margin:4px 0 0 10px;color:var(--faint);font-size:12px}
+.pop p{margin-top:8px;font-size:12.5px;line-height:19px;color:var(--mute)}.pop p.why{color:var(--fail)}
+.pop .acts{display:flex;align-items:center;gap:8px;margin-top:12px}.pop .acts .mono{margin-left:auto;color:var(--faint);font-size:11px}
+.pop .meter{margin-top:12px;height:6px;border-radius:3px}
+.kept{margin-top:8px;border:1px solid var(--line);border-radius:8px;padding:4px 0}.kept div{display:flex;align-items:center;gap:8px;padding:3px 10px;font-size:12.5px}.kept .dot{background:var(--mute)}.kept span:last-child{margin-left:auto;color:var(--faint);font-size:12px}
+.setrow{display:flex;align-items:center;gap:8px;width:100%;height:38px;padding:0 14px;border:0;border-top:1px solid var(--line);background:none;color:var(--mute);font-size:12px;cursor:pointer;text-align:left}.setrow:hover{color:var(--text)}
+.setrow svg.i{width:13px;height:13px;margin-left:auto;transition:transform var(--panel) var(--ease)}.setrow[aria-expanded=true] svg.i{transform:rotate(180deg)}
+.fold{display:grid;grid-template-rows:0fr;transition:grid-template-rows var(--panel) var(--ease)}.fold.on{grid-template-rows:1fr}.fold>div{overflow:hidden}
+.sets{padding:0 14px 12px}
+.ch{display:flex;gap:9px;width:100%;padding:6px 8px;border:0;border-radius:7px;background:none;text-align:left;cursor:pointer}.ch:hover{background:var(--hover)}
+.ch .r{flex:none;width:14px;height:14px;margin-top:3px;border:1.5px solid var(--faint);border-radius:50%;display:grid;place-items:center}.ch[aria-checked=true] .r{border-color:var(--text)}.ch[aria-checked=true] .r::after{content:"";width:6px;height:6px;border-radius:50%;background:var(--text)}
+.ch b{display:block;font-weight:500;font-size:12.5px;line-height:20px}.ch span{display:block;color:var(--faint);font-size:12px;line-height:17px}
+.sw{display:flex;gap:10px;align-items:flex-start;width:100%;margin-top:6px;padding:8px;border:0;border-top:1px solid var(--line);background:none;text-align:left;cursor:pointer}
+.sw .k{flex:none;position:relative;width:28px;height:16px;margin-top:2px;border-radius:8px;background:var(--line2);transition:background var(--hov)}.sw .k::after{content:"";position:absolute;left:2px;top:2px;width:12px;height:12px;border-radius:50%;background:var(--bg);transition:transform var(--hov) var(--ease)}
+.sw[aria-checked=true] .k{background:var(--text)}.sw[aria-checked=true] .k::after{transform:translateX(12px)}
+.sw b{display:block;font-weight:500;font-size:12.5px;line-height:20px}.sw span{display:block;color:var(--faint);font-size:12px;line-height:17px}
+.looking{display:flex;align-items:center;gap:8px;margin-top:6px;color:var(--faint);font-size:12px}
+.ring{width:12px;height:12px;border:2px solid var(--line2);border-top-color:var(--text);border-radius:50%;animation:turn 900ms linear infinite}@keyframes turn{to{transform:rotate(1turn)}}
+/* the messages */
+.toast{position:absolute;right:16px;bottom:64px;z-index:11;width:360px;padding:11px 10px 0 13px;background:var(--card);border:1px solid var(--line2);border-radius:10px;box-shadow:0 8px 24px color-mix(in srgb,var(--shadow) 40%,transparent);overflow:hidden;opacity:0;visibility:hidden;transform:translateY(8px);transition:opacity var(--panel) var(--ease),transform var(--panel) var(--ease),visibility 0s var(--panel)}
+.toast.on{opacity:1;visibility:visible;transform:none;transition-delay:0s}
+.toast .row{display:flex;align-items:center;gap:10px;padding-bottom:11px}.toast .row>div{flex:1;min-width:0}.toast b{display:block;font-weight:500;font-size:13px}.toast .sub{color:var(--faint);font-size:12px}.toast .mono{color:var(--faint)}
+.toast .left{position:absolute;left:0;right:0;bottom:0;height:2px;background:var(--faint);transform-origin:0 0}
+.toast.on .left{animation:left var(--t) linear forwards}@keyframes left{to{transform:scaleX(0)}}
+@media (prefers-reduced-motion:reduce){.win *{transition:none!important;animation:none!important}}
+</style>
+</head>
+<body>
+<header class="ask" lang="fr">
+<ol>
+<li><b>Où la fenêtre dit qu'une version est sortie</b> : trois façons ci-dessous, celle que je conseille en premier. Dites la lettre choisie, ou ce qui manque.</li>
+<li><b>Ses états</b> : parcourez les boutons « States » de la façon A, puis dites si un mot, un bouton ou un état est faux.</li>
+<li><b>Deux petites choses</b> en bas de la page, l'annulation dans la bibliothèque et la lumière dans l'autre sens : oui, non, ou autrement.</li>
+</ol>
+<div class="mock" style="margin:0;background:none;padding:0"><div id="themes"></div></div>
+</header>
+
+<section class="part">
+<h2>A new version</h2>
+<p>Looked for at start, once a day at most, in the background: without a network nothing is said. Nothing is installed without a click, with the code of <span class="mono">ka update</span>.</p>
+<div class="mock"><div id="ways"><em>Ways</em></div><div id="states"><em>States of A</em></div><div id="where"><em>In</em></div></div>
+<div class="said" id="upSaid"></div>
+<div class="stage"><div class="win" id="up" data-theme="dark"></div></div>
+</section>
+
+<section class="part">
+<h2>Undo in the library</h2>
+<p>A category that is changed, a model that is renamed, a variant that is deleted: Ctrl Z, or the message, for four seconds only. The arrow stays at the end of the line over the picture while something can be undone, and its tip says what.</p>
+<div class="mock"><div id="undos"><em>What was done</em></div></div>
+<div class="stage"><div class="win short" id="undo" data-theme="dark"></div></div>
+</section>
+
+<section class="part">
+<h2>The light, the other way</h2>
+<p>Its button turns it one way, with Shift the other. The small arrow beside it says so, and brings it back.</p>
+<div class="mock"><div id="lights"><em>The bar</em></div></div>
+<div class="stage"><div class="win crop" id="light" data-theme="dark"></div></div>
+</section>
+
+<script>
+const I={grid:'<rect width="7" height="7" x="3" y="3" rx="1"/><rect width="7" height="7" x="14" y="3" rx="1"/><rect width="7" height="7" x="14" y="14" rx="1"/><rect width="7" height="7" x="3" y="14" rx="1"/>',search:'<path d="m21 21-4.34-4.34"/><circle cx="11" cy="11" r="8"/>',box:'<path d="M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z"/><path d="m3.3 7 8.7 5 8.7-5M12 22V12"/>',ok:'<circle cx="12" cy="12" r="10"/><path d="m16 9-5.5 5.5L8 12"/>',
+sun:'<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2m-7.07-14.07 1.41 1.41m11.32 11.32 1.41 1.41M2 12h2m16 0h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/>',chev:'<path d="m6 9 6 6 6-6"/>',up:'<path d="m18 15-6-6-6 6"/>',undo:'<path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/>',
+star:'<path d="M11.5 2.3a.5.5 0 0 1 1 0l2.3 4.7a2.1 2.1 0 0 0 1.6 1.1l5.2.8a.5.5 0 0 1 .3.9l-3.8 3.6a2.1 2.1 0 0 0-.6 1.9l.9 5.1a.5.5 0 0 1-.8.6l-4.6-2.4a2.1 2.1 0 0 0-2 0l-4.6 2.4a.5.5 0 0 1-.8-.6l.9-5.1a2.1 2.1 0 0 0-.6-1.9L2.2 9.8a.5.5 0 0 1 .3-.9l5.2-.8a2.1 2.1 0 0 0 1.6-1.1z"/>',centre:'<path d="M3 7V5a2 2 0 0 1 2-2h2M17 3h2a2 2 0 0 1 2 2v2M21 17v2a2 2 0 0 1-2 2h-2M7 21H5a2 2 0 0 1-2-2v-2"/>',eye:'<path d="M2 12.3a1 1 0 0 1 0-.6 10.8 10.8 0 0 1 20 0 1 1 0 0 1 0 .6 10.8 10.8 0 0 1-20 0"/><circle cx="12" cy="12" r="3"/>',
+ruler:'<path d="M21.3 15.3a2.4 2.4 0 0 1 0 3.4l-2.6 2.6a2.4 2.4 0 0 1-3.4 0L2.7 8.7a2.4 2.4 0 0 1 0-3.4l2.6-2.6a2.4 2.4 0 0 1 3.4 0Z"/><path d="m14.5 12.5 2-2M11.5 9.5l2-2M8.5 6.5l2-2M17.5 15.5l2-2"/>',inside:'<path d="M15 21v-8a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v8"/><path d="M3 10a2 2 0 0 1 .7-1.5l7-6a2 2 0 0 1 2.6 0l7 6A2 2 0 0 1 21 10v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>',panel:'<rect width="18" height="18" x="3" y="3" rx="2"/><path d="M15 3v18"/>',
+x:'<path d="M18 6 6 18M6 6l12 12"/>',out:'<path d="M15 3h6v6M10 14 21 3M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/>',alert:'<circle cx="12" cy="12" r="10"/><path d="M12 8v4M12 16h.01"/>',down:'<path d="M12 15V3M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5"/>'};
+const icon=n=>`<svg class="i" viewBox="0 0 24 24" aria-hidden="true">${I[n]}</svg>`;
+const $=q=>document.querySelector(q);
+let theme='dark';
+
+/* ---- one window, drawn the same way in the three parts */
+const MODELS=[['seats','bench'],['seats','stool'],['tables','desk'],['tables','round desk'],['lights','lamp'],['lights','lantern'],['boxes','crate'],['boxes','barrel']];
+/* The picture of a lamp; its shadow goes round with the light. */
+function lamp(angle){
+  const a=angle*Math.PI/180,x=Math.round(Math.sin(a)*46),y=Math.round(Math.cos(a)*10);
+  return `<svg class="model" viewBox="0 0 200 240" aria-hidden="true"><ellipse class="shade" cx="100" cy="222" rx="70" ry="12" fill="#0002" style="transform:translate(${x}px,${y}px)"/><ellipse cx="100" cy="216" rx="46" ry="10" fill="#5d5247"/><rect x="94" y="80" width="12" height="136" rx="4" fill="#7a6a58"/><path d="M52 92 74 24h52l22 68Z" fill="#d9c9a3"/><path d="M52 92h96l-3 8H55Z" fill="#bfae86"/></svg>`;
+}
+function frame(o){
+  const cats=['All','seats','tables','lights','boxes'],cat=o.cat||'lights',chosen=o.chosen||'lamp';
+  const tabs=`<div class="tabs" role="tablist"><button class="tab" role="tab" aria-selected="${!o.away}">Library</button><button class="tab" role="tab" aria-selected="${!!o.away}">lamp<span class="dot" title="Not kept"></span></button><button class="tab" role="tab" aria-selected="false">bench</button><div class="end">${o.tabEnd||''}</div></div>`;
+  const groups=cats.slice(1).map(c=>`<h3>${c}</h3>`+MODELS.filter(m=>m[0]===c).map(m=>`<button class="it" aria-selected="${m[1]===chosen}"><i>${icon('box')}</i><b class="cut">${m[1]}</b><span class="mono">GLB</span></button>`).join('')).join('');
+  const bar=`<div class="bar" role="toolbar" aria-label="Picture"><button class="icon" title="Centre (0)" aria-label="Centre">${icon('centre')}</button><button class="icon" title="Eye level (E)" aria-label="Eye level">${icon('eye')}</button><button class="icon" title="Sizes (S)" aria-label="Sizes">${icon('ruler')}</button>${o.light||`<button class="icon" title="Turn the light (L), the other way with Shift" aria-label="Turn the light">${icon('sun')}</button>`}<button class="icon" title="Inside (Shift I)" aria-label="Inside">${icon('inside')}</button></div>`;
+  return `${tabs}<div class="body"><div class="cats"><div class="head"><b style="padding:0 9px;font-weight:500">workshop</b></div>${cats.map(c=>`<button class="cat" aria-selected="${c===(o.catShown||'All')}"><span>${c}</span><span class="mono">${c==='All'?MODELS.length:MODELS.filter(m=>m[0]===c).length}</span></button>`).join('')}${o.catFoot||''}</div>
+<div class="models"><div class="head"><div class="find">${icon('search')}Search</div><span class="mono count">${MODELS.length}</span><button class="icon" aria-label="Grid" title="Grid (G)">${icon('grid')}</button></div><div class="rows">${groups}</div></div>
+<div class="view"><div class="who"><div><b>${chosen}</b><span class="mono cut">${o.file||'lights/lamp.glb'}</span></div><span class="pill">${o.variant||'As opened'}${icon('chev')}</span><span class="pill">${cat}${icon('chev')}</span><button class="icon" aria-label="Favourite" title="Favourite (F)">${icon('star')}</button>${o.whoEnd||'<span class="slot"></span>'}<button class="icon" aria-label="Panel" title="Panel (P)">${icon('panel')}</button></div><div class="pic">${lamp(o.angle||0)}${bar}</div></div></div>${o.over||''}`;
+}
+function fit(w){w.classList.toggle('narrow',w.clientWidth<1100)}
+
+/* ---- a new version */
+const NOTES=['a model can be compared with another, side by side','the light turns the other way with Shift','renaming a variant can be undone','large models open in half the time','a script that fails says on which line'];
+const LATEST={stable:'1.8.0',beta:'1.8.1-beta.3',next:'1.9.0-next.6'};
+const CHANNELS=[['stable','Stable','The versions that were tried and accepted. The fewest changes.'],['beta','Beta','Each change as soon as it is merged, before it is accepted.'],['next','Next','The version after the one being tried, while it is made.']];
+const WAYS={tabs:['A. At the end of the tabs (advised)','<b>Advised.</b> The row of the tabs is seen all day, in every tab, and covers nothing: the version waits there, small, until it is answered.'],
+  column:['B. At the foot of the column','Quiet and roomy, but the column is away in the tab of a model, where a day of work is spent: it can stay unseen for days.'],
+  message:['C. A message that goes','Seen at once, but over the picture, in the middle of a gesture; whoever looked away when it went has missed it until the next start.']};
+const STATES={none:['Nothing new',{pill:'none',ver:'1.8.0'}],out:['A version is out',{pill:'out'}],notes:['What changed',{pill:'out',open:1}],fetch:['Fetching',{pill:'fetch',open:1}],ready:['Installed',{pill:'ready',open:1}],kept:['Not kept yet',{pill:'ready',open:1,waits:1}],failed:['It failed',{pill:'failed',open:1}],pack:['From a package',{pill:'pack',open:1}],channel:['The channel',{pill:'none',ver:'1.8.0',open:1,set:1}]};
+let u={},way='tabs',upState='notes',away=false,timer=0;
+function target(){return LATEST[u.chan]}
+function pill(){
+  const t=target(),x=`aria-expanded="${!!u.open}" aria-haspopup="dialog" id="ver"`;
+  switch(u.pill){
+    case 'none':return `<button class="ver mono" ${x} title="The version of Kassets">${u.ver}</button>`;
+    case 'out':case 'pack':return `<button class="ver new" ${x}><span class="dot"></span>${t} is out</button>`;
+    case 'fetch':return `<button class="ver new" ${x}><span class="meter"><i style="--p:${u.pct/100}"></i></span><span class="mono">${u.pct}%</span></button>`;
+    case 'ready':return `<button class="ver new" ${x}><span class="dot"></span>Open again for ${t}</button>`;
+    case 'failed':return `<button class="ver fail" ${x}><span class="dot"></span>${t} not installed</button>`;
+  }
+}
+function notes(t){return `<ul>${NOTES.map(n=>`<li>${n}</li>`).join('')}</ul><div class="more">and 9 more<a class="quiet" href="#" onclick="return false">All the notes of ${t}${icon('out')}</a></div>`}
+function card(){
+  const t=target(),have=`You have ${u.ver}, on the ${u.chan} channel`;
+  let h;
+  switch(u.pill){
+    case 'none':h=`<h4>Kassets ${u.ver}</h4><div class="sub">${u.look?`The latest ${u.chan}. Looked at today, 9:14.`:'Not looked for: it is off below.'}</div>${u.looking?'<div class="looking"><span class="ring"></span>Looking at the '+u.chan+' channel</div>':''}<div class="acts"><button class="btn" id="look">Look now</button><span class="mono">ka update --check</span></div>`;break;
+    case 'out':h=`<h4>Kassets ${t} is out</h4><div class="sub">${have}</div>${notes(t)}<div class="acts"><button class="btn primary" id="install">${icon('down')} Install ${t}</button><span class="mono">ka update</span></div>`;break;
+    case 'fetch':h=`<h4>Fetching ${t}</h4><div class="sub">${have}</div><span class="meter"><i style="--p:${u.pct/100}"></i></span><p>${(30.1*u.pct/100).toFixed(1)} of 30.1 MB. The window goes on meanwhile; nothing changes until it is all there and checked.</p><div class="acts"><button class="btn" id="stop">Stop fetching</button></div>`;break;
+    case 'ready':h=`<h4>${icon('ok')}Kassets ${t} is installed</h4><div class="sub">This window goes on with ${u.ver} until it opens again.</div>${u.waits?`<p>It opens again on workshop, as it is now. Nothing of this is lost:</p><div class="kept"><div><span class="dot"></span>lamp<span>3 settings tried</span></div><div><span class="dot"></span>bench, variant Oak<span>1 part tried</span></div><div><span class="dot"></span>crate.luau<span>text not saved</span></div></div>`:'<p>It opens again on workshop, with its tabs.</p>'}<div class="acts"><button class="btn primary" id="again">Open again</button></div>`;break;
+    case 'failed':h=`<h4>${icon('alert')}${t} is not installed</h4><div class="sub">${have}</div><p class="why">GitHub could not be reached: there is no network.</p><p>${u.ver} is as it was. Try again once the network is back; <span class="mono">ka update</span> in a terminal says the same.</p><div class="acts"><button class="btn primary" id="retry">Try again</button></div>`;break;
+    case 'pack':h=`<h4>Kassets ${t} is out</h4><div class="sub">You have ${u.ver}, from a package of the system</div>${notes(t)}<p>It is updated with the other packages of the system, not from here.</p>`;break;
+  }
+  const sets=u.pill==='fetch'?'':`<button class="setrow" id="set" aria-expanded="${!!u.set}">${CHANNELS.find(c=>c[0]===u.chan)[1]} channel · ${u.look?'looks once a day':'does not look'}${icon('chev')}</button><div class="fold${u.set?' on':''}"><div><div class="sets" role="radiogroup" aria-label="Channel">${CHANNELS.map(([k,n,s])=>`<button class="ch" role="radio" data-ch="${k}" aria-checked="${k===u.chan}"><span class="r"></span><span><b>${n}</b><span>${s}</span></span></button>`).join('')}<button class="sw" role="switch" id="lookSw" aria-checked="${u.look}"><span class="k"></span><span><b>Look for a new version at start</b><span>Once a day at most, in the background. GitHub is asked which versions exist; nothing is sent, nothing is installed without a click.</span></span></button></div></div></div>`;
+  return `<div class="pop${u.open?' on':''}" id="pop" role="dialog" aria-label="Version of Kassets"><div class="in">${h}</div>${sets}</div>`;
+}
+function drawUp(){
+  const w=$('#up');w.dataset.theme=theme;w.classList.toggle('away',away);
+  const o={away};
+  if(way==='tabs'){o.tabEnd=pill();o.over=card();}
+  else{o.tabEnd=`<button class="ver mono">${u.ver}</button>`;}
+  if(way==='column')o.catFoot=`<div class="cfoot"><b><span class="dot"></span>Kassets 1.8.0 is out</b><span>You have 1.7.2</span><button class="quiet">See what changed</button></div>`;
+  if(way==='message')o.over=`<div class="toast" id="msg" role="status" style="--t:10s"><div class="row">${icon('down')}<div><b>Kassets 1.8.0 is out</b><span class="sub">5 changes, and 9 more</span></div><button class="btn">See what changed</button><button class="icon" aria-label="Close">${icon('x')}</button></div><span class="left"></span></div>`;
+  w.innerHTML=frame(o);fit(w);
+  if(way==='message')requestAnimationFrame(()=>requestAnimationFrame(()=>$('#msg').classList.add('on')));
+  wireUp();
+}
+function wireUp(){
+  const on=(q,f)=>{const e=$('#up '+q);if(e)e.onclick=f};
+  on('#ver',()=>{u.open=!u.open;drawUp()});
+  on('#install',()=>fetchIt());on('#retry',()=>fetchIt());
+  on('#stop',()=>{clearInterval(timer);u.pill='out';drawUp()});
+  on('#again',()=>{u.ver=target();u.pill='none';u.open=0;u.waits=0;drawUp()});
+  on('#look',()=>{u.looking=1;drawUp();setTimeout(()=>{u.looking=0;if(target()!==u.ver)u.pill='out';drawUp()},900)});
+  on('#set',()=>{u.set=!u.set;drawUp()});
+  on('#lookSw',()=>{u.look=!u.look;drawUp()});
+  document.querySelectorAll('#up [data-ch]').forEach(e=>e.onclick=()=>{u.chan=e.dataset.ch;if(u.pill==='none'||u.pill==='out'){u.pill='none';u.looking=1;drawUp();setTimeout(()=>{u.looking=0;if(target()!==u.ver)u.pill='out';drawUp()},900)}else drawUp()});
+}
+function fetchIt(){
+  clearInterval(timer);u.pill='fetch';u.pct=0;drawUp();
+  timer=setInterval(()=>{u.pct=Math.min(100,u.pct+7);if(u.pct===100){clearInterval(timer);u.pill='ready'}drawUp()},260);
+}
+function showUp(k){
+  clearInterval(timer);upState=k;const d=STATES[k][1];
+  u={ver:'1.7.2',chan:'stable',look:true,pct:42,...d};
+  drawUp();stripUp();
+}
+function stripUp(){
+  row('#ways',Object.entries(WAYS).map(([k,v])=>[k,v[0]]),way,k=>{way=k;showUp(k==='tabs'?upState:'out')});
+  row('#states',Object.entries(STATES).map(([k,v])=>[k,v[0]]),way==='tabs'?upState:'',showUp,way!=='tabs');
+  row('#where',[['lib','The library'],['tab','The tab of a model']],away?'tab':'lib',k=>{away=k==='tab';drawUp();stripUp()});
+  $('#upSaid').innerHTML=WAYS[way][1];
+}
+
+/* ---- undo in the library */
+const UNDO={cat:['A category',{tip:'Undo: lamp moved to lights',said:'lamp moved to lights'}],rename:['A name',{tip:'Undo: lantern renamed lamp',said:'lantern renamed lamp'}],del:['A variant',{tip:'Undo: variant Brass deleted',said:'Brass deleted',variant:'As opened'}],none:['Nothing to undo',{}]};
+let undoState='cat';
+function drawUndo(){
+  const w=$('#undo'),d=UNDO[undoState][1];w.dataset.theme=theme;
+  const o={whoEnd:`<span class="slot"><button class="icon${d.tip?' on':''}" id="back" aria-label="${d.tip||'Undo'}">${icon('undo')}</button><span class="tip${d.tip?' on':''}" role="tooltip">${d.tip||''}<kbd>Ctrl Z</kbd></span></span>`,catShown:'lights',
+    over:d.said?`<div class="toast" id="said" role="status" style="--t:4s"><div class="row">${icon('ok')}<div><b>${d.said}</b></div><button class="btn" id="undo2">Undo</button></div><span class="left"></span></div>`:''};
+  if(undoState==='cat')o.cat='lights';
+  w.innerHTML=frame(o);fit(w);
+  const t=$('#said');
+  if(t){requestAnimationFrame(()=>requestAnimationFrame(()=>t.classList.add('on')));setTimeout(()=>t.classList.remove('on'),4000)}
+  // The tip is shown once, as the thing is done; then under the pointer only.
+  setTimeout(()=>{const p=$('#undo .tip');if(p)p.classList.remove('on')},4000);
+  const back=()=>{undoState='none';drawUndo();stripUndo()};
+  $('#back').onclick=back;if($('#undo2'))$('#undo2').onclick=back;
+}
+function stripUndo(){row('#undos',Object.entries(UNDO).map(([k,v])=>[k,v[0]]),undoState,k=>{undoState=k;drawUndo();stripUndo()})}
+
+/* ---- the light */
+let angle=40,lightState='menu';
+function drawLight(){
+  const w=$('#light');w.dataset.theme=theme;
+  const split=`<span class="split"><button class="icon" id="sun" title="Turn the light (L)" aria-label="Turn the light">${icon('sun')}</button><button class="icon more" id="sunMore" aria-label="More of the light" aria-haspopup="menu" aria-expanded="${lightState==='menu'}">${icon('up')}</button><div class="menu${lightState==='menu'?' on':''}" role="menu"><button role="menuitem" id="other">The other way<kbd>Shift L</kbd></button><button role="menuitem" id="asWas"${angle?'':' disabled'}>Back as it was</button></div></span>`;
+  w.innerHTML=`<div class="pic">${lamp(angle)}<div class="bar" role="toolbar" aria-label="Picture"><button class="icon" title="Centre (0)" aria-label="Centre">${icon('centre')}</button><button class="icon" title="Eye level (E)" aria-label="Eye level">${icon('eye')}</button><button class="icon" title="Sizes (S)" aria-label="Sizes">${icon('ruler')}</button>${split}<button class="icon" title="Inside (Shift I)" aria-label="Inside">${icon('inside')}</button></div></div>`;
+  $('#sun').onclick=e=>turn(e.shiftKey?-40:40);
+  $('#sunMore').onclick=()=>{lightState=lightState==='menu'?'bar':'menu';drawLight();stripLight()};
+  $('#other').onclick=()=>turn(-40);$('#asWas').onclick=()=>{angle=0;drawLight()};
+}
+function turn(by){angle=(angle+by+360)%360;if(angle>180)angle-=360;drawLight()}
+function stripLight(){row('#lights',[['bar','The button'],['menu','Its small arrow']],lightState,k=>{lightState=k;drawLight();stripLight()})}
+
+/* ---- the switches of the mockup */
+function row(id,all,now,set,off){
+  const box=$(id),label=box.querySelector('em');box.innerHTML='';if(label)box.append(label);
+  for(const[k,v]of all){const b=document.createElement('button');b.textContent=v;b.setAttribute('aria-pressed',k===now);b.disabled=!!off;b.onclick=()=>set(k);box.append(b)}
+}
+function drawAll(){drawUp();drawUndo();drawLight();row('#themes',[['dark','Dark'],['light','Light']],theme,k=>{theme=k;drawAll()})}
+addEventListener('keydown',e=>{if(e.key==='Escape'&&u.open){u.open=0;drawUp()}});
+addEventListener('click',e=>{if(u.open&&!e.target.closest('#pop,#ver,.mock')){u.open=0;drawUp()}});
+addEventListener('resize',()=>document.querySelectorAll('.win').forEach(fit));
+const asked=new URLSearchParams(location.hash.slice(1));
+theme=asked.get('theme')||theme;
+if(WAYS[asked.get('way')])way=asked.get('way');
+away=asked.get('in')==='tab';
+undoState=UNDO[asked.get('undo')]?asked.get('undo'):undoState;
+lightState=asked.get('light')==='bar'?'bar':lightState;
+showUp(STATES[asked.get('state')]?asked.get('state'):(way==='tabs'?'notes':'out'));
+drawAll();stripUndo();stripLight();
+</script>
+</body>
+</html>

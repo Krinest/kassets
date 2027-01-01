@@ -2,6 +2,7 @@
 //! are real ones too: a test asks for their answers itself, as they must not wake its scheduler.
 
 mod again;
+mod all_exports;
 mod alone;
 mod back;
 mod bar;
@@ -15,6 +16,7 @@ mod checks;
 mod closing;
 mod closing_all;
 mod column;
+mod command;
 mod engine;
 mod exports;
 mod favourites;
@@ -40,6 +42,7 @@ mod looks;
 mod made_of;
 mod marks;
 mod motions;
+mod newer;
 mod nothing_lost;
 mod objects;
 mod openers;

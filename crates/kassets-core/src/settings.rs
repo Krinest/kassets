@@ -9,6 +9,8 @@ use toml_edit::{DocumentMut, value};
 
 use crate::own_file::{self, invalid};
 
+const LOOKS_AT_START: &str = "look_at_start";
+
 /// Which versions of Kassets an update installs.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Channel {
@@ -66,6 +68,17 @@ impl Settings {
         self.document["channel"] = value(channel.name());
     }
 
+    /// Whether the window looks for a new version as it starts: yes, unless it was turned off. A
+    /// value that is neither is as if it was not there.
+    pub fn looks_at_start(&self) -> bool {
+        let item = self.document.get(LOOKS_AT_START);
+        item.and_then(|item| item.as_bool()).unwrap_or(true)
+    }
+
+    pub fn set_looks_at_start(&mut self, looks: bool) {
+        self.document[LOOKS_AT_START] = value(looks);
+    }
+
     /// In one step: the file is the old one or the new one, never a part of it.
     pub fn write(&self, path: &Path) -> io::Result<()> {
         own_file::write(&self.document, path)
@@ -96,6 +109,23 @@ mod tests {
         let channel = Settings::read(&path).unwrap().channel().unwrap();
         assert_eq!(channel, Some(Channel::Next));
         assert_eq!(fs::read_dir(path.parent().unwrap()).unwrap().count(), 1);
+    }
+
+    #[test]
+    fn looking_at_start_is_on_until_it_is_turned_off() {
+        let folder = tempfile::tempdir().unwrap();
+        let path = folder.path().join("settings.toml");
+        assert!(Settings::read(&path).unwrap().looks_at_start());
+        let mut settings = Settings::read(&path).unwrap();
+        settings.set_looks_at_start(false);
+        settings.write(&path).unwrap();
+        assert_eq!(
+            fs::read_to_string(&path).unwrap(),
+            "look_at_start = false\n"
+        );
+        assert!(!Settings::read(&path).unwrap().looks_at_start());
+        fs::write(&path, "look_at_start = \"no\"\n").unwrap();
+        assert!(Settings::read(&path).unwrap().looks_at_start());
     }
 
     #[test]

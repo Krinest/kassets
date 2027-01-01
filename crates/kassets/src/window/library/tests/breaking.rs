@@ -13,6 +13,7 @@ use super::again::paint;
 use super::by_hand::{enters, pivot, reading};
 use super::scripts::trusted;
 use super::*;
+use crate::inspect;
 use crate::window::choice::How;
 use crate::window::pose::Act;
 use crate::window::trials::{Change, Way};
@@ -185,6 +186,14 @@ impl Bench {
                 view.parts.clear();
                 cx.notify();
             });
+        });
+        self.settle();
+    }
+
+    /// Until what the pieces of two parts rest on is known, once they are made.
+    fn waits_for_rests(&mut self) {
+        self.wait("what rests on what", |bench| {
+            bench.sees_in(ModelView::are_rests_known)
         });
         self.settle();
     }
@@ -972,4 +981,133 @@ fn a_part_shows_its_pieces_from_its_section(cx: &mut TestAppContext) {
     bench.click("pieces-turn");
     assert!(bench.pieces_drawn().is_none());
     assert_eq!(bench.label("pieces-turn"), "Show the pieces");
+}
+
+/// What `ka inspect --pieces` says of a script, on its line that begins with this word, without it.
+fn inspected(file: &std::path::Path, word: &str) -> Option<String> {
+    let said = inspect::said_in_pieces(file);
+    let line = said
+        .lines()
+        .find(|line| line.starts_with(&format!("{word} ")));
+    line.map(|line| line[word.len()..].trim().to_owned())
+}
+
+#[gpui_kit::test]
+fn the_pieces_section_says_what_rests_as_inspect(cx: &mut TestAppContext) {
+    let (mut bench, folder) = yard(ON, cx);
+    // Nothing is said of it before the pieces are made.
+    assert!(!bench.sees("pieces-rests"));
+    bench.breaks();
+    bench.waits_for_rests();
+    // The coping on the wall.
+    let file = folder.join("yard.kasset");
+    let said = inspected(&file, "rests").expect("the coping rests on the wall");
+    assert!(
+        said.ends_with(", between the pieces of 1 two parts"),
+        "{said}"
+    );
+    assert_eq!(bench.label("pieces-rests"), format!("Rests: {said}"));
+    assert_eq!(inspected(&file, "sunk"), None);
+    assert!(!bench.sees("pieces-sunk") && !bench.sees("pieces-near"));
+    assert!(!bench.sees("pieces-rests-unread"));
+}
+
+#[gpui_kit::test]
+fn a_part_says_the_parts_its_pieces_rest_on(cx: &mut TestAppContext) {
+    let (mut bench, _) = yard(ON, cx);
+    bench.chooses_row(COPING);
+    bench.breaks();
+    bench.waits_for_rests();
+    let said = bench.label("pieces-rest-0");
+    assert!(said.starts_with("yard/wall, under it, "), "{said}");
+    assert!(
+        said.ends_with(" pieces") || said.ends_with(" piece"),
+        "{said}"
+    );
+    assert!(!bench.sees("pieces-rest-1"));
+    // A click chooses it, which says the other way round.
+    bench.click("pieces-rest-0");
+    let parts = bench.parts_of_choice();
+    assert!(
+        !parts.is_empty() && parts.iter().all(|part| *part == WALL),
+        "{parts:?}"
+    );
+    let said = bench.label("pieces-rest-0");
+    assert!(said.starts_with("yard/coping, on it, "), "{said}");
+    // One that cannot be broken says nothing of it.
+    bench.chooses_row(STEPS);
+    assert!(!bench.sees("pieces-rest-0"));
+}
+
+#[gpui_kit::test]
+fn sunk_parts_are_said_with_the_deepest(cx: &mut TestAppContext) {
+    // A beam 100 mm into a wall, as `ka inspect` has it.
+    let house = "\
+local concrete = ka.matter('concrete', { pieces = 0.3 })
+return ka.model({ version = 1, make = function()
+return ka.part('house', {
+ka.part('wall', { ka.box(0.5, 2, 2):move(-0.25, 1, 0) }, { matter = concrete }),
+ka.part('beam', { ka.box(1, 0.2, 0.2):move(0.4, 1.5, 0) }, { matter = concrete }) })
+end })
+";
+    let (mut bench, folder) = of_script(house, ON, cx);
+    assert!(!bench.sees("pieces-sunk"));
+    bench.breaks();
+    bench.waits_for_rests();
+    let said = inspected(&folder.join("yard.kasset"), "sunk").expect("the beam is too deep");
+    assert!(
+        said.contains("the deepest house/wall and house/beam, "),
+        "{said}"
+    );
+    assert!(said.ends_with(" mm in"), "{said}");
+    assert_eq!(bench.label("pieces-sunk"), format!("{said}."));
+}
+
+#[gpui_kit::test]
+fn parts_that_nearly_touch_are_said_with_the_nearest(cx: &mut TestAppContext) {
+    // A block 2 mm over the one below, and a leaf 3 mm from its post, which a hinge holds.
+    let wall = "\
+local concrete = ka.matter('concrete', { pieces = 0.3 })
+return ka.model({ version = 1, make = function()
+return ka.part('wall', {
+ka.part('low', { ka.box(1, 0.5, 0.5):move(0, 0.25, 0) }, { matter = concrete }),
+ka.part('high', { ka.box(1, 0.5, 0.5):move(0, 0.752, 0) }, { matter = concrete }),
+ka.part('leaf', { ka.box(1, 0.5, 0.5):move(1.003, 0.25, 0) }, { matter = concrete }),
+ka.point('hinge'):holds('low', 'leaf'):move(0.5, 0.25, 0) })
+end })
+";
+    let (mut bench, folder) = of_script(wall, ON, cx);
+    bench.breaks();
+    bench.waits_for_rests();
+    let said = inspected(&folder.join("yard.kasset"), "near").expect("the block is too high");
+    assert!(said.starts_with("1 two parts nearly touch"), "{said}");
+    assert!(said.ends_with(", 2 mm apart"), "{said}");
+    assert_eq!(bench.label("pieces-near"), format!("{said}."));
+}
+
+#[gpui_kit::test]
+fn rests_that_take_too_long_are_not_read(cx: &mut TestAppContext) {
+    // A thousand boxes at one place, as in the test of the build that they stop.
+    let heap = "\
+local pine = ka.matter('pine', { pieces = 0.1 })
+return ka.model({ version = 1, make = function()
+local boxes = {}
+for at = 1, 1000 do
+boxes[at] = ka.part('box_' .. at, { ka.box(0.1, 0.1, 0.2) }, { matter = pine })
+end
+return ka.part('heap', boxes)
+end })
+";
+    let (mut bench, folder) = of_script(heap, ON, cx);
+    bench.breaks();
+    bench.waits_for_rests();
+    let said = bench.label("pieces-rests-unread");
+    assert!(said.starts_with("The pieces of \"heap/box_"), "{said}");
+    let wanted = " are too many at one place to find what rests on what: put the parts apart, or give them larger \
+                  pieces.";
+    assert!(said.ends_with(wanted), "{said}");
+    // In the words of the command, which has it among its warnings.
+    let inspected = inspect::said_in_pieces(&folder.join("yard.kasset"));
+    assert!(inspected.contains(&said[1..said.len() - 1]), "{inspected}");
+    assert!(!bench.sees("pieces-rests") && !bench.sees("pieces-sunk"));
 }

@@ -307,6 +307,7 @@ impl Library {
             | Entry::Corrected
             | Entry::Variants
             | Entry::Checks
+            | Entry::Exports
             | Entry::Files
             | Entry::Animations
             | Entry::Engine => None,
@@ -473,6 +474,7 @@ impl Library {
             | Entry::Corrected
             | Entry::Variants
             | Entry::Checks
+            | Entry::Exports
             | Entry::Files
             | Entry::Animations
             | Entry::Engine => true,

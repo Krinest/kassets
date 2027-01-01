@@ -21,7 +21,9 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use gpui_design_system::motion::{Motion, PANEL};
-use gpui_kit::{App, AppContext, Context, FocusHandle, Pixels, Point, SharedString, Task, Window};
+use gpui_kit::{
+    App, AppContext, Context, FocusHandle, Keystroke, Pixels, Point, SharedString, Task, Window,
+};
 use kassets_core::by_hand::carrying::around;
 use kassets_core::by_hand::sliding::{Trees, Under};
 use kassets_core::by_hand::standing::{NotPut, Placer, Puts};
@@ -57,6 +59,17 @@ type Said = (Arc<str>, Arc<[Piece]>);
 
 /// A text of a script, and the same with the line that asks for its places, where it is sure.
 type WithLine = (Arc<str>, Option<Arc<str>>);
+
+/// What was asked while the pieces were made ready, and the pieces that were chosen then, the one that led first.
+/// None is for the one more that was being made.
+type Waiting = (Option<Vec<String>>, Asked);
+
+/// A key, or a click that puts one more down, with the place of the pointer in the window and whether it lines
+/// up with nothing. Enter is a click without a place.
+enum Asked {
+    Key(Keystroke),
+    Press(Option<(Point<Pixels>, bool)>),
+}
 
 pub struct ByHand {
     is_on: bool,
@@ -104,7 +117,9 @@ pub struct ByHand {
     /// The pieces that were repeated, and the last ones of their row, which are chosen once they are there.
     chooses: Option<(Vec<String>, Vec<String>)>,
     /// How many Ctrl D were pressed while the last copy was being made: each one is taken once it is chosen.
-    waiting: usize,
+    copies: usize,
+    /// The keys that wait for the pieces, in their order.
+    waiting: Vec<Waiting>,
     new: Option<New>,
     offered: Offered,
     /// Where the pointer was last seen over the picture.
@@ -243,7 +258,8 @@ impl ByHand {
             going: None,
             chosen: None,
             chooses: None,
-            waiting: 0,
+            copies: 0,
+            waiting: Vec::new(),
             new: None,
             offered: Offered::default(),
             pointer: None,
@@ -581,6 +597,16 @@ impl ModelView {
         }
     }
 
+    /// Whether the script has to run before the pieces can move, or what they rest on and go with is still
+    /// being found in the model it made: they are being made ready.
+    fn are_pieces_coming(&mut self) -> bool {
+        let (Some(placer), Some(there)) = (self.placer(), self.by_hand.there.clone()) else {
+            return false;
+        };
+        let is_coming = self.trees().is_none() || matches!(placer.put(&there), Err(NotPut::Runs));
+        is_coming && self.why_waits() == COMING
+    }
+
     fn why_unsure(&self) -> String {
         let script = self.script_name();
         let places = self.places_file().map(|file| name_of(&file));
@@ -738,6 +764,7 @@ impl ModelView {
         let pieces = self.pieces_now().cloned();
         self.follow_hand(pieces);
         self.settle_repeated(cx);
+        self.settle_waiting(window, cx);
         self.settle_grip(window, cx);
         self.settle_guides(window, cx);
     }
@@ -753,7 +780,7 @@ impl ModelView {
             return;
         };
         // The run failed: what waited would go on from a copy that is not there.
-        if self.by_hand.waiting > 0 && self.is_stale() {
+        if self.by_hand.copies > 0 && self.is_stale() {
             self.by_hand.chooses = Some((from, last));
             let (why, given_up) = (self.why_stale(), self.waiting_given_up());
             self.say_these([Some(why), given_up], None, cx);
@@ -780,15 +807,15 @@ impl ModelView {
             self.by_hand.chooses = Some((from, last));
             return;
         }
-        if self.by_hand.waiting > 0 {
-            self.by_hand.waiting -= 1;
+        if self.by_hand.copies > 0 {
+            self.by_hand.copies -= 1;
             self.repeat((1, 0.0), Along::X, cx);
         }
     }
 
     /// The Ctrl D that waited for a copy are given up: what says it. None when none waited.
     fn waiting_given_up(&mut self) -> Option<String> {
-        match std::mem::take(&mut self.by_hand.waiting) {
+        match std::mem::take(&mut self.by_hand.copies) {
             0 => None,
             1 => Some("The copy that waited is given up".to_owned()),
             many => Some(format!(
@@ -1067,7 +1094,6 @@ impl ModelView {
     }
 
     /// Whether one more piece follows the pointer.
-    #[cfg(test)]
     pub fn has_new_piece(&self) -> bool {
         self.by_hand.held.as_ref().is_some_and(|held| held.is_new)
     }

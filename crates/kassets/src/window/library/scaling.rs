@@ -631,9 +631,31 @@ impl Library {
                 let _ = library.update(cx, |library, cx| act(library, window, cx));
             }
         };
+        // What opens a field or a list: once the menu has given the keyboard back.
+        let pick_later = |act: fn(&mut Self, &mut Window, &mut Context<Self>)| {
+            let library = library.clone();
+            move |window: &mut Window, cx: &mut App| {
+                let library = library.clone();
+                window.defer(cx, move |window, cx| {
+                    // The window may be closed.
+                    let _ = library.update(cx, |library, cx| act(library, window, cx));
+                });
+            }
+        };
         // What the keys and a double click do is found here too.
         let open = pick(|library, window, cx| library.open_chosen(window, cx));
+        let compare = pick(|library, _, cx| library.compare_by_key(cx));
+        let star = pick(|library, _, cx| {
+            library.turn_star(cx);
+        });
+        let file = pick_later(|library, window, cx| library.filing.opener.open(window, cx));
+        let export = pick_later(|library, window, cx| library.show_exports(window, cx));
         let all = pick(|library, _, cx| library.choose_all(cx));
+        let is_two = self.two_chosen().is_some();
+        let models = self.changeable();
+        let is_there = !models.is_empty();
+        let one = self.wanted().filter(|_| models.len() == 1);
+        let can_export = one.is_some_and(|row| self.can_export(&row.place.path));
         let menu = cx.new(|cx| {
             let menu = Menu::new("model-more", "Model", cx).context();
             let menu = menu.entry(
@@ -642,7 +664,25 @@ impl Library {
                 Some(Icon::Lucide("box")),
                 open,
             );
-            let menu = menu.detail("Enter");
+            let mut menu = menu.detail("Enter");
+            if is_two {
+                let words = "Compare the two";
+                let glyph = Some(Icon::Lucide("columns-2"));
+                menu = menu
+                    .entry("model-compare", words, glyph, compare)
+                    .detail("X");
+            }
+            if is_there {
+                let glyph = Some(Icon::Lucide("star"));
+                menu = menu.entry("model-favourite", "Favourite", glyph, star);
+                menu = menu.detail("F");
+                menu = menu.entry("model-category", "Category…", Some(Icon::Folder), file);
+                menu = menu.detail("C");
+            }
+            if can_export {
+                let glyph = Some(Icon::Lucide("upload"));
+                menu = menu.entry("model-export", "Export…", glyph, export);
+            }
             let menu = menu.entry(
                 "model-all",
                 "Choose all",

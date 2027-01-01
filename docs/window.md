@@ -21,6 +21,10 @@ no script made are apart, in [`Files`](#the-files). In a folder without a script
 | From the list to the grid, and back | The button beside the search | G |
 | A wider or a narrower list | Drag the line, two clicks for its usual width | On the line: ← →, Shift ← →, Home, End |
 
+The menu of a model has, in this order and each with its key: `Open in a tab`, `Compare the two` when two are
+chosen, `Favourite`, `Category…`, `Export…` for one script whose project runs its scripts, `Choose all` and `Size…`.
+Each does what its key does.
+
 The list has the keyboard when a folder opens, and Tab goes from it to the picture, its bar, then the
 line. Shift Tab goes to `New script`, the search, then to the column of the categories.
 
@@ -70,13 +74,15 @@ when a model places another one, then `All`, then
 the [favourites](#the-favourites) when there are some, and the lists of these two are cut by category, then
 [`Corrected`](#those-that-are-corrected) when the project corrects a size. What
 is chosen in the column is what the list is about. [`Checks`](#checking-the-project) is just over them: its list
-is of what is wrong. [`For the engine`](#for-the-engine) is under them all: it is a page about the whole project.
+is of what is wrong. [`Exports`](#the-exports-of-the-project) is under it when the project has a record: its list
+is of the files that were exported. [`For the engine`](#for-the-engine) is under them all: it is a page about the
+whole project.
 
 | | Mouse | Keys |
 |---|---|---|
 | A category alone, or `All` | Click | In the column: ↑ ↓, Home, End |
 | Back to `All`, then to the list | | Escape; Enter goes to the list at once |
-| Put models in a category | Drag them on it | C, then its name |
+| Put models in a category | Drag them on it, or `Category…` in their menu | C, then its name |
 | Put models in a new category | Drag them on `New category`, then type its name | C, then its name |
 | Rename a category | Two clicks | F2 |
 | Merge a category into another | Drag it on the other, or give it the name of the other | F2, then that name |
@@ -106,7 +112,7 @@ of 1400 or more.
 
 | | Mouse | Keys |
 |---|---|---|
-| A favourite, or no longer one | The star of the line over the picture | F |
+| A favourite, or no longer one | The star of the line over the picture, or `Favourite` in the menu of the model | F |
 | Add models to the favourites | Drag them on `Favourites` | F |
 | The favourites alone | `Favourites`, over the categories | In the column: ↑ ↓ |
 
@@ -169,7 +175,8 @@ the others, by name: the models that no other one places. What an object is made
   `in 5 models` over two.
 - **Nothing is out of reach.** `All` has every model, flat. A piece that nobody places any more is an object again. A
   model that is not read yet may be one: it is in the list until it is, and a line at the foot says how many are,
-  `6 models not read yet: in the list until they are`. One whose script cannot be read stays there.
+  `6 models not read yet: in the list until they are`. One whose script cannot be read stays there. `Objects` has
+  no number as long as one is not read: it would fall as they are.
 - **What is chosen stays in view**: its object unfolds when the search is emptied, or when it is chosen from elsewhere.
   An object that is folded over the piece that is chosen is chosen in its place.
 - **In the grid**, the tile of an object has the count of its pieces. Once it is unfolded they are in a band under its
@@ -253,6 +260,42 @@ beside it.
 `complete` is `false` as long as the check is not over. It holds no path that says where the folder is: the `project`
 of the scripts that are not run is `.`, or the way up to it.
 
+## The exports of the project
+
+`Exports`, under `Checks`, lists every export of the project, as [`ka export --all
+--check`](cli.md#export) finds them, in the place of the models: the picture and the panel stay beside. It is there
+when the project has a record. Its number is how many are out of date, as the command counts them: no script runs for
+it, so it is there in a project that is not trusted too. With none out of date it has no number. It is read again, away
+from the window, when a file of the folder changes, as the number of [a script's `Export`](#exporting-a-script) is.
+
+| | Mouse | Keys |
+|---|---|---|
+| Make again those that are out of date, or stop | `Export the 3`, `Stop` | Tab to it, then Enter |
+| Show the model of an export beside | Click on it | ↑ ↓, Page Up, Page Down, Home, End in the list |
+| Open it in a tab | Two clicks | Enter |
+| Take away the record of one whose script or file is gone | `Take it away` | Tab to it, then Enter |
+| List those that are up to date | `Show` | Tab to it, then Enter |
+| Let the scripts of the project run | `Run them` | Tab to it, then Enter |
+
+- **Out of date first**, in the order `ka export --all` makes them, then those to look at, with their reason in the
+  words of its code 3: changed by something else, gone, or made by a script or a variant that is gone. They are not
+  in the number, and the button never makes them. Those up to date are folded to their number. Each export is where
+  the command puts it, and the numbers over the list are its own, those that nobody can tell being to look at.
+- **Each line says its folder, its detail and its date**, whatever its state, and its reason under it, whole, on as
+  many lines as it takes.
+- **`Export the 3` writes what `ka export --all` writes**, file for file and record for record, but for those to look
+  at and the record of one that was moved and is up to date: one at a time, how far, and `Stop` after the one on its
+  way. One that fails says why on its line, and the others go on. The message has `Undo` (also Ctrl Z) for all that
+  was written, as the list of a script has. The record of one that was moved and is up to date is not followed:
+  `ka export --all` does it.
+- In a project that is not trusted, what is out of date is counted and the button is not there: `Run them` is the yes,
+  as in `Checks`.
+- **A record whose script is gone** has no model to show. `Take it away` takes its record away, never its file, and the
+  message has `Undo`, which puts the record back as it was. One whose file is gone has `Take it away` too, which its
+  reason offers.
+- Under the numbers: `Exports` keeps up to date the files that were exported one by one, each where it was written;
+  `For the engine` writes the one folder that an engine reads.
+
 ## For the engine
 
 What the project gives an engine, and why: the plan of [`ka export --all`](engine.md), in the place of the list
@@ -329,7 +372,8 @@ that becomes an icon; `Points` and `Pieces`, just before it, go into the menu at
 three dots. When it is narrower, `Place`, the sizes, `Inside`, the light and the middle go there too, and at last what
 keeps how the textures look for the project.
 The menu has them in the order of the bar, each with its key and a mark when it is on, and does what
-their buttons do. It is there only when something is in it, and Tab reaches it. `Pieces` is in its
+their buttons do. With a model it is always there, for its last line, [`Copy the command`](#the-command-of-the-picture);
+without one, only when something is in it. Tab reaches it. `Pieces` is in its
 [section of the panel](#what-a-model-breaks-into) too, and `Put down` in the panel with nothing chosen.
 
 The pictures are made in the background, those in sight first, and none while the model that is looked
@@ -391,7 +435,7 @@ is there in the library and in the tab of a model.
 | Look at [a variant](#keeping-it-as-a-variant), or wear it | The list at the left of the category | |
 | Change the category | The list at the right: one that is there, or a new name | C opens it, then ↑ ↓, Enter, Escape |
 | Favourite | The star | F |
-| [Export](#exporting-a-script) a script | `Export`, after the star | Tab, then Enter |
+| [Export](#exporting-a-script) a script | `Export`, after the star, or `Export…` in the menu of the model | Tab, then Enter |
 | Open [the panel](#the-panel), or close it | The button at the end | P |
 | Undo a change of category | `Undo`, for four seconds | Ctrl Z, as long as the folder is open |
 
@@ -589,9 +633,15 @@ the button that plays it again and again. The section is there only for a script
   for one that is only gone through, nor for a model beside it. That of a setting under a hand is noted while the
   hand holds it, and [the one that is waited for](movements.md#a-moment-without-the-script) goes before the others.
   One that is asked to be played is noted at once; until then its button waits, with the sign of what is on its way,
-  and it is played as soon as it is noted.
+  and it is played as soon as it is noted. What [a command noted](movements.md#what-the-next-command-takes), as
+  `ka validate`, is taken after one run of the model at rest, for the model as its script says it, and what is noted
+  here is taken by the next command.
 - **One that is refused says why**: its line is in the colour of what is wrong, with the whole sentence under it,
   and it has no button.
+- **Once it is noted, what `ka validate` says of it is under its line**, in its words and in the colour of a warning: a
+  part whose pivot makes it long, `far_pivot`, that it moves nothing, `moves_nothing`, and in a project that asks for [a
+  build](#for-the-engine), what that build leaves out of it, `motion_left_out`. [What there is to
+  know](#what-there-is-to-know) counts them. It is judged with what was noted: nothing runs again.
 
 ### What a model breaks into
 
@@ -623,6 +673,15 @@ They are drawn in place of the model: with its cracks, then away from each other
 - **A part whose pieces are in several groups that touch nowhere is said**, with what to do, once they are there: on its
   line, and for the part, in the words of [`ka inspect --pieces`](broken.md#several-shapes). So is one whose shapes go
   through each other into a piece that is most of it.
+- **[What the pieces of two parts rest on](pieces.md#what-rests-on-another-part) is said once all the pieces are made**,
+  in the words of [`ka inspect --pieces`](cli.md#inspect): for the whole model, how many two pieces rest, of how many two
+  parts, then how many two parts go too deep into each other to rest, with the deepest two, and how many nearly touch, with the nearest two. When it takes too long, the
+  sentence of the command says so. For a part, each part that its pieces rest on, `under it`, that rests on them, `on it`,
+  or that they touch level, `beside it`, with how many of its own pieces do, in the order of the parts: a click chooses
+  it. 12 are listed at most, then how many more. On means that the way from a piece to the other goes up in the model as
+  it stands, Y as in the picture, by more than a thousandth; the build and `ka inspect` give the way, and judge none. It
+  is found away from the window, of the parts that are seen, and given up with the pieces: nothing is said of it until it
+  is known. A part in several groups that touch nowhere is said of itself alone: what rests is between two parts.
 - **A click on a piece chooses its part, and the piece in it.** The piece has a thick line around it, and those that
   touch it a thin one, over the picture and seen through the model; no colour changes. The section of the part says its
   number, [as a build has it](pieces.md), from 0, its size along the axes of the part, its volume and how many pieces it
@@ -654,7 +713,8 @@ They are drawn in place of the model: with its cracks, then away from each other
 ### What holds two parts together
 
 **[What the points of a script hold together](fixings.md) is under `Fixings`**, in the panel: a line for each, with its
-name, its `role` and its two ends, `outside` for that of an anchor. For the whole model they are all there; for a part,
+name, its `role` and its two ends, `outside` for that of an anchor. An end that is half a millimetre or more from its
+part says how far, `post, 0.3 cm away`, as [`ka inspect`](cli.md#inspect) does, once that is known of this very model. For the whole model they are all there; for a part,
 an occurrence or a group, those that it or anything that it holds is in, those that hold it to something else first and
 those whose two ends are inside it after them; for a point its own. The title counts what is listed.
 
@@ -703,10 +763,11 @@ those whose two ends are inside it after them; for a point its own. The title co
 one is tied to, or what it holds: each rope is then under its name, in the order of the parts, twenty at the most, then
 `and 12 more ropes`. Each says how long it is, how wide, and how far it hangs from the straight line between its two
 ends, across that line, or under its lower end where it goes deeper: a stay with 1 cm of slack, 10 m up and 1 m across,
-hangs 0.18 m. That is not there for one that is taut from one end to the other.
+hangs 18 cm. That is not there for one that is taut from one end to the other. Lengths are written as [`ka
+inspect`](cli.md#inspect) writes them: in centimetres under a metre, in metres from there, to the millimetre.
 It says nothing of what is between two points of the script: a rope over a post hangs from the line between its two ends,
 and not from each of its halves, and one that is taut over a post 1 m lower than its ends hangs 1 m. Then what it is tied
-to, from its start to its end: at how many metres, and the part at the other end, or `outside`. Forty ties are listed at
+to, from its start to its end: how far along it, and the part at the other end, or `outside`. Forty ties are listed at
 the most, for all the ropes together, then `and 3 more, under Fixings` under each rope that has more.
 
 | | Mouse | Keys |
@@ -715,7 +776,8 @@ the most, for all the ropes together, then `and 3 more, under Fixings` under eac
 | Go near what it is tied to | Click on its line | Tab, then Enter |
 | Let go of it | Choose something else | Escape |
 
-- **A tie that a hand undid says `was tied to`**, as soon as `Fixings` says that it is left out.
+- **A tie that a hand undid says `was tied to`**, as soon as `Fixings` says that it is left out, whether that list is
+  folded or not, and the title over the ties counts it, `Tied to, 1 left out`, as that of `Fixings` does.
 - **A line does what that of `Fixings` does**, whether that list is folded or not: it lights the rope and what is tied to
   it, and the one that is pressed has the background of what is chosen, until Escape. A click goes near what is at the
   other end alone, as a rope may be as long as the model, and the rope stays chosen.
@@ -728,7 +790,7 @@ the most, for all the ropes together, then `and 3 more, under Fixings` under eac
   the point may be beside it, on the skin of a thick one. Between two ropes, it is on the one that is chosen, or on the
   first in the order of the parts.
 - **A place that is as near to two bits of the rope** is said on its line under `Fixings`, in the words of `ka inspect`, and
-  comes first there. Under `Rope`, it has both numbers: `2.00 m or 6.03 m`.
+  comes first there. Under `Rope`, it has both numbers: `2 m or 6.03 m`.
 - The length, the width and how it hangs are there at once. What holds it comes with what is found for `Fixings`, by the same
   look at the model. With more than 40 ties, the others are counted: `Fixings` has them all.
 
@@ -987,6 +1049,30 @@ A tab that is not shown holds no model. Those seen last are kept ready, within o
 tabs together, and come back at once; another is read again, and the picture before stays meanwhile,
 as in the library.
 
+### A new version
+
+**The version of Kassets is at the end of the row of the tabs**, small and faint, in every tab: `1.7.2`. A newer one
+of [its channel](releases.md) makes it `1.8.0 is out`, with a dot, until it is installed. A click opens its card,
+which Escape closes; each of its buttons is a stop of the Tab key.
+
+- **What changed**, as [`ka update`](cli.md#update) says it: six lines at most, the newest first, then how many more
+  and all the notes of the version. A channel that gives an older version says so, and asks.
+- **`Install 1.8.0` does what `ka update` does**, with the same code: the sum is checked, the new program started,
+  and only then is the file replaced. How far it is, in the card and in the row, and `Stop fetching`, which leaves
+  everything as it was. A failure says why in the words of the command, that the version before is as it was, and
+  `Try again`.
+- **Once it is there, `Open again for 1.8.0`**, as when it is [updated under the window](#updated-under-the-window):
+  where it opens again, and what is not kept and comes back with it.
+- **It is looked for as the window starts, once a day at most**, in the background: GitHub is asked which versions
+  exist, as `ka update --check` asks it, and nothing of the person or of the project is sent. A computer without a
+  network sees nothing of it; `Look now` says why.
+- **At the foot of the card, folded: the channel and the switch.** Stable, beta or next, each with its sentence,
+  looked at at once, and kept in `settings.toml` only once a version of it is installed, as `ka update --channel`
+  keeps it: the card says so meanwhile, and a card closed without an install leaves `ka update` as it was. `Look
+  for a new version at start` turns the look at start off.
+- A Kassets that a package of the system put there, out of the home folder, says its version, and no other is looked
+  for: it is updated with the other packages. One that was not published says its version too.
+
 ## What comes back
 
 A folder that is opened again is as it was left, at the next start of the window or in the same one:
@@ -1056,6 +1142,7 @@ of the tabs, which both keep those above for themselves: Shift ↑ ↓ in the li
 | [`Place`](#placing-the-pieces-by-hand): move the pieces of an assembly, or no longer. In its tab | The bar | G |
 | [Compare](#comparing-two-models) with another model, or stop | The bar | X |
 | [A picture of reference](#a-picture-of-reference) beside the model, or over it | Drop it on the view, or `Reference` in the bar | Ctrl V, Shift R |
+| [The command that draws the picture](#the-command-of-the-picture), for an agent | `Copy the command`, in the menu at the end of the bar | |
 
 A named view is the one of `ka render --view`, for the shape the picture has: it is framed again when
 the window changes size. Once the model is turned, moved or brought closer by hand, no view is chosen
@@ -1124,6 +1211,35 @@ only tried again.
 
 A line that something else writes is followed, over what was tried. One that is not understood is said, and
 changes nothing in what is seen.
+
+### The command of the picture
+
+`Copy the command`, the last line of the menu at the end of the bar, copies the [`ka render`](cli.md#render) line
+that draws what is seen. It is for an agent, who is shown that way where the person looks:
+
+```text
+ka render props/crate.glb --folder . --size 1840x1106 --output /tmp/crate.png --force --camera '{"target":[0.0,0.42,0.1],"yaw":28.5,"pitch":12.25,"distance":2.1,"field_of_view":40.0}' --light 3,50 --trial
+```
+
+- **It is run in the opened folder**, which the model is given from. `--folder .` comes when the model is in a
+  folder under it: its textures, its project and its trial are found there, as in the window. A name is quoted for a
+  shell, whatever it holds.
+- **The picture goes in the folder of the system for what is temporary**, over the one before: nothing is left in the
+  project, and the line may be run again.
+- **Beside that, it says only what differs from what the command does by itself.** A model as it opens is
+  `ka render crate.glb --size 1840x1106 --output /tmp/crate.png --force`: the size is always that of the picture, in
+  pixels of the screen.
+- **The camera is the one of the user.** A view of the bar is said by its name, and any other camera as `--camera`, each
+  number with as many digits as it needs for the same pixels, and no more. A model that [glides](#beside-the-list)
+  beside what covers the picture is drawn in the middle of it.
+- `--light` is the light that was turned, or `inside`. `--textures` is how textures look when it is only tried,
+  `--variant` the file of the variant that is worn, `--trial` what is tried and not kept, `--detail light` the
+  detail, and `--motion` with `--at` the moment that a movement stays on.
+- **The picture is the same**, on the same adapter. What the command cannot draw is said by the message that says it
+  is copied: places given by hand or a text of a script that are not saved, the piece that follows the pointer, a
+  setting or a movement that plays, the pieces, what is seen alone, the sizes, the model it is compared with and the
+  picture of reference.
+- The ground is that of the model at rest: not one that a setting that was played took lower.
 
 ## The panel
 
@@ -1198,9 +1314,10 @@ model is there. A texture that is missing is not said any more once each part th
 by a trial or by a variant: with the trial taken back, it is said again. An opacity, or what emits light, is never
 replaced, and is still said. All of this is found away from the window.
 
-Three things of `ka validate` are not there. The settings of a script are not tried at their limits. The parts of a
-variant that are gone, and the settings that the script does not take, are said over the picture once it is worn.
-[`Checks`](#checking-the-project) has all of them.
+What `ka validate` says of [the movements](#the-movements) is there once each is noted, as it is noted for the model that
+is shown. Three things of `ka validate` are not there. The settings of a script are not tried at their limits, nor is a
+movement that it would take too long to note. The parts of a variant that are gone, and the settings that the script does
+not take, are said over the picture once it is worn. [`Checks`](#checking-the-project) has all of them.
 
 **The numbers of the model** are under its controls when it is chosen whole, and scroll with them: its triangles, its
 parts, its materials, its textures, and what it takes in the memory of a graphics card, as `ka inspect` counts it. One
@@ -1466,6 +1583,9 @@ it. The script is not touched, but for the line that asks for that text, the fir
   plant in its pot.
 - **Escape goes back one step at a time**: from what is on the panel to its list, from the list to the picture with what is
   chosen, then out of the mode.
+- **R and the arrows pressed while the pieces are made ready wait**, said by `The pieces are being made ready.`, and are
+  done once they are, in their order, for the pieces that were chosen at the press. One whose pieces are not there any
+  more is dropped. G is `Place` wherever the keyboard is in the tab, but in a field.
 - **Brought to the side of something, a wall or a crate that hides the place, a piece stands against it**, and none of
   it goes in: turned, by its corner. It stands against the shape of what is under the pointer, a post, a barrel, the
   corner of a wall, coming along the way out of the face that is there; from the side of the eye, when that face looks
@@ -1505,6 +1625,8 @@ it. The script is not touched, but for the line that asks for that text, the fir
 - **`Put down` lists the models of the folder**, those that were looked at last first: 60 at most. While it is open,
   a letter that is typed is for it, and not for the picture: R turns nothing. The one that is chosen
   is made away from the window, then follows the pointer as a piece that is dragged, until a click. Escape gives it up.
+  What is asked of it while it is made is done once it is there, in its order: a click puts it down where the pointer
+  was, and the keys that come after it are for the piece that it put down.
   Without a pointer, it comes in the middle of the picture. It then stays there, or where an arrow moves it, when the
   camera moves, until the pointer does. Enter puts it down where it is seen.
   The model is put down as it is written.
@@ -2294,7 +2416,7 @@ is written, the model as it is now, or any other of the folder.
 | | Mouse | Keys |
 |---|---|---|
 | Choose what to compare with | `Compare` in the bar, then a line of its list | X, then type or ↑ ↓, and Enter |
-| Compare two models of the library | | X, once both are [chosen](#the-models) |
+| Compare two models of the library | `Compare the two`, in the menu of one of them | X, once both are [chosen](#the-models) |
 | Compare with another one | The name in the line over the bar | |
 | One beside the other, or one over the other | `Beside`, `Curtain` | |
 | Move the line of the curtain | Drag it, two clicks for the middle | On the line: ← →, Shift ← →, Home, End |

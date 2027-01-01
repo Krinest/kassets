@@ -4,6 +4,7 @@
 //! shows its moments the same way, between its ends. All of it is looked at and never kept: only the
 //! scene on the card moves, and nothing that reads the trials sees it. See `docs/movements.md`.
 
+use std::collections::HashMap;
 use std::mem;
 use std::path::Path;
 use std::sync::Arc;
@@ -16,6 +17,7 @@ use gpui_kit::{
     KeyDownEvent, ParentElement, Role, SharedString, StatefulInteractiveElement, Styled, Task,
     TestSupportExt, Window, div, px,
 };
+use kassets_core::Finding;
 use kassets_core::changes::Choices;
 use kassets_core::motions::{Motion, Noted};
 use kassets_render::{Noting, Wanted};
@@ -23,6 +25,7 @@ use kassets_script::Given;
 
 use super::ModelView;
 use super::sections::{self, Drawn, Section};
+use crate::tries;
 use crate::window::card::Posed;
 use crate::window::said;
 use crate::window::settings::{LINE, title};
@@ -59,6 +62,10 @@ pub struct Motions {
     by_hand: Option<(u64, Arc<Noted>, f32)>,
     /// What became of each movement at the last look: a change is drawn.
     seen: Vec<u8>,
+    /// What `ka validate` says of each once it is noted, by its name, with the noting it is of. It is found away
+    /// from the window, as it may walk the project, once for each noting.
+    judged: HashMap<String, (Arc<Noted>, Arc<[Finding]>)>,
+    judging: HashMap<String, (Arc<Noted>, Task<()>)>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -102,6 +109,15 @@ impl ModelView {
     /// rest.
     pub fn moved_by(&self) -> Option<&str> {
         self.motions.goes.and(self.motions.chosen.as_deref())
+    }
+
+    /// The movement whose moment the model stays on, and how many seconds from its start. None while one
+    /// plays, and at rest.
+    pub(super) fn resting_moment(&self) -> Option<(&str, f32)> {
+        match self.motions.goes? {
+            Goes::At(seconds) => Some((self.motions.chosen.as_deref()?, seconds)),
+            Goes::Played(_) => None,
+        }
     }
 
     /// Whether a movement is played now, and not still: its light is that of a hand.
@@ -312,6 +328,8 @@ impl ModelView {
         self.motions.chosen = None;
         self.motions.is_again = false;
         self.motions.by_hand = None;
+        self.motions.judged.clear();
+        self.motions.judging.clear();
     }
 
     /// Its slider: it stays on the moment where the hand leaves it.
@@ -356,6 +374,77 @@ impl ModelView {
         self.motions.is_drawn = true;
         if matches!(self.motions.goes, Some(Goes::Played(_))) && !self.motions.is_ticking {
             self.tick_motion(cx);
+        }
+        self.judge_motions(cx);
+    }
+
+    /// What is said of a movement of the model that is shown, once it is noted, in the words of `ka validate`.
+    pub(super) fn said_of_motion(&self, name: &str) -> &[Finding] {
+        let Some(noted) = self.noted(name) else {
+            return &[];
+        };
+        match self.motions.judged.get(name) {
+            Some((of, said)) if Arc::ptr_eq(of, &noted) => &said[..],
+            _ => &[],
+        }
+    }
+
+    /// The same of all of them, for `things to know`.
+    pub(super) fn said_of_motions(&self) -> Vec<Finding> {
+        let said = self.motions().iter();
+        let said = said.flat_map(|motion| self.said_of_motion(&motion.name));
+        said.cloned().collect()
+    }
+
+    /// Whether what is said of a movement, once it is noted, is known.
+    #[cfg(test)]
+    pub fn is_motion_judged(&self, name: &str) -> bool {
+        let (noted, judged) = (self.noted(name), self.motions.judged.get(name));
+        noted
+            .zip(judged)
+            .is_some_and(|(noted, (of, _))| Arc::ptr_eq(&noted, of))
+    }
+
+    /// Judges each movement that is noted and is not judged yet, with what the noting gave: nothing runs again.
+    fn judge_motions(&mut self, cx: &mut Context<Self>) {
+        let read = self.shown.as_ref().and_then(|shown| shown.read.clone());
+        let (Some(read), Some(folder)) = (read, self.folder.clone()) else {
+            return;
+        };
+        for motion in &read.script.motions {
+            let Some(Noting::Noted(noted)) = read.noting(&motion.name) else {
+                continue;
+            };
+            let judged = self.motions.judged.get(&motion.name);
+            let judging = self.motions.judging.get(&motion.name);
+            let is_of = |of: &Arc<Noted>| Arc::ptr_eq(of, &noted);
+            if judged.is_some_and(|(of, _)| is_of(of)) || judging.is_some_and(|(of, _)| is_of(of)) {
+                continue;
+            }
+            let (model, made_of) = (read.model.clone(), read.script.made_of.clone());
+            let (asked, of, folder) = (motion.clone(), noted.clone(), folder.clone());
+            let found = cx
+                .background_executor()
+                .spawn(async move { tries::of_noted(&asked, (&*model, &*made_of), &folder, &of) });
+            let (name, of) = (motion.name.clone(), noted.clone());
+            let task = cx.spawn(async move |view, cx| {
+                let said: Arc<[Finding]> = found.await.into();
+                // The view may be closed.
+                let _ = view.update(cx, |view, cx| {
+                    let judging = view.motions.judging.get(&name);
+                    if !judging.is_some_and(|(it, _)| Arc::ptr_eq(it, &of)) {
+                        return;
+                    }
+                    view.motions.judging.remove(&name);
+                    view.motions.judged.insert(name, (of, said));
+                    // `things to know` counts it too.
+                    view.know(true, cx);
+                    cx.notify();
+                });
+            });
+            self.motions
+                .judging
+                .insert(motion.name.clone(), (noted, task));
         }
     }
 
@@ -531,6 +620,21 @@ impl ModelView {
                 .child(said::sentence(why))
                 .test_support()
         });
+        let said = self.said_of_motion(&name).iter().enumerate();
+        let said = said.map(|(at, finding)| {
+            let words = said::sentence(&finding.what);
+            div()
+                .id(id(format!("-said-{at}").as_str()))
+                .aria_label(words.clone())
+                .px(px(SIDE))
+                .pb(px(6.0))
+                .text_size(px(12.0))
+                .line_height(px(17.0))
+                .text_color(colors.wait)
+                .child(words)
+                .test_support()
+        });
+        let said: Vec<_> = said.collect();
         let there = fade(
             id("-time-there"),
             is_chosen && refused.is_none(),
@@ -547,6 +651,7 @@ impl ModelView {
             .flex_col()
             .child(line)
             .children(why)
+            .children(said)
             .children(time)
             .into_any_element()
     }

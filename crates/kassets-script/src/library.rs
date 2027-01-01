@@ -37,7 +37,7 @@ use crate::things::{
     Model, Moving, Occurrence, Other, Paint, Part, Placed, Set, Settings, Shape, Sign, Stuff,
     Substance, Valued, held, no_setting,
 };
-use crate::words::{key, kind_of, nearest, or_which, plain, quoted};
+use crate::words::{LATER, key, kind_of, nearest, or_later, or_which, plain, quoted};
 
 /// What one function does with what it was given, once that was checked.
 pub type Does = fn(&Lua, &Desk, Call) -> std::result::Result<Value, Said>;
@@ -122,7 +122,8 @@ impl Desk {
                 _ => String::new(),
             };
             let names = FUNCTIONS.iter().filter(|it| it.on == On::Ka);
-            let which = or_which(&written, names.map(|it| it.name));
+            let is_known = FUNCTIONS.iter().any(|it| it.name == written);
+            let which = or_later(&written, names.map(|it| it.name), is_known);
             let name = key(&name);
             Err(Said::failed(format!("{NAME} has no {name}{which}")).into())
         };
@@ -1484,9 +1485,10 @@ pub fn random(_: &Lua, _: &Desk, call: Call) -> Answer {
 pub fn model(lua: &Lua, desk: &Desk, call: Call) -> Answer {
     let version = call.number("version");
     if version != VERSION {
+        let later = if version > VERSION { LATER } else { "" };
         let (version, known) = (plain(version), plain(VERSION));
         return Err(Said::failed(format!(
-            "the script is written for the version {version} of the functions, and this Kassets has the version {known}"
+            "the script is written for the version {version} of the functions, and this Kassets has the version {known}{later}"
         )));
     }
     let id = call.text("id");

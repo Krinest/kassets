@@ -528,6 +528,8 @@ struct Counts {
     exports: usize,
     up_to_date: usize,
     out_of_date: usize,
+    /// Whose file is gone, or is not as it was written.
+    to_look_at: usize,
     /// Nobody can tell whether they are.
     unknown: usize,
     /// How many of those that are up to date were written now.
@@ -551,28 +553,32 @@ struct NotRun {
 
 #[derive(Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
-enum State {
+pub(crate) enum State {
     UpToDate,
     OutOfDate,
+    /// Its file is gone, or is not as it was written, or its record names a script of before: somebody
+    /// has to look at it, whatever its script.
+    ToLookAt,
+    /// What it was made from is not there.
     Unknown,
 }
 
 /// An export, once what could be done of it is done. Its paths go from the root of the project.
 #[derive(Serialize)]
-struct Entry {
+pub(crate) struct Entry {
     /// Where it is: when it was moved, where it is now.
-    file: String,
+    pub(crate) file: String,
     record: String,
     script: String,
     /// The name of its file.
     variant: Option<String>,
-    state: State,
+    pub(crate) state: State,
     /// Whether the file was written now.
     written: bool,
     /// Where its record said it was, when it was moved.
     moved_from: Option<String>,
     /// What is to be looked at by somebody.
-    problem: Option<String>,
+    pub(crate) problem: Option<String>,
     /// The names of the parts that the file of before had, and the one written now has not.
     parts_gone: Vec<String>,
     /// Why it could not be made or written again.
@@ -614,17 +620,12 @@ impl Entry {
         let renamed = renamed(root, export);
         let is_renamed = renamed.is_some();
         let mut problems = Vec::from_iter(renamed);
-        let state = match &checked.is_current {
-            Ok(true) => State::UpToDate,
-            Ok(false) => State::OutOfDate,
-            Err(why) => {
-                // The new name says it all.
-                if !is_renamed {
-                    problems.push(format!("nobody can tell whether it is up to date: {why}"));
-                }
-                State::Unknown
-            }
-        };
+        if let Err(why) = &checked.is_current
+            && !is_renamed
+        {
+            // The new name says it all.
+            problems.push(format!("nobody can tell whether it is up to date: {why}"));
+        }
         let mut file = export.file.clone();
         let mut moved_from = None;
         match &checked.place {
@@ -640,6 +641,13 @@ impl Entry {
                 "it is nowhere in the project. Export it again, or take its record away".to_owned(),
             ),
         }
+        // A file that is gone is not up to date, whatever its script: the window counts from here.
+        let state = match &checked.is_current {
+            Err(_) => State::Unknown,
+            _ if !problems.is_empty() => State::ToLookAt,
+            Ok(true) => State::UpToDate,
+            Ok(false) => State::OutOfDate,
+        };
         Self {
             file,
             record: export.record_path(),
@@ -695,6 +703,25 @@ impl Entry {
     }
 }
 
+/// What `--all` and `--check` say of each export of a list, in its order: the order they are made in.
+/// Nothing is run nor written.
+pub(crate) fn entries(exports: &Exports, listed: &Listed, checked: &[Checked]) -> Vec<Entry> {
+    let both = listed.exports.iter().zip(checked);
+    both.map(|(it, checked)| Entry::of(exports.root(), it, checked))
+        .collect()
+}
+
+impl Entry {
+    /// Whether `--all` makes it again. One that is not as it was written may be what a cut left: made
+    /// again, it is the same.
+    pub(crate) fn is_to_make(&self, checked: &Checked) -> bool {
+        let place = &checked.place;
+        !self.is_renamed
+            && checked.is_current == Ok(false)
+            && matches!(place, Place::There | Place::Moved(_) | Place::Changed)
+    }
+}
+
 /// Those of the project of a folder.
 fn all(options: &Options, json: bool) -> Result<Code, Failure> {
     let path = options.folder.as_deref().unwrap_or(Path::new("."));
@@ -709,18 +736,11 @@ fn all(options: &Options, json: bool) -> Result<Code, Failure> {
     times::making(|| "the exports".to_owned());
     let checked = times::spent(times::READ, || exports.check(&listed));
     let both = || listed.exports.iter().zip(&checked);
-    let entries = both().map(|(it, checked)| Entry::of(exports.root(), it, checked));
-    let mut entries: Vec<Entry> = entries.collect();
+    let mut entries = entries(&exports, &listed, &checked);
 
     let mut not_run = None;
     if !options.check {
-        // One that is not as it was written may be what a cut left: made again, it is the same.
-        let is_to_make = |checked: &Checked, entry: &Entry| {
-            let place = &checked.place;
-            !entry.is_renamed
-                && checked.is_current == Ok(false)
-                && matches!(place, Place::There | Place::Moved(_) | Place::Changed)
-        };
+        let is_to_make = |checked: &Checked, entry: &Entry| entry.is_to_make(checked);
         let to_make: Vec<&Export> = both()
             .zip(&entries)
             .filter(|((_, checked), entry)| is_to_make(checked, entry))
@@ -836,6 +856,7 @@ fn end(
         exports: entries.len(),
         up_to_date: count(&|it| it.state == State::UpToDate),
         out_of_date: count(&|it| it.state == State::OutOfDate),
+        to_look_at: count(&|it| it.state == State::ToLookAt),
         unknown: count(&|it| it.state == State::Unknown),
         written: count(&|it| it.written),
     };
@@ -909,11 +930,15 @@ fn end(
                 "{} out of date",
                 grouped(counts.out_of_date as u64)
             ));
-            if counts.unknown > 0 {
-                said.push(format!(
-                    "{} that nobody can tell",
-                    grouped(counts.unknown as u64)
-                ));
+            // In the words of the window, which lists both under `To look at`.
+            let look = counts.to_look_at + counts.unknown;
+            if look > 0 {
+                let mut words = format!("{} to look at", grouped(look as u64));
+                if counts.unknown > 0 {
+                    let unknown = grouped(counts.unknown as u64);
+                    words.push_str(&format!(" ({unknown} that nobody can tell)"));
+                }
+                said.push(words);
             }
             let noun = if all == 1 { "export" } else { "exports" };
             format!("{} {noun}: {}\n", grouped(all as u64), said.join(", "))

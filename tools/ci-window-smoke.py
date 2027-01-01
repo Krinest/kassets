@@ -66,6 +66,8 @@ machine with a screen.
 Each scene starts from a home and folders of its own, so that any of them can be asked for. CI shares
 them out between its jobs after a merge, whatever their groups, as tools/deal.sh does; a pull request
 runs `smoke` alone. A group is what `try` runs together: a new scene goes in one of GROUPS, at the end of this file.
+What is done "in both themes" is done in the dark one, which the window has of itself, and ends on a
+picture of the light one, which the desktop gives it (`light_at_the_end`).
 """
 
 import base64
@@ -121,6 +123,8 @@ TICKS = os.sysconf("SC_CLK_TCK")
 # As many lines of pixels as the caret of a field takes, or more.
 CARET = 24
 SCENES = []
+# The homes of the scenes that end on a picture of the light theme, and where the theme is written.
+LIT = {}
 # What WAYLAND_DEBUG writes, and in it what is about the mouse and the keyboard.
 WIRE = re.compile(r"\[ *\d+\.\d+\]")
 SEAT = re.compile(r"wl_(seat|pointer|keyboard)\b")
@@ -459,32 +463,38 @@ def follows(binary, folder, home, environment, mouse):
 
 @scene
 def panel_dark(binary, folder, home, environment, mouse):
-    panel(binary, folder, home, environment, mouse)
+    with light_at_the_end(home):
+        panel(binary, folder, home, environment, mouse)
 
 
 @scene
 def parts_dark(binary, folder, home, environment, mouse):
-    parts(binary, folder, home, environment, mouse)
+    with light_at_the_end(home):
+        parts(binary, folder, home, environment, mouse)
 
 
 @scene
 def glides_dark(binary, folder, home, environment, mouse):
-    glides(binary, folder, home, environment, mouse)
+    with light_at_the_end(home):
+        glides(binary, folder, home, environment, mouse)
 
 
 @scene
 def changes_dark(binary, folder, home, environment, mouse):
-    changes(binary, folder, home, environment, mouse)
+    with light_at_the_end(home):
+        changes(binary, folder, home, environment, mouse)
 
 
 @scene
 def history_dark(binary, folder, home, environment, mouse):
-    history(binary, folder, home, environment, mouse)
+    with light_at_the_end(home):
+        history(binary, folder, home, environment, mouse)
 
 
 @scene
 def kept_dark(binary, folder, home, environment, mouse):
-    kept(binary, folder, home, environment, mouse)
+    with light_at_the_end(home):
+        kept(binary, folder, home, environment, mouse)
 
 
 @scene
@@ -542,22 +552,26 @@ def several_tabs_come_back(binary, folder, home, environment, mouse):
 
 @scene
 def variants_dark(binary, folder, home, environment, mouse):
-    variants(binary, folder, home, environment, mouse)
+    with light_at_the_end(home):
+        variants(binary, folder, home, environment, mouse)
 
 
 @scene
 def both_sides_dark(binary, folder, home, environment, mouse):
-    both_sides(binary, folder, home, environment, mouse)
+    with light_at_the_end(home):
+        both_sides(binary, folder, home, environment, mouse)
 
 
 @scene
 def library_of_variants_dark(binary, folder, home, environment, mouse):
-    library_of_variants(binary, folder, home, environment, mouse)
+    with light_at_the_end(home):
+        library_of_variants(binary, folder, home, environment, mouse)
 
 
 @scene
 def given_dark(binary, folder, home, environment, mouse):
-    given(binary, folder, home, environment, mouse)
+    with light_at_the_end(home):
+        given(binary, folder, home, environment, mouse)
 
 
 @scene
@@ -599,425 +613,236 @@ def a_click_during_a_new_picture_is_not_lost(binary, folder, home, environment, 
 
 @scene
 def textures_dark(binary, folder, home, environment, mouse):
-    textures(binary, folder, home, environment, mouse)
+    with light_at_the_end(home):
+        textures(binary, folder, home, environment, mouse)
 
 
 @scene
 def scripts_dark(binary, folder, home, environment, mouse):
-    scripts(binary, folder, home, environment, mouse)
-
-
-@scene
-def scripts_light(binary, folder, home, environment, mouse):
-    with light(home):
-        scripts(binary, folder, home, environment, mouse, "-light")
+    with light_at_the_end(home):
+        scripts(binary, folder, home, environment, mouse)
 
 
 @scene
 def behind_dark(binary, folder, home, environment, mouse):
-    behind(binary, folder, home, environment, mouse)
-
-
-@scene
-def behind_light(binary, folder, home, environment, mouse):
-    with light(home):
-        behind(binary, folder, home, environment, mouse, "-light")
+    with light_at_the_end(home):
+        behind(binary, folder, home, environment, mouse)
 
 
 @scene
 def files_dark(binary, folder, home, environment, mouse):
-    files(binary, folder, home, environment, mouse)
-
-
-@scene
-def files_light(binary, folder, home, environment, mouse):
-    with light(home):
-        files(binary, folder, home, environment, mouse, "-light")
+    with light_at_the_end(home):
+        files(binary, folder, home, environment, mouse)
 
 
 @scene
 def exports_dark(binary, folder, home, environment, mouse):
-    exports(binary, folder, home, environment, mouse)
-
-
-@scene
-def exports_light(binary, folder, home, environment, mouse):
-    with light(home):
-        exports(binary, folder, home, environment, mouse, "-light")
+    with light_at_the_end(home):
+        exports(binary, folder, home, environment, mouse)
 
 
 @scene
 def settings_dark(binary, folder, home, environment, mouse):
-    settings(binary, folder, home, environment, mouse)
-
-
-@scene
-def settings_light(binary, folder, home, environment, mouse):
-    with light(home):
-        settings(binary, folder, home, environment, mouse, "-light")
+    with light_at_the_end(home):
+        settings(binary, folder, home, environment, mouse)
 
 
 @scene
 def play_dark(binary, folder, home, environment, mouse):
-    play(binary, folder, home, environment, mouse)
-
-
-@scene
-def play_light(binary, folder, home, environment, mouse):
-    with light(home):
-        play(binary, folder, home, environment, mouse, "-light")
+    with light_at_the_end(home):
+        play(binary, folder, home, environment, mouse)
 
 
 @scene
 def movements_dark(binary, folder, home, environment, mouse):
-    movements(binary, folder, home, environment, mouse)
-
-
-@scene
-def movements_light(binary, folder, home, environment, mouse):
-    with light(home):
-        movements(binary, folder, home, environment, mouse, "-light")
+    with light_at_the_end(home):
+        movements(binary, folder, home, environment, mouse)
 
 
 @scene
 def pieces_dark(binary, folder, home, environment, mouse):
-    pieces(binary, folder, home, environment, mouse)
-
-
-@scene
-def pieces_light(binary, folder, home, environment, mouse):
-    with light(home):
-        pieces(binary, folder, home, environment, mouse, "-light")
+    with light_at_the_end(home):
+        pieces(binary, folder, home, environment, mouse)
 
 
 @scene
 def fixings_dark(binary, folder, home, environment, mouse):
-    fixings(binary, folder, home, environment, mouse)
-
-
-@scene
-def fixings_light(binary, folder, home, environment, mouse):
-    with light(home):
-        fixings(binary, folder, home, environment, mouse, "-light")
+    with light_at_the_end(home):
+        fixings(binary, folder, home, environment, mouse)
 
 
 @scene
 def shapes_dark(binary, folder, home, environment, mouse):
-    shapes(binary, folder, home, environment, mouse)
-
-
-@scene
-def shapes_light(binary, folder, home, environment, mouse):
-    with light(home):
-        shapes(binary, folder, home, environment, mouse, "-light")
+    with light_at_the_end(home):
+        shapes(binary, folder, home, environment, mouse)
 
 
 @scene
 def inscribed_dark(binary, folder, home, environment, mouse):
-    inscribed(binary, folder, home, environment, mouse)
-
-
-@scene
-def inscribed_light(binary, folder, home, environment, mouse):
-    with light(home):
-        inscribed(binary, folder, home, environment, mouse, "-light")
+    with light_at_the_end(home):
+        inscribed(binary, folder, home, environment, mouse)
 
 
 @scene
 def compared_dark(binary, folder, home, environment, mouse):
-    compared(binary, folder, home, environment, mouse)
-
-
-@scene
-def compared_light(binary, folder, home, environment, mouse):
-    with light(home):
-        compared(binary, folder, home, environment, mouse, "-light")
+    with light_at_the_end(home):
+        compared(binary, folder, home, environment, mouse)
 
 
 @scene
 def references_dark(binary, folder, home, environment, mouse):
-    references(binary, folder, home, environment, mouse)
-
-
-@scene
-def references_light(binary, folder, home, environment, mouse):
-    with light(home):
-        references(binary, folder, home, environment, mouse, "-light")
+    with light_at_the_end(home):
+        references(binary, folder, home, environment, mouse)
 
 
 @scene
 def inside_dark(binary, folder, home, environment, mouse):
-    inside(binary, folder, home, environment, mouse)
-
-
-@scene
-def inside_light(binary, folder, home, environment, mouse):
-    with light(home):
-        inside(binary, folder, home, environment, mouse, "-light")
+    with light_at_the_end(home):
+        inside(binary, folder, home, environment, mouse)
 
 
 @scene
 def pixels_dark(binary, folder, home, environment, mouse):
-    pixels(binary, folder, home, environment, mouse)
-
-
-@scene
-def pixels_light(binary, folder, home, environment, mouse):
-    with light(home):
-        pixels(binary, folder, home, environment, mouse, "-light")
+    with light_at_the_end(home):
+        pixels(binary, folder, home, environment, mouse)
 
 
 @scene
 def sizing_dark(binary, folder, home, environment, mouse):
-    sizing(binary, folder, home, environment, mouse)
-
-
-@scene
-def sizing_light(binary, folder, home, environment, mouse):
-    with light(home):
-        sizing(binary, folder, home, environment, mouse, "-light")
+    with light_at_the_end(home):
+        sizing(binary, folder, home, environment, mouse)
 
 
 @scene
 def sizes_at_once_dark(binary, folder, home, environment, mouse):
-    sizes_at_once(binary, folder, home, environment, mouse)
-
-
-@scene
-def sizes_at_once_light(binary, folder, home, environment, mouse):
-    with light(home):
-        sizes_at_once(binary, folder, home, environment, mouse, "-light")
+    with light_at_the_end(home):
+        sizes_at_once(binary, folder, home, environment, mouse)
 
 
 @scene
 def eyes_dark(binary, folder, home, environment, mouse):
-    eyes(binary, folder, home, environment, mouse)
-
-
-@scene
-def eyes_light(binary, folder, home, environment, mouse):
-    with light(home):
-        eyes(binary, folder, home, environment, mouse, "-light")
+    with light_at_the_end(home):
+        eyes(binary, folder, home, environment, mouse)
 
 
 @scene
 def script_side_dark(binary, folder, home, environment, mouse):
-    script_side(binary, folder, home, environment, mouse)
-
-
-@scene
-def script_side_light(binary, folder, home, environment, mouse):
-    with light(home):
-        script_side(binary, folder, home, environment, mouse, "-light")
+    with light_at_the_end(home):
+        script_side(binary, folder, home, environment, mouse)
 
 
 @scene
 def typing_dark(binary, folder, home, environment, mouse):
-    typing(binary, folder, home, environment, mouse)
-
-
-@scene
-def typing_light(binary, folder, home, environment, mouse):
-    with light(home):
-        typing(binary, folder, home, environment, mouse, "-light")
+    with light_at_the_end(home):
+        typing(binary, folder, home, environment, mouse)
 
 
 @scene
 def wrong_dark(binary, folder, home, environment, mouse):
-    wrong(binary, folder, home, environment, mouse)
-
-
-@scene
-def wrong_light(binary, folder, home, environment, mouse):
-    with light(home):
-        wrong(binary, folder, home, environment, mouse, "-light")
+    with light_at_the_end(home):
+        wrong(binary, folder, home, environment, mouse)
 
 
 @scene
 def lines_dark(binary, folder, home, environment, mouse):
-    lines(binary, folder, home, environment, mouse)
-
-
-@scene
-def lines_light(binary, folder, home, environment, mouse):
-    with light(home):
-        lines(binary, folder, home, environment, mouse, "-light")
+    with light_at_the_end(home):
+        lines(binary, folder, home, environment, mouse)
 
 
 @scene
 def new_script_dark(binary, folder, home, environment, mouse):
-    new_script(binary, folder, home, environment, mouse)
-
-
-@scene
-def new_script_light(binary, folder, home, environment, mouse):
-    with light(home):
-        new_script(binary, folder, home, environment, mouse, "-light")
+    with light_at_the_end(home):
+        new_script(binary, folder, home, environment, mouse)
 
 
 @scene
 def same_dark(binary, folder, home, environment, mouse):
-    same(binary, folder, home, environment, mouse)
-
-
-@scene
-def same_light(binary, folder, home, environment, mouse):
-    with light(home):
-        same(binary, folder, home, environment, mouse, "-light")
+    with light_at_the_end(home):
+        same(binary, folder, home, environment, mouse)
 
 
 @scene
 def made_of_dark(binary, folder, home, environment, mouse):
-    made_of(binary, folder, home, environment, mouse)
-
-
-@scene
-def made_of_light(binary, folder, home, environment, mouse):
-    with light(home):
-        made_of(binary, folder, home, environment, mouse, "-light")
+    with light_at_the_end(home):
+        made_of(binary, folder, home, environment, mouse)
 
 
 @scene
 def occurrence_around_dark(binary, folder, home, environment, mouse):
-    occurrence_around(binary, folder, home, environment, mouse)
-
-
-@scene
-def occurrence_around_light(binary, folder, home, environment, mouse):
-    with light(home):
-        occurrence_around(binary, folder, home, environment, mouse, "-light")
+    with light_at_the_end(home):
+        occurrence_around(binary, folder, home, environment, mouse)
 
 
 @scene
 def placing_dark(binary, folder, home, environment, mouse):
-    placing(binary, folder, home, environment, mouse)
-
-
-@scene
-def placing_light(binary, folder, home, environment, mouse):
-    with light(home):
-        placing(binary, folder, home, environment, mouse, "-light")
+    with light_at_the_end(home):
+        placing(binary, folder, home, environment, mouse)
 
 
 @scene
 def piling_dark(binary, folder, home, environment, mouse):
-    piling(binary, folder, home, environment, mouse)
-
-
-@scene
-def piling_light(binary, folder, home, environment, mouse):
-    with light(home):
-        piling(binary, folder, home, environment, mouse, "-light")
+    with light_at_the_end(home):
+        piling(binary, folder, home, environment, mouse)
 
 
 @scene
 def met_dark(binary, folder, home, environment, mouse):
-    met(binary, folder, home, environment, mouse)
-
-
-@scene
-def met_light(binary, folder, home, environment, mouse):
-    with light(home):
-        met(binary, folder, home, environment, mouse, "-light")
+    with light_at_the_end(home):
+        met(binary, folder, home, environment, mouse)
 
 
 @scene
 def objects_dark(binary, folder, home, environment, mouse):
-    objects(binary, folder, home, environment, mouse)
-
-
-@scene
-def objects_light(binary, folder, home, environment, mouse):
-    with light(home):
-        objects(binary, folder, home, environment, mouse, "-light")
+    with light_at_the_end(home):
+        objects(binary, folder, home, environment, mouse)
 
 
 @scene
 def points_dark(binary, folder, home, environment, mouse):
-    points(binary, folder, home, environment, mouse)
-
-
-@scene
-def points_light(binary, folder, home, environment, mouse):
-    with light(home):
-        points(binary, folder, home, environment, mouse, "-light")
+    with light_at_the_end(home):
+        points(binary, folder, home, environment, mouse)
 
 
 @scene
 def volumes_dark(binary, folder, home, environment, mouse):
-    volumes(binary, folder, home, environment, mouse)
-
-
-@scene
-def volumes_light(binary, folder, home, environment, mouse):
-    with light(home):
-        volumes(binary, folder, home, environment, mouse, "-light")
+    with light_at_the_end(home):
+        volumes(binary, folder, home, environment, mouse)
 
 
 @scene
 def alone_dark(binary, folder, home, environment, mouse):
-    alone(binary, folder, home, environment, mouse)
-
-
-@scene
-def alone_light(binary, folder, home, environment, mouse):
-    with light(home):
-        alone(binary, folder, home, environment, mouse, "-light")
+    with light_at_the_end(home):
+        alone(binary, folder, home, environment, mouse)
 
 
 @scene
 def findings_dark(binary, folder, home, environment, mouse):
-    findings(binary, folder, home, environment, mouse)
-
-
-@scene
-def findings_light(binary, folder, home, environment, mouse):
-    with light(home):
-        findings(binary, folder, home, environment, mouse, "-light")
+    with light_at_the_end(home):
+        findings(binary, folder, home, environment, mouse)
 
 
 @scene
 def checks_dark(binary, folder, home, environment, mouse):
-    checks(binary, folder, home, environment, mouse)
-
-
-@scene
-def checks_light(binary, folder, home, environment, mouse):
-    with light(home):
-        checks(binary, folder, home, environment, mouse, "-light")
+    with light_at_the_end(home):
+        checks(binary, folder, home, environment, mouse)
 
 
 @scene
 def engine_dark(binary, folder, home, environment, mouse):
-    engine(binary, folder, home, environment, mouse)
-
-
-@scene
-def engine_light(binary, folder, home, environment, mouse):
-    with light(home):
-        engine(binary, folder, home, environment, mouse, "-light")
+    with light_at_the_end(home):
+        engine(binary, folder, home, environment, mouse)
 
 
 @scene
 def limits_dark(binary, folder, home, environment, mouse):
-    limits(binary, folder, home, environment, mouse)
-
-
-@scene
-def limits_light(binary, folder, home, environment, mouse):
-    with light(home):
-        limits(binary, folder, home, environment, mouse, "-light")
+    with light_at_the_end(home):
+        limits(binary, folder, home, environment, mouse)
 
 
 @scene
 def lost_text_dark(binary, folder, home, environment, mouse):
-    lost_text(binary, folder, home, environment, mouse)
-
-
-@scene
-def lost_text_light(binary, folder, home, environment, mouse):
-    with light(home):
-        lost_text(binary, folder, home, environment, mouse, "-light")
+    with light_at_the_end(home):
+        lost_text(binary, folder, home, environment, mouse)
 
 
 @scene
@@ -1035,7 +860,8 @@ def thousands(binary, folder, home, environment, mouse):
 
 @scene
 def long_folders_dark(binary, folder, home, environment, mouse):
-    long_folders(binary, folder, home, environment)
+    with light_at_the_end(home):
+        long_folders(binary, folder, home, environment)
 
 
 @scene
@@ -1080,9 +906,10 @@ def list_and_grid(binary, folder, home, environment, mouse):
 
 @scene
 def same_name_dark(binary, folder, home, environment, mouse):
-    same = pathlib.Path(home, "same")
-    twins(same)
-    told_apart(binary, folder, environment, mouse, same, "")
+    with light_at_the_end(home):
+        same = pathlib.Path(home, "same")
+        twins(same)
+        told_apart(binary, folder, environment, mouse, same, "")
 
 
 @scene
@@ -1122,86 +949,6 @@ def grid_light(binary, folder, home, environment, mouse):
             window.key("g")
             window.shot("grid-light-1100")
             named(window, mouse, many)
-
-
-@scene
-def same_name_light(binary, folder, home, environment, mouse):
-    same = pathlib.Path(home, "same")
-    twins(same)
-    with light(home):
-        told_apart(binary, folder, environment, mouse, same, "-light")
-
-
-@scene
-def panel_light(binary, folder, home, environment, mouse):
-    with light(home):
-        panel(binary, folder, home, environment, mouse, "-light")
-
-
-@scene
-def parts_light(binary, folder, home, environment, mouse):
-    with light(home):
-        parts(binary, folder, home, environment, mouse, "-light")
-
-
-@scene
-def glides_light(binary, folder, home, environment, mouse):
-    with light(home):
-        glides(binary, folder, home, environment, mouse, "-light")
-
-
-@scene
-def changes_light(binary, folder, home, environment, mouse):
-    with light(home):
-        changes(binary, folder, home, environment, mouse, "-light")
-
-
-@scene
-def history_light(binary, folder, home, environment, mouse):
-    with light(home):
-        history(binary, folder, home, environment, mouse, "-light")
-
-
-@scene
-def kept_light(binary, folder, home, environment, mouse):
-    with light(home):
-        kept(binary, folder, home, environment, mouse, "-light")
-
-
-@scene
-def variants_light(binary, folder, home, environment, mouse):
-    with light(home):
-        variants(binary, folder, home, environment, mouse, "-light")
-
-
-@scene
-def both_sides_light(binary, folder, home, environment, mouse):
-    with light(home):
-        both_sides(binary, folder, home, environment, mouse, "-light")
-
-
-@scene
-def library_of_variants_light(binary, folder, home, environment, mouse):
-    with light(home):
-        library_of_variants(binary, folder, home, environment, mouse, "-light")
-
-
-@scene
-def given_light(binary, folder, home, environment, mouse):
-    with light(home):
-        given(binary, folder, home, environment, mouse, "-light")
-
-
-@scene
-def textures_light(binary, folder, home, environment, mouse):
-    with light(home):
-        textures(binary, folder, home, environment, mouse, "-light")
-
-
-@scene
-def long_folders_light(binary, folder, home, environment, mouse):
-    with light(home):
-        long_folders(binary, folder, home, environment, "-light")
 
 
 @scene
@@ -2241,13 +1988,8 @@ def textures(binary, folder, home, environment, mouse, theme=""):
 
 @scene
 def looks_dark(binary, folder, home, environment, mouse):
-    looks(binary, folder, home, environment, mouse)
-
-
-@scene
-def looks_light(binary, folder, home, environment, mouse):
-    with light(home):
-        looks(binary, folder, home, environment, mouse, "-light")
+    with light_at_the_end(home):
+        looks(binary, folder, home, environment, mouse)
 
 
 def looks(binary, folder, home, environment, mouse, theme=""):
@@ -2325,13 +2067,8 @@ def looks(binary, folder, home, environment, mouse, theme=""):
 
 @scene
 def layers_dark(binary, folder, home, environment, mouse):
-    layers(binary, folder, home, environment, mouse)
-
-
-@scene
-def layers_light(binary, folder, home, environment, mouse):
-    with light(home):
-        layers(binary, folder, home, environment, mouse, "-light")
+    with light_at_the_end(home):
+        layers(binary, folder, home, environment, mouse)
 
 
 def layers(binary, folder, home, environment, mouse, theme=""):
@@ -2410,13 +2147,8 @@ def layers(binary, folder, home, environment, mouse, theme=""):
 
 @scene
 def zone_dark(binary, folder, home, environment, mouse):
-    zone(binary, folder, home, environment, mouse)
-
-
-@scene
-def zone_light(binary, folder, home, environment, mouse):
-    with light(home):
-        zone(binary, folder, home, environment, mouse, "-light")
+    with light_at_the_end(home):
+        zone(binary, folder, home, environment, mouse)
 
 
 def zone(binary, folder, home, environment, mouse, theme=""):
@@ -6236,6 +5968,24 @@ def light(home):
         write(system)
 
 
+@contextmanager
+def light_at_the_end(home):
+    """A scene in the dark theme, whose first window that is closed shows the light one at the end, as
+    the desktop changes it: twice the same scene, one for each theme, took twice the time for one
+    more picture."""
+    system = pathlib.Path(OS_RELEASE).read_bytes()
+    write(b"ID=omarchy\n", "-a")
+    # No theme yet: the window has its own colours, and follows the desktop.
+    LIT[home] = pathlib.Path(home, "omarchy/current/theme/colors.toml")
+    try:
+        yield
+        if home in LIT:
+            fail("no window of the scene was closed to show the light theme")
+    finally:
+        LIT.pop(home, None)
+        write(system)
+
+
 def write(system, *options):
     """Says to the machine of the CI which desktop it has."""
     command = ["sudo", "tee", *options, OS_RELEASE]
@@ -6322,6 +6072,7 @@ class Kassets:
     def __exit__(self, kind, *_):
         try:
             if kind is None and not self.is_killed:
+                self.lit()
                 self.ask('[app_id="kassets"]', "kill")
                 code = self.process.wait(timeout=20)
                 if code != 0:
@@ -6337,6 +6088,19 @@ class Kassets:
             if kind is not None:
                 heard = [line for line in said if WIRE.match(line) and SEAT.search(line)]
                 print("\n".join(heard[-150:]))
+
+    def lit(self):
+        """The picture of the light theme, when the scene asks for it: see `light_at_the_end`."""
+        colors = LIT.pop(self.environment["HOME"], None)
+        if colors is None:
+            return
+        dark = self.pixels()
+        colors.parent.mkdir(parents=True, exist_ok=True)
+        colors.write_text(LIGHT)
+        until("the light theme", 20, lambda: difference(dark, self.pixels(), 0) > 0.1)
+        self.shot(f"{self.environment['SCENE'].removesuffix('_dark')}-light")
+        # A window that the scene opens next starts as this one did.
+        colors.unlink()
 
     def crash(self):
         """Ends the process at once: nothing of it runs any more, as when it fails."""
@@ -6586,15 +6350,10 @@ GROUPS = {
         library_of_variants_dark,
         given_dark,
         textures_dark,
-        textures_light,
         looks_dark,
-        looks_light,
         layers_dark,
-        layers_light,
         scripts_dark,
-        scripts_light,
         behind_dark,
-        behind_light,
         a_killed_window_comes_back_as_it_was,
     ],
     "parts": [
@@ -6616,9 +6375,7 @@ GROUPS = {
         inside_dark,
         pixels_dark,
         sizing_dark,
-        sizing_light,
         sizes_at_once_dark,
-        sizes_at_once_light,
         files_dark,
         eyes_dark,
         thousands,
@@ -6630,33 +6387,7 @@ GROUPS = {
     "light": [
         library_light,
         grid_light,
-        same_name_light,
-        panel_light,
-        parts_light,
-        glides_light,
-        changes_light,
         a_click_during_a_new_picture_is_not_lost,
-        history_light,
-        settings_light,
-        play_light,
-        movements_light,
-        pieces_light,
-        fixings_light,
-        shapes_light,
-        inscribed_light,
-        compared_light,
-        references_light,
-        inside_light,
-        pixels_light,
-        files_light,
-        eyes_light,
-        kept_light,
-        variants_light,
-        both_sides_light,
-        library_of_variants_light,
-        given_light,
-        exports_light,
-        long_folders_light,
     ],
     "scripts": [
         script_side_dark,
@@ -6679,28 +6410,7 @@ GROUPS = {
         engine_dark,
         limits_dark,
         lost_text_dark,
-        script_side_light,
-        typing_light,
-        wrong_light,
-        lines_light,
-        new_script_light,
-        same_light,
-        made_of_light,
-        occurrence_around_light,
-        placing_light,
-        piling_light,
-        met_light,
-        objects_light,
-        points_light,
-        volumes_light,
-        alone_light,
-        findings_light,
-        checks_light,
-        engine_light,
-        limits_light,
-        lost_text_light,
         zone_dark,
-        zone_light,
     ],
 }
 

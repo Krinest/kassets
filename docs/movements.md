@@ -152,9 +152,10 @@ one](#what-the-next-command-takes).
 
 ### What the next command takes
 
-**What a command noted is kept** in [the cache of the user](cli.md#what-the-next-command-takes). `ka validate`,
-`ka inspect --motions`, `ka export`, `ka render --motion` and the build then take it without running the script,
-once they know that nothing it was made from changed. The model at rest is run all the same: it takes a moment.
+**What a command or the window noted is kept** in [the cache of the user](cli.md#what-the-next-command-takes).
+`ka validate`, `ka inspect --motions`, `ka export`, `ka render --motion`, the build and [the
+window](#a-moment-without-the-script) then take it without running the script, once they know that nothing it was
+made from changed. The model at rest is run all the same: it takes a moment.
 
 - **It is kept for what was asked**: the script, the movement, the settings, the detail, the variant, what is tried on
   its pieces, the version of Kassets, and the path of the project: a folder that is renamed or copied notes its
@@ -177,7 +178,14 @@ once they know that nothing it was made from changed. The model at rest is run a
   changes nothing that is noted: a movement places parts, never a picture; the text of an error that a script
   catches, which may say what is not in its files, as the variants of another model; and, on a disk whose dates are coarse, as FAT, or on a network share, a file written
   again to as many bytes within one tick of its clock.
-- [The window](#a-moment-without-the-script) notes as it did: it neither takes nor keeps.
+- **The window takes and keeps by the same proof**, made on the thread that notes, each time a movement is noted:
+  never from what it read when the folder was opened, which may have changed since. It keeps for what it asks, as a
+  command that asks the same: the script as written, a variant, what is tried on it and on its pieces, the detail.
+  What it keeps is what a command would have kept, to the byte, and the same values are run: a movement is noted the
+  same on one core as on many. What it proves is what its own run at rest read, as `ka render --motion`, which notes
+  one movement. It neither takes nor keeps with a text that is typed and not saved, of the script or of places given
+  by hand, which no command runs, nor when a movement is given up on its way, nor in a project that is no longer
+  trusted when the movement is noted.
 
 ## On the command line
 
@@ -288,7 +296,8 @@ model is then **waiting**, **on its way**, **noted**, or **refused**, with its s
   default is the rest all the same: the noted places are of the parts that move, relative to what holds them, and
   the others are those of the model.
 - **What was noted is kept with the model** as long as its script, what it reads and its other settings are the
-  same. The value of the setting of the movement does not count while it is between the ends of the movement: a door
+  same, and for [the next command](#what-the-next-command-takes), which takes it, as the window takes what a command
+  noted. The value of the setting of the movement does not count while it is between the ends of the movement: a door
   left half open is not noted again. Past an end it does, for a part that moves only there would be shown where
   another value has it. Another value of another setting is another model, noted again.
 

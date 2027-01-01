@@ -62,7 +62,8 @@ fn api_says_every_function_that_exists() {
             "ka.model({ version = 1, make = function(s) return ka.point('a') end })",
         ),
     ] {
-        let script = format!("local _ = {thing}.what_is_there\nreturn ka.model({{}})");
+        // A function of `ka` alone: a name that no function has would say `ka update` instead.
+        let script = format!("local _ = {thing}.extruded\nreturn ka.model({{}})");
         fs::write(home.path().join("wrong.kasset"), script).unwrap();
         let error = text(&run(home.path(), &["inspect", "wrong.kasset"]).stderr);
         let names = error.split("there are ").nth(1);

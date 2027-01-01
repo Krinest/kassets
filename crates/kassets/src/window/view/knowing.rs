@@ -337,9 +337,11 @@ impl ModelView {
         let (ready, file) = (shown.ready.clone(), shown.file.clone());
         let rules = self.limiting.saved();
         let of = parts.clone();
+        let motions = self.said_of_motions();
         let found = cx.background_spawn(async move {
             let (mut facts, measures) = basis.whole();
             let mut found = (*ready).as_ref().findings.clone();
+            found.extend(motions);
             let mut most = BTreeMap::new();
             if let Some((limits, category)) = rules {
                 let own = limits.of(category.as_deref());

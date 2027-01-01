@@ -373,6 +373,65 @@ fn a_wrong_name_proposes_the_right_one() {
     }
 }
 
+/// What ends the sentence of what this Kassets does not know, and is near nothing it knows.
+const LATER: &str = ": it may be of a later Kassets, `ka update` installs it";
+
+#[test]
+fn an_unknown_function_far_from_any_says_ka_update() {
+    for (make, what) in [
+        ("return ka.trampoline(1)", "ka has no \"trampoline\""),
+        (
+            "return ka.box(1, 1, 1):trampoline()",
+            "a shape has no \"trampoline\"",
+        ),
+        (
+            "return ka.box(1, 1, 1, { springiness = 1 })",
+            "ka.box has no option \"springiness\"",
+        ),
+    ] {
+        let error = made(make).unwrap_err();
+        let what = format!("{what}{LATER}");
+        assert_error(&error, ScriptErrorKind::Failed, Some(2), &what);
+    }
+}
+
+#[test]
+fn a_near_name_still_proposes_it() {
+    for (make, what) in [
+        ("return ka.bxo(1, 1, 1)", "ka has no \"bxo\": \"box\"?"),
+        (
+            "return ka.box(1, 1, 1, { ruond = 0.1 })",
+            "ka.box has no option \"ruond\": \"round\"?",
+        ),
+        // A name that is known, on another thing: those of this one are said.
+        (
+            "return ka.box(1, 1, 1):named('a')",
+            "a shape has no \"named\": there are \"move\"",
+        ),
+        (
+            "return ka.box(1, 1, 1, { sides = 3 })",
+            "ka.box has no option \"sides\": there are",
+        ),
+    ] {
+        let error = made(make).unwrap_err();
+        assert_error(&error, ScriptErrorKind::Failed, Some(2), what);
+        assert!(!error.what.contains("ka update"), "{error:?}");
+    }
+}
+
+#[test]
+fn a_later_version_of_ka_model_says_ka_update() {
+    let script = "return ka.model({ version = 2, make = function(s) return ka.part('a', {}) end })";
+    let error = Project::new(&[("main.kasset", script)])
+        .model("main.kasset")
+        .unwrap_err();
+    let said = &error.what;
+    assert!(
+        said.contains("version 2") && said.ends_with(LATER),
+        "{said}"
+    );
+}
+
 #[test]
 fn a_colour_of_no_choice_is_an_error() {
     for (colours, what) in [
