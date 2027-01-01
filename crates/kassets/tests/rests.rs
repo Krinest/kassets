@@ -385,10 +385,10 @@ fn rests_are_the_same_in_any_order_of_the_threads() {
         .map(|(name, content)| (*name, content.as_str()));
     let built = |cores: usize| {
         let yard = Yard::new(&files);
-        for script in ["wall.kasset", "yard.kasset"] {
-            let output = yard.run(Some(cores), &["export", script, "--engine"]);
-            assert_eq!(output.status.code(), Some(0));
-            let id = script.trim_end_matches(".kasset");
+        // A build is whole: both are in it.
+        let asked = ["export", "wall.kasset", "yard.kasset", "--engine"];
+        assert_eq!(yard.run(Some(cores), &asked).status.code(), Some(0));
+        for id in ["wall", "yard"] {
             assert!(!rests_of(&yard.output(id)).is_empty(), "{id}");
         }
         yard.files()
