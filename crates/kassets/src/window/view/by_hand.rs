@@ -60,8 +60,16 @@ type Said = (Arc<str>, Arc<[Piece]>);
 /// A text of a script, and the same with the line that asks for its places, where it is sure.
 type WithLine = (Arc<str>, Option<Arc<str>>);
 
-/// A key pressed while the pieces were made ready, and the pieces that were chosen then, the one that led first.
-type Waiting = (Vec<String>, Keystroke);
+/// What was asked while the pieces were made ready, and the pieces that were chosen then, the one that led first.
+/// None is for the one more that was being made.
+type Waiting = (Option<Vec<String>>, Asked);
+
+/// A key, or a click that puts one more down, with the place of the pointer in the window and whether it lines
+/// up with nothing. Enter is a click without a place.
+enum Asked {
+    Key(Keystroke),
+    Press(Option<(Point<Pixels>, bool)>),
+}
 
 pub struct ByHand {
     is_on: bool,
