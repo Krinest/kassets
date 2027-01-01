@@ -109,6 +109,7 @@ impl Pose {
         pose.eyes.yaw = eyes.yaw.unwrap_or(pose.eyes.yaw);
         pose.goal = pose.wanted();
         pose.from = pose.goal;
+        pose.frame_when_covered();
         pose
     }
 }

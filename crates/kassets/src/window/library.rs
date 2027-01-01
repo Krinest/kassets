@@ -367,7 +367,8 @@ pub fn bind_keys(library: &Entity<Library>, window: AnyWindowHandle, cx: &mut Ap
             |library, window, cx| {
                 // A field that has nothing more to take back lets the keys go on.
                 // A change of a model that is in reach comes before the rest.
-                // Unless a variant, what was given, a view, a look or a reference was changed since.
+                // Unless a variant, what was given, a view, a look, a reference or a category was
+                // changed since.
                 let is_choosing = library.view.read(cx).is_choosing_a_zone();
                 let is_last = library.varying.is_last() && !is_choosing;
                 if !library.is_writing(window, cx) && (is_last || !library.travel(Way::Undo, cx)) {

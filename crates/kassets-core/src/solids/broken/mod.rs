@@ -32,6 +32,7 @@ use sha2::{Digest, Sha256};
 
 use self::cells::{Cells, Corner, Grid, Name, common, is_box, sorted};
 use self::flats::{FLAT, Flats};
+pub(crate) use self::kept::Sources;
 use super::mesh::{Loop, MOST_CUT, Mesh, ON, Unfilled, filled, rings};
 use super::skin::{Face, Plane, Sets, Source, Vertex};
 use super::{Budget, Made, Refusal, Said, Solid, grouped, rounded};
@@ -65,6 +66,9 @@ const AS_LONG: f64 = 0.01;
 /// noted some of them is not matched with others: see [`Solid::broken_from`]. What changes the pieces of several
 /// shapes alone has a word of its own: `SETTLED`, in `several.rs`.
 const WAY: u32 = 2;
+
+/// The cells of a part, all its shapes together, past which it is refused before anything is made.
+pub(crate) const MOST_CELLS: f64 = cells::MOST as f64;
 
 /// The number of chance of a shape among all those that one number was given for, by its name: that of
 /// `ka.random`, as a whole number.

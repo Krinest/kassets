@@ -538,24 +538,32 @@ impl Skin {
     /// Gives `hash` all that it is, each number to the bit: what [`Self::faces`] makes of it, and so what a
     /// shape is broken from, is the same for two that give the same.
     pub fn hash_into(&self, hash: &mut Sha256) {
-        hash.update((self.grid.len() as u64).to_le_bytes());
-        for number in self.grid.iter().flat_map(|point| point.to_array()) {
+        // Whole: a field that is added is not left out of it.
+        let Self {
+            grid,
+            round_rings,
+            round_sides,
+            loops,
+            ends,
+            is_open,
+            outside,
+            flipped,
+        } = self;
+        hash.update((grid.len() as u64).to_le_bytes());
+        for number in grid.iter().flat_map(|point| point.to_array()) {
             hash.update(number.to_bits().to_le_bytes());
         }
-        for round in [&self.round_rings, &self.round_sides] {
+        for round in [round_rings, round_sides] {
             hash.update((round.len() as u64).to_le_bytes());
             hash.update(round.iter().map(|&it| u8::from(it)).collect::<Vec<u8>>());
         }
-        hash.update((self.loops.len() as u64).to_le_bytes());
-        for &end in &self.loops {
+        hash.update((loops.len() as u64).to_le_bytes());
+        for &end in loops {
             hash.update((end as u64).to_le_bytes());
         }
         // A few numbers, or the triangles of a cap: Rust writes each number to the bit, -0 too.
-        let outside = self.outside.map(f64::to_bits);
-        let rest = format!(
-            "{:?} {} {outside:?} {:?}",
-            self.ends, self.is_open, self.flipped
-        );
+        let outside = outside.map(f64::to_bits);
+        let rest = format!("{ends:?} {is_open} {outside:?} {flipped:?}");
         hash.update(rest.as_bytes());
     }
 }

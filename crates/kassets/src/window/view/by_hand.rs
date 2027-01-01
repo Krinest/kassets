@@ -34,7 +34,7 @@ use kassets_core::{Folder, project, scripts};
 
 use super::{ModelView, moment};
 use crate::output::shown;
-use crate::window::tabs::LIBRARY;
+use crate::window::tabs::{Id, LIBRARY};
 use crate::window::variants::Of;
 use beside::Repeating;
 use chosen::Chosen;
@@ -59,6 +59,8 @@ type WithLine = (Arc<str>, Option<Arc<str>>);
 
 pub struct ByHand {
     is_on: bool,
+    /// The tabs that were left in the mode: they have it again once they are shown.
+    away: Vec<Id>,
     /// What the disk has of the places may not be what is known of it.
     pub is_due: bool,
     reading: Option<Task<()>>,
@@ -181,9 +183,18 @@ impl ByHand {
     /// Another model is there, or none.
     pub fn leave(&mut self) {
         let buttons = std::mem::take(&mut self.buttons);
+        let away = std::mem::take(&mut self.away);
         *self = Self::around(self.focuses.clone(), self.stops.clone());
         // One of them may have the keyboard.
         self.buttons = buttons;
+        self.away = away;
+    }
+
+    /// Another tab is shown than this one, which has the mode again when it comes back.
+    pub fn leave_tab(&mut self, tab: Id) {
+        if self.is_on && !self.away.contains(&tab) {
+            self.away.push(tab);
+        }
     }
 
     /// The stop of a button, by its id: the kit makes one only of a button that is given its focus.
@@ -204,6 +215,7 @@ impl ByHand {
     fn around(focuses: [FocusHandle; 2], stops: [FocusHandle; 2]) -> Self {
         Self {
             is_on: false,
+            away: Vec::new(),
             is_due: true,
             reading: None,
             arrived: None,
@@ -440,6 +452,22 @@ impl ModelView {
         cx.notify();
     }
 
+    /// The tab that is shown was left in the mode, and has it again once its model is there. One that
+    /// cannot be placed any more stays out of it: its script places nothing now, its model is gone, or
+    /// another one is beside it.
+    fn place_again(&mut self, cx: &mut Context<Self>) {
+        let is_there = self.next.is_none() && (self.shown.is_some() || self.page.is_some());
+        let tab = self.tab;
+        let away = &mut self.by_hand.away;
+        let Some(at) = away.iter().position(|it| *it == tab).filter(|_| is_there) else {
+            return;
+        };
+        away.remove(at);
+        if !self.by_hand.is_on && self.can_place() {
+            self.turn_place(cx);
+        }
+    }
+
     /// Out of the mode, for what is looked at in its place.
     pub(super) fn leave_place(&mut self, cx: &mut Context<Self>) {
         if self.by_hand.is_on {
@@ -657,6 +685,7 @@ impl ModelView {
             self.give_piece_back(cx);
             self.by_hand.is_on = false;
         }
+        self.place_again(cx);
         self.read_places(cx);
         self.grow_trees(cx);
         self.settle_new(cx);

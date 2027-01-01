@@ -451,6 +451,9 @@ impl ModelView {
         self.coming = None;
         self.after = None;
         self.is_new = false;
+        if tab != self.tab {
+            self.by_hand.leave_tab(self.tab);
+        }
         // Its own picture may still be there.
         self.next = (tab != self.tab).then_some((tab, pose));
     }
@@ -1050,6 +1053,9 @@ impl ModelView {
     pub fn key(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         if keys_held(cx) {
             return;
+        }
+        if self.is_typed_in_put_list(&event.keystroke) {
+            return cx.stop_propagation();
         }
         if self.limits_key(&event.keystroke, window, cx) {
             return cx.stop_propagation();

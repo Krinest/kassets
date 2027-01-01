@@ -47,6 +47,9 @@ struct Held {
     bytes: u64,
     entries: u64,
     written: u32,
+    /// The entries that found no room since they were counted, and the bytes of the first one.
+    refused: u32,
+    too_large: u64,
 }
 
 impl Store {
@@ -89,9 +92,10 @@ impl Store {
         self.folder.join(self.version.to_string()).join(name)
     }
 
-    /// The bytes kept under this key, if they are whole. Their entry is then the last used. One of
-    /// another user is not there: it could be made to be taken.
-    pub fn find(&self, key: &[u8]) -> Option<Vec<u8>> {
+    /// The bytes kept under this key, if they are whole and `room` holds the bytes of their file, which are
+    /// all that is read. Their entry is then the last used. One of another user is not there: it could be
+    /// made to be taken.
+    pub fn find(&self, key: &[u8], room: impl FnOnce(u64) -> bool) -> Option<Vec<u8>> {
         let path = self.file(key);
         // What is checked is what was opened: a link, or a pipe, does not make it wait.
         let file = OpenOptions::new()
@@ -102,37 +106,44 @@ impl Store {
         let about = file.metadata().ok()?;
         let is_ours = about.uid() == rustix::process::geteuid().as_raw();
         // Anything else could keep who reads it waiting, or take all the memory.
-        if !about.is_file() || about.len() > self.largest || !is_ours {
+        if !about.is_file() || about.len() > self.largest || !is_ours || !room(about.len()) {
             return None;
         }
         let mut bytes = Vec::with_capacity(about.len() as usize);
-        (&file).take(self.largest).read_to_end(&mut bytes).ok()?;
-        let kept = kept_in(&bytes, key)?.to_vec();
+        (&file).take(about.len()).read_to_end(&mut bytes).ok()?;
+        // Without a copy: an entry may be most of what may be read at once.
+        let at = bytes.len() - kept_in(&bytes, key)?.len();
+        bytes.drain(..at);
         let now = (self.clock)();
         let used = about.modified().unwrap_or(UNIX_EPOCH);
         if now.duration_since(used).is_ok_and(|since| since > DAY) {
             // Without it, the entry only goes sooner.
             let _ = file.set_modified(now);
         }
-        Some(kept)
+        Some(bytes)
     }
 
     /// Keeps these bytes under this key, in the place of what was kept there. Whether they are kept: a disk
     /// that is full or cannot be written, or bytes past the limits, are no reason to stop.
     pub fn keep(&self, key: &[u8], bytes: &[u8]) -> bool {
-        let Some(whole) = whole(key, bytes) else {
+        let Some(heading) = heading(key, bytes) else {
             return false;
         };
-        let size = whole.len() as u64;
+        // Written one after the other, never together: an entry may be most of what may be made at once.
+        let whole = [&heading[..], key, bytes];
+        let size = whole.iter().map(|it| it.len() as u64).sum::<u64>();
         if size > self.largest {
             return false;
         }
         let file = self.file(key);
+        let replaced = fs::symlink_metadata(&file).ok().filter(|it| it.is_file());
+        if replaced.is_none() && self.is_full(size) {
+            return false;
+        }
         // First: a folder that cannot be written is not counted for nothing.
         let Ok(beside) = self.beside(&file, &whole) else {
             return false;
         };
-        let replaced = fs::symlink_metadata(&file).ok().filter(|it| it.is_file());
         let kept =
             self.make_room(size, replaced.map(|it| it.len())) && fs::rename(&beside, &file).is_ok();
         if !kept {
@@ -141,8 +152,9 @@ impl Store {
         kept
     }
 
-    /// Writes the bytes beside the entry, under a name that no other thread nor command takes.
-    fn beside(&self, file: &Path, bytes: &[u8]) -> io::Result<PathBuf> {
+    /// Writes these bytes, one after the other, beside the entry, under a name that no other thread nor command
+    /// takes.
+    fn beside(&self, file: &Path, whole: &[&[u8]]) -> io::Result<PathBuf> {
         static NEXT: AtomicU64 = AtomicU64::new(0);
         let folder = file.parent().expect("it is in the one of its version");
         // What is in there says what the user has.
@@ -155,7 +167,9 @@ impl Store {
                 .write(true)
                 .create_new(true)
                 .open(&beside)?;
-            new.write_all(bytes)?;
+            for bytes in whole {
+                new.write_all(bytes)?;
+            }
             // It is not forced to the disk: an entry that is cut is seen when it is read.
             new.set_modified((self.clock)())
         })();
@@ -166,6 +180,20 @@ impl Store {
                 Err(error)
             }
         }
+    }
+
+    /// Whether there was no room for one of so many bytes when they were last counted, as all of them were used today:
+    /// it is then neither written nor are they counted again for it, but once in a while.
+    fn is_full(&self, size: u64) -> bool {
+        let mut held = self.held.lock().unwrap_or_else(PoisonError::into_inner);
+        let Some(held) = held
+            .as_mut()
+            .filter(|held| held.refused > 0 && size >= held.too_large)
+        else {
+            return false;
+        };
+        held.refused += 1;
+        held.refused <= COUNTED_EVERY
     }
 
     /// Whether an entry of so many bytes more stays within the limits, once the oldest used have gone. It
@@ -186,12 +214,15 @@ impl Store {
                 bytes,
                 entries,
                 written: 0,
+                refused: 0,
+                too_large: 0,
             });
         }
         let Some(held) = held.as_mut() else {
             return false;
         };
         if !is_within(held) {
+            (held.refused, held.too_large) = (1, size);
             return false;
         }
         held.bytes = held.bytes.saturating_sub(gone) + size;
@@ -243,8 +274,10 @@ impl Store {
             files.sort();
             let wanted = self.limit - self.limit / 10;
             let most = self.most - self.most / 10;
-            for (_, bytes, file) in files {
-                if held + size <= wanted && entries < most {
+            for (used, bytes, file) in files {
+                // Used today: the work of now, which a new entry is not worth. It is not kept.
+                let is_today = now.duration_since(used).is_ok_and(|since| since < DAY);
+                if held + size <= wanted && entries < most || is_today {
                     break;
                 }
                 if fs::remove_file(file).is_ok() {
@@ -257,12 +290,16 @@ impl Store {
     }
 }
 
-/// The bytes of an entry: what tells it, the number that says they are whole, the key, then what is kept.
-/// None for a key that is too long to be said.
-fn whole(key: &[u8], bytes: &[u8]) -> Option<Vec<u8>> {
-    let length = u32::try_from(key.len()).ok()?;
-    let rest = [&length.to_le_bytes()[..], key, bytes].concat();
-    Some([MAGIC, &Sha256::digest(&rest)[..], &rest[..]].concat())
+/// What an entry begins with: what tells it, the number that says it is whole, then the length of the key,
+/// which the key and what is kept follow. None for a key that is too long to be said.
+fn heading(key: &[u8], bytes: &[u8]) -> Option<Vec<u8>> {
+    let length = u32::try_from(key.len()).ok()?.to_le_bytes();
+    let sum = Sha256::new()
+        .chain_update(length)
+        .chain_update(key)
+        .chain_update(bytes)
+        .finalize();
+    Some([MAGIC, &sum[..], &length[..]].concat())
 }
 
 /// What is kept in the bytes of an entry, if they are whole and of this key.
@@ -311,18 +348,22 @@ mod tests {
             days.fetch_add(2, Ordering::Relaxed);
             assert!(store.keep(&key(at), &bytes), "{at}");
             assert!(held(&store.folder) <= 10_000, "{at}");
-            assert_eq!(store.find(&key(0)).as_deref(), Some(&bytes[..]), "{at}");
+            assert_eq!(
+                store.find(&key(0), |_| true).as_deref(),
+                Some(&bytes[..]),
+                "{at}"
+            );
         }
-        assert_eq!(store.find(&key(29)).as_deref(), Some(&bytes[..]));
-        assert!(store.find(&key(1)).is_none());
+        assert_eq!(store.find(&key(29), |_| true).as_deref(), Some(&bytes[..]));
+        assert!(store.find(&key(1), |_| true).is_none());
         // Past what one may take, nothing is written.
         assert!(!store.keep(&key(30), &[7; 2_000]));
-        assert!(store.find(&key(30)).is_none());
+        assert!(store.find(&key(30), |_| true).is_none());
         // Another store of the same folder counts what the first one left.
         let again = Store::new(store.folder.clone(), 1, (5_000, 2_000), SystemTime::now);
         assert!(again.keep(&key(31), &bytes));
         assert!(held(&store.folder) <= 5_000);
-        assert_eq!(again.find(&key(31)).as_deref(), Some(&bytes[..]));
+        assert_eq!(again.find(&key(31), |_| true).as_deref(), Some(&bytes[..]));
     }
 
     /// A clock that goes on by days when it is told to.
@@ -356,13 +397,22 @@ mod tests {
     fn the_cache_holds_within_its_count() {
         let folder = tempfile::tempdir().unwrap();
         let limits = (1 << 20, 1 << 10);
-        let store = Store::new(folder.path().join("kind"), 1, limits, SystemTime::now).at_most(10);
+        let (days, clock) = by_days();
+        let store = Store::new(folder.path().join("kind"), 1, limits, clock).at_most(10);
         let key = |at: usize| format!("entry {at}").into_bytes();
         for at in 0..30 {
+            days.fetch_add(2, Ordering::Relaxed);
             assert!(store.keep(&key(at), b"moves"), "{at}");
             assert!(count(&store.folder) <= 10, "{at}");
         }
-        assert!(store.find(&key(29)).is_some());
+        assert!(store.find(&key(29), |_| true).is_some());
+        // What was used today is not taken away for a new one.
+        for at in 30..50 {
+            store.keep(&key(at), b"moves");
+        }
+        assert!(store.find(&key(29), |_| true).is_some());
+        assert!(!store.keep(&key(50), b"moves"));
+        assert!(count(&store.folder) <= 10);
 
         // One that takes the place of another is not one more.
         let two = Store::new(folder.path().join("two"), 1, limits, SystemTime::now).at_most(2);
@@ -370,7 +420,7 @@ mod tests {
         for _ in 0..10 {
             assert!(two.keep(&key(1), b"again"));
         }
-        assert!(two.find(&key(0)).is_some(), "the first one stays");
+        assert!(two.find(&key(0), |_| true).is_some(), "the first one stays");
     }
 
     #[test]
@@ -386,10 +436,10 @@ mod tests {
                 .unwrap()
         };
         let written = date();
-        assert!(store.find(b"key").is_some());
+        assert!(store.find(b"key", |_| true).is_some());
         assert_eq!(date(), written, "the same day, nothing is written");
         days.fetch_add(2, Ordering::Relaxed);
-        assert!(store.find(b"key").is_some());
+        assert!(store.find(b"key", |_| true).is_some());
         assert_eq!(date(), (store.clock)());
     }
 
@@ -411,9 +461,9 @@ mod tests {
         same_day.store(10, Ordering::Relaxed);
         let again = Store::new(store.folder.clone(), 1, (10_000, 2_000), clock).at_most(3);
         assert!(again.keep(&key(3), b"moves"));
-        assert!(store.find(&key(0)).is_none());
+        assert!(store.find(&key(0), |_| true).is_none());
         for at in 1..4 {
-            assert!(store.find(&key(at)).is_some(), "{at}");
+            assert!(store.find(&key(at), |_| true).is_some(), "{at}");
         }
     }
 }

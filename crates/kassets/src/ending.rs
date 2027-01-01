@@ -9,9 +9,10 @@ use kassets_core::trials::{Opened, TrialError, Trials};
 use kassets_core::variants::{VARIANTS, Variant, VariantError, folded, name_of};
 use serde::Serialize;
 
-use crate::giving::{real_of, tried_in_words};
+use crate::giving::real_of;
 use crate::named::{ENDING, typed_path, word};
 use crate::output::{self, Code, Failure, shown};
+use crate::tried::changed_in_words;
 use crate::variants::{self, Listing, Project, failed, trials, warn};
 
 #[derive(Args)]
@@ -55,8 +56,36 @@ struct GivenUp {
     listing: Listing,
 }
 
+/// What is tried and is not told otherwise, such as the order of zones.
+const NOT_SAID: &str = "something that is not said in words: the window shows it";
+
+/// What `keep` did besides writing the variant. Described in `docs/cli.md`.
+#[derive(Serialize)]
+pub struct Besides {
+    /// The folders of the textures from outside the project that were copied in it, said as `folder` is.
+    copied: Vec<String>,
+    /// What stays tried on single pieces, in words.
+    still_tried: Vec<String>,
+    /// What the trial held and was not understood, as its warnings say it: the variant does not keep it.
+    left_out: Vec<String>,
+}
+
+impl Besides {
+    /// The lines of the text, after the variant.
+    pub fn lines(&self) -> String {
+        let copied = self
+            .copied
+            .iter()
+            .map(|it| format!("copied: {}/\n", shown(it)));
+        let tried = self.still_tried.iter();
+        let tried = tried.map(|it| format!("still tried: {}\n", shown(it)));
+        copied.chain(tried).collect()
+    }
+}
+
 /// What is tried on a model, or on one of its variants.
 struct Trial {
+    trials: Trials,
     /// The real path of the model, there or not.
     real: PathBuf,
     variant: Option<Variant>,
@@ -64,7 +93,13 @@ struct Trial {
 }
 
 impl Trial {
-    fn open(project: &Project, model: &Path, variant: Option<&str>) -> Result<Self, Failure> {
+    /// A damaged trial is set aside, as the window does. With `is_check`, that is an error.
+    fn open(
+        project: &Project,
+        model: &Path,
+        variant: Option<&str>,
+        is_check: bool,
+    ) -> Result<Self, Failure> {
         let trials: Trials =
             trials().ok_or_else(|| Failure::usage("neither XDG_STATE_HOME nor HOME"))?;
         let real = real_of(model)?;
@@ -80,16 +115,18 @@ impl Trial {
         let said = model.to_string_lossy();
         let warn = |what: &str| output::message_line("warning", Some(&said), Some("trial"), what);
         if let Some(aside) = &opened.set_aside {
-            warn(&format!(
-                "{}. It is set aside: {}",
-                aside.why,
-                aside.file.display()
-            ));
+            let what = format!("{}. It is set aside: {}", aside.why, aside.file.display());
+            // What `--check` was to look at cannot be read: it is not said to be nothing.
+            if is_check {
+                return Err(Failure::unreadable(model, what));
+            }
+            warn(&what);
         }
         for wrong in &opened.wrong {
             warn(&wrong.to_string());
         }
         Ok(Self {
+            trials,
             real,
             variant,
             opened,
@@ -109,16 +146,47 @@ impl Trial {
         }
     }
 
-    /// Each thing that is tried. On a variant, what the variant says too is not, and what it says and
-    /// is not seen is.
+    /// Its variant was written by something else since the trial began.
+    fn moved(&self, model: &Path) -> Failure {
+        let what = format!(
+            "{} was changed by something else since what is tried on it began: keep it under another \
+             name, or look at it first",
+            self.on()
+        );
+        Failure::usage_of(model, what)
+    }
+
+    /// Nothing is tried on a variant that is written over from another trial: it would stay, on what the
+    /// variant said before.
+    fn is_not_tried_on(
+        &self,
+        project: &Project,
+        model: &Path,
+        variant: &Variant,
+    ) -> Result<(), Failure> {
+        let opened = self.trials.open_on(&project.folder, variant);
+        let opened = opened.map_err(|why| Failure::unreadable(model, why.to_string()))?;
+        if opened.changes == variant.changes {
+            return Ok(());
+        }
+        let what = format!(
+            "something is tried on its variant `{}` too: keep it or give it up first",
+            shown(&variant.name)
+        );
+        let how = commands(project, model, &[Some(variant.file.clone())]);
+        let lines: Vec<String> = [what].into_iter().chain(how).collect();
+        Err(Failure::usage_of(model, lines.join(". ")).said_by(lines))
+    }
+
+    /// Each thing that is tried, place by place and setting by setting. On a variant, what the variant says
+    /// too is not, and what it says and is not seen any more is. Never nothing, as something is tried.
     fn in_words(&self) -> Vec<String> {
-        let said = tried_in_words(&self.start());
-        let seen = tried_in_words(&self.opened.changes);
-        let tried = seen.iter().filter(|it| !said.contains(it)).cloned();
-        let without = said.iter().filter(|it| !seen.contains(it));
-        tried
-            .chain(without.map(|it| format!("without {it}")))
-            .collect()
+        let all = changed_in_words(&self.start(), &self.opened.changes).into_iter();
+        let all: Vec<String> = all.map(|(_, what)| what).collect();
+        match all.is_empty() {
+            true => vec![NOT_SAID.to_owned()],
+            false => all,
+        }
     }
 
     /// What is tried is these changes from now on, on the disk. A window that holds another trial of the
@@ -133,10 +201,10 @@ fn unwritten(model: &Path, why: &TrialError) -> Failure {
     Failure::of_kind(Code::Unreadable, "unwritable", Some(model), why.to_string())
 }
 
-/// The variant that was written, and the word of what was done.
-pub fn keep(asked: &Keep, project: &Project) -> Result<(Variant, &'static str), Failure> {
+/// The variant that was written, and what was done besides.
+pub fn keep(asked: &Keep, project: &Project) -> Result<(Variant, Besides), Failure> {
     let model = asked.model.as_path();
-    let trial = Trial::open(project, model, asked.variant.as_deref())?;
+    let trial = Trial::open(project, model, asked.variant.as_deref(), false)?;
     if !trial.real.is_file() {
         let what = "it is not there: `ka variants give` gives what is tried on it to another model";
         return Err(Failure::usage_of(model, what));
@@ -162,14 +230,7 @@ pub fn keep(asked: &Keep, project: &Project) -> Result<(Variant, &'static str), 
             return Err(Failure::usage_of(model, what));
         }
         // As the window, nothing is kept over what was not seen.
-        (None, Some(_)) if trial.opened.has_moved => {
-            let what = format!(
-                "{} was changed by something else since what is tried on it began: keep it under another \
-                 name, or look at it first",
-                trial.on()
-            );
-            return Err(Failure::usage_of(model, what));
-        }
+        (None, Some(_)) if trial.opened.has_moved => return Err(trial.moved(model)),
         (None, Some(variant)) => (all.keep_over(variant, &changes), Some(variant.clone())),
         (Some(name), on) => {
             let name =
@@ -179,10 +240,20 @@ pub fn keep(asked: &Keep, project: &Project) -> Result<(Variant, &'static str), 
             let mut of_model = listed.variants.iter();
             match (of_model.find(|it| folded(&it.name) == folded(&name)), on) {
                 (Some(taken), _) if !asked.replace => {
-                    let what = format!(
-                        "a variant of this model is called `{}` already: `--replace` writes over it",
-                        shown(&taken.name)
-                    );
+                    let is_own = trial
+                        .variant
+                        .as_ref()
+                        .is_some_and(|on| on.file == taken.file);
+                    let what = match is_own {
+                        true => format!(
+                            "what is tried on {} is kept over it without a name: give `--variant` alone",
+                            trial.on()
+                        ),
+                        false => format!(
+                            "a variant of this model is called `{}` already: `--replace` writes over it",
+                            shown(&taken.name)
+                        ),
+                    };
                     return Err(Failure::usage_of(model, what));
                 }
                 (Some(taken), _) => {
@@ -190,6 +261,17 @@ pub fn keep(asked: &Keep, project: &Project) -> Result<(Variant, &'static str), 
                     let file = project.said(&taken.file);
                     let taken =
                         opened.map_err(|why| failed(Path::new(&file), &why, "unreadable"))?;
+                    // Its own variant, read again, would hide what something else wrote in it.
+                    let is_own = trial
+                        .variant
+                        .as_ref()
+                        .is_some_and(|on| on.file == taken.file);
+                    if is_own && trial.opened.has_moved {
+                        return Err(trial.moved(model));
+                    }
+                    if !is_own {
+                        trial.is_not_tried_on(project, model, &taken)?;
+                    }
                     (all.keep_over(&taken, &changes), Some(taken))
                 }
                 (None, Some(on)) => (all.keep_as_new(on, &name, &changes), None),
@@ -219,21 +301,23 @@ pub fn keep(asked: &Keep, project: &Project) -> Result<(Variant, &'static str), 
         }
         return Err(failure);
     }
-    if !placed.is_empty() {
-        let what = "what is tried on single pieces stays tried: no variant keeps it";
-        output::message_line(
-            "warning",
-            Some(&model.to_string_lossy()),
-            Some("trial"),
-            what,
-        );
-    }
-    Ok((kept, "written"))
+    let copied = kept.copied.iter().map(|it| {
+        let folder = project.variants.root().join(it.folder());
+        project.by_folder(folder)
+    });
+    let pieces = Changes::default().with_placed(&placed);
+    let still_tried = changed_in_words(&Changes::default(), &pieces).into_iter();
+    let besides = Besides {
+        copied: copied.collect(),
+        still_tried: still_tried.map(|(_, what)| what).collect(),
+        left_out: trial.opened.wrong.iter().map(ToString::to_string).collect(),
+    };
+    Ok((kept, besides))
 }
 
 pub fn reset(asked: &Reset, project: &Project, json: bool) -> Result<Code, Failure> {
     let model = asked.model.as_path();
-    let trial = Trial::open(project, model, asked.variant.as_deref())?;
+    let trial = Trial::open(project, model, asked.variant.as_deref(), asked.check)?;
     let start = trial.start();
     let is_tried = trial.opened.changes != start;
     let tried = match is_tried {

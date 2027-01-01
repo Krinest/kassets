@@ -1781,7 +1781,7 @@ fn height_over(one: &Triangle, other: &Triangle) -> Option<f64> {
     heights.min_by(|one, other| one.abs().total_cmp(&other.abs()))
 }
 
-fn triangle(corners: [DVec3; 3]) -> Triangle {
+pub(crate) fn triangle(corners: [DVec3; 3]) -> Triangle {
     let [a, b, c] = corners;
     Triangle {
         corners,
@@ -1857,7 +1857,12 @@ fn go_through(one: &Triangle, two: &Triangle, slack: f64) -> bool {
 
 /// How far the first of two triangles goes `along` a way for them to go through each other, as
 /// [`go_through`] says it: from a length to another one. None when they never do.
-fn way_through(one: &Triangle, two: &Triangle, along: DVec3, slack: f64) -> Option<[f64; 2]> {
+pub(crate) fn way_through(
+    one: &Triangle,
+    two: &Triangle,
+    along: DVec3,
+    slack: f64,
+) -> Option<[f64; 2]> {
     let reach = |triangle: &Triangle, axis: DVec3| {
         let places = triangle.corners.map(|corner| corner.dot(axis));
         let low = places.into_iter().fold(f64::INFINITY, f64::min);

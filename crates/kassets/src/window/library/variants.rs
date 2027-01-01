@@ -127,8 +127,8 @@ pub struct Varying {
 }
 
 pub(super) enum Done {
-    /// A change of the categories, which knows what it was.
-    Filed,
+    /// A change of the categories, which knows what it was, and what was tried before it.
+    Filed(u64),
     Kept(Box<(PathBuf, Step)>),
     /// Scripts that were saved together.
     Saved(SavedTexts),
@@ -411,8 +411,9 @@ impl Varying {
     }
 
     /// Whether a variant was renamed, copied, deleted or given, something was done to a view, a look, a
-    /// reference, to how textures look, to the size of a model or to the limits, or tabs were closed with
-    /// what was not kept, and nothing was tried since.
+    /// reference, to how textures look, to the size of a model, to the limits or to the categories, scripts
+    /// were saved, exported, started or given up, or tabs were closed with what was not kept, and nothing
+    /// was tried since.
     pub fn is_last(&self) -> bool {
         let after = match self.steps.last() {
             Some(Done::Acted(last)) => last.after,
@@ -425,6 +426,11 @@ impl Varying {
             Some(Done::Sized(last)) => last.after,
             Some(Done::Closed(last)) => last.after,
             Some(Done::Together(last)) => last.after,
+            Some(Done::Filed(after)) => *after,
+            Some(Done::Saved(last)) => last.after,
+            Some(Done::Exported(last)) => last.after,
+            Some(Done::Started(last)) => last.after,
+            Some(Done::GivenUp(last)) => last.after,
             _ => return false,
         };
         after == self.tries
@@ -437,12 +443,15 @@ impl Varying {
 
     /// The categories were changed.
     pub fn filed(&mut self) {
-        self.steps.push(Done::Filed);
+        self.steps.push(Done::Filed(self.tries));
     }
 
     /// What was asked of the categories changed nothing.
     pub fn not_filed(&mut self) {
-        let at = self.steps.iter().rposition(|it| matches!(it, Done::Filed));
+        let at = self
+            .steps
+            .iter()
+            .rposition(|it| matches!(it, Done::Filed(_)));
         if let Some(at) = at {
             self.steps.remove(at);
         }
@@ -990,7 +999,7 @@ impl Library {
             Some(Done::Closed(last)) => self.reopen(last, cx),
             Some(Done::Together(last)) => self.reopen_together(last, cx),
             // Asked for without one too: some are not known yet.
-            Some(Done::Filed) | None => self.unfile(cx),
+            Some(Done::Filed(_)) | None => self.unfile(cx),
         }
         self.say_last(cx);
     }

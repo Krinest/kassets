@@ -867,14 +867,15 @@ waits: object `lamp/shade`: tint #d8d2c4: it is not there with these settings
 
 - **All of the trial goes, as it was**: the settings, what is set on the parts and the materials, and what is tried on
   [single pieces](assemblies.md#other-settings-tried-on-one). So do the trials of its variants, each line with the file
-  of the variant first.
+  of the variant first. Each thing is said as [`reset`](#what-is-tried) says it: a layer by its name, with all it has.
 - **What the model does not take as it is now waits** in the trial, and is said with why: a setting that is gone, of
   another kind or out of its limits, a part that is not there, a piece that is not made by `:make` any more. It comes back
   with what it is for. A part that is not there with these settings may be there with others.
 - **A trial that the new path has already is never written over**: the command is wrong, and nothing is written. End
   that one, in the window or with [`keep` or `reset`](#what-is-tried), then ask again: the message gives both commands,
-  a line each, as they are typed from the current folder. With variants to give, they go, and a warning says which
-  trial stays.
+  a line each, as they are typed from the current folder. For the trial of a variant that the new path does not have,
+  which `--variant` would not find, it says to end it in the window instead. With variants to give, they go, and a
+  warning says which trial stays, with the same commands.
 - The new file is written before the old one goes. A machine that stops in between leaves both, and the same command,
   with the two paths, ends it.
 - **What waits is told once all is given**: the model is read, or its script is run once for each trial, 20 at most. A
@@ -906,18 +907,28 @@ $ ka variants reset yard.kasset --json | jq -c '{error, action, variant, tried}'
 ```
 
 - **The model is as it was opened again** once what is tried on it is kept, and the variant is as it was kept once
-  what is tried on it is kept over it. A model made by a script and a file are the same here.
+  what is tried on it is kept over it. A model made by a script and a file are the same here. A texture from outside the
+  project is copied in it, as the window copies it, and its folder is said: `copied: kassets/textures/wood/`.
 - **A name that another variant of the model has**, whatever the case and the accents, is a wrong command, as the
-  window asks before it writes over it: `--replace` writes over that one, as `Replace` does.
+  window asks before it writes over it: `--replace` writes over that one, as `Replace` does. When something is tried on
+  that one too, and not kept, `--replace` is a wrong command that gives the two commands that end it first, a line each:
+  what is tried on it would stay, on what it said before.
 - **What is tried on [single pieces](assemblies.md#other-settings-tried-on-one) is of no variant**: `keep` leaves it
-  tried where it was, and says it. With nothing else that is tried, `keep` is a wrong command, and
-  [`ka place --setting`](#place) keeps it beside its place. [Places given by hand](assemblies.md#places-given-by-hand)
-  are in the text of the places and in no trial: neither command touches them. `reset` gives up the pieces too.
+  tried where it was, and says it, a line `still tried: yard/lamp_2: high = 4` for each thing. With nothing else that
+  is tried, `keep` is a wrong command, and [`ka place --setting`](#place) keeps it beside its place.
+  [Places given by hand](assemblies.md#places-given-by-hand) are in the text of the places and in no trial: neither
+  command touches them. `reset` gives up the pieces too.
 - **A variant that was changed by something else** since what is tried on it began is not written over, as in the
   window: `keep` with a name keeps it in a new one.
-- **`reset` says each thing it gives up**, as `give` says it, before it is gone: on a variant, what the variant says
-  too is not said, and what it says and is not seen any more is said `without …`. `--check` says it, and gives up
+- **`reset` says each thing it gives up**, as `give` says it, before it is gone, in words that let it be done again:
+  place by place and setting by setting, and each layer by its name, with what was changed of it, as
+  `material `red`: layer `dirt`: strength 0.5, mask edges, tint #8a5a3c`. On a variant, what the variant says too is
+  not said, and only what it says and the trial took away is said `without …`. What words do not tell, as the order of
+  zones, is said in a line of its own: something given up is never said as nothing. `--check` says it, and gives up
   nothing. Nothing tried is no error: it is said, and nothing is written.
+- **A trial that is not understood is set aside** as soon as a command opens it, `--check` too, as the window does:
+  the file is renamed beside the others, never removed. `--check` then says so as an error, code 3, rather than
+  nothing tried; `keep`, and `reset` without it, say it in a warning.
 - `keep` with nothing tried is a wrong command, code 2. So is a model that is not there any more: `give` gives what
   is tried on it to another one.
 - **A window that holds the trial of the same model** is told at its next write that another one changed it, as
@@ -1024,7 +1035,7 @@ moves once, and a part of one that is named goes with it.
   `not_known` and `not_paths`: a line for each piece that the gesture places, those that are named in their order, then what stands on
   them. Each has `part`, `at`, `turn`, `given` and `model` as above, and `carried_by`: the paths of what holds it up and went
   too, empty for one that is named. `action`, `gesture`, `file`, `script_line`, `pieces`, `others`, `over_nothing`,
-  `is_load_unknown`, `may_leave_a_motion`, `undone` and `fixings_not_read` are as for one. When only one piece is left,
+  `is_load_unknown`, `undone` and `fixings_not_read` are as for one. When only one piece is left,
   once its parts and what is named twice count as one, it is the document of one piece.
 
 - **What stands on a piece goes with it**: two crates on a third. It is what touches it from above, within 5 mm, then
@@ -1050,8 +1061,10 @@ moves once, and a part of one that is named goes with it.
   does for a repeat of what a text cannot say: a piece that its script lays down, mirrors or makes of another size, and one
   whose model stays in the script. So it does for a setting that its model does not have, a value that it does not take, a
   variant that is not there, and the settings of a piece that is taken away. A text that would be over 1 MiB is refused too, with its size.
-- **A piece that gets a place does not follow [a movement](movements.md) that moved it**: when the script has some, it is
-  said once to ask `ka validate`, which runs the script at each moment.
+- **A piece that gets a place does not follow [a movement](movements.md) that moved it**: `ka validate` says it, as it
+  runs the script at each moment to know which pieces a movement moves. The gesture does not, nor of its copies: the
+  setting that a movement names does not tell, and a run of the script at each moment is what the gesture does not
+  wait for.
 - **What is meant is what the piece meets**, where it is once the gesture is done, as `ka validate` looks for it: at
   rest and on the way of each movement, with what its script does already, which `ka validate` does not say. A path that it
   does not meet is refused, code 2, with what it does meet, or that it meets nothing: `crate_7 neither goes through nor is in the way of "yard/fence": --meant takes "yard/shed" for it`.
@@ -1576,15 +1589,47 @@ pipe is not an error.
 An error of a script has its line after the file, as editors take it: `error: chair.kasset:78: message`.
 
 With `KASSETS_TIMES` set, `inspect`, `validate`, `render` and `export` end by saying where their time went, on the
-error output only: a line for each piece of work in its order, `412.3 ms script     lamp.kasset with high = 4`,
-its kind being `read`, `script`, `motion` (with its runs and their time added up, `24 runs, 430 ms of work`, as they go on several cores at once: those that were thrown away are counted, so the count differs with the cores, and a movement whose values another one ran says `0 runs`. Or
-`kept` when it was [taken from a command before](movements.md#what-the-next-command-takes)), `meets`, `distances`, `planes`, `checks`, `pieces` (with `2 kept` when the pieces of so many parts were [taken from a command before](broken.md#what-the-next-command-takes)),
-`prepared`, `picture` or `written`. A model made twice has two lines. Then `the rest`, which no kind took, and the
-whole with the five largest kinds. Work on several threads at once may add up to more than the whole, and it says so.
+error output only. A line for each piece of work, in its order, as `412.3 ms script     lamp.kasset with high = 4`:
 
-The parts that are broken, as the models of a build, go on all the cores of the machine, never more threads than
-cores. `KASSETS_THREADS` says how many there are in its place: what is written and said is the same, to the byte,
-with one as with sixteen.
+- its kind is `read`, `script`, `motion`, `meets`, `distances`, `planes`, `checks`, `pieces`, `prepared`, `picture` or
+  `written`. A model made twice has two lines;
+- `motion` adds its runs and their time added up, `open, 24 runs, 430 ms of work`. The runs go on several cores at once,
+  and those that were thrown away are counted, so the count is not the same on every machine. A movement whose values
+  another one ran says `0 runs`, and one that was [taken from a command before](#what-the-next-command-takes) says
+  `kept`;
+- `pieces` adds `2 kept` when so many parts had their pieces taken from a command before.
+
+Then `the rest`, which no kind took, and the whole with the five largest kinds. Work on several threads at once may
+add up to more than the whole, and the last line says so.
+
+## What the next command takes
+
+**A command keeps what was long to make** in the cache folder of the user, `~/.cache/kassets/`, or `kassets/` in
+`XDG_CACHE_HOME`, and the next one takes it instead of making it again:
+
+| Folder | What is kept | Size |
+|---|---|---|
+| `motions/` | The places of [a movement](movements.md#what-the-next-command-takes), with what it was made from | 64 MiB at most |
+| `pieces/` | What [a part](broken.md#what-the-next-command-takes) is broken into | 2 GiB at most |
+
+- **What is taken is what would be made**, to the byte: an entry is taken only when all it was made from is as it was,
+  with the same version of Kassets. What is made in a moment is not kept.
+- **It may be deleted at any time.** Past its size, what was used the longest ago goes, but nothing that was used the
+  same day: a project larger than the cache keeps what it made first, and makes the rest each time. An entry that is
+  damaged is as if it was not there, two commands at once keep one entry or the other whole, and a disk that is full
+  keeps nothing. `ka remove` takes it away.
+- **A project that is not trusted keeps no movement.** Its pieces are kept, as nothing of the project is read to find
+  them: only the shapes of the part.
+- **The window takes and keeps only the pieces, in a build that it makes**: what it shows is made again.
+- **What was taken is said**: [the plan](engine.md#the-plan) names the outputs under `movements kept` and
+  `pieces kept`, and `KASSETS_TIMES` says `kept` on its lines. The plan counts the parts that gave pieces; the times
+  count those that gave none too, as their refusal was kept.
+
+## The cores
+
+The parts that are broken and the runs of a movement go on the cores that are spare, and the models of a build four
+at once, never more threads than cores. `KASSETS_THREADS` says how many cores there are in place of the machine: what
+is written and said is the same, to the byte, with one as with sixteen.
 
 ## JSON
 
@@ -1950,8 +1995,15 @@ After a change, they are what they became, with:
 | `file` | The file of the variant, said as `folder` is |
 | `variant` | The variant, as in `variants`: the copy after `duplicate`. After `delete`, what it was |
 
-After `keep`, they are as after `rename`: `file` and `variant` are the variant that was written. After `reset`, `variant`
-and `file` are not there, and these are:
+After `keep`, they are as after `rename`: `file` and `variant` are the variant that was written. And these are:
+
+| Field | |
+|---|---|
+| `copied` | The folders of the textures from outside the project that were copied in it for the variant, said as `folder` is |
+| `still_tried` | What stays tried on [single pieces](#what-is-tried), each thing in words as `reset` says it. Empty when nothing does |
+| `left_out` | What the trial held and was not understood, each as its warning says it: the variant does not keep it |
+
+After `reset`, `variant` and `file` are not there, and these are:
 
 | Field | |
 |---|---|
@@ -1989,7 +2041,6 @@ After `give`, `variant` and `file` are not there, and these are:
 | `over_nothing` | With `--away`, `--as-script` and `--alone`, the `path` of each piece that stood on it and that nothing holds up any more. Not there when there is none |
 | `is_load_unknown` | `true` when there was too much to look at to know what stands on the piece: nothing went with it, and with `--away`, `--as-script` or `--alone` nothing is named. Not there otherwise |
 | `settings`, `variant` | What the text makes the piece with then, as `placed[]` of [`inspect`](#inspect-1) says it. Not there otherwise |
-| `may_leave_a_motion` | `true` when the script has movements and the gesture gives a place to a piece that had none in the text: `ka validate` says whether the piece still follows them, which takes a run at each moment. So it is for `--repeat`: the copies follow none of them, and whether the piece does takes a run too. Not there otherwise |
 | `meant` | What it is right that the piece meets then, as its table says it. `[]` when it says nothing |
 | `not_known` | The paths of `--meant` that are written though the piece is not known to meet them: some of what moves was not looked at. Not there otherwise |
 | `undone` | The fixings that held, and are now too far from a part that moved, or have lost the one that was taken away: `fixing`, the path of the point, and `what`, the sentence. Not there when there is none |
@@ -2077,7 +2128,7 @@ With `--all --plan`, what the text says, and more. Nothing in it is cut:
 | `outputs[].needed_by` | The identities of all that places it, sorted |
 | `outputs[].state` | `new`, `changed` or `same`. One whose file is in `damaged` is `changed` |
 | `outputs[].pieces` | The file of [its pieces](pieces.md), from `folder`, or `null` |
-| `outputs[].ran` | What was done for it, as its script ran: `noted`, how many of its movements were noted, and `movements_kept`, how many were [taken from a command before](movements.md#what-the-next-command-takes); `broken`, how many of its parts were broken, and `pieces_kept`, how many had [their pieces taken](broken.md#what-the-next-command-takes) |
+| `outputs[].ran` | What was done for it, as counts: `noted`, its movements that were noted, and `movements_kept`, those [taken from a command before](#what-the-next-command-takes); `broken`, its parts that were broken, and `pieces_kept`, those whose pieces were taken |
 | `stopped` | Those that are never made and are needed, by what is made or by another one that is stopped: when there is one, nothing would be written. `id`, `name`, `source`, `variant`, `needed_by` (`id`, `name` and `source` of each) and `settle`, the command that lets it be made, as it is typed in a shell from the current folder |
 | `shared` | Outputs that part, or that become one: `before` and `now`, their identities, and `who`, pairs of what places one and of the output that it now gets |
 | `gone` | The identities of the outputs of the last build that nobody asks for any more. Empty when no model is asked for: that build stays |

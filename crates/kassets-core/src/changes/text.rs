@@ -1382,7 +1382,8 @@ fn mask(item: &Item) -> Mask {
     known.next().unwrap_or(Mask::NotKnown)
 }
 
-fn mask_word(mask: Mask) -> &'static str {
+/// The word of a mask in a text, and in what is said of a layer.
+pub fn mask_word(mask: Mask) -> &'static str {
     match mask {
         Mask::Everywhere => "everywhere",
         Mask::Edges => "edges",

@@ -251,13 +251,16 @@ pub struct Made {
     pub took: Took,
 }
 
-/// How long a model took to make.
+/// How long a model took to make, and what its run held.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Took {
     /// The scripts, without the shapes.
     pub script: Duration,
     /// The shapes, with the functions that `:warp` calls, and what the model holds of them.
     pub shapes: Duration,
+    /// The bytes that it may have held while it ran, besides the meshes of its model: what its shapes took of
+    /// their budget, and all that Luau may hold for it, as what it held is not told once it ended.
+    pub held: u64,
 }
 
 /// Runs a script that may run, and waits for its model. It may ask for the others of the project, and
@@ -478,6 +481,8 @@ struct Work {
 struct Ran<'a> {
     value: mlua::Value,
     bench: &'a Bench,
+    /// The bytes that the shapes had at the start.
+    shapes: u64,
     folder: &'a Folder,
     scripts: &'a Rc<Scripts>,
     memory: usize,
@@ -518,6 +523,7 @@ impl Work {
             placed: None,
         };
         let (lua, given) = given::machine(SEED).map_err(not_run)?;
+        let shapes = self.shapes.bytes;
         let mut bench = Bench::new(self.shapes, self.shown, self.detail, self.is_over);
         bench.until.set(start.checked_add(self.time));
         bench.on_grid.set(self.on_grid);
@@ -555,6 +561,7 @@ impl Work {
                 folder: &self.folder,
                 scripts: &scripts,
                 memory: self.memory,
+                shapes,
                 start,
             })
         });
@@ -639,9 +646,11 @@ impl Ran<'_> {
             };
             fits_one_picture(&signs).map_err(refused)?;
         }
+        let left = self.bench.left().map_or(0, |left| left.bytes);
         let took = Took {
             script: (assembling - self.start).saturating_sub(shapes),
             shapes: shapes + assembling.elapsed(),
+            held: self.shapes.saturating_sub(left) + self.memory as u64,
         };
         let settings = making.settings.iter().zip(values.iter());
         let settings = settings.map(|(setting, valued)| Chosen {
