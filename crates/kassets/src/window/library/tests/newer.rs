@@ -13,7 +13,7 @@ const RUNS: &str = "1.1.0";
 impl Bench {
     /// The window is told what it runs, as it starts. `is_started` when it is the start of the window,
     /// whose day is kept: a test that only looks at the pill has none.
-    fn runs(&mut self, here: Here, is_started: bool) {
+    fn is_told_it_runs(&mut self, here: Here, is_started: bool) {
         let state = is_started.then(|| state_in(&self.home));
         self.library.update(&mut self.cx, |library, cx| {
             library.follow_versions(here, state, cx);
@@ -83,7 +83,7 @@ fn the_version_is_at_the_end_of_the_tabs(cx: &mut TestAppContext) {
     // Nothing until the window knows what it runs.
     assert!(!bench.sees("version"));
     let github = Home::new("old");
-    bench.runs(github.here(RUNS), false);
+    bench.is_told_it_runs(github.here(RUNS), false);
     assert_eq!(bench.label("version"), RUNS);
     assert_eq!(looked(&github), 0, "only at the start of the window");
 
@@ -114,7 +114,7 @@ fn a_newer_version_of_the_channel_is_said_until_it_is_answered(cx: &mut TestAppC
     bench.press("enter");
     let mut github = Home::new("old");
     github.publish("1.2.0");
-    bench.runs(github.here(RUNS), true);
+    bench.is_told_it_runs(github.here(RUNS), true);
     assert_eq!(looked(&github), 1);
     assert_eq!(bench.label("version"), "1.2.0 is out");
     assert!(bench.sees("version-dot-new"));
@@ -144,7 +144,7 @@ fn the_card_says_what_changed_in_the_words_of_the_command(cx: &mut TestAppContex
     }
     let here = github.here(RUNS);
     let command = here.look().unwrap();
-    bench.runs(here, true);
+    bench.is_told_it_runs(here, true);
     bench.click("version");
     assert_eq!(bench.label("version-title"), "Kassets 1.1.8 is out");
     assert_eq!(
@@ -186,7 +186,7 @@ fn installing_from_the_card_does_what_the_command_does(cx: &mut TestAppContext) 
     bench.with_a_folder();
     let mut github = Home::new("old");
     github.publish("1.2.0");
-    bench.runs(github.here(RUNS), true);
+    bench.is_told_it_runs(github.here(RUNS), true);
     bench.click("version");
     assert_eq!(bench.label("version-install"), "Install 1.2.0");
     bench.click("version-install");
@@ -216,7 +216,7 @@ fn a_fetch_that_is_stopped_leaves_the_version_as_it_was(cx: &mut TestAppContext)
     bench.with_a_folder();
     let mut github = Home::new("old");
     github.publish("1.2.0");
-    bench.runs(github.here(RUNS), true);
+    bench.is_told_it_runs(github.here(RUNS), true);
     bench.click("version");
     bench.library.update(&mut bench.cx, |library, cx| {
         library.install_version(cx);
@@ -241,7 +241,7 @@ fn once_it_is_installed_the_window_opens_again_where_it_was(cx: &mut TestAppCont
     bench.rest();
     let mut github = Home::new("old");
     github.publish("1.2.0");
-    bench.runs(github.here(RUNS), true);
+    bench.is_told_it_runs(github.here(RUNS), true);
     bench.click("version");
     bench.click("version-install");
     assert_eq!(
@@ -261,7 +261,7 @@ fn a_failure_says_why_and_can_be_tried_again(cx: &mut TestAppContext) {
     bench.with_a_folder();
     let mut github = Home::new("old");
     github.publish("1.2.0");
-    bench.runs(github.here(RUNS), true);
+    bench.is_told_it_runs(github.here(RUNS), true);
     bench.click("version");
     fs::write(github.path("offline"), "").unwrap();
     bench.click("version-install");
@@ -293,14 +293,14 @@ fn it_is_looked_for_once_a_day_and_not_when_it_is_turned_off(cx: &mut TestAppCon
     bench.with_a_folder();
     let github = Home::new("old");
     let state = state_in(&bench.home);
-    bench.runs(github.here(RUNS), true);
+    bench.is_told_it_runs(github.here(RUNS), true);
     assert_eq!(looked(&github), 1);
     // Started again the same day.
-    bench.runs(github.here(RUNS), true);
+    bench.is_told_it_runs(github.here(RUNS), true);
     assert_eq!(looked(&github), 1);
     // A day later.
     state::keep_version_looked_at(&state, seconds_ago(DAY_AND_A_BIT)).unwrap();
-    bench.runs(github.here(RUNS), true);
+    bench.is_told_it_runs(github.here(RUNS), true);
     assert_eq!(looked(&github), 2);
 
     // Turned off, at the foot of the card.
@@ -321,7 +321,7 @@ fn it_is_looked_for_once_a_day_and_not_when_it_is_turned_off(cx: &mut TestAppCon
     );
     bench.press("escape");
     state::keep_version_looked_at(&state, seconds_ago(DAY_AND_A_BIT)).unwrap();
-    bench.runs(github.here(RUNS), true);
+    bench.is_told_it_runs(github.here(RUNS), true);
     assert_eq!(looked(&github), 2);
     // What a hand asks is looked at all the same.
     bench.click("version");
@@ -337,7 +337,7 @@ fn without_a_network_nothing_is_said(cx: &mut TestAppContext) {
     bench.with_a_folder();
     let github = Home::new("old");
     fs::write(github.path("offline"), "").unwrap();
-    bench.runs(github.here(RUNS), true);
+    bench.is_told_it_runs(github.here(RUNS), true);
     assert_eq!(looked(&github), 1);
     assert_eq!(bench.label("version"), RUNS);
     assert!(bench.toasts().is_empty());
@@ -360,7 +360,7 @@ fn a_channel_that_is_chosen_is_kept_and_looked_at(cx: &mut TestAppContext) {
     bench.with_a_folder();
     let mut github = Home::new("old");
     github.publish("1.2.0-beta.1");
-    bench.runs(github.here(RUNS), true);
+    bench.is_told_it_runs(github.here(RUNS), true);
     // Nothing newer in the stable channel.
     assert_eq!(bench.label("version"), RUNS);
     bench.click("version");
@@ -385,7 +385,7 @@ fn a_channel_that_is_chosen_is_kept_and_looked_at(cx: &mut TestAppContext) {
     bench.press("escape");
     let mut github = Home::new("old");
     github.publish("1.2.0");
-    bench.runs(github.here("1.3.0-beta.1"), true);
+    bench.is_told_it_runs(github.here("1.3.0-beta.1"), true);
     bench.click("version");
     bench.click("version-look");
     assert_eq!(bench.label("version"), "1.2.0 is out");
@@ -410,7 +410,7 @@ fn a_version_of_a_package_is_not_looked_for(cx: &mut TestAppContext) {
         github.settings(),
         elsewhere.path().into(),
     );
-    bench.runs(here, true);
+    bench.is_told_it_runs(here, true);
     assert_eq!(looked(&github), 0);
     assert_eq!(bench.label("version"), RUNS);
     bench.click("version");

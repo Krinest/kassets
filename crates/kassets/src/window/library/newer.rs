@@ -16,7 +16,7 @@ use gpui_design_system::{
 };
 use gpui_kit::{
     AnyElement, AppContext, Context, Div, ElementId, Entity, FocusHandle, Hsla, InteractiveElement,
-    IntoElement, ParentElement, Role, SharedString, Stateful, StatefulInteractiveElement, Styled,
+    IntoElement, ParentElement, Role, SharedString, StatefulInteractiveElement, Styled,
     TestSupportExt, Window, div, px,
 };
 use kassets_core::settings::Channel;
@@ -527,7 +527,7 @@ impl Library {
                 };
                 let card = card
                     .child(title("version-title", format!("Kassets {version}"), None))
-                    .child(line("version-sub", sub, colors.faint, 12.0));
+                    .child(line("version-sub", sub, colors.faint, 12.0, 0.0));
                 if !self.newer.is_updated_here() {
                     return card;
                 }
@@ -562,10 +562,10 @@ impl Library {
                 let to = to(found);
                 let mut card = card
                     .child(title("version-title", format!("Kassets {to} is out"), None))
-                    .child(line("version-sub", have, colors.faint, 12.0));
+                    .child(line("version-sub", have, colors.faint, 12.0, 0.0));
                 if found.older {
                     let asked = format!("{to} is older than {version}. Install it?");
-                    card = card.child(line("version-older", asked, colors.wait, 12.5).pt(px(8.0)));
+                    card = card.child(line("version-older", asked, colors.wait, 12.5, 8.0));
                 }
                 let install = Button::primary("version-install", format!("Install {to}"))
                     .leading(Icon::Lucide("download"));
@@ -602,9 +602,9 @@ impl Library {
                 let stop =
                     stop.on_click(cx.listener(|library, _, _, cx| library.stop_fetching(cx)));
                 card.child(title("version-title", format!("Fetching {to}"), None))
-                    .child(line("version-sub", have, colors.faint, 12.0))
+                    .child(line("version-sub", have, colors.faint, 12.0, 0.0))
                     .child(div().pt(px(12.0)).child(bar))
-                    .child(line("version-how-far", said, colors.mute, 12.5).pt(px(8.0)))
+                    .child(line("version-how-far", said, colors.mute, 12.5, 8.0))
                     .child(acts(stop.into_any_element(), None, cx))
             }
             Stage::Installed(found) => {
@@ -626,7 +626,7 @@ impl Library {
                     format!("Kassets {to} is installed"),
                     Some(glyph.into_any_element()),
                 ))
-                .child(line("version-sub", sub, colors.faint, 12.0))
+                .child(line("version-sub", sub, colors.faint, 12.0, 0.0))
                 .child(self.what_comes_back(cx))
                 .child(acts(again.into_any_element(), None, cx))
             }
@@ -648,9 +648,9 @@ impl Library {
                     format!("{to} is not installed"),
                     Some(glyph.into_any_element()),
                 ))
-                .child(line("version-sub", have, colors.faint, 12.0))
-                .child(line("version-why", sentence(why), colors.fail, 12.5).pt(px(8.0)))
-                .child(line("version-before", before, colors.mute, 12.5).pt(px(8.0)))
+                .child(line("version-sub", have, colors.faint, 12.0, 0.0))
+                .child(line("version-why", sentence(why), colors.fail, 12.5, 8.0))
+                .child(line("version-before", before, colors.mute, 12.5, 8.0))
                 .child(acts(retry.into_any_element(), None, cx))
             }
         }
@@ -667,7 +667,7 @@ impl Library {
         let shown_here = found.changes.iter().take(MOST_CHANGES);
         let lines = shown_here.enumerate().map(|(at, change)| {
             let id = SharedString::from(format!("version-change-{at}"));
-            line(id, format!("• {}", shown(change)), colors.mute, 12.5)
+            line(id, format!("• {}", shown(change)), colors.mute, 12.5, 0.0)
         });
         let more = found.changes.len().saturating_sub(MOST_CHANGES) + found.more;
         let to = found.to.clone().unwrap_or_default();
@@ -685,6 +685,7 @@ impl Library {
                 format!("and {} more", grouped(more as u64)),
                 colors.faint,
                 12.0,
+                0.0,
             )
         });
         let foot = div()
@@ -764,13 +765,10 @@ impl Library {
             });
         let more = waiting.len().saturating_sub(MOST_KEPT);
         let more = (more > 0).then(|| {
-            line(
-                "version-kept-more",
-                format!("and {} more", grouped(more as u64)),
-                colors.faint,
-                12.0,
-            )
-            .px(px(10.0))
+            let words = format!("and {} more", grouped(more as u64));
+            div()
+                .px(px(10.0))
+                .child(line("version-kept-more", words, colors.faint, 12.0, 0.0))
         });
         let list = (!waiting.is_empty()).then(|| {
             div()
@@ -785,7 +783,7 @@ impl Library {
                 .children(more)
         });
         div()
-            .child(line("version-opens", opens, colors.mute, 12.5).pt(px(8.0)))
+            .child(line("version-opens", opens, colors.mute, 12.5, 8.0))
             .children(list)
     }
 
@@ -868,6 +866,7 @@ impl Library {
                 sentence_of.to_owned(),
                 colors.faint,
                 12.0,
+                0.0,
             ))
             .child(
                 div()
@@ -911,9 +910,17 @@ fn title(id: &'static str, words: String, glyph: Option<AnyElement>) -> impl Int
         .test_support()
 }
 
-fn line(id: impl Into<ElementId>, words: String, ink: Hsla, size: f32) -> Stateful<Div> {
+/// A line of text of the card, `top` under what is before it.
+fn line(
+    id: impl Into<ElementId>,
+    words: String,
+    ink: Hsla,
+    size: f32,
+    top: f32,
+) -> impl IntoElement {
     div()
         .id(id)
+        .pt(px(top))
         .role(Role::Label)
         .aria_label(words.clone())
         .text_size(px(size))

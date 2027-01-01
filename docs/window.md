@@ -1009,6 +1009,29 @@ A tab that is not shown holds no model. Those seen last are kept ready, within o
 tabs together, and come back at once; another is read again, and the picture before stays meanwhile,
 as in the library.
 
+### A new version
+
+**The version of Kassets is at the end of the row of the tabs**, small and faint, in every tab: `1.7.2`. A newer one
+of [its channel](releases.md) makes it `1.8.0 is out`, with a dot, until it is installed. A click opens its card,
+which Escape closes; each of its buttons is a stop of the Tab key.
+
+- **What changed**, as [`ka update`](cli.md#update) says it: six lines at most, the newest first, then how many more
+  and all the notes of the version. A channel that gives an older version says so, and asks.
+- **`Install 1.8.0` does what `ka update` does**, with the same code: the sum is checked, the new program started,
+  and only then is the file replaced. How far it is, in the card and in the row, and `Stop fetching`, which leaves
+  everything as it was. A failure says why in the words of the command, that the version before is as it was, and
+  `Try again`.
+- **Once it is there, `Open again for 1.8.0`**, as when it is [updated under the window](#updated-under-the-window):
+  where it opens again, and what is not kept and comes back with it.
+- **It is looked for as the window starts, once a day at most**, in the background: GitHub is asked which versions
+  exist, as `ka update --check` asks it, and nothing of the person or of the project is sent. A computer without a
+  network sees nothing of it; `Look now` says why.
+- **At the foot of the card, folded: the channel and the switch.** Stable, beta or next, each with its sentence,
+  kept in `settings.toml` at once, as `ka update --channel` keeps it, and looked at. `Look for a new version at
+  start` turns the look at start off.
+- A Kassets that a package of the system put there, out of the home folder, says its version, and no other is looked
+  for: it is updated with the other packages. One that was not published says its version too.
+
 ## What comes back
 
 A folder that is opened again is as it was left, at the next start of the window or in the same one:

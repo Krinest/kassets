@@ -1535,7 +1535,8 @@ be installed.
 `--check` only says what would be installed. `--version <X>` goes to that version. Going to a lower
 version is asked for in a terminal; elsewhere, and under `--json`, it needs `--yes`.
 
-It is the only command that uses the network. It asks GitHub through `curl`, without an account and
+It is the only command that uses the network, with [the window](window.md#a-new-version), which asks the same by
+the same code. It asks GitHub through `curl`, without an account and
 over https only; it sends no token, even when there is one. The proxy and the other settings of
 `curl` (`~/.curlrc`, `https_proxy`) hold. GitHub answers 60 questions an hour to one address: an
 update takes one, two past a hundred releases, and when they are used up it says how long to wait.
