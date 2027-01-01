@@ -1347,6 +1347,7 @@ impl Library {
             device: sitter.device,
             queue: sitter.queue,
             shadows: sitter.shadows,
+            renderer: Arc::default(),
             folder,
             scripts: self.loader.scripts().clone(),
             typed: self.view.read(cx).typed(),

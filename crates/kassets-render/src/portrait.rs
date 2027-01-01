@@ -3,6 +3,7 @@
 
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::Path;
+use std::sync::{Mutex, PoisonError};
 
 use kassets_core::changes::{Changes, Looks, Places};
 use kassets_core::solids::Detail;
@@ -32,7 +33,13 @@ pub struct Portrait<'a> {
     /// How textures look from close: what the project says.
     pub filter: Filter,
     pub shadows: Shadows,
+    /// What draws them: made for the first one, and kept for the next ones of the same device, as it
+    /// takes longer to make than a portrait.
+    pub renderer: &'a Mutex<Option<Renderer>>,
 }
+
+#[cfg(test)]
+mod tests;
 
 impl Portrait<'_> {
     /// Of a model that is not read yet, or not with the settings of these changes. None when another
@@ -83,7 +90,11 @@ impl Portrait<'_> {
         let drawn = catch_unwind(AssertUnwindSafe(|| self.drawn(prepared, looks)));
         match drawn {
             Ok(drawn) => drawn.map_err(|error| error.to_string()),
-            Err(_) => Err("Kassets failed while drawing it".to_owned()),
+            Err(_) => {
+                // It may be left half way.
+                *self.renderer.lock().unwrap_or_else(PoisonError::into_inner) = None;
+                Err("Kassets failed while drawing it".to_owned())
+            }
         }
     }
 
@@ -114,7 +125,19 @@ impl Portrait<'_> {
         looks: &Looks,
         request: &Request,
     ) -> Result<Picture, Error> {
-        let mut renderer = Renderer::shaded(self.device, self.queue, COLOR_FORMAT, self.shadows)?;
+        let mut kept = self.renderer.lock().unwrap_or_else(PoisonError::into_inner);
+        if kept
+            .as_ref()
+            .is_some_and(|renderer| renderer.common.device != *self.device)
+        {
+            // The old one goes first: both may not fit.
+            *kept = None;
+        }
+        if kept.is_none() {
+            let renderer = Renderer::shaded(self.device, self.queue, COLOR_FORMAT, self.shadows)?;
+            *kept = Some(renderer);
+        }
+        let renderer = kept.as_mut().expect("it was just made");
         let uploader = renderer.uploader();
         // By small pieces: the window draws meanwhile.
         let Some(scene) = uploader.upload(prepared, request.light, &|| true) else {
