@@ -23,6 +23,7 @@ use kassets_core::glam::{Vec3, Vec4};
 use kassets_core::matters::{Breakable, Faces, cover};
 use kassets_core::model::{Bounds, Surface};
 use kassets_core::solids::{self, Budget, Inside, Refusal};
+use kassets_core::threads::cores;
 
 use crate::camera;
 use crate::gpu::with_support;
@@ -115,7 +116,7 @@ impl Shattered {
     /// false stops it, and stays false from then on.
     pub fn of(all: &Breaks, go_on: &dyn Fn() -> bool) -> Result<Self, Unshattered> {
         let mut together = Together::default();
-        let mut ahead = together.ahead(all.breaks.iter().collect(), go_on);
+        let mut ahead = together.ahead(all.breaks.iter().collect(), go_on, cores());
         let mut shattered = Self::default();
         // Of each break, the pieces of the first part that has them, or why there are none.
         let mut firsts: Vec<Option<Result<Arc<InPieces>, String>>> = vec![None; all.breaks.len()];

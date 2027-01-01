@@ -2,9 +2,11 @@
 //! setting, and what changes from one to the other may only be places. How, and why so, is in
 //! `docs/movements.md`.
 
+use std::borrow::{Borrow, Cow};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::f64::consts::{E, FRAC_1_SQRT_2};
 use std::fmt;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
 use kassets_core::Model;
@@ -12,7 +14,7 @@ use kassets_core::glam::{Mat4, Vec3};
 use kassets_core::model::{Dressed, Mesh, Surface};
 use kassets_core::motions::{Motion, Noted, ONE_PLACE, Place, Track};
 use kassets_core::solids::grouped;
-use kassets_core::threads::on_threads;
+use kassets_core::threads::{on_cores, spare_up_to};
 use kassets_core::times;
 
 use crate::settings::Given;
@@ -32,6 +34,12 @@ pub const MOST_PLACES: usize = 4 << 20;
 
 /// How long all the runs of one movement may take.
 pub const LONGEST: Duration = Duration::from_secs(60);
+
+/// What the runs of the movements that go at once may hold together, as [`held`] counts it: 4 GiB.
+const MOST_HELD: u64 = 4 << 30;
+
+/// The runs that go at once before one of them said what it holds: the model at rest may be lighter.
+const FIRST_AT_ONCE: usize = 4;
 
 /// The moments at first, evenly apart, after the start.
 const FIRST: usize = 4;
@@ -91,8 +99,14 @@ impl std::error::Error for Unnoted {}
 /// What the runs of the movements of one model gave, by the values of their settings: a value that was
 /// run for one movement is not run again for another. One is for one model at rest, as it is asked.
 pub struct Runs {
-    /// How many go at once.
+    /// How many go at once at most.
     threads: usize,
+    /// What those that go at once may hold together, in bytes.
+    held: u64,
+    /// The most that one run held, of those that said it, the model at rest included.
+    heaviest: u64,
+    /// Whether a run said what it holds.
+    is_weighed: bool,
     /// By setting, then by the bits of its value: what the noting reads of a run, and not its model, of
     /// which a thousand would not fit.
     seen: HashMap<String, HashMap<u64, Probe>>,
@@ -101,13 +115,32 @@ pub struct Runs {
 }
 
 impl Runs {
-    /// `threads` at once, one at least.
+    /// `threads` at once at most, one at least.
     pub fn new(threads: usize) -> Self {
+        Self::shared(threads, 1)
+    }
+
+    /// The same for one of `among` models that are made at once: each has its share of what they may hold.
+    pub fn shared(threads: usize, among: usize) -> Self {
         Self {
             threads: threads.max(1),
+            held: MOST_HELD / among.max(1) as u64,
+            heaviest: 0,
+            is_weighed: false,
             seen: HashMap::new(),
             places: 0,
         }
+    }
+
+    /// How many go at once now: as many as what they may hold allows at the weight of the heaviest, and fewer
+    /// before a run said what it holds. What is noted is the same with any number.
+    fn at_once(&self) -> usize {
+        let most = match self.is_weighed {
+            true => self.threads,
+            false => self.threads.min(FIRST_AT_ONCE),
+        };
+        let fit = self.held / self.heaviest.max(1);
+        most.min(usize::try_from(fit).unwrap_or(usize::MAX)).max(1)
     }
 }
 
@@ -141,10 +174,11 @@ enum Fault {
 /// they are asked.
 ///
 /// The moments are those that runs one after the other would find, and so are the error, the value
-/// where it is and a limit that is reached, whatever the threads: the runs go in waves, and what a wave
-/// gave is judged in that order before the next one is asked for. A run that the order would not have
-/// reached, past an error or a limit, is thrown away unseen: a wave less one at worst, with the runs
-/// on the way of a latch that goes, which the wave before may not have known.
+/// where it is and a limit that is reached, whatever the threads: the runs go in waves, as many as there
+/// are cores to spare and as what they hold allows, and what a wave gave is judged in that order before
+/// the next one is asked for. A run after one of its wave that gives no moment is not begun; one that
+/// the order would not have reached, past a limit, is thrown away unseen: a wave less one at worst, with
+/// the runs on the way of a latch that goes, which the wave before may not have known.
 pub fn note(
     motion: &Motion,
     rest: &Made,
@@ -159,6 +193,7 @@ pub fn note(
     let model = &rest.reading.model;
     let corners = corners(model);
     let placed = placed(rest);
+    runs.heaviest = runs.heaviest.max(held(rest));
     // A movement and its way back run the same values: those of the one that goes up the setting.
     let (low, high) = (motion.from.min(motion.to), motion.from.max(motion.to));
     let up = Motion {
@@ -195,8 +230,17 @@ pub fn note(
             Ok(false) => {}
             Err(error) => break Err(error),
         }
-        let wave = noting.ahead(runs.threads);
-        let done = on_threads(wave, runs.threads, |value| {
+        // The wave is as large as the cores it has.
+        let cores = spare_up_to(runs.at_once() - 1);
+        let wave = noting.ahead(1 + cores.len());
+        // The first run of the wave that gives no moment ends what the movement reads of it: those after it in
+        // that order are not begun.
+        let fault = AtomicUsize::new(usize::MAX);
+        let wave: Vec<(usize, f64)> = wave.into_iter().enumerate().collect();
+        let done = on_cores(wave, cores, |(at, value)| {
+            if at > fault.load(Ordering::Relaxed) {
+                return None;
+            }
             let began = Instant::now();
             let gave = times::run_of_motion(|| {
                 if stop.is_asked() {
@@ -208,22 +252,28 @@ pub fn note(
                     .insert(motion.setting.clone(), Given::Number(value));
                 match run(&asked) {
                     Err(error) if error.kind == ScriptErrorKind::Stopped => None,
-                    Err(error) => Some(Err(Fault::Run(error))),
+                    Err(error) => Some((Err(Fault::Run(error)), 0)),
                     // Let go of at once: the others of the wave may be as large.
-                    Ok(made) => Some(probe(rest, &placed, &made)),
+                    Ok(made) => Some((probe(rest, &placed, &made), held(&made))),
                 }
             });
-            (value, gave, began.elapsed())
+            if gave.as_ref().is_some_and(|(probe, _)| probe.is_err()) {
+                fault.fetch_min(at, Ordering::Relaxed);
+            }
+            Some((value, gave, began.elapsed()))
         });
+        let done: Vec<_> = done.into_iter().flatten().collect();
         count += done.len();
         work += done.iter().map(|(_, _, took)| *took).sum::<Duration>();
         let mut is_stopped = false;
-        for (value, probe, _) in done {
+        for (value, gave, _) in done {
             // What was stopped gives nothing to keep: the stop is for all the runs of the movement.
-            let Some(probe) = probe else {
+            let Some((probe, held)) = gave else {
                 is_stopped = true;
                 continue;
             };
+            runs.heaviest = runs.heaviest.max(held);
+            runs.is_weighed = true;
             runs.places += probe.as_ref().map_or(0, |seen| seen.moved.len());
             noting.seen.insert(value.to_bits(), probe);
         }
@@ -231,6 +281,15 @@ pub fn note(
             break Err(Unnoted::Stopped);
         }
     };
+    // A run that was not started, or took too long, says what happened to it, not what the value gives: another
+    // movement runs it again.
+    noting.seen.retain(|_, probe| match probe {
+        Err(Fault::Run(error)) => !matches!(
+            error.kind,
+            ScriptErrorKind::NotRun | ScriptErrorKind::TooLong
+        ),
+        _ => true,
+    });
     runs.seen.insert(motion.setting.clone(), noting.seen);
     times::ran(count, work);
     // Each movement may keep as much, but not all of them together.
@@ -239,6 +298,31 @@ pub fn note(
         runs.places = 0;
     }
     noted
+}
+
+/// What a run holds until it is judged, as far as it is known: the bytes of the meshes of its model. What Luau held
+/// for it is not told once it ended, and is not counted.
+fn held(made: &Made) -> u64 {
+    let surfaces = made
+        .reading
+        .model
+        .meshes
+        .iter()
+        .flat_map(|mesh| &mesh.surfaces);
+    let bytes = surfaces.map(|it| {
+        let sets: usize = it
+            .uv_sets
+            .iter()
+            .map(|set| size_of_val(set.as_slice()))
+            .sum();
+        size_of_val(it.positions.as_slice())
+            + size_of_val(it.normals.as_slice())
+            + size_of_val(it.tangents.as_slice())
+            + size_of_val(it.colours.as_slice())
+            + size_of_val(it.triangles.as_slice())
+            + sets
+    });
+    bytes.sum::<usize>() as u64
 }
 
 /// What the noting reads of a run, given the model at rest and the pieces that a hand put somewhere in it.
@@ -579,31 +663,39 @@ impl Noting<'_> {
     }
 
     /// The values to run now: the one that it waits for, then those that it would ask for after it as far
-    /// as what is known tells, `most` at most. Nothing of it changes.
+    /// as what is known tells, `most` at most. Nothing of it changes, and what it reads is not copied.
     fn ahead(&self, most: usize) -> Vec<f64> {
+        if most == 1 {
+            return self.waited().into_iter().collect();
+        }
         let mut wanted = Vec::new();
-        let mut tasks = self.tasks.clone();
-        let mut last = self.moments.last().cloned();
+        // The tasks are read from the end; the ways that it cuts are its own, the next last.
+        let (mut stacked, mut cut) = (self.tasks.iter().rev(), Vec::new());
+        let mut last = self.moments.last().map(Cow::Borrowed);
         let mut gone = self.gone.clone();
         while wanted.len() < most {
-            let Some(task) = tasks.pop() else {
-                break;
-            };
-            let (mut next, mut looks) = match task {
-                Task::First(along) => match self.peek(along, &mut wanted, &mut gone) {
-                    // Past an error, nothing is run.
-                    Err(()) => break,
-                    Ok(None) => {
-                        last = None;
-                        continue;
-                    }
-                    Ok(Some(moment)) if last.is_none() => {
-                        last = Some(moment);
-                        continue;
-                    }
-                    Ok(Some(next)) => (next, Vec::new()),
+            let (mut next, mut looks): (Cow<Moment>, Vec<Cow<Moment>>) = match cut.pop() {
+                Some(next) => (Cow::Owned(next), Vec::new()),
+                None => match stacked.next() {
+                    None => break,
+                    Some(Task::Between { next, looks }) => (
+                        Cow::Borrowed(next),
+                        looks.iter().map(Cow::Borrowed).collect(),
+                    ),
+                    Some(Task::First(along)) => match self.peek(*along, &mut wanted, &mut gone) {
+                        // Past an error, nothing is run.
+                        Err(()) => break,
+                        Ok(None) => {
+                            last = None;
+                            continue;
+                        }
+                        Ok(Some(moment)) if last.is_none() => {
+                            last = Some(Cow::Owned(moment));
+                            continue;
+                        }
+                        Ok(Some(next)) => (Cow::Owned(next), Vec::new()),
+                    },
                 },
-                Task::Between { next, looks } => (next, looks),
             };
             // A way whose start is not known yet is not looked at: its end is the start of the next one.
             let Some(mut start) = last.take() else {
@@ -619,7 +711,7 @@ impl Noting<'_> {
                         return wanted;
                     }
                     Ok(None) => is_known = false,
-                    Ok(Some(look)) => looks.push(look),
+                    Ok(Some(look)) => looks.push(Cow::Owned(look)),
                 }
             }
             if !is_known {
@@ -627,29 +719,38 @@ impl Noting<'_> {
                 continue;
             }
             for moment in [&mut start, &mut next].into_iter().chain(&mut looks) {
-                moment.moved.retain(|(part, _)| !gone.contains(part));
+                if moment.moved.iter().any(|(part, _)| gone.contains(part)) {
+                    moment
+                        .to_mut()
+                        .moved
+                        .retain(|(part, _)| !gone.contains(part));
+                }
             }
             let model = &self.rest.reading.model;
             match fits(model, self.corners, &BTreeMap::new(), &start, &next, &looks) {
                 None => last = Some(next),
                 Some(_) => {
                     last = Some(start);
-                    tasks.push(Task::Between {
-                        next,
-                        looks: Vec::new(),
-                    });
-                    for look in looks.into_iter().rev() {
-                        tasks.push(Task::Between {
-                            next: look,
-                            looks: Vec::new(),
-                        });
-                    }
+                    cut.push(next.into_owned());
+                    cut.extend(looks.into_iter().rev().map(Cow::into_owned));
                 }
             }
         }
         // The looks of one way are asked for together.
         wanted.truncate(most);
         wanted
+    }
+
+    /// The value that [`Self::go`] waits for, that of the task where it stopped: nothing else is looked at.
+    fn waited(&self) -> Option<f64> {
+        let along = match self.tasks.last()? {
+            Task::First(along) => *along,
+            Task::Between { next, looks } => {
+                let start = self.moments.last()?;
+                *self.looks(start, next).get(looks.len())?
+            }
+        };
+        Some(self.up.value_at(along))
     }
 
     /// The moment at `along` as far as what is known tells: None when it was not run yet, and it is
@@ -757,7 +858,7 @@ fn fits(
     axes: &BTreeMap<usize, Vec3>,
     start: &Moment,
     end: &Moment,
-    looks: &[Moment],
+    looks: &[impl Borrow<Moment>],
 ) -> Option<(usize, f64)> {
     let parts = &model.parts;
     let (from, to) = (locals(model, start), locals(model, end));
@@ -781,6 +882,7 @@ fn fits(
         ways.push(Some((first, last)));
     }
     for look in looks {
+        let look = Borrow::<Moment>::borrow(look);
         let share = ((look.share - start.share) / (end.share - start.share)) as f32;
         let truth = locals(model, look);
         let mut seen: Vec<Mat4> = Vec::with_capacity(parts.len());
@@ -1081,6 +1183,24 @@ mod tests {
         for i = 1, 10 do table.insert(all, lamp:move(i * 2, 0, 4):named('lamp_' .. i)) end
         return ka.part('yard', all)
     end })";
+
+    #[test]
+    fn as_many_runs_go_at_once_as_what_they_hold_allows() {
+        let mut runs = Runs::new(16);
+        // Before a run said what it holds.
+        assert_eq!(runs.at_once(), 4);
+        runs.is_weighed = true;
+        assert_eq!(runs.at_once(), 16);
+        runs.heaviest = 1 << 30;
+        assert_eq!(runs.at_once(), 4);
+        runs.heaviest = 8 << 30;
+        assert_eq!(runs.at_once(), 1);
+        // Four models that are made at once share it.
+        let mut shared = Runs::shared(16, 4);
+        shared.is_weighed = true;
+        shared.heaviest = 512 << 20;
+        assert_eq!(shared.at_once(), 2);
+    }
 
     #[test]
     fn a_shape_is_compared_once_however_many_pieces_have_it() {

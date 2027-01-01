@@ -4,16 +4,17 @@
 mod common;
 
 use std::f32::consts::TAU;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::thread;
 use std::time::{Duration, Instant};
 
 use kassets_core::Model;
 use kassets_core::glam::{Mat4, Vec3};
 use kassets_core::motions::{Motion, Noted};
+use kassets_core::threads::cores;
 use kassets_script::api::FUNCTIONS;
 use kassets_script::motions::{Runs, TOLERANCE, Unnoted, note};
-use kassets_script::{Asked, Files, Given, Made, ScriptErrorKind, Stop, model};
+use kassets_script::{Asked, Files, Given, Made, ScriptError, ScriptErrorKind, Stop, model};
 
 use common::Project;
 
@@ -812,8 +813,11 @@ fn a_movement_that_is_stopped_stops_all_its_runs() {
         assert!(took < project.limits.time / 2, "{took:?}");
         most.load(Ordering::SeqCst)
     };
-    // Several were on their way, once the tests beside leave it a core.
-    assert!((0..20).any(|_| stopped() > 1));
+    // Several were on their way, once the tests beside leave it a core. One core has none to leave.
+    match cores() {
+        1 => assert_eq!(stopped(), 1),
+        _ => assert!((0..20).any(|_| stopped() > 1)),
+    }
 }
 
 #[test]
@@ -882,4 +886,57 @@ fn a_script_that_fails_at_one_value_says_the_same_error_each_time() {
     assert_eq!(back, "open = 90");
     assert_eq!(failed(noted(&close, &mut Runs::new(1))), (back, back_error));
     assert_eq!(failed(noted(&open, &mut runs)), (with, error));
+}
+
+#[test]
+fn a_run_that_took_too_long_is_run_again_for_another_movement() {
+    let leaf = "ka.part('leaf', { ka.box(1, 1, 0.04):move(0.5, 0, 0) }):turn('y', s.open)";
+    let gate = frame(&format!("table.insert(things, {leaf})")).replace(
+        "motions = { ka.motion('open', 'open', 0, 90, { seconds = 1 }) },",
+        "motions = {
+		ka.motion('open', 'open', 0, 90, { seconds = 1 }),
+		ka.motion('close', 'open', 90, 0, { seconds = 1 }),
+	},",
+    );
+    let project = Project::new(&[("gate.kasset", &gate)]);
+    let rest = project.model("gate.kasset").unwrap();
+    let [open, close] = ["open", "close"].map(|name| motion_of(&rest, name));
+    // The run at 45 is too long once, as on a machine that something else kept busy.
+    let is_busy = AtomicBool::new(true);
+    let run = |asked: &Asked| {
+        let at = asked.settings.get("open");
+        let is_at =
+            matches!(at, Some(Given::Number(value)) if value.to_bits() == 45.0_f64.to_bits());
+        if is_at && is_busy.swap(false, Ordering::Relaxed) {
+            return Err(ScriptError {
+                kind: ScriptErrorKind::TooLong,
+                file: "gate.kasset".into(),
+                line: None,
+                what: "it takes longer than allowed".to_owned(),
+                placed: None,
+            });
+        }
+        project.model_with("gate.kasset", asked).0
+    };
+    let mut runs = Runs::new(1);
+    let noted = |motion: &Motion, runs: &mut Runs| {
+        note(
+            motion,
+            &rest,
+            &Asked::default(),
+            &Stop::default(),
+            runs,
+            run,
+        )
+    };
+    match noted(&open, &mut runs) {
+        Err(Unnoted::Run { with, error }) => {
+            assert_eq!(with, "open = 45");
+            assert_eq!(error.kind, ScriptErrorKind::TooLong);
+        }
+        other => panic!("{other:?}"),
+    }
+    // The way back runs it again, and it is not too long this time.
+    let back = noted(&close, &mut runs);
+    assert!(back.is_ok(), "{back:?}");
 }

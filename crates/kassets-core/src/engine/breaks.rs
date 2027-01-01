@@ -2,6 +2,7 @@
 //! what an engine gets.
 
 use std::collections::HashMap;
+use std::iter;
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
@@ -21,9 +22,9 @@ use crate::matters::{Breakable, NotBroken};
 use crate::model::Surface;
 use crate::report::quoted;
 use crate::solids::{
-    Axis, BrokenPart, Budget, Form, Pieces, Refusal, SIGNS, Solid, grouped, seed_of,
+    Axis, BrokenPart, Budget, Form, Pieces, Pool, Refusal, SIGNS, Solid, grouped, pooled, seed_of,
 };
-use crate::threads::{self, Core};
+use crate::threads::{self, Core, Panicked};
 use crate::{Limits, Model, project};
 
 /// The mark of the faces inside. No cut has one so high, and those of the signs come after it.
@@ -70,6 +71,8 @@ impl Break {
         budget: &mut Budget,
         go_on: &dyn Fn() -> bool,
     ) -> Result<(BrokenPart, Drawn), Refusal> {
+        #[cfg(test)]
+        tests::count(self);
         let (size, into) = (self.size, self.into);
         let pieces = Pieces { size, into };
         let shapes = &self.shapes[..];
@@ -328,15 +331,20 @@ impl Together {
         Err(Unbroken::Alone(own.blamed(alone, &self.whole)))
     }
 
-    /// Breaks these on the cores that are spare, the longest first, each with a bound of its own, and takes
-    /// nothing from what is left: [`Self::drawn_ahead`] counts them in their order, and says what breaking them
-    /// one after the other says, to the byte. `go_on` is asked on this thread alone, once for each time that a
-    /// break asks, on any thread: it is heard by all of them within a second.
-    pub fn ahead<'b>(&self, all: Vec<&'b Break>, go_on: &dyn Fn() -> bool) -> Ahead<'b> {
-        self.ahead_on(all, go_on, threads::cores(), &threads::spare)
+    /// Breaks these on the cores that are spare, `most` threads at most, the longest first, and takes nothing from
+    /// what is left: [`Self::drawn_ahead`] counts them in their order, and says what breaking them one after the
+    /// other says, to the byte. `go_on` is asked on this thread alone, once for each time that a break asks, on any
+    /// thread: it is heard by all of them within a second.
+    pub fn ahead<'b>(
+        &self,
+        all: Vec<&'b Break>,
+        go_on: &dyn Fn() -> bool,
+        most: usize,
+    ) -> Ahead<'b> {
+        self.ahead_on(all, go_on, most, &threads::spare)
     }
 
-    /// The same on `most` threads at most, each but this one on a core that `spare` gives.
+    /// The same, each thread but this one on a core that `spare` gives.
     fn ahead_on<'b>(
         &self,
         all: Vec<&'b Break>,
@@ -345,8 +353,10 @@ impl Together {
         spare: &(dyn Fn() -> Option<Core> + Sync),
     ) -> Ahead<'b> {
         let done: Vec<Option<Done>> = all.iter().map(|_| None).collect();
+        let first = most.min(all.len()).saturating_sub(1);
+        let cores: Vec<Core> = iter::from_fn(spare).take(first).collect();
         // Alone, it is broken where it is counted: nothing would be gained.
-        if all.len() < 2 || most < 2 {
+        if cores.is_empty() {
             return Ahead { all, done };
         }
         let weights: Vec<f64> = all.iter().map(|own| own.weight()).collect();
@@ -362,17 +372,18 @@ impl Together {
             all: &all,
             state: Mutex::new(Dealt {
                 next,
-                free: self.left.clone(),
                 running: 0,
-                helpers: 0,
+                helpers: cores.len(),
             }),
             ended: Condvar::new(),
             done: Mutex::new(done),
-            looks: self.left.looks,
+            bound: self.left.clone(),
+            pool: Arc::new(Pool::new(&self.left)),
             most,
             spare,
             stopped: AtomicBool::new(false),
             asked: AtomicUsize::new(0),
+            panicked: Panicked::default(),
         };
         // As many times as the others asked: a stop comes no later than one after the other.
         let here = || {
@@ -386,9 +397,13 @@ impl Together {
             !dealing.stopped.load(Ordering::Relaxed)
         };
         thread::scope(|scope| {
-            dealing.work(scope, &here);
+            for core in cores {
+                dealing.help(scope, core);
+            }
+            dealing.work_or_stop(|| dealing.work(scope, &here));
             dealing.wait(&here);
         });
+        dealing.panicked.again();
         let done = dealing.done.into_inner();
         let done = done.unwrap_or_else(PoisonError::into_inner);
         Ahead { all, done }
@@ -470,21 +485,23 @@ struct Dealing<'a, 'b> {
     /// Told each time one ends.
     ended: Condvar,
     done: Mutex<Vec<Option<Done>>>,
-    /// Those that are left: each has all of them, as fewer would make other pieces.
-    looks: u64,
+    /// What each may take: all that is left, the most that it may take where it is counted. Fewer looks would make
+    /// other pieces, and the triangles and the memory only refuse.
+    bound: Budget,
+    /// The triangles and the memory that all of them take together, those that are kept included: no more than
+    /// what is left. One that it refuses is broken again where it is counted.
+    pool: Arc<Pool>,
     most: usize,
     spare: &'a (dyn Fn() -> Option<Core> + Sync),
     stopped: AtomicBool,
     /// How many times the other threads asked whether to go on, since the first one last did.
     asked: AtomicUsize,
+    panicked: Panicked,
 }
 
 struct Dealt {
     /// Those that are not begun, the next one last.
     next: Vec<usize>,
-    /// What is left for the triangles and the memory, but for what is being made and what was made and is kept:
-    /// all of them together take no more than what is left.
-    free: Budget,
     running: usize,
     /// The threads besides the first one.
     helpers: usize,
@@ -501,6 +518,15 @@ impl Drop for Running<'_, '_, '_> {
     }
 }
 
+/// A thread beside the first one: it is no longer counted once this is dropped, so that another may take its place.
+struct Helper<'d, 'a, 'b>(&'d Dealing<'a, 'b>);
+
+impl Drop for Helper<'_, '_, '_> {
+    fn drop(&mut self) {
+        self.0.lock().helpers -= 1;
+    }
+}
+
 impl Dealing<'_, '_> {
     fn lock(&self) -> MutexGuard<'_, Dealt> {
         self.state.lock().unwrap_or_else(PoisonError::into_inner)
@@ -508,55 +534,41 @@ impl Dealing<'_, '_> {
 
     /// Breaks the next one till none is left, with one more thread for each core that is spare meanwhile.
     fn work<'s>(&'s self, scope: &'s Scope<'s, '_>, go_on: &dyn Fn() -> bool) {
-        while let Some((at, mut budget)) = self.begun() {
+        while let Some(at) = self.begun() {
             let _running = Running(self);
             self.more(scope);
-            let given = budget.clone();
-            let made = self.all[at].drawn(&mut budget, go_on);
-            let taken = less(&given, &budget);
+            let mut budget = self.bound.clone();
+            let (made, from_pool) = pooled(&self.pool, || self.all[at].drawn(&mut budget, go_on));
             let is_kept = !self.stopped.load(Ordering::Relaxed)
                 && !made.as_ref().is_err_and(|why| why.over_budget);
-            let kept = match is_kept {
-                true => taken.clone(),
-                false => Budget {
-                    triangles: 0,
-                    bytes: 0,
-                    looks: 0,
-                },
-            };
-            {
-                let mut state = self.lock();
-                state.free.triangles += given.triangles - kept.triangles;
-                state.free.bytes += given.bytes - kept.bytes;
+            if !is_kept {
+                self.pool.give(from_pool);
             }
+            let taken = less(&self.bound, &budget);
             let done = is_kept.then_some(Done { made, taken });
             self.done.lock().unwrap_or_else(PoisonError::into_inner)[at] = done;
         }
     }
 
-    /// The next one, with its share of what is free, once it is counted as running. None when none is left, or
-    /// it was stopped. One that cannot fit in its share is not begun.
-    fn begun(&self) -> Option<(usize, Budget)> {
+    /// Does `work`, and stops the others when it panics: the panic goes on once they end.
+    fn work_or_stop(&self, work: impl FnOnce()) {
+        if self.panicked.caught(work).is_none() {
+            self.stopped.store(true, Ordering::Relaxed);
+        }
+    }
+
+    /// The next one, once it is counted as running. None when none is left, or it was stopped. One whose faces
+    /// alone are more than what the others left is not begun.
+    fn begun(&self) -> Option<usize> {
         let mut state = self.lock();
         while !self.stopped.load(Ordering::Relaxed) {
             let at = state.next.pop()?;
-            // As much for each of those that may run with it.
-            let share = self.most.saturating_sub(state.running);
-            let share = share.min(state.next.len() + 1).max(1) as u64;
-            let budget = Budget {
-                triangles: state.free.triangles / share,
-                bytes: state.free.bytes / share,
-                looks: self.looks,
-            };
-            // Its faces are taken first.
             let least = self.all[at].shapes.iter().map(Solid::triangle_count);
-            if budget.triangles < least.sum::<usize>() as u64 {
+            if self.pool.triangles() < least.sum::<usize>() as u64 {
                 continue;
             }
-            state.free.triangles -= budget.triangles;
-            state.free.bytes -= budget.bytes;
             state.running += 1;
-            return Some((at, budget));
+            return Some(at);
         }
         None
     }
@@ -576,18 +588,25 @@ impl Dealing<'_, '_> {
                 state.helpers += 1;
                 core
             };
-            let builder = thread::Builder::new()
-                .name("pieces".into())
-                .stack_size(STACK);
-            let helper = move || {
-                let _core = core;
-                self.work(scope, &|| self.asks());
-            };
-            // Its core is given back with it.
-            if builder.spawn_scoped(scope, helper).is_err() {
+            if !self.help(scope, core) {
                 return;
             }
         }
+    }
+
+    /// A thread on `core` that breaks beside this one, counted among the helpers already. False when it does not
+    /// begin.
+    fn help<'s>(&'s self, scope: &'s Scope<'s, '_>, core: Core) -> bool {
+        let builder = thread::Builder::new()
+            .name("pieces".into())
+            .stack_size(STACK);
+        // Its core and its count are given back with it, when it does not begin too.
+        let helper = Helper(self);
+        let helps = move || {
+            let (_core, _helper) = (core, helper);
+            self.work_or_stop(|| self.work(scope, &|| self.asks()));
+        };
+        builder.spawn_scoped(scope, helps).is_ok()
     }
 
     /// Whether to go on, on a thread that cannot ask: the first one asks for it.
@@ -897,12 +916,36 @@ mod tests {
     use glam::Mat4;
 
     use std::cell::Cell;
+    use std::ptr;
     use std::time::Instant;
 
     use super::*;
     use crate::matters::Painted;
     use crate::model::Part;
     use crate::solids::{Bit, Detail, PartPiece, cuboid, turned};
+
+    /// How many times each break was made, by its place in memory, where the test that holds it keeps it.
+    static BROKEN: Mutex<Vec<(usize, usize)>> = Mutex::new(Vec::new());
+
+    pub(super) fn count(own: &Break) {
+        let at = ptr::from_ref(own) as usize;
+        let mut broken = BROKEN.lock().unwrap_or_else(PoisonError::into_inner);
+        match broken.iter_mut().find(|(it, _)| *it == at) {
+            Some((_, count)) => *count += 1,
+            None => broken.push((at, 1)),
+        }
+    }
+
+    /// How many times each of these was made since this was last asked of it.
+    fn breaks(all: &[Break]) -> Vec<usize> {
+        let mut broken = BROKEN.lock().unwrap_or_else(PoisonError::into_inner);
+        let each = all.iter().map(|own| {
+            let at = ptr::from_ref(own) as usize;
+            let found = broken.iter().position(|(it, _)| *it == at);
+            found.map_or(0, |found| broken.swap_remove(found).1)
+        });
+        each.collect()
+    }
 
     /// A cube of a metre, in pieces of this size.
     fn cube(size: f64) -> Break {
@@ -1272,6 +1315,9 @@ mod tests {
         let spare = || (given.fetch_add(1, Ordering::Relaxed) < count).then(threads::uncounted);
         let go_on = || true;
         let mut ahead = together.ahead_on(all.iter().collect(), &go_on, count, &spare);
+        // Not all of them go past what they may take ahead, to be broken again where they are counted.
+        let kept = ahead.done.iter().flatten().count();
+        assert!(count == 1 || kept > 0, "{kept}");
         let mut said = Vec::new();
         for at in 0..all.len() {
             let made = together.drawn_ahead(&mut ahead, at, &go_on);
@@ -1314,7 +1360,7 @@ mod tests {
     #[test]
     fn what_is_too_much_ahead_is_what_is_too_much_one_after_the_other() {
         let (light, heavy) = (cube(0.5), cube(0.2));
-        // Enough for ten, and a share of it for each of eight threads.
+        // Enough for ten, which eight threads take from together.
         let whole = enough_for(10, &light);
         let mut all = vec![light.clone(), heavy];
         all.extend(vec![light; 11]);
@@ -1326,6 +1372,61 @@ mod tests {
         assert!(one[11].starts_with("Err(Together("), "{one:#?}");
         for _ in 0..3 {
             assert!(counted(&whole, &all, 8) == one);
+        }
+    }
+
+    /// Twelve parts, five light ones, one that is broken in far smaller pieces and takes half of the limit at
+    /// least, and six light ones, with the limit, past which the last goes by half of a light one when it is
+    /// `is_past`.
+    fn light_and_heavy(is_past: bool) -> (Vec<Break>, Budget) {
+        let (light, heavy) = (cube(0.5), cube(0.2));
+        let (one, lights) = (enough_for(1, &light), enough_for(10, &light));
+        let heavy_one = enough_for(1, &heavy);
+        let limit = |one: u64, lights: u64, heavy: u64| match is_past {
+            true => heavy + lights + one / 2,
+            false => heavy + heavy.max(lights + one),
+        };
+        let whole = Budget {
+            triangles: limit(one.triangles, lights.triangles, heavy_one.triangles),
+            bytes: limit(one.bytes, lights.bytes, heavy_one.bytes),
+            ..Budget::default()
+        };
+        let mut all = vec![light.clone(); 5];
+        all.push(heavy);
+        all.extend(vec![light; 6]);
+        (all, whole)
+    }
+
+    #[test]
+    fn a_part_that_takes_half_of_the_limit_is_broken_once_on_one_thread_and_on_eight() {
+        let (all, whole) = light_and_heavy(false);
+        breaks(&all);
+        let one = counted(&whole, &all, 1);
+        assert!(one[..12].iter().all(|it| it.starts_with("Ok(")), "{one:#?}");
+        assert_eq!(breaks(&all), vec![1; 12]);
+        // The pool is enough for all of them together: none goes past it, nor is broken again.
+        for _ in 0..3 {
+            assert!(counted(&whole, &all, 8) == one);
+            assert_eq!(breaks(&all), vec![1; 12]);
+        }
+    }
+
+    #[test]
+    fn the_last_part_that_goes_past_the_limit_is_broken_three_times_at_most() {
+        let (all, whole) = light_and_heavy(true);
+        breaks(&all);
+        let one = counted(&whole, &all, 1);
+        assert!(one[11].starts_with("Err(Together("), "{one:#?}");
+        // Alone it fits: it is broken with what is left, then alone.
+        let mut alone = vec![1; 11];
+        alone.push(2);
+        assert_eq!(breaks(&all), alone);
+        for _ in 0..3 {
+            assert!(counted(&whole, &all, 8) == one);
+            // One that the others left too little is broken again where it is counted, and the last one as alone.
+            let each = breaks(&all);
+            assert!(each[..11].iter().all(|it| (1..=2).contains(it)), "{each:?}");
+            assert!((2..=3).contains(&each[11]), "{each:?}");
         }
     }
 

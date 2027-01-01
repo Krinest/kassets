@@ -27,6 +27,7 @@ use kassets_core::same::Same;
 use kassets_core::scripts::{self, is_script};
 use kassets_core::sizes::Correction;
 use kassets_core::solids::{Detail, grouped};
+use kassets_core::threads::cores;
 use kassets_core::times;
 use kassets_core::{Finding, FindingKind, Folder, Limits, Model, Reading, read_model, zones};
 use kassets_render::{memory, memory_in_picture};
@@ -820,7 +821,7 @@ fn count_pieces(
     let mut said_apart: HashMap<String, usize> = HashMap::new();
     let (mut together, mut stopped) = (Together::default(), None);
     // Those of the parts that the changes took away too: they are few, and say nothing of the others.
-    let ahead = || together.ahead(all.breaks.iter().collect(), &|| true);
+    let ahead = || together.ahead(all.breaks.iter().collect(), &|| true, cores());
     let mut ahead = times::spent(times::PIECES, ahead);
     let to_break = all.parts.iter().flatten().filter(|it| it.is_ok()).count();
     let mut done = 0;

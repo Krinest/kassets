@@ -137,18 +137,25 @@ asks; a model that is read says only which movements it declares, checked as abo
 its runs on the way with it, and what it gives is kept by whoever asked for it, and by the commands for [the next
 one](#what-the-next-command-takes).
 
-- **The runs go on all the cores**, sixteen at most, one at a time in [the window](#a-moment-without-the-script) and
-  shared out with the models that a build makes at once. What a way asks for is run together, then looked at in the
+- **The runs go on the cores that are spare**, sixteen at most, one at a time in [the window](#a-moment-without-the-script).
+  No more go at once than 4 GiB over the heaviest run so far, the model at rest included, and four before a run said
+  what it holds: a run is weighed by the bytes of the meshes of its model, not by the values that Luau held for it.
+  The models that a build makes at once share the 4 GiB. What a way asks for is run together, then looked at in the
   order above: what is noted, the moments, the refusal or the error and the value where it is, are the same to the
-  bit on one core or many, and whatever run ends first. A run past the one that ends the noting is thrown away
-  unseen: as many as there are cores, less one, at worst.
+  bit on one core or many, and whatever run ends first. A run after one that gives no moment is not begun, and one
+  past the one that ends the noting is thrown away unseen: a wave less one at worst. A script stuck in a line that
+  Luau cannot stop ([closed-scripts.md](closed-scripts.md#a-stop-that-is-not-seen)) is not said the same on every
+  number of cores: the runs of a wave that are left behind together keep the next ones from starting.
 - **A value is run once for a model**, as it is asked: another movement of the same setting reads what the first
-  one ran, its error too. The moments are looked for along the way up the setting, whichever way a movement goes,
-  so `close`, from 110 to 0, runs nothing that `open` did not. What is kept of a run is what the noting reads of it,
+  one ran, its error too, but for a run that was not started or took too long, which is run again. The moments are
+  looked for along the way up the setting, whichever way a movement goes, so `close`, from 110 to 0, usually runs
+  nothing that `open` did not. A point that goes, as a latch, goes at other values the other way, and the ways may
+  then be cut otherwise. What is kept of a run is what the noting reads of it,
   the places of the parts that move, and not its model.
 - **The 60 seconds are those of the runs added up**, those that another movement ran included: what the movement
   costs, and not the time on the wall, so that a machine with more cores does not take what another refuses. A run
-  that shares its core is slower, so many cores at once may add up to a little more than one.
+  that shares its core, or its caches, is slower, so many cores at once may add up to more than one: near the limit,
+  a machine with more threads may refuse a movement that another notes.
 
 ### What the next command takes
 

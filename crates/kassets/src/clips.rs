@@ -139,13 +139,9 @@ pub struct Alone {
     pub is_mirrored: bool,
 }
 
-/// The movements of a model, noted from its script alone for a build, `runs` of each at once. None for a
-/// model that stays in a script, which gives back another one.
-pub fn noted_alone(
-    project: &Folder,
-    source: &Source,
-    runs: usize,
-) -> Result<Option<Moves>, String> {
+/// The movements of a model, noted from its script alone for a build, with `runs`. None for a model that
+/// stays in a script, which gives back another one.
+pub fn noted_alone(project: &Folder, source: &Source, runs: Runs) -> Result<Option<Moves>, String> {
     let Some(script) = script_alone(project, source)? else {
         return Ok(None);
     };
@@ -168,15 +164,15 @@ pub fn script_alone(project: &Folder, source: &Source) -> Result<Option<Runnable
     Ok(Some(script))
 }
 
-/// The movements of a model whose script this is, noted with the settings that it was made with, `runs` of
-/// each at once. A build for an engine has their values `on_grid`, and a model that is judged as it is
+/// The movements of a model whose script this is, noted with the settings that it was made with, with
+/// `runs`. A build for an engine has their values `on_grid`, and a model that is judged as it is
 /// placed does not. `is_over` is asked before each movement: None once it says so.
 pub fn moves_of(
     script: &Script,
     project: &Folder,
     source: &Source,
     on_grid: bool,
-    runs: usize,
+    mut runs: Runs,
     is_over: impl Fn() -> bool,
 ) -> Result<Option<Alone>, String> {
     let made_with = &source.made_with;
@@ -190,7 +186,6 @@ pub fn moves_of(
     };
     let (rest, _) = script.run(&asked).map_err(|error| error.to_string())?;
     let mut movements = Vec::with_capacity(rest.motions.len());
-    let mut runs = Runs::new(runs);
     for motion in &rest.motions {
         if is_over() {
             return Ok(None);
@@ -327,14 +322,14 @@ mod tests {
         let source = sources.iter().find(|it| it.motions > 0).unwrap();
         let project = script.folder();
 
-        let all = noted_alone(project, source, 1).unwrap().unwrap();
+        let all = noted_alone(project, source, Runs::new(1)).unwrap().unwrap();
         assert_eq!(all.movements.len(), 2);
         let runnable = script_alone(project, source).unwrap().unwrap();
         let alone = script.another(runnable, &source.script);
         // It is over when the second one is asked for.
         let asked = Cell::new(0);
         let is_over = || asked.replace(asked.get() + 1) == 1;
-        let noted = moves_of(&alone, project, source, false, 1, is_over).unwrap();
+        let noted = moves_of(&alone, project, source, false, Runs::new(1), is_over).unwrap();
         assert!(noted.is_none());
         assert_eq!(asked.get(), 2);
     }

@@ -461,7 +461,7 @@ mod tests {
         settings = { ka.angle('turn', 0, { min = 0, max = 360 }) },
         motions = { ka.motion('turn', 'turn', 0, 360, { seconds = 2 }) },
         make = function(s)
-            local arm = ka.part('arm', { ka.box(0.3, 0.05, 0.05):move(0.15, 0, 0) }):turn('z', s.turn)
+            local arm = ka.part('arm', { ka.box(0.3, 0.05, 0.05):move(0.15, 0, 0) }):move(0.2, 0, 0):turn('z', s.turn)
             return ka.part('frame', { ka.part('post', { ka.box(0.1, 1, 0.1) }), arm:move(0, 1, 0) })
         end })";
 

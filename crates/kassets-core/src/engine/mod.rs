@@ -136,6 +136,8 @@ pub struct Ran<'a> {
     pub line_of: &'a dyn Fn(usize) -> Option<(PathBuf, u32)>,
     /// Asked while its parts are broken, which may take long: false stops it, and stays false from then on.
     pub go_on: &'a dyn Fn() -> bool,
+    /// The threads that break its parts at once, at most: a window keeps the others for what is seen.
+    pub threads: usize,
 }
 
 /// The movements of a model, noted on this model alone.
@@ -962,7 +964,7 @@ impl<'a> Building<'a> {
     ) -> Result<Option<Vec<u8>>, EngineError> {
         let (mut pieces, mut together) = (Pieces::default(), Together::default());
         let all = breaking.iter().map(|part| &part.made).collect();
-        let mut ahead = together.ahead(all, ran.go_on);
+        let mut ahead = together.ahead(all, ran.go_on, ran.threads);
         let mut done = 0;
         // By what is said of those that are in several, or that hardly break: the first of them, and how many.
         let mut several_ones: BTreeMap<String, (String, usize)> = BTreeMap::new();

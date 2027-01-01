@@ -562,7 +562,7 @@ fn noted_in(script: &Script, source: &Source, longest: Duration) -> (OfPlaced, D
     };
     let start = Instant::now();
     let is_over = || start.elapsed().saturating_sub(alone.waited()) >= longest;
-    let runs = alone.runs_at_once();
+    let runs = Runs::new(alone.runs_at_once());
     let noted = times::aside(|| moves_of(&alone, script.folder(), source, false, runs, is_over));
     // A file that is asked for on the way alone changes what is said too.
     script.also_used(&alone);

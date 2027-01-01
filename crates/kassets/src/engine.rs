@@ -23,6 +23,7 @@ use kassets_core::times;
 use kassets_core::trust::Trusted;
 use kassets_core::variants::{Variant, Variants};
 use kassets_core::{Finding, Folder, Limits, project, read_model};
+use kassets_script::motions::Runs;
 use kassets_script::{Sleeping, Stop};
 use serde::Serialize;
 
@@ -109,7 +110,7 @@ pub fn run(models: &[PathBuf], folder: Option<&Path>, json: bool) -> Result<Code
     let place = Place::of(project).map_err(|error| refused(None, &error))?;
     // A script may take long: a folder that the build cannot take is said first.
     place.may_take().map_err(|error| refused(None, &error))?;
-    let mut making = Making::new(project, &place, runs_at_once())?;
+    let mut making = Making::new(project, &place, false, 1)?;
     for script in &scripts {
         making.add(script, None)?;
     }
@@ -130,6 +131,8 @@ struct Making<'a> {
     modules: Modules,
     /// What it does not say of the scripts, a sentence each.
     lost: Vec<String>,
+    /// The threads that break the parts of a model at once, at most.
+    breaking: usize,
     /// The same, to say each once.
     said: BTreeSet<String>,
     /// What each variant that was looked at says of parts that are not there: it may be placed by many.
@@ -137,8 +140,19 @@ struct Making<'a> {
 }
 
 impl<'a> Making<'a> {
-    /// `runs` of a movement go at once, in each model that is made at once.
-    fn new(project: &'a Folder, place: &Place, runs: usize) -> Result<Self, Failure> {
+    /// For a window or not, with `among` models made at once, which share what the runs of their movements
+    /// hold.
+    fn new(
+        project: &'a Folder,
+        place: &Place,
+        is_window: bool,
+        among: usize,
+    ) -> Result<Self, Failure> {
+        // A window keeps the cores for what is seen.
+        let (runs, breaking) = match is_window {
+            true => (1, threads(true)),
+            false => (runs_at_once(), cores()),
+        };
         let modules = project::modules(project).map_err(|error| {
             let what = format!("{}: {error}", project::FILE);
             refused(None, &EngineError::Folder(what))
@@ -147,9 +161,10 @@ impl<'a> Making<'a> {
             modules,
             project,
             building: Building::new(place.root(), move |source| {
-                noted_alone(project, source, runs)
+                noted_alone(project, source, Runs::shared(runs, among))
             }),
             lost: Vec::new(),
+            breaking,
             said: BTreeSet::new(),
             gone: Mutex::default(),
         })
@@ -197,6 +212,7 @@ impl<'a> Making<'a> {
             signs: &opened.signs,
             line_of: &|part| line_of(&opened, part),
             go_on: &|| !script.is_stopped(),
+            threads: self.breaking,
         };
         let piece = times::spent(times::PIECES, || self.building.piece(&ran)).map(Arc::new);
         let mut lost = Vec::new();
@@ -486,11 +502,11 @@ fn threads(is_window: bool) -> usize {
     all.min(most)
 }
 
-/// The runs of a movement that go at once at most, each on a core. Each holds its model until it is judged,
-/// and less than a build, which holds it while it is cut: sixteen of the yard above hold less than 3 GB.
+/// The runs of a movement that go at once at most, each on a core, fewer when they hold much: see
+/// [`Runs`].
 const MOST_RUNS_AT_ONCE: usize = 16;
 
-/// The runs of a movement that go at once, as many as there are cores to spare: where movements are noted at
+/// The runs of a movement that may go at once, as many as there are cores to spare: where movements are noted at
 /// once already, they share them, and none waits for one.
 pub fn runs_at_once() -> usize {
     cores().min(MOST_RUNS_AT_ONCE)
@@ -569,12 +585,8 @@ impl Made {
         let choices = choices.map_err(|error| wanted::not_planned(project.root(), &error))?;
         let place = Place::of(project).map_err(|error| refused(None, &error))?;
         place.may_take().map_err(|error| refused(None, &error))?;
-        // A window keeps the cores for what is seen.
-        let runs = match how.memory {
-            Some(_) => 1,
-            None => runs_at_once(),
-        };
-        let mut making = Making::new(project, &place, runs)?;
+        let is_window = how.memory.is_some();
+        let mut making = Making::new(project, &place, is_window, threads(is_window))?;
         let asked: Vec<_> = choices.asked().collect();
         if !asked.is_empty() {
             let trusted = trust::of_folder(project, how.for_this_run).map_err(|why| {

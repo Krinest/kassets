@@ -1714,6 +1714,7 @@ fn added(
         signs: &made.signs,
         line_of: &|_| None,
         go_on,
+        threads: kassets_core::threads::cores(),
     };
     Building::new(folder.root(), |_| Ok(None)).piece(&ran)
 }
@@ -3267,4 +3268,59 @@ fn a_beam_through_a_plate_that_is_most_of_it_is_not_said() {
     let found = workshop.says(&["inspect", "sign.kasset", "--pieces", "--json"]);
     assert_eq!(part(&found, "sign")["pieces"]["count"], 2);
     assert!(hardly(&found).is_empty(), "{found:#}");
+}
+
+/// A door and a pin that move, and a wall and a crate that break.
+const MOVING: &str = "\
+local stone = ka.matter('stone', { pieces = 0.4 })
+return ka.model({
+	version = 1,
+	settings = { ka.angle('a', 0, { min = 0, max = 90 }) },
+	motions = {
+		ka.motion('go', 'a', 0, 90, { seconds = 2 }),
+		ka.motion('back', 'a', 90, 0, { seconds = 1 }),
+	},
+	clips = 'file',
+	make = function(s)
+		local door = ka.part('door', { ka.box(0.8, 2, 0.04):move(0.4, 0, 0) }):turn('y', -s.a)
+		local pin = ka.part('pin', { ka.box(0.05, 0.05, 0.2) }):move(0.3, 0, 0):turn('z', s.a * 4)
+		local wall = ka.part('wall', { ka.box(2, 1, 0.2) }, { matter = stone }):move(0, 0, 2)
+		local crate = ka.part('crate', { ka.box(1, 1, 1) }, { matter = stone }):move(3, 0, 0)
+		return ka.part('yard', { door, pin, wall, crate })
+	end,
+})
+";
+
+#[test]
+fn a_movement_and_its_pieces_are_the_same_on_one_core_and_on_eight() {
+    let workshop = Workshop::with_yard(MOVING);
+    let said = |cores: usize, args: &[&str]| {
+        let output = workshop.run_on(Some(cores), args);
+        assert_eq!(output.status.code(), Some(0), "{}", text(&output.stderr));
+        text(&output.stdout)
+    };
+    let clips = |cores: usize| {
+        said(cores, &["export", "yard.kasset", "--json"]);
+        let glb = fs::read(workshop.at("yard.glb")).unwrap();
+        fs::remove_file(workshop.at("yard.glb")).unwrap();
+        glb
+    };
+    let built = |cores: usize| {
+        let said = said(cores, &["export", "yard.kasset", "--engine", "--json"]);
+        let files = workshop.files();
+        fs::remove_dir_all(workshop.at("kassets")).unwrap();
+        (said, files)
+    };
+    let inspected = |cores: usize| {
+        [
+            said(cores, &["inspect", "yard.kasset", "--json", "--motions"]),
+            said(cores, &["inspect", "yard.kasset", "--pieces"]),
+        ]
+    };
+    let one = (clips(1), built(1), inspected(1));
+    let [motions, pieces] = &one.2;
+    assert!(motions.contains("\"back\""), "{motions}");
+    let is_counted = pieces.lines().any(|line| line.starts_with("pieces "));
+    assert!(is_counted, "{pieces}");
+    assert!((clips(8), built(8), inspected(8)) == one);
 }
