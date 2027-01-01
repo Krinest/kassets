@@ -17,7 +17,7 @@ use kassets_core::by_hand::sliding::{Slide, Trees, Under, Worlds};
 use kassets_core::by_hand::standing::{Placer, Puts};
 use kassets_core::by_hand::writing::{Gesture, to_millimetre, written_all};
 use kassets_core::by_hand::{ByHand, Does, MOST_BYTES, Piece, Wrong, read};
-use kassets_core::changes::PieceTried;
+use kassets_core::changes::{Given, PieceTried};
 use kassets_core::glam::Vec3;
 use kassets_core::solids::grouped;
 use kassets_core::typed::shown as as_shown;
@@ -40,6 +40,19 @@ const TURN: f64 = 15.0;
 
 /// How far from the others a piece that comes is first taken, in metres.
 const AWAY: f32 = 1.0;
+
+/// What the text of the places keeps for a piece of the script.
+pub(in crate::window::view) struct KeptOn {
+    /// What its model takes of it.
+    pub with: PieceTried,
+    /// The settings that its model does not have any more, as the text says them, in its order.
+    pub lost: Vec<(String, Given)>,
+    /// The name of the text.
+    pub places: String,
+}
+
+/// A text of places that places nothing, as `ka place` leaves it.
+const SAYS_NOTHING: &str = "version = 1\n";
 
 /// While the shapes of the model are looked at, or the places are read.
 pub(super) const COMING: &str = "The pieces are being made ready.";
@@ -1285,16 +1298,59 @@ impl ModelView {
         is_piece && self.can_place()
     }
 
-    /// What a piece of the script is made with, in the model that is shown, that the text of the places says, and
-    /// the name of that text: what its model takes of it. None when all is as the script says.
-    pub(in crate::window::view) fn kept_on(&self, key: &str) -> Option<(PieceTried, String)> {
+    /// What the text of the places says that a piece of the script is made with, in the model that is shown. None when
+    /// all is as the script says.
+    pub(in crate::window::view) fn kept_on(&self, key: &str) -> Option<KeptOn> {
         let script = &self.shown.as_ref()?.read.as_ref()?.script;
         let mut placed = script.placed.iter().filter(|it| it.model.is_none());
         let with = &placed.find(|it| it.key == key)?.with;
-        if with.is_empty() {
+        // What its model does not take is still in the text, and only a hand takes it out.
+        let piece = script.stands.pieces.iter().find(|it| it.key == key);
+        let said = match piece.map(|it| &it.does) {
+            Some(Does::Moves(moved)) => moved.with.settings.iter().collect(),
+            _ => Vec::new(),
+        };
+        let lost = said
+            .into_iter()
+            .filter(|(name, _)| with.settings.get(name).is_none());
+        let lost: Vec<(String, Given)> = lost
+            .map(|(name, value)| (name.to_owned(), value.clone()))
+            .collect();
+        if with.is_empty() && lost.is_empty() {
             return None;
         }
-        Some((with.clone(), name_of(&self.places_file()?)))
+        Some(KeptOn {
+            with: with.clone(),
+            lost,
+            places: name_of(&self.places_file()?),
+        })
+    }
+
+    /// `As the script says`, for one setting that the text of the places keeps for a piece, whether its model has it
+    /// or not: it leaves the text as `ka place --setting high=` takes it out, in one step, and the piece is made again.
+    pub(in crate::window::view) fn give_back_kept(
+        &mut self,
+        key: &str,
+        name: &str,
+        cx: &mut Context<Self>,
+    ) {
+        self.stop_playing(cx);
+        self.stop_motion(cx);
+        self.trials.finish();
+        let placer = self.placer();
+        let was = placer
+            .as_ref()
+            .and_then(|placer| self.by_script_at(placer, key));
+        let gesture = Gesture::GivesBack {
+            name: name.to_owned(),
+            was,
+        };
+        let done = self.write_gestures(&[(key.to_owned(), gesture)], None, false, cx);
+        if let Some(text) = done {
+            // What it is made with is known from a run only.
+            self.by_hand.asks = Some(text);
+        }
+        cx.notify();
     }
 
     /// The text of the places, and the same once this is done in it, or in that `from` which the gesture
@@ -1394,8 +1450,18 @@ impl ModelView {
     ) {
         self.by_hand.is_repeated = false;
         if let Some(file) = self.places_file() {
-            self.hand_writes(&file, text, cx);
-            self.by_hand.followed = Some((self.trials.worn(), text.clone()));
+            // An empty text stands for a file that is not there: a step taken back past a save gives it where the
+            // disk has one, which then says what `ka place` leaves in it.
+            let is_there = self
+                .text_on_disk(&file)
+                .is_some_and(|disk| !disk.is_empty());
+            let text = match text.is_empty() && is_there {
+                true => Arc::from(SAYS_NOTHING),
+                false => text.clone(),
+            };
+            self.hand_writes(&file, &text, cx);
+            // The history keeps its own text for it: it is not forgotten for this one.
+            self.by_hand.followed = Some((self.trials.worn(), text));
         }
     }
 

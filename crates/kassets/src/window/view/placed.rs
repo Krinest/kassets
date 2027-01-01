@@ -17,12 +17,13 @@ use gpui_kit::{
     FocusHandle, Hsla, InteractiveElement, IntoElement, KeyDownEvent, ParentElement, Role,
     SharedString, Stateful, StatefulInteractiveElement, Styled, TestSupportExt, Window, div, px,
 };
-use kassets_core::changes::{Given, PieceTried, TriedVariant};
+use kassets_core::changes::{Given, TriedVariant};
 use kassets_core::declared::Setting;
 use kassets_core::made_of::{MadeWith, ValueFrom};
 use kassets_core::solids::grouped;
 
 use super::ModelView;
+use super::by_hand::KeptOn;
 use super::changing::{colour_of, ink};
 use super::sections::{Drawn, Section};
 use super::setting::{self, IDLE, LABEL, SIDE, Whose, menu_width};
@@ -278,10 +279,11 @@ impl ModelView {
         let kept = self.kept_on(key);
         let words = SharedString::from(match (count, &kept) {
             (0, None) => note_of(placed),
-            (0, Some((with, places))) => {
+            (0, Some(kept)) => {
                 format!(
-                    "{} kept in {places}, over what {} gives.",
-                    with.len(),
+                    "{} kept in {}, over what {} gives.",
+                    kept.with.len() + kept.lost.len(),
+                    kept.places,
                     placed.by
                 )
             }
@@ -317,20 +319,28 @@ impl ModelView {
             // What is read may be another thing with what is tried.
             let is_read = now.values.get(at).unwrap_or(made).is_read;
             let its_text = kept.as_ref();
-            let its_text = its_text.filter(|(with, _)| with.settings.get(&setting.name).is_some());
+            let its_text = its_text.filter(|kept| kept.with.settings.get(&setting.name).is_some());
             let row = self.piece_row(
                 (key, placed),
                 (
                     &as_placed,
                     made.from,
                     is_read,
-                    its_text.map(|(_, places)| &**places),
+                    its_text.map(|kept| &*kept.places),
                 ),
                 (tried.settings.get(&setting.name), &list),
                 window,
                 cx,
             );
             body = body.child(row);
+        }
+        // After the others: the text keeps them until a hand takes them out.
+        if let Some(kept) = &kept {
+            for (name, value) in &kept.lost {
+                let (of, its) = ((key, placed, kept.places.as_str()), (name.as_str(), value));
+                let row = self.lost_row(of, its, window, cx);
+                body = body.child(row);
+            }
         }
         let line = self.to_write(key);
         let is_there = line.is_some();
@@ -370,7 +380,7 @@ impl ModelView {
     fn variant_row(
         &self,
         (key, placed): (&SharedString, &Placed),
-        (tried, is_given, kept): (&TriedVariant, bool, Option<&(PieceTried, String)>),
+        (tried, is_given, kept): (&TriedVariant, bool, Option<&KeptOn>),
         offered: Vec<(TriedVariant, SharedString)>,
         window: &mut Window,
         cx: &mut Context<Self>,
@@ -382,7 +392,7 @@ impl ModelView {
         let at = offered.iter().position(|(it, _)| it == tried);
         let at = at.unwrap_or_default();
         // The line of the script did not give one that is kept beside the place.
-        let kept = kept.filter(|(with, _)| with.variant != TriedVariant::AsPlaced);
+        let kept = kept.filter(|kept| kept.with.variant != TriedVariant::AsPlaced);
         let from = match is_given && kept.is_none() {
             true => ValueFrom::Given,
             false => ValueFrom::Script,
@@ -390,8 +400,8 @@ impl ModelView {
         let mut label = format!("Variant, {}", offered[at].1);
         if is_tried {
             label.push_str(", tried");
-        } else if let Some((_, places)) = kept {
-            label.push_str(&format!(", kept in {places}"));
+        } else if let Some(kept) = kept {
+            label.push_str(&format!(", kept in {}", kept.places));
         } else if is_given {
             label.push_str(&format!(", given by {}", placed.by));
         }
@@ -425,7 +435,7 @@ impl ModelView {
         let slot = self.piece_slot(
             (VARIANT, &words),
             placed,
-            (from, is_tried),
+            (from, is_tried, None),
             back.clone(),
             window,
             cx,
@@ -472,10 +482,11 @@ impl ModelView {
         let mut label = format!("{words}, {}", said(setting, &value(setting, tried)));
         label.push_str(&match (from, kept) {
             _ if is_tried => ", tried".to_owned(),
-            (ValueFrom::Given, Some(places)) => format!(", kept in {places}"),
+            // The value of its script too: the piece is pinned there.
+            (_, Some(places)) => format!(", kept in {places}"),
             (ValueFrom::Given, None) => format!(", given by {}", placed.by),
-            (ValueFrom::Variant, _) => format!(", from {}", variant_of(placed)),
-            (ValueFrom::Script, _) => ", as written".to_owned(),
+            (ValueFrom::Variant, None) => format!(", from {}", variant_of(placed)),
+            (ValueFrom::Script, None) => ", as written".to_owned(),
         });
         let mut of_control = words.clone();
         if !is_read {
@@ -484,23 +495,28 @@ impl ModelView {
         }
         let control = self.setting_control(&whose, setting, (of_control, tried), list, cx);
         let tip = setting::tip(setting, &words, is_read);
+        let is_kept = kept.is_some();
         let back = {
             let (key, name) = (key.clone(), name.clone());
-            move |view: &mut Self, cx: &mut Context<Self>| view.leave_setting(&key, &name, cx)
+            // What is tried goes first, then what is kept.
+            move |view: &mut Self, cx: &mut Context<Self>| match is_tried || !is_kept {
+                true => view.leave_setting(&key, &name, cx),
+                false => view.give_back_kept(&key, &name, cx),
+            }
         };
         // The line of the script did not give one that is kept beside the place.
         let line = kept.map_or(from, |_| ValueFrom::Script);
         let slot = self.piece_slot(
             (&name, &words),
             placed,
-            (line, is_tried),
+            (line, is_tried, kept),
             back.clone(),
             window,
             cx,
         );
         // What its own script says is what nobody asked for here.
-        let color = ink(is_tried || from != ValueFrom::Script, cx);
-        piece_line(
+        let color = ink(is_tried || is_kept || from != ValueFrom::Script, cx);
+        let line = piece_line(
             &name,
             label.into(),
             (words, tip, color),
@@ -517,17 +533,85 @@ impl ModelView {
                 cx.stop_propagation();
             }
         }))
+        .test_support();
+        let kept = kept.filter(|_| !is_tried);
+        div().child(line).child(presence(
+            SharedString::from(format!("placed-{name}-kept-there")),
+            kept.is_some(),
+            kept_note(id("-kept"), kept, cx),
+        ))
+    }
+
+    /// A setting that the text of the places keeps for a piece and that its model does not have any more: its name, its
+    /// value as the text says it, and the arrow that takes it out of the text.
+    fn lost_row(
+        &self,
+        (key, placed, places): (&SharedString, &Placed, &str),
+        (name, value): (&str, &Given),
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement + use<> {
+        let colors = palette(cx);
+        let words = title(name);
+        let gone = format!("not in {} any more", placed.source);
+        let value = written(value);
+        let label = SharedString::from(format!("{words}, {value}, {gone}"));
+        let tip = SharedString::from(format!("{words}\nNot in {} any more.", placed.source));
+        let back = {
+            let (key, name) = (key.clone(), name.to_owned());
+            move |view: &mut Self, cx: &mut Context<Self>| view.give_back_kept(&key, &name, cx)
+        };
+        let slot = self.piece_slot(
+            (name, &words),
+            placed,
+            (ValueFrom::Script, false, Some(places)),
+            back.clone(),
+            window,
+            cx,
+        );
+        let what = div()
+            .flex()
+            .items_center()
+            .gap(px(6.0))
+            .min_w_0()
+            .overflow_hidden()
+            .whitespace_nowrap()
+            .child(div().flex_none().mono(11.5).child(value))
+            .child(
+                div()
+                    .min_w_0()
+                    .overflow_hidden()
+                    .text_ellipsis()
+                    .text_size(px(11.5))
+                    .text_color(colors.faint)
+                    .child(gone),
+            );
+        piece_line(
+            name,
+            label,
+            (words, tip, ink(true, cx)),
+            (0.0, 1.0),
+            (what.into_any_element(), slot),
+            cx,
+        )
+        .on_key_down(cx.listener(move |view, event: &KeyDownEvent, _, cx| {
+            let pressed = &event.keystroke;
+            if pressed.key == "delete" && !pressed.modifiers.modified() {
+                back(view, cx);
+                cx.stop_propagation();
+            }
+        }))
         .test_support()
     }
 
     /// At the end of the line: the arrow that gives a value back, the way to the line that gave it, or
     /// the sign of a variant. Each comes and goes in the same place. `name` is in the ids of the line, and
-    /// `gives_back` is what the arrow does.
+    /// `gives_back` is what the arrow does: what is tried first, then what the text of the places keeps.
     fn piece_slot(
         &self,
         (name, words): (&str, &SharedString),
         placed: &Placed,
-        (from, is_tried): (ValueFrom, bool),
+        (from, is_tried, kept): (ValueFrom, bool, Option<&str>),
         gives_back: impl Fn(&mut Self, &mut Context<Self>) + 'static,
         window: &mut Window,
         cx: &mut Context<Self>,
@@ -536,11 +620,16 @@ impl ModelView {
         let is_from = |it: ValueFrom| !is_tried && from == it;
         let can_go = self.lines_button(cx).is_some();
         let mut slot = div().relative().flex_none().size(look().sizes.icon_button);
-        let back = fade(id("-back-there"), is_tried, PANEL, window, cx);
+        let can_back = is_tried || kept.is_some();
+        let back = fade(id("-back-there"), can_back, PANEL, window, cx);
         if back > 0.0 {
-            let what = format!("{words} as placed (Delete)");
+            let what = match (is_tried, kept) {
+                (true, Some(places)) => format!("{words} as kept in {places} (Delete)"),
+                (false, Some(_)) => "As the script says".to_owned(),
+                (_, None) => format!("{words} as placed (Delete)"),
+            };
             let button = Button::icon(id("-back"), Icon::Lucide("rotate-ccw"), what)
-                .disabled(!is_tried)
+                .disabled(!can_back)
                 .on_click(cx.listener(move |view, _, _, cx| gives_back(view, cx)));
             slot = slot.child(div().absolute().inset_0().opacity(back).child(button));
         }
@@ -984,6 +1073,32 @@ fn piece_line(
         )
         .child(div().flex_1().min_w_0().opacity(shade).child(control))
         .child(slot)
+}
+
+/// Where a value that is kept comes from, under its line: in the place of the script that gave it.
+fn kept_note(id: ElementId, places: Option<&str>, cx: &App) -> AnyElement {
+    let words = places.map(|places| SharedString::from(format!("kept in {places}")));
+    div()
+        .id(id)
+        .role(Role::Label)
+        .aria_label(words.clone().unwrap_or_default())
+        .pl(px(SIDE + LABEL) + space::SM)
+        .pb(px(2.0))
+        .text_size(px(11.5))
+        .line_height(px(16.0))
+        .text_color(palette(cx).faint)
+        .children(words)
+        .test_support()
+        .into_any_element()
+}
+
+/// A value as the text of the places writes it.
+fn written(value: &Given) -> String {
+    match value {
+        Given::Number(number) => number.to_string(),
+        Given::Switch(is_on) => is_on.to_string(),
+        Given::Word(word) => format!("{word:?}"),
+    }
 }
 
 /// What sums them up, over their lines.

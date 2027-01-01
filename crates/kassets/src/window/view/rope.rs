@@ -3,7 +3,7 @@
 //!
 //! What holds it is found with the fixings of the model, by the one look that they ask for.
 
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 
 use gpui_design_system::motion::HOVER;
 use gpui_design_system::{CutText, fade, hoverable, palette, presence};
@@ -18,7 +18,7 @@ use kassets_render::Loaded;
 use super::ModelView;
 use super::breaking::{LABEL, SIDE, pair, says};
 use super::changing::metres_read;
-use super::fixings::under_root;
+use super::fixings::{is_in, under_root};
 use super::sections::{Drawn, Section};
 
 /// The height of the line of a tie.
@@ -75,75 +75,36 @@ pub(super) fn tied(read: &Loaded, ropes: &[RopeFacts]) -> HashMap<String, Tied> 
 }
 
 impl ModelView {
-    /// `Rope`, for a part that is one. What holds it comes once it is found, and stays while that is looked for again.
+    /// `Rope`, for a part that is one, or for the ropes that a part holds or that are tied to what it holds. What holds
+    /// them comes once it is found, and stays while that is looked for again.
     pub(super) fn rope_section(
         &mut self,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Option<Drawn> {
         let part = self.part_chosen()?;
-        let shown = self.shown.as_ref()?;
-        let (read, model) = (shown.read.as_ref()?, shown.id());
-        let rope = read.script.made_of.ropes.get(part)?.as_ref()?;
-        let length = rope.line.last().map_or(0.0, |it| it[3]);
-        let (length, width) = (metres_read(length), metres_read(rope.width));
-        let under = hangs(rope, &read.model.parts[part].world);
-        let path = &read.facts.parts[part].path;
-        let tied = self.fixings.tied(path, model);
-        let is_known = tied.is_some();
-        // The ties of the model before stay while this one is looked at: what is free in it is not said of this one.
-        let (ties, free) = tied.map_or((&[][..], [false; 2]), |(tied, is_this)| {
-            (&tied.ties[..], tied.free.map(|free| free && is_this))
-        });
-        let more = ties.len().saturating_sub(LISTED);
-        let ties: Vec<Tie> = ties.iter().take(LISTED).cloned().collect();
+        let read = self.shown.as_ref()?.read.clone()?;
+        let ropes = match read.script.made_of.ropes.get(part) {
+            Some(Some(_)) => vec![part],
+            _ => ropes_of(&read, part),
+        };
+        if ropes.is_empty() {
+            return None;
+        }
+        let is_named = ropes != [part];
+        let mut ties = 0;
+        let mut body = div().flex().flex_col().pb(px(8.0));
+        let mut there = Vec::new();
+        for (at, rope) in ropes.into_iter().enumerate() {
+            let name = is_named.then(|| under_root(&read, rope));
+            let (block, listed) =
+                self.rope_block(&read, (at, rope, name), &mut ties, window, cx)?;
+            body = body.child(block);
+            there.extend(listed);
+        }
         // Nothing says that the pointer left one that is not there any more.
-        let is_there = |path: &SharedString| ties.iter().any(|tie| tie.fixing == *path);
-        self.fixings.over_tie.take_if(|path| !is_there(path));
+        self.fixings.over_tie.take_if(|path| !there.contains(path));
         self.fixings.is_rope_drawn = self.sections.is_open(Section::Rope, false);
-
-        let hangs = (under > 0.0).then(|| {
-            let under = format!("{} from a straight line", metres_read(under));
-            pair("rope-hangs", "Hangs", under, cx)
-        });
-        let title = (!ties.is_empty()).then(|| {
-            let title = div().px(px(SIDE)).pt(px(4.0)).text_size(px(12.0));
-            title.text_color(palette(cx).mute).child("Tied to")
-        });
-        let ties = ties.iter().enumerate().map(|(at, tie)| {
-            // Chosen as the line of its fixing under `Fixings` is.
-            let is_chosen = self.fixings.chosen() == Some(&tie.fixing);
-            let id = ElementId::Name(format!("rope-tie-{}~on", tie.fixing).into());
-            let chosen = fade(id, is_chosen, HOVER, window, cx);
-            tie_line(at, tie, part, (is_chosen, chosen), cx)
-        });
-        let ties: Vec<Div> = ties.collect();
-        let more = (more > 0).then(|| {
-            let what = format!("and {} more, under Fixings", grouped(more as u64));
-            says("rope-more", &what, cx)
-        });
-        // It is right for a rope that hangs, or that is tied by what places its model.
-        let [start, end] = free;
-        let start = start.then(|| says("rope-free-start", "Free at its start", cx));
-        let end = end.then(|| says("rope-free-end", "Free at its end", cx));
-        let ties = (!ties.is_empty()).then(|| {
-            let list = div().id("rope-ties").role(Role::List);
-            list.aria_label("Tied to").children(ties)
-        });
-        let held = div()
-            .children(start)
-            .children(title)
-            .children(ties)
-            .children(more)
-            .children(end);
-        let body = div()
-            .flex()
-            .flex_col()
-            .pb(px(8.0))
-            .child(pair("rope-length", "Length", length, cx))
-            .child(pair("rope-width", "Width", width, cx))
-            .children(hangs)
-            .child(presence("rope-held", is_known, held));
         Some(Drawn {
             section: Section::Rope,
             note: None,
@@ -154,24 +115,128 @@ impl ModelView {
             body: body.into_any_element(),
         })
     }
+
+    /// What is said of one rope, the `at`th of the section, under its `name` when the part that is chosen is not that
+    /// rope, and the fixings of the ties that are listed. `ties` counts the ties of those before.
+    fn rope_block(
+        &mut self,
+        read: &Loaded,
+        (at, part, name): (usize, usize, Option<SharedString>),
+        ties: &mut usize,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Option<(Div, Vec<SharedString>)> {
+        let model = self.shown.as_ref()?.id();
+        let rope = read.script.made_of.ropes.get(part)?.as_ref()?;
+        // The first one has the words that a rope alone has.
+        let id = |what: &str| -> SharedString {
+            match at {
+                0 => format!("rope-{what}").into(),
+                at => format!("rope-{at}-{what}").into(),
+            }
+        };
+        let length = rope.line.last().map_or(0.0, |it| it[3]);
+        let (length, width) = (metres_read(length), metres_read(rope.width));
+        let under = hangs(rope, &read.model.parts[part].world);
+        let path = &read.facts.parts[part].path;
+        let tied = self.fixings.tied(path, model);
+        let is_known = tied.is_some();
+        // The ties of the model before stay while this one is looked at: what is free in it is not said of this one.
+        let (listed, free) = tied.map_or((&[][..], [false; 2]), |(tied, is_this)| {
+            (&tied.ties[..], tied.free.map(|free| free && is_this))
+        });
+        let more = listed.len().saturating_sub(LISTED);
+        let listed: Vec<Tie> = listed.iter().take(LISTED).cloned().collect();
+
+        let name = name.map(|name| pair(id("name"), "Rope", name.to_string(), cx));
+        let hangs = (under > 0.0).then(|| {
+            let under = format!("{} from a straight line", metres_read(under));
+            pair(id("hangs"), "Hangs", under, cx)
+        });
+        let title = (!listed.is_empty()).then(|| {
+            let title = div().px(px(SIDE)).pt(px(4.0)).text_size(px(12.0));
+            title.text_color(palette(cx).mute).child("Tied to")
+        });
+        let lines = listed.iter().enumerate().map(|(on, tie)| {
+            // Chosen as the line of its fixing under `Fixings` is.
+            let is_chosen = self.fixings.chosen() == Some(&tie.fixing);
+            let id = ElementId::Name(format!("rope-tie-{}~on", tie.fixing).into());
+            let chosen = fade(id, is_chosen, HOVER, window, cx);
+            let was = self.is_undone_by_hand(&tie.fixing);
+            tie_line(*ties + on, tie, (part, was), (is_chosen, chosen), cx)
+        });
+        let lines: Vec<Div> = lines.collect();
+        *ties += lines.len();
+        let more = (more > 0).then(|| {
+            let what = format!("and {} more, under Fixings", grouped(more as u64));
+            says(id("more"), &what, cx)
+        });
+        // It is right for a rope that hangs, or that is tied by what places its model.
+        let [start, end] = free;
+        let start = start.then(|| says(id("free-start"), "Free at its start", cx));
+        let end = end.then(|| says(id("free-end"), "Free at its end", cx));
+        let lines = (!lines.is_empty()).then(|| {
+            let list = div().id(id("ties")).role(Role::List);
+            list.aria_label("Tied to").children(lines)
+        });
+        let held = div()
+            .children(start)
+            .children(title)
+            .children(lines)
+            .children(more)
+            .children(end);
+        let block = div()
+            .flex()
+            .flex_col()
+            .children(name)
+            .child(pair(id("length"), "Length", length, cx))
+            .child(pair(id("width"), "Width", width, cx))
+            .children(hangs)
+            .child(presence(id("held"), is_known, held));
+        let listed = listed.into_iter().map(|tie| tie.fixing).collect();
+        Some((block, listed))
+    }
+}
+
+/// The ropes that a part holds, however deep, and those that are tied to it or to what it holds, in the order of the
+/// parts.
+fn ropes_of(read: &Loaded, part: usize) -> Vec<usize> {
+    let made_of = &read.script.made_of;
+    let is_rope = |at: usize| made_of.ropes.get(at).is_some_and(Option::is_some);
+    let mut ropes = BTreeSet::new();
+    for fixing in &made_of.fixings {
+        let ends = fixing.ends.all();
+        if ends.iter().any(|end| is_in(read, end.part, part)) {
+            ropes.extend(ends.iter().map(|end| end.part).filter(|end| is_rope(*end)));
+        }
+    }
+    let inside = (0..made_of.ropes.len()).filter(|rope| is_rope(*rope) && is_in(read, *rope, part));
+    ropes.extend(inside);
+    ropes.into_iter().collect()
 }
 
 /// What a rope is tied to, at so many metres: as a line of `Fixings`, it lights what it holds, and a click goes near
-/// what is at its other end. `chosen` is whether it is, and how much of its background is there.
+/// what is at its other end. `was` is that a hand undid it. `chosen` is whether it is, and how much of its background is
+/// there.
 fn tie_line(
     at: usize,
     tie: &Tie,
-    rope: usize,
+    (rope, was): (usize, bool),
     (is_chosen, chosen): (bool, f32),
     cx: &mut Context<ModelView>,
 ) -> Div {
     let colors = palette(cx);
     let place = tie.place();
+    let tied = if was { "Was tied to" } else { "Tied to" };
     let label = match &tie.other {
-        Some(other) => format!("Tied to {other}, at {place}"),
-        None => format!("Tied to what is outside, at {place}"),
+        Some(other) => format!("{tied} {other}, at {place}"),
+        None => format!("{tied} what is outside, at {place}"),
     };
     let name = tie.other.clone().unwrap_or_else(|| "outside".into());
+    let name = match was {
+        true => SharedString::from(format!("was tied to {name}")),
+        false => name,
+    };
     let id = |part: &str| SharedString::from(format!("rope-tie-{at}{part}"));
     let (gone_to, over) = (tie.fixing.clone(), tie.fixing.clone());
     let line = div()

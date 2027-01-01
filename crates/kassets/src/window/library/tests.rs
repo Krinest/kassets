@@ -49,6 +49,7 @@ mod references;
 mod scaling;
 mod script_side;
 mod scripts;
+mod sections;
 mod settings;
 mod settings_kept;
 mod sizing;

@@ -9,6 +9,7 @@ use glam::{DVec3, Vec3};
 use sha2::{Digest, Sha256};
 
 use super::super::{Budget, Refusal, Solid, grouped};
+use super::once::{self, Shared, TooMuch};
 use super::settled::{Asked, Loose, NoEnvelope, Settled, Touch, is_small, settled};
 use super::{Broken, Contact, Piece, Pieces, cells, fits, measure, no_envelope, stopped};
 use crate::model::{SHARP_DEGREES, Surface, edges};
@@ -19,6 +20,9 @@ use crate::shape::Groups;
 /// [`convex`](crate::model::convex), which say here which pieces are one: see [`BrokenPart::made_from`]. A part of one
 /// shape has none of it.
 const SETTLED: &str = "several 1";
+/// What [`SETTLED`] is for shapes that go into each other, by their boxes: their pieces count what they share once
+/// since. The others keep their number.
+const ONCE: &str = "several 1, once";
 
 /// Two faces of an envelope that meet at less than this angle, in degrees, are one: it is found with some
 /// rounding.
@@ -39,7 +43,7 @@ pub struct PartPiece {
     pub bits: Vec<Bit>,
     /// Convex, where it is.
     pub envelope: Surface,
-    /// In cubic metres.
+    /// In cubic metres. What its bits share, where their shapes go into each other, is counted once.
     pub volume: f64,
     pub centre: [f64; 3],
 }
@@ -154,7 +158,11 @@ impl BrokenPart {
             of.dedup();
             said_in(&of, no_envelope(why).why)
         })?;
-        Ok(Self::joined(all, settled))
+        let mut part = Self::joined(all, settled);
+        for piece in &mut part.pieces {
+            piece.count_once();
+        }
+        Ok(part)
     }
 
     /// Whether a part of several shapes stays in one piece, where it is known without cutting any of them: each
@@ -268,7 +276,11 @@ impl BrokenPart {
         }
         let own = shapes.iter().enumerate();
         let own = own.map(|(rank, shape)| shape.broken_from(pieces, seed_in(seed, rank)));
-        number_of(SETTLED, own)
+        let word = match once::go_into_each_other(shapes) {
+            true => ONCE,
+            false => SETTLED,
+        };
+        number_of(word, own)
     }
 
     /// What they look like, in the same way: see [`Solid::looks_from`].
@@ -358,6 +370,35 @@ impl PartPiece {
         let (before, own) = (DVec3::from_array(self.centre), DVec3::from_array(centre));
         self.centre = (before * (1.0 - share) + own * share).to_array();
         self.bits.push(bit);
+    }
+
+    /// What its bits of several shapes share is counted once, and its centre follows. One whose shapes only touch keeps
+    /// the sum of its bits, to the last bit.
+    fn count_once(&mut self) {
+        let first = self.bits.first().map(|bit| bit.of);
+        if self.bits.iter().all(|bit| Some(bit.of) == first) {
+            return;
+        }
+        match once::shared(&self.bits) {
+            Ok(None) => {}
+            Ok(Some(Shared { volume, moment })) => {
+                let whole = self.volume - volume;
+                let centre = DVec3::from_array(self.centre) * self.volume - moment;
+                self.centre = (centre / whole).to_array();
+                self.volume = whole;
+            }
+            // Too long to measure: it is no more than its envelope.
+            Err(TooMuch) => {
+                let Surface {
+                    positions,
+                    triangles,
+                    ..
+                } = &self.envelope;
+                let corners = |at: &[u32; 3]| at.map(|at| positions[at as usize].as_dvec3());
+                let envelope = measure(triangles.iter().map(corners)).volume;
+                self.volume = self.volume.min(envelope);
+            }
+        }
     }
 
     /// Its width, height and depth, along the axes of its part.
@@ -600,5 +641,160 @@ mod tests {
         let lines = found.pieces[0].outline(INSIDE).len();
         let apart = own.map(|piece| PartPiece::from(piece.clone()).outline(INSIDE).len());
         assert!(lines < apart.iter().sum::<usize>(), "{lines} {apart:?}");
+    }
+
+    /// Shapes in pieces that leave each of them whole.
+    fn whole(shapes: &[Solid]) -> BrokenPart {
+        let budget = &mut Budget::default();
+        let broken = BrokenPart::of(shapes, Pieces::from(5.0), 1, INSIDE, budget, &|| true);
+        broken.expect("pieces")
+    }
+
+    fn block(size: [f64; 3], at: [f64; 3]) -> Solid {
+        let made = cuboid(size, 0.0, Detail::Fine, &mut Budget::default());
+        made.and_then(|it| it.moved(at)).expect("a box")
+    }
+
+    /// Around Y, by its middle, a metre high.
+    fn post(radius: f64) -> Solid {
+        let line = [-0.5, 0.5].map(|end| [radius, end, 0.0]);
+        turned(&line, Some(32.0), Detail::Light, &mut Budget::default()).expect("a post")
+    }
+
+    /// The box of a shape, low and high.
+    fn ends(shape: &Solid) -> [DVec3; 2] {
+        let points = shape.geometry.vertices.iter();
+        let points = points.map(|it| shape.place.point(it.place));
+        let far = [DVec3::INFINITY, DVec3::NEG_INFINITY];
+        points.fold(far, |[low, high], it| [low.min(it), high.max(it)])
+    }
+
+    /// The sum of the volumes of its bits, as they are added.
+    fn sum_of(piece: &PartPiece) -> f64 {
+        piece.bits.iter().fold(0.0, |sum, bit| sum + bit.volume)
+    }
+
+    /// What its number would be if the pieces of its shapes counted what they share twice.
+    fn as_before(shapes: &[Solid]) -> [u8; 32] {
+        let own = shapes.iter().enumerate();
+        let own = own.map(|(rank, shape)| shape.broken_from(Pieces::from(5.0), seed_in(1, rank)));
+        number_of(SETTLED, own)
+    }
+
+    #[test]
+    fn the_crate() {
+        // Five boards, each through three battens.
+        let boards =
+            (-2..=2).map(|j| block([0.96, 0.174, 0.8], [0.0, 0.5 + f64::from(j) * 0.186, 0.0]));
+        let battens =
+            (-1..=1).map(|i| block([0.09, 0.984, 0.844], [f64::from(i) * 0.413, 0.5, 0.0]));
+        let shapes: Vec<Solid> = boards.chain(battens).collect();
+        let part = whole(&shapes);
+        let bits = part.pieces.iter().flat_map(|piece| &piece.bits);
+        assert_eq!(bits.count(), shapes.len());
+        let mut is_through = false;
+        for piece in &part.pieces {
+            // The boards do not meet, nor do the battens: what is shared is where a batten is in a board.
+            let mut shared = 0.0;
+            for (at, one) in piece.bits.iter().enumerate() {
+                for other in &piece.bits[at + 1..] {
+                    let ([one_low, one_high], [other_low, other_high]) =
+                        (ends(&one.shape), ends(&other.shape));
+                    let both = (one_high.min(other_high) - one_low.max(other_low)).max(DVec3::ZERO);
+                    shared += both.x * both.y * both.z;
+                }
+            }
+            is_through |= shared > 0.0;
+            let wanted = sum_of(piece) - shared;
+            assert!(
+                (piece.volume - wanted).abs() < 1e-9,
+                "{} {wanted}",
+                piece.volume
+            );
+            let all = piece.bits.iter().map(|bit| ends(&bit.shape));
+            let [low, high] = all
+                .reduce(|[low, high], [its_low, its_high]| [low.min(its_low), high.max(its_high)])
+                .unwrap();
+            // It was more than its box when they were counted twice.
+            let size = high - low;
+            assert!(piece.volume <= size.x * size.y * size.z + 1e-9);
+        }
+        assert!(is_through);
+        assert_ne!(
+            BrokenPart::made_from(&shapes, Pieces::from(5.0), 1),
+            as_before(&shapes)
+        );
+    }
+
+    #[test]
+    fn two_boxes_half_in_each_other() {
+        let shapes = [cube(), cube().moved([0.5, 0.0, 0.0]).unwrap()];
+        let part = whole(&shapes);
+        let [piece] = &part.pieces[..] else {
+            panic!("{} pieces", part.pieces.len());
+        };
+        assert!((piece.volume - 1.5).abs() < 1e-9, "{}", piece.volume);
+        // From -0.5 to 1 along X.
+        let centre = DVec3::from_array(piece.centre);
+        assert!(
+            centre.distance(DVec3::new(0.25, 0.0, 0.0)) < 1e-9,
+            "{centre}"
+        );
+        assert_ne!(
+            BrokenPart::made_from(&shapes, Pieces::from(5.0), 1),
+            as_before(&shapes)
+        );
+    }
+
+    #[test]
+    fn two_boxes_that_touch() {
+        // Side by side, and a small one on a large one, which goes with it.
+        let beside = vec![cube(), cube().moved([1.0, 0.0, 0.0]).unwrap()];
+        let on = vec![cube(), block([0.1; 3], [0.0, 0.55, 0.0])];
+        for shapes in [beside, on] {
+            let part = whole(&shapes);
+            for piece in &part.pieces {
+                assert_eq!(piece.volume.to_bits(), sum_of(piece).to_bits());
+            }
+            assert_eq!(
+                BrokenPart::made_from(&shapes, Pieces::from(5.0), 1),
+                as_before(&shapes)
+            );
+        }
+    }
+
+    #[test]
+    fn a_ring_around_a_post() {
+        let circle = |radius: f64| -> Vec<[f64; 3]> {
+            let angles = (0..32).map(|side| f64::from(side) * std::f64::consts::TAU / 32.0);
+            angles
+                .map(|it| [radius * libm::cos(it), 0.0, radius * libm::sin(it)])
+                .collect()
+        };
+        let budget = &mut Budget::default();
+        let ring = extruded(
+            &circle(0.4),
+            &[circle(0.34)],
+            0.06,
+            0.0,
+            Detail::Light,
+            budget,
+        );
+        let ring = ring.unwrap();
+        // In its hole, the post is in the envelope of the ring, and shares nothing with it.
+        let part = whole(&[ring.clone(), post(0.3)]);
+        for piece in &part.pieces {
+            assert_eq!(piece.volume.to_bits(), sum_of(piece).to_bits());
+        }
+        // Wider than its hole by 30 mm all around, it goes through the ring: between two polygons of 32 sides, as
+        // high as the ring.
+        let part = whole(&[ring, post(0.37)]);
+        let [piece] = &part.pieces[..] else {
+            panic!("{} pieces", part.pieces.len());
+        };
+        let shared =
+            16.0 * libm::sin(std::f64::consts::PI / 16.0) * (0.37 * 0.37 - 0.34 * 0.34) * 0.06;
+        let found = sum_of(piece) - piece.volume;
+        assert!((found - shared).abs() < shared / 25.0, "{found} {shared}");
     }
 }
