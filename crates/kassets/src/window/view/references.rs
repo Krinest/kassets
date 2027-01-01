@@ -268,7 +268,8 @@ impl ModelView {
 
     fn reference_button(&self, is_open: bool, toggle: Toggle) -> Button {
         let is_on = self.laying().is_some();
-        let focus = toggle.focus().clone();
+        // The popover gives its trigger a focus that the Tab key passes by.
+        let focus = toggle.focus().clone().tab_stop(self.shown.is_some());
         Button::choice("reference", "Reference", is_on)
             .icon_only(true)
             .leading(Icon::Lucide("image"))

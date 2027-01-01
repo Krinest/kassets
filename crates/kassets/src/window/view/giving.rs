@@ -768,8 +768,10 @@ impl ModelView {
             "Models",
             rows,
             move |open, toggle, _, _| {
+                // The list gives its trigger a focus that the Tab key passes by.
+                let focus = toggle.focus().clone().tab_stop(true);
                 let button = Button::secondary("adrift-other", label);
-                let button = button.expanded(open).track_focus(toggle.focus());
+                let button = button.expanded(open).track_focus(&focus);
                 let button = button.on_click(move |_, window, cx| {
                     // It is what is drawn: it is there.
                     let _ = asked.update(cx, |_, cx| cx.emit(Give::List));

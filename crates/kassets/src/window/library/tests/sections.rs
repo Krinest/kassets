@@ -48,7 +48,7 @@ fn opened(cx: &mut TestAppContext) -> Bench {
 }
 
 impl Bench {
-    fn expanded(&mut self, id: &str) -> Option<bool> {
+    pub(super) fn expanded(&mut self, id: &str) -> Option<bool> {
         let id = SharedString::from(id.to_owned());
         self.cx.update(|window, _| window.find(id).expanded())
     }

@@ -40,6 +40,7 @@ mod marks;
 mod motions;
 mod nothing_lost;
 mod objects;
+mod openers;
 mod panel;
 mod pixels;
 mod placed;
@@ -1387,8 +1388,11 @@ fn the_list_can_be_searched_with_the_keys_alone(cx: &mut TestAppContext) {
     }
     assert_eq!(bench.typed(), "m1");
 
-    // From the list, Escape empties the field and stays there.
-    bench.press("tab");
+    // From the list, Escape empties the field and stays there. The button of a new script is
+    // on the way.
+    for _ in 0..2 {
+        bench.press("tab");
+    }
     assert!(bench.is_in_list());
     bench.press("escape");
     assert_eq!(bench.typed(), "");
@@ -1397,7 +1401,7 @@ fn the_list_can_be_searched_with_the_keys_alone(cx: &mut TestAppContext) {
     // What is offered is reached too: an empty list is not on the way.
     bench.press("/");
     bench.write("m2 oak");
-    for key in ["tab", "enter"] {
+    for key in ["tab", "tab", "enter"] {
         bench.press(key);
     }
     assert_eq!(bench.typed(), "m2");

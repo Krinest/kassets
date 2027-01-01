@@ -140,7 +140,7 @@ fn chooses(bench: &mut Bench, name: &str) {
 
 /// Goes from a control to the next by the keyboard, until this one has it.
 #[track_caller]
-pub(super) fn tabs_to(bench: &mut Bench, id: &str) {
+pub(in super::super) fn tabs_to(bench: &mut Bench, id: &str) {
     let is_there = (0..200).any(|_| {
         bench.tap("tab");
         let id = SharedString::from(id.to_owned());

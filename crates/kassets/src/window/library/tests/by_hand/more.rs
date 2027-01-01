@@ -64,7 +64,7 @@ fn the_numbers_of_a_piece_have_room(cx: &mut TestAppContext) {
     }
 }
 
-pub(super) fn piles(cx: &mut TestAppContext) -> (Bench, PathBuf) {
+pub(in super::super) fn piles(cx: &mut TestAppContext) -> (Bench, PathBuf) {
     placing_in(&[("yard.kasset", PILES), ("yard_crate.kasset", CRATE)], cx)
 }
 

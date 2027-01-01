@@ -28,6 +28,9 @@ use super::*;
 #[path = "by_hand_said.rs"]
 mod said;
 
+pub(super) use more::piles;
+pub(super) use said::tabs_to;
+
 /// A slab, a shed with its door, and a row of crates that one line places.
 pub(super) const YARD: &str = "\
 local crate = require('./yard_crate.kasset')

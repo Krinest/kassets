@@ -447,16 +447,18 @@ impl ModelView {
     /// `Place`, in the bar, for a model whose pieces can be placed. In the mode, what puts one more down is
     /// beside it.
     pub(in crate::window::view) fn place_button(
-        &self,
+        &mut self,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Option<Div> {
         let put = self.put_button(window, cx);
+        let stop = self.by_hand.button("place-mode", cx);
         self.can_place().then(|| {
             let button = Button::choice("place-mode", "Place", self.by_hand.is_on)
                 .icon_only(self.folded().has_no_name())
                 .leading(Icon::Lucide("move"))
                 .tooltip("Move the pieces by hand (G)")
+                .track_focus(&stop)
                 .on_click(cx.listener(|view, _, _, cx| view.turn_place(cx)));
             let both = div().flex_none().flex().items_center().gap(px(2.0));
             both.child(button).children(put)

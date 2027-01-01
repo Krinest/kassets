@@ -1019,12 +1019,10 @@ impl Library {
                 .child(self.exporting.late.to_string())
         });
         let library = cx.weak_entity();
+        // The popover gives its trigger a focus that the Tab key passes by.
+        let focus = toggle.focus().clone().tab_stop(true);
         let pill = div()
-            .id("export-pill")
-            .role(Role::Button)
-            .aria_label(said)
-            .aria_expanded(is_open)
-            .track_focus(toggle.focus())
+            .id("export-pill-look")
             .flex_none()
             .h(sizes.pill)
             .px(sizes.pill_padding)
@@ -1034,14 +1032,7 @@ impl Library {
             .ui_text()
             .text_size(px(11.5))
             .text_color(colors.text)
-            .cursor_pointer()
-            .on_click(move |_, window, cx| {
-                if !is_open {
-                    // It is what is drawn: it is there.
-                    let _ = library.update(cx, |library, cx| library.open_exports(window, cx));
-                }
-                toggle.call(window, cx);
-            });
+            .cursor_pointer();
         let pill = pressable(pill, move |pill, hover, pressed| {
             let on = lit.max(hover).max(pressed);
             let glyph = icon(Icon::Lucide("upload")).size(px(12.0));
@@ -1053,7 +1044,26 @@ impl Library {
                 .children(has_word.then(|| div().opacity(read).child(word)))
                 .children(number)
         });
-        pill.into_any_element()
+        // The focus is given around what is drawn, after `test_support`: the kit wraps what it draws
+        // in its own, which would tell a test nothing of a focus given before.
+        div()
+            .id("export-pill")
+            .role(Role::Button)
+            .aria_label(said)
+            .aria_expanded(is_open)
+            .flex_none()
+            .flex()
+            .on_click(move |_, window, cx| {
+                if !is_open {
+                    // It is what is drawn: it is there.
+                    let _ = library.update(cx, |library, cx| library.open_exports(window, cx));
+                }
+                toggle.call(window, cx);
+            })
+            .child(pill)
+            .test_support()
+            .track_focus(&focus)
+            .into_any_element()
     }
 
     /// What the button opens: the exports that are there, then what makes another one.

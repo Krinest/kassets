@@ -22,7 +22,7 @@ no script made are apart, in [`Files`](#the-files). In a folder without a script
 | A wider or a narrower list | Drag the line, two clicks for its usual width | On the line: ← →, Shift ← →, Home, End |
 
 The list has the keyboard when a folder opens, and Tab goes from it to the picture, its bar, then the
-line. Shift Tab goes to the search, then to the column of the categories.
+line. Shift Tab goes to `New script`, the search, then to the column of the categories.
 
 The one before stays, and can be turned, until the next one is ready. It is dimmed, and the name of
 the next one is said, only when that takes more than 120 ms. With a key held down, the models that are
@@ -2356,6 +2356,9 @@ The digits of a French keyboard work without Shift, but for 6, whose key is the 
 
 The keys of the view work from its panel too, but in a field. When the line or the button that has the keyboard goes, the
 picture takes it.
+
+Tab goes to each button that opens a list or a popover. Enter or Space opens it, the arrows go in it, and Escape closes
+it and gives the keyboard back to the button.
 
 ## The times
 

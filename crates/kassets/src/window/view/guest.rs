@@ -684,7 +684,8 @@ impl ModelView {
                     toggle.call(window, cx);
                 });
             }
-            let focus = toggle.focus().clone();
+            // The list gives its trigger a focus that the Tab key passes by.
+            let focus = toggle.focus().clone().tab_stop(can_be);
             Button::choice("compare", "Compare", is_on)
                 .icon_only(true)
                 .leading(Icon::Lucide("columns-2"))
@@ -797,12 +798,13 @@ impl ModelView {
             let lit = fade("guest-lit", open || has_keys, HOVER, window, cx);
             let (colors, sizes) = (palette(cx), look().sizes);
             let line = mix(colors.field_line, colors.focus_line, lit);
+            // The list gives its trigger a focus that the Tab key passes by.
+            let focus = toggle.focus().clone().tab_stop(true);
             div()
                 .id("guest-pill")
                 .role(Role::Button)
                 .aria_label(format!("Compared with {name}"))
                 .aria_expanded(open)
-                .track_focus(toggle.focus())
                 .max_w(px(LONGEST))
                 .h(sizes.pill)
                 .px(sizes.pill_padding)
@@ -828,7 +830,9 @@ impl ModelView {
                     let _ = view.update(cx, |view, cx| view.list("guest-list", cx));
                     toggle.call(window, cx);
                 })
+                // After `test_support`, which tells a test only of a focus given from there on.
                 .test_support()
+                .track_focus(&focus)
                 .into_any_element()
         });
         let trouble = self.guesting.trouble.clone().map(|trouble| {
