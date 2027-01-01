@@ -961,56 +961,60 @@ fn inspect_says_the_piece_that_a_movement_lost() {
     assert_eq!(lost["message"], OUT_OF_PUSH[2]);
 }
 
+/// The same two crates, of which the movement pushes the first alone.
+fn first_pushed() -> String {
+    pushed(2).replace("move(s.roll - 3,", "move((i == 1 and s.roll or 0) - 3,")
+}
+
+/// `ka place` in a folder, which is done.
+fn placed(folder: &TempDir, args: &[&str]) -> String {
+    let args = [&["place", "yard.kasset"][..], args].concat();
+    let output = run(folder.path(), &args[..]);
+    assert_eq!(output.status.code(), Some(0), "{}", text(&output.stderr));
+    text(&output.stdout)
+}
+
+/// The kinds of what `ka validate` says of a piece.
+fn validated(folder: &TempDir, key: &str) -> Vec<String> {
+    let output = run(folder.path(), &["validate", "yard.kasset", "--json"]);
+    assert_eq!(output.status.code(), Some(0), "{}", text(&output.stderr));
+    let found = document(&output);
+    let findings = found["models"][0]["findings"].as_array().unwrap().iter();
+    let of_key = findings.filter(|it| it["object"] == key);
+    of_key
+        .map(|it| it["kind"].as_str().unwrap().to_owned())
+        .collect()
+}
+
 #[test]
-fn place_says_once_that_the_piece_may_leave_a_movement() {
+fn a_piece_that_no_movement_moves_is_moved_without_a_word() {
+    let folder = folder(&first_pushed(), GATE, "");
+    let said = placed(&folder, &["yard/crate_2", "--by", "0,0,0.5"]);
+    assert!(!said.contains("movement"), "{said}");
+    assert!(validated(&folder, "yard/crate_2").is_empty());
+}
+
+#[test]
+fn a_copy_of_what_no_movement_moves_says_nothing() {
+    let folder = folder(&first_pushed(), GATE, "");
+    let said = placed(&folder, &["yard/crate_2", "--by", "0,0,1", "--repeat", "2"]);
+    assert!(!said.contains("go along"), "{said}");
+}
+
+#[test]
+fn a_piece_that_a_movement_moves_says_so_when_it_is_moved() {
+    // To know it takes a run of the script at each moment, which `ka validate` does, and not the gesture.
     let folder = folder(&pushed(2), GATE, "");
-    let place = |more: &[&str]| {
-        let args = [&["place", "yard.kasset", "yard/crate_1"][..], more].concat();
-        let output = run(folder.path(), &args[..]);
-        assert_eq!(output.status.code(), Some(0), "{}", text(&output.stderr));
-        output
-    };
-    let by = ["--by", "0,0,0.5"];
-    let tried = document(&place(&[&by[..], &["--try", "--json"]].concat()));
-    assert_eq!(tried["may_leave_a_motion"], true);
-    let what = "yard.placed.toml: yard.kasset has movements, which may not move it any more: ka validate \
-                says it\n";
-    let said = text(&place(&by).stdout);
-    assert!(said.contains(what), "{said}");
-    // It has left it already.
-    let said = text(&place(&by).stdout);
-    assert!(!said.contains("has movements"), "{said}");
+    let said = placed(&folder, &["yard/crate_1", "--by", "0,0,0.5"]);
+    assert!(!said.contains("movement"), "{said}");
+    assert_eq!(validated(&folder, "yard/crate_1"), [OUT_OF_PUSH[0]]);
     // What the warning says is taken.
-    let said = text(&place(&["--meant", "push"]).stdout);
+    let said = placed(&folder, &["yard/crate_1", "--meant", "push"]);
     let what = "yard.placed.toml: yard/crate_1 may not go along the movement \"push\"\n";
     assert!(said.contains(what), "{said}");
     let places = fs::read_to_string(folder.path().join("yard.placed.toml")).unwrap();
     assert!(places.contains("meant = [\"push\"]"), "{places}");
-    // With one more that had no place.
-    let said = text(&place(&["yard/crate_2", "--by", "0,0,0.5"]).stdout);
-    let what = "yard.placed.toml: yard.kasset has movements, which may not move these pieces any more: ka \
-                validate says it\n";
-    assert!(said.contains(what), "{said}");
-}
-
-#[test]
-fn place_says_that_the_copies_of_a_piece_do_not_go_along_a_movement() {
-    let folder = folder(&pushed(2), GATE, "");
-    let args = [
-        "place",
-        "yard.kasset",
-        "yard/crate_1",
-        "--by",
-        "0,0,1",
-        "--repeat",
-        "2",
-    ];
-    let output = run(folder.path(), &args[..]);
-    assert_eq!(output.status.code(), Some(0), "{}", text(&output.stderr));
-    let said = text(&output.stdout);
-    let what = "yard.placed.toml: the copies may not go along \"push\"\n";
-    assert!(said.contains(what), "{said}");
-    assert!(!said.contains("has movements"), "{said}");
+    assert!(validated(&folder, "yard/crate_1").is_empty());
 }
 
 /// A frame of two posts, and a leaf between them that a setting lifts.

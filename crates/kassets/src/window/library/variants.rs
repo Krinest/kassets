@@ -411,8 +411,9 @@ impl Varying {
     }
 
     /// Whether a variant was renamed, copied, deleted or given, something was done to a view, a look, a
-    /// reference, to how textures look, to the size of a model, to the limits or to the categories, or
-    /// tabs were closed with what was not kept, and nothing was tried since.
+    /// reference, to how textures look, to the size of a model, to the limits or to the categories, scripts
+    /// were saved, exported, started or given up, or tabs were closed with what was not kept, and nothing
+    /// was tried since.
     pub fn is_last(&self) -> bool {
         let after = match self.steps.last() {
             Some(Done::Acted(last)) => last.after,
@@ -426,6 +427,10 @@ impl Varying {
             Some(Done::Closed(last)) => last.after,
             Some(Done::Together(last)) => last.after,
             Some(Done::Filed(after)) => *after,
+            Some(Done::Saved(last)) => last.after,
+            Some(Done::Exported(last)) => last.after,
+            Some(Done::Started(last)) => last.after,
+            Some(Done::GivenUp(last)) => last.after,
             _ => return false,
         };
         after == self.tries

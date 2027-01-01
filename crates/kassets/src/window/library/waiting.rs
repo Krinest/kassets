@@ -59,6 +59,8 @@ struct Shown {
 pub struct GivenUp {
     script: PathBuf,
     draft: Draft,
+    /// How many times something was tried before: what was done last is taken back first.
+    pub after: u64,
 }
 
 impl Waiting {
@@ -324,13 +326,19 @@ impl Library {
             // The window may be closed.
             let _ = library.update(cx, Self::undo);
         });
-        self.gave_up(GivenUp { script, draft }, cx);
+        let after = self.varying.tries;
+        let last = GivenUp {
+            script,
+            draft,
+            after,
+        };
+        self.gave_up(last, cx);
         toast(said.keyed(DONE), cx);
     }
 
     /// A text that was given up waits again.
     pub(super) fn bring_back(&mut self, last: GivenUp, cx: &mut Context<Self>) {
-        let GivenUp { script, draft } = &last;
+        let GivenUp { script, draft, .. } = &last;
         if self.view.read(cx).draft_of(script).is_some() {
             let why = format!("Something else is typed in {} since.", name_of(script));
             toast(Toast::notice("Nothing was undone").detail(why), cx);

@@ -19,6 +19,7 @@ use kassets_core::changes::Target;
 use kassets_core::glam::{Mat4, Vec3};
 
 use super::again::saved;
+use super::exports::all_of;
 use super::kept::copy_all;
 use super::line::kept;
 use super::scripts::trusted;
@@ -404,6 +405,35 @@ fn undo_takes_back_what_was_done_last_a_gesture_or_a_category(cx: &mut TestAppCo
     bench.press("ctrl-z");
     assert_eq!(unsaved(&bench, &folder), moved);
     assert!(is_filed(&folder));
+}
+
+#[gpui_kit::test]
+fn undo_takes_back_a_script_that_was_saved_after_a_gesture(cx: &mut TestAppContext) {
+    let (mut bench, folder) = placing(cx);
+    let file = folder.join("yard.placed.toml");
+    drags_second(&mut bench, Vec3::new(-1.0, 0.0, 2.0));
+    let moved = unsaved(&bench, &folder);
+    assert!(moved.is_some());
+    bench.press("ctrl-s");
+    assert_eq!(fs::read_to_string(&file).ok(), moved);
+
+    // The save came last: it goes first, and the gesture stays.
+    bench.press("ctrl-z");
+    bench.settle();
+    assert!(!file.exists());
+    assert_eq!(unsaved(&bench, &folder), moved);
+
+    // So does an export.
+    bench.press("r");
+    let turned = unsaved(&bench, &folder);
+    assert_ne!(turned, moved);
+    let before = all_of(&folder);
+    bench.exports();
+    assert_ne!(all_of(&folder), before);
+    bench.press("ctrl-z");
+    bench.settle();
+    assert_eq!(all_of(&folder), before);
+    assert_eq!(unsaved(&bench, &folder), turned);
 }
 
 #[gpui_kit::test]

@@ -1030,7 +1030,7 @@ moves once, and a part of one that is named goes with it.
   `not_known` and `not_paths`: a line for each piece that the gesture places, those that are named in their order, then what stands on
   them. Each has `part`, `at`, `turn`, `given` and `model` as above, and `carried_by`: the paths of what holds it up and went
   too, empty for one that is named. `action`, `gesture`, `file`, `script_line`, `pieces`, `others`, `over_nothing`,
-  `is_load_unknown`, `may_leave_a_motion`, `undone` and `fixings_not_read` are as for one. When only one piece is left,
+  `is_load_unknown`, `undone` and `fixings_not_read` are as for one. When only one piece is left,
   once its parts and what is named twice count as one, it is the document of one piece.
 
 - **What stands on a piece goes with it**: two crates on a third. It is what touches it from above, within 5 mm, then
@@ -1056,8 +1056,10 @@ moves once, and a part of one that is named goes with it.
   does for a repeat of what a text cannot say: a piece that its script lays down, mirrors or makes of another size, and one
   whose model stays in the script. So it does for a setting that its model does not have, a value that it does not take, a
   variant that is not there, and the settings of a piece that is taken away. A text that would be over 1 MiB is refused too, with its size.
-- **A piece that gets a place does not follow [a movement](movements.md) that moved it**: when the script has some, it is
-  said once to ask `ka validate`, which runs the script at each moment.
+- **A piece that gets a place does not follow [a movement](movements.md) that moved it**: `ka validate` says it, as it
+  runs the script at each moment to know which pieces a movement moves. The gesture does not, nor of its copies: the
+  setting that a movement names does not tell, and a run of the script at each moment is what the gesture does not
+  wait for.
 - **What is meant is what the piece meets**, where it is once the gesture is done, as `ka validate` looks for it: at
   rest and on the way of each movement, with what its script does already, which `ka validate` does not say. A path that it
   does not meet is refused, code 2, with what it does meet, or that it meets nothing: `crate_7 neither goes through nor is in the way of "yard/fence": --meant takes "yard/shed" for it`.
@@ -2033,7 +2035,6 @@ After `give`, `variant` and `file` are not there, and these are:
 | `over_nothing` | With `--away`, `--as-script` and `--alone`, the `path` of each piece that stood on it and that nothing holds up any more. Not there when there is none |
 | `is_load_unknown` | `true` when there was too much to look at to know what stands on the piece: nothing went with it, and with `--away`, `--as-script` or `--alone` nothing is named. Not there otherwise |
 | `settings`, `variant` | What the text makes the piece with then, as `placed[]` of [`inspect`](#inspect-1) says it. Not there otherwise |
-| `may_leave_a_motion` | `true` when the script has movements and the gesture gives a place to a piece that had none in the text: `ka validate` says whether the piece still follows them, which takes a run at each moment. So it is for `--repeat`: the copies follow none of them, and whether the piece does takes a run too. Not there otherwise |
 | `meant` | What it is right that the piece meets then, as its table says it. `[]` when it says nothing |
 | `not_known` | The paths of `--meant` that are written though the piece is not known to meet them: some of what moves was not looked at. Not there otherwise |
 | `undone` | The fixings that held, and are now too far from a part that moved, or have lost the one that was taken away: `fixing`, the path of the point, and `what`, the sentence. Not there when there is none |

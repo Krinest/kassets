@@ -74,6 +74,8 @@ pub struct Started {
     /// The model that was looked at.
     before: Option<PathBuf>,
     window: AnyWindowHandle,
+    /// How many times something was tried before: what was done last is taken back first.
+    pub after: u64,
 }
 
 impl Starting {
@@ -417,6 +419,7 @@ impl Library {
             saved: Saved::of_new(folder, path, START),
             before,
             window: window.window_handle(),
+            after: self.varying.tries,
         }));
         self.say_last(cx);
         self.go(LIBRARY, window, cx);

@@ -171,6 +171,8 @@ pub struct SavedTexts {
     files: Vec<Saved>,
     /// The name of that script: it did not ask for its places yet.
     asking: Option<SharedString>,
+    /// How many times something was tried before: what was done last is taken back first.
+    pub after: u64,
 }
 
 impl SavedTexts {
@@ -205,6 +207,7 @@ pub fn write_again(folder: &Folder, script: &Path, draft: Draft) -> Result<Saved
         }],
         files: vec![saved],
         asking: None,
+        after: 0,
     })
 }
 
@@ -406,6 +409,7 @@ fn write_texts(
         scripts: all,
         files,
         asking,
+        after: 0,
     })
 }
 
@@ -779,7 +783,8 @@ impl Library {
                 place.contains('/').then(|| shown(&place))
             }),
         };
-        self.saved_some(saved, cx);
+        let after = self.varying.tries;
+        self.saved_some(SavedTexts { after, ..saved }, cx);
         let library = cx.weak_entity();
         let said = Toast::success(title);
         let said = match detail {
