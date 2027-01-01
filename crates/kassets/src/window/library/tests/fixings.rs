@@ -1401,7 +1401,8 @@ end })
 #[gpui_kit::test]
 fn a_yard_of_many_ropes_lists_forty_ties_and_twenty_ropes(cx: &mut TestAppContext) {
     let mut bench = assembly(&[("yard.kasset", CORDS)], "yard", cx);
-    bench.click_row(0);
+    // The beam, which all of them are tied to: the whole model has no section of ropes.
+    bench.click_row(1);
     let start = Instant::now();
     while !bench.sees("rope-tie-39") {
         assert!(start.elapsed() < Duration::from_secs(60), "the ties");
