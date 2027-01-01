@@ -872,8 +872,9 @@ const LAMP_OF_CORD: usize = 4;
 fn the_panel_of_a_rope_says_its_length_and_what_holds_it(cx: &mut TestAppContext) {
     let mut bench = gate(MAST, ON, cx);
     assert!(!bench.sees("section-rope"));
+    // The pole has the stay that is tied to it.
     bench.click_row(POLE);
-    assert!(!bench.sees("section-rope"));
+    assert!(bench.sees("section-rope"));
     bench.click_row(STAY);
     assert_eq!(bench.label("rope-length"), "Length: 6.503 m");
     assert_eq!(bench.label("rope-width"), "Width: 0.012 m");
@@ -1168,6 +1169,17 @@ fn assembly(files: &[(&str, &str)], name: &str, cx: &mut TestAppContext) -> Benc
     bench
 }
 
+/// Chooses a row inside an occurrence, which the list shows folded: as the list does once a hand unfolded it.
+fn chooses_inside(bench: &mut Bench, row: usize) {
+    bench.library.update(&mut bench.cx, |library, cx| {
+        library.view.update(cx, |view, cx| {
+            view.parts.choose_all(&[row]);
+            cx.notify();
+        });
+    });
+    bench.settle();
+}
+
 /// The rows of the points that have the mark of what holds something.
 fn marked_rows(bench: &Bench) -> Vec<usize> {
     let mut rows: Vec<usize> = bench.fixings_marked().iter().map(|it| it.row).collect();
@@ -1217,7 +1229,7 @@ fn an_occurrence_that_is_chosen_has_the_fixings_of_what_it_holds(cx: &mut TestAp
     bench.goes_over("fixing-trolley/bolt_left");
     assert_eq!(bench.fixing_lit(), (vec![DECK, WHEEL], 0));
     // The wheel has it as before.
-    bench.click_row(WHEEL);
+    chooses_inside(&mut bench, WHEEL);
     assert_eq!(bench.label("fixings"), "Fixings, 1");
 }
 
@@ -1263,7 +1275,7 @@ fn what_holds_a_door_to_its_wall_comes_before_its_own_hinges(cx: &mut TestAppCon
     assert_eq!(listed, wanted);
     assert_eq!(marked_rows(&bench).len(), 4);
     // Its leaf is held to the frame alone.
-    bench.click_row(LEAF_OF_DOOR);
+    chooses_inside(&mut bench, LEAF_OF_DOOR);
     let listed = bench.of_fixings(ModelView::fixings_listed);
     assert_eq!(listed, ["house/door_1/hinge_top", "house/door_1/hinge_low"]);
 }
@@ -1365,6 +1377,6 @@ fn a_part_has_the_ropes_that_are_tied_to_what_it_holds(cx: &mut TestAppContext) 
     let listed = bench.of_fixings(ModelView::fixings_listed);
     assert_eq!(listed, ["porch/hook", "porch/lamp_1/tie"]);
     // A rope alone says no name.
-    bench.click_row(LAMP_1 + 1);
+    chooses_inside(&mut bench, LAMP_1 + 1);
     assert!(bench.sees("rope-length") && !bench.sees("rope-name"));
 }
