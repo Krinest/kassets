@@ -1349,7 +1349,9 @@ it. The script is not touched, but for the line that asks for that text, the fir
 - **Brought to the side of something, a wall or a crate that hides the place, a piece stands against it**, and none of
   it goes in: turned, by its corner. It slides along that side, and does not jump as the pointer goes from the floor up
   to it. Only its own shape is looked at, not what goes with it. Where another side is behind it, nearer than it is wide,
-  it is where the pointer is. What it is lined up with does not pull it into that side.
+  it is where the pointer is. In a corner, a piece that would go into the other side by less than half of its width is
+  moved out of it along the first one, and stands against both, unless something is where it would go. What it is lined
+  up with does not pull it into that side.
 - **A piece that is held stays under the pointer when the camera moves**: by the wheel, by a view, or as the panel comes or
   goes. One that follows the pointer without a button waits while a button moves the camera, and comes once it is
   released.

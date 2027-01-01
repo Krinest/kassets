@@ -674,7 +674,7 @@ impl Slide {
             Some(met) if met.up >= LOOKS_UP => met.point,
             Some(met) => {
                 return match self.against(met.point, &met) {
-                    Some((at, out)) => (self.fall(at).0, Some(out)),
+                    Some((at, out)) => (self.beside(self.fall(at).0, out), Some(out)),
                     None => (self.fall(met.point - along * BEFORE).0, None),
                 };
             }
@@ -693,7 +693,10 @@ impl Slide {
         let side = self.meet((rest + DVec3::Y * LET, ahead), self.round);
         let side = side.filter(|side| side.up < LOOKS_UP);
         match side.and_then(|side| self.against(rest, &side)) {
-            Some((at, out)) if at != rest => (self.fall(at + DVec3::Y * self.half).0, Some(out)),
+            Some((at, out)) if at != rest => {
+                let at = self.fall(at + DVec3::Y * self.half).0;
+                (self.beside(at, out), Some(out))
+            }
             _ => (rest, None),
         }
     }
@@ -715,6 +718,38 @@ impl Slide {
         let from = side.point + out * BEFORE + DVec3::Y * LET;
         let is_room = self.meet((from, out), reach + self.reach(out)).is_none();
         is_room.then_some((at + out * off, out))
+    }
+
+    /// Where a piece that rests at `at` against a side, whose way out is `out`, goes out of another side
+    /// that it goes into, along the first one: in a corner, which is where things are put. Only by less than
+    /// half its width, and when nothing is where it goes: else it stays.
+    fn beside(&self, at: DVec3, out: DVec3) -> DVec3 {
+        let along = out.cross(DVec3::Y);
+        for way in [along, -along] {
+            let Some(side) = self.meet((at + DVec3::Y * LET, way), self.reach(way)) else {
+                continue;
+            };
+            let other = side.normal.with_y(0.0).normalize_or_zero();
+            // How much nearer to that side the piece comes for each metre along the first one.
+            let slant = -way.dot(other);
+            if side.up >= LOOKS_UP || slant <= 0.0 {
+                continue;
+            }
+            let off = (self.reach(-other) - (at - side.point).dot(other)) / slant;
+            if off <= 0.0 {
+                continue;
+            }
+            if off >= (self.reach(way) + self.reach(-way)) / 2.0 {
+                return at;
+            }
+            let there = at - way * off;
+            let back = (there + DVec3::Y * LET, -way);
+            return match self.meet(back, self.reach(-way)) {
+                None => self.fall(there + DVec3::Y * self.half).0,
+                Some(_) => at,
+            };
+        }
+        at
     }
 
     /// How far the piece goes from the middle of its foot along a way on the ground, by its points.

@@ -400,6 +400,53 @@ fn a_crate_between_two_walls_that_has_no_room_is_where_the_pointer_is() {
     assert_near(there, [0.5, 0.0, -0.9], 2e-3);
 }
 
+/// A wall 2 m high along the one of [`put_wall`], whose side that the eye sees is at x = 1.5: a corner.
+fn put_side_wall(yard: &mut Yard) {
+    yard.put("side", Some(0), at([1.6, 0.0, 0.5]), Some([0.2, 2.0, 3.0]));
+}
+
+#[test]
+fn a_crate_dragged_into_a_corner_stands_against_both_walls() {
+    let mut yard = Yard::new();
+    yard.put("crate", Some(0), at([-2.0, 0.0, 2.0]), Some([1.0; 3]));
+    put_wall(&mut yard);
+    put_side_wall(&mut yard);
+    let mut slide = yard.take(Vec3::new(-2.0, 0.0, 2.0));
+    // It would go 200 mm into the side.
+    let there = slide.follow(towards(&slide, Vec3::new(1.2, 0.6, -0.9)));
+    assert_near(there, [1.0, 0.0, -0.4], 2e-3);
+    assert!(!slide.goes_into([1.0, 0.0, -0.4]));
+}
+
+#[test]
+fn a_crate_slid_along_a_wall_into_a_corner_stands_against_both_walls() {
+    let mut yard = Yard::new();
+    yard.put("crate", Some(0), at([-2.0, 0.0, 2.0]), Some([1.0; 3]));
+    put_wall(&mut yard);
+    put_side_wall(&mut yard);
+    let mut slide = yard.take(Vec3::new(-2.0, 0.0, 2.0));
+    let there = slide.follow(towards(&slide, Vec3::new(0.0, 0.6, -0.9)));
+    assert_near(there, [0.0, 0.0, -0.4], 2e-3);
+    // 100, then 400 mm into the side.
+    for x in [1.1, 1.4] {
+        let there = slide.follow(towards(&slide, Vec3::new(x, 0.9, -0.9)));
+        assert_near(there, [1.0, 0.0, -0.4], 2e-3);
+    }
+}
+
+#[test]
+fn a_crate_between_two_sides_nearer_than_it_is_wide_stays_in_them() {
+    let mut yard = Yard::new();
+    yard.put("crate", Some(0), at([-2.0, 0.0, 2.0]), Some([1.0; 3]));
+    put_wall(&mut yard);
+    put_side_wall(&mut yard);
+    // Its side that the crate meets is at x = 0.7: 800 mm from the other one.
+    yard.put("left", Some(0), at([0.6, 0.0, 0.5]), Some([0.2, 2.0, 3.0]));
+    let mut slide = yard.take(Vec3::new(-2.0, 0.0, 2.0));
+    let there = slide.follow(towards(&slide, Vec3::new(1.1, 0.6, -0.9)));
+    assert_near(there, [1.1, 0.0, -0.4], 2e-3);
+}
+
 #[test]
 fn a_table_over_a_stool_goes_on_it_only_once_it_comes_back() {
     let mut yard = Yard::new();

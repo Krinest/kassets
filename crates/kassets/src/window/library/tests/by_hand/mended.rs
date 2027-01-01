@@ -471,6 +471,15 @@ fn ctrl_turns_the_light_while_the_pieces_are_made_ready(cx: &mut TestAppContext)
 }
 
 #[gpui_kit::test]
+fn ctrl_d_while_the_pieces_are_made_ready_says_so(cx: &mut TestAppContext) {
+    let (mut bench, _) = yard_with(None, cx);
+    // Nothing is made away from the window before the key, and a click would choose nothing.
+    bench.cx.update(|window, cx| window.press("g", cx));
+    bench.cx.update(|window, cx| window.press("ctrl-d", cx));
+    assert_eq!(told(&bench), "The pieces are being made ready.");
+}
+
+#[gpui_kit::test]
 fn the_panel_makes_nothing_for_pieces_that_no_hand_placed(cx: &mut TestAppContext) {
     let (mut bench, _) = yard_with(None, cx);
     picks(&mut bench, "yard/crate_2");
