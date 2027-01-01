@@ -465,6 +465,8 @@ impl Library {
         let to = |found: &Update| found.to.clone().unwrap_or_default();
         match &self.newer.stage {
             Stage::Quiet(_) => (version.into(), false, false),
+            // It is not pushed: the card alone offers it.
+            Stage::Out(found) if found.older => (version.into(), false, false),
             Stage::Out(found) => (format!("{} is out", to(found)).into(), false, true),
             Stage::Fetching(found, _) => (format!("Fetching {}", to(found)).into(), false, false),
             Stage::Installed(found) => {
@@ -483,7 +485,11 @@ impl Library {
     ) -> AnyElement {
         let (colors, sizes) = (palette(cx), look().sizes);
         let (words, is_failed, has_dot) = self.said_of_version();
-        let is_quiet = matches!(self.newer.stage, Stage::Quiet(_));
+        let is_quiet = match &self.newer.stage {
+            Stage::Quiet(_) => true,
+            Stage::Out(found) => found.older,
+            _ => false,
+        };
         let has_keys = toggle.focus().is_focused(window) && window.last_input_was_keyboard();
         let lit = fade("version-lit", is_open || has_keys, HOVER, window, cx);
         let read = changed(&ElementId::from("version-words"), &words, window, cx);
@@ -915,7 +921,7 @@ impl Library {
     /// What waits on a model, as its tab says it. What is tried is counted: nothing of it is lost.
     fn waits_on(&self, model: &Path, cx: &App) -> Option<String> {
         let said = self.kept.unkept(model)?;
-        if said.len() < 100 {
+        if !self.kept.is_tried(model) || self.kept.unsaved.contains(model) {
             return Some(said.to_owned());
         }
         let trials = &self.view.read(cx).trials;

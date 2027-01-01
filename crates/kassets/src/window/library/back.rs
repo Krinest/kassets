@@ -8,6 +8,7 @@
 
 use std::collections::BTreeSet;
 use std::fmt::Display;
+use std::fs::{self, File};
 use std::io;
 use std::mem;
 use std::path::{Path, PathBuf};
@@ -114,18 +115,26 @@ impl Keeper {
         is_due: impl FnOnce(Option<u64>) -> bool,
         look: impl FnOnce() -> (R, Option<VersionFound>),
     ) -> Day<R> {
-        let is_due = {
+        // Without it, each looks as before.
+        let _held = self.state.parent().and_then(|folder| {
+            fs::create_dir_all(folder).ok()?;
+            let held = File::open(folder).ok()?;
+            held.lock().ok()?;
+            Some(held)
+        });
+        {
             let _files = lock(&self.files);
-            let is_due = is_due(state::version_looked_at(&self.state));
-            if is_due {
-                let _ = state::keep_version_looked_at(&self.state, now);
+            if !is_due(state::version_looked_at(&self.state)) {
+                return Day::Known(state::version_found(&self.state));
             }
-            is_due
-        };
-        if !is_due {
-            return Day::Known(None);
         }
-        Day::Looked(look().0)
+        let (looked, found) = look();
+        let _files = lock(&self.files);
+        // Kept whatever it gave: one that fails is not asked again before the next day. What fails to
+        // be written is not said: nobody asked.
+        let _ = state::keep_version_looked_at(&self.state, now);
+        let _ = state::keep_version_found(&self.state, now, found.as_ref());
+        Day::Looked(looked)
     }
 
     /// The folder is the last one.

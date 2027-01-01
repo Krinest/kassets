@@ -1561,7 +1561,9 @@ It is the only command that uses the network, with [the window](window.md#a-new-
 the same code. It asks GitHub through `curl`, without an account and
 over https only; it sends no token, even when there is one. The proxy and the other settings of
 `curl` (`~/.curlrc`, `https_proxy`) hold. GitHub answers 60 questions an hour to one address: an
-update takes one, two past a hundred releases, and when they are used up it says how long to wait.
+update takes one, two past a hundred releases, and when they are used up it says how long to wait. Without a
+network, or when GitHub answers something else than the list of the versions, it says so in plain words, and
+what `curl` or the reading of the list said on the line under it.
 
 The file that runs is replaced, by one rename, once the sum of the archive is right and the new
 binary started and said its version. `ka` stays a link to it. A build that was not published, or one
