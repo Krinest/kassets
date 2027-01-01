@@ -25,7 +25,8 @@ The list has the keyboard when a folder opens, and Tab goes from it to the pictu
 line. Shift Tab goes to `New script`, the search, then to the column of the categories.
 
 The one before stays, and can be turned, until the next one is ready. It is dimmed, and the name of
-the next one is said, only when that takes more than 120 ms. With a key held down, the models that are
+the next one is said, only when that takes more than 120 ms. The line over the picture keeps the name of the one
+before until then, as the panel keeps what it holds. With a key held down, the models that are
 ready in time are seen on the way, and the others are given up. With none before, the name is in the
 middle, until the first picture. A script is said as a file is.
 
@@ -1460,7 +1461,7 @@ it. The script is not touched, but for the line that asks for that text, the fir
   where its script puts it too. One that is taken away loses them.
 - **What is dragged follows the pointer, and rests on what is under its middle and looks up**: the ground, a slab, the lid
   of another crate. Nobody has to think of a height. [The ground](assemblies.md#what-a-piece-put-by-hand-meets) is as low as
-  the model, which no hand lowers. Seen from under 10° over the ground, a piece moves across only.
+  the model, which no hand lowers, but for its ropes. Seen from under 10° over the ground, a piece moves across only.
 - **A piece that is sunk in something as it is taken goes as deep in what it is dragged on**: a post 40 cm in the ground, a
   plant in its pot.
 - **Escape goes back one step at a time**: from what is on the panel to its list, from the list to the picture with what is
@@ -1474,7 +1475,9 @@ it. The script is not touched, but for the line that asks for that text, the fir
   goes with it. Where another side is behind it, nearer than it is wide, it is where the pointer is. In a corner, a
   piece that would go into the other side by less than half of its width is moved out of it along the first one, and
   stands against both, unless something is where it would go. What it is lined up with does not pull it into that
-  side.
+  side. What it is seen over as it is taken is no floor for it while the pointer is over that, but it does not go
+  into it: it comes on its way until it is against it, even a row of drums that are one part, which the pointer
+  never leaves. Where that takes too many triangles for one move, it stays where it was until it is let go.
 - **A piece that is held stays under the pointer when the camera moves**: by the wheel, by a view, or as the panel comes or
   goes. One that follows the pointer without a button waits while a button moves the camera, and comes once it is
   released.

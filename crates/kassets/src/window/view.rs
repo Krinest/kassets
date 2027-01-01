@@ -990,6 +990,12 @@ impl ModelView {
         self.shown.as_ref()
     }
 
+    /// The name of the model in the picture while the next one is made.
+    pub fn name_before(&self) -> Option<&SharedString> {
+        let shown = self.waiting.as_ref().and(self.shown.as_ref());
+        shown.map(|model| &model.name)
+    }
+
     #[cfg(test)]
     pub fn is_gone(&self) -> bool {
         self.is_gone

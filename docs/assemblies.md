@@ -528,7 +528,10 @@ go. These are warnings, never errors: the piece stays where it was put.
   script draws is itself.
 - **The ground is y = 0, and the lowest point of the model too, which no hand lowers.** A piece whose lowest point is there,
   within 5 mm, touches something, though the script draws no floor. The second one is where the window lets a piece fall,
-  in a pit or beside a quay. That a piece goes under the ground is not said.
+  in a pit or beside a quay. That a piece goes under the ground is not said. What hangs is no ground: that lowest point
+  is of all but the ropes, and a crate put down beside a quay does not land where a mooring line sags. In a model that has
+  a cellar, it is the floor of the cellar: a piece dragged past the walls lands as deep, and one that stands at y = 0
+  touches the ground all the same.
 - **5 mm are let through**, along each axis of the piece: a crate put against a wall, or 3 mm in it, goes through nothing.
   So does a lid on its box, or a ring around its post. A piece that goes into several hollows at once, as a table whose legs
   fill four holes, is looked at whole: it may be said though each leg fits, when it is exact or less than 5 mm too large.

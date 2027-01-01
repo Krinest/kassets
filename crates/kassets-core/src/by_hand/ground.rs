@@ -8,7 +8,8 @@ use super::standing::{Placer, Puts};
 use crate::Model;
 
 /// The ground is y = 0, from where a script builds up, and the lowest point of the model too, where a window lets
-/// a piece fall. No hand lowers it: a piece that one puts far under all the rest would stand on itself.
+/// a piece fall. No hand lowers it: a piece that one puts far under all the rest would stand on itself. A rope is not
+/// counted: it hangs from what holds it, and a piece beside a quay would land where the rope sags.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Ground {
     /// The height of that lowest point.
@@ -50,7 +51,7 @@ impl Ground {
         }
         let (mut now, mut by_script) = (f64::INFINITY, f64::INFINITY);
         for (part, (world, home)) in worlds.iter().zip(&homes).enumerate() {
-            if gone.binary_search(&part).is_ok() {
+            if gone.binary_search(&part).is_ok() || placer.is_rope(part) {
                 continue;
             }
             let Some(low) = foot(part, *world) else {
