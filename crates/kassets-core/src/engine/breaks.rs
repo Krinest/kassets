@@ -1898,7 +1898,7 @@ mod tests {
         let kind = |at: usize| match at {
             _ if at % 10 == 3 => 3,
             _ if at % 5 == 1 => 2,
-            _ if at % 3 == 0 => 1,
+            _ if at.is_multiple_of(3) => 1,
             _ => 0,
         };
         let each = sizes.map(|size| enough_for(1, &cube(size)));
