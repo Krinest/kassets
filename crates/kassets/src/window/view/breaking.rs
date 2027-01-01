@@ -19,8 +19,8 @@ use gpui_design_system::{
 };
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::{
-    AnyElement, Bounds, ClipboardItem, ContentMask, Context, Div, EventEmitter, FontWeight, Hsla,
-    InteractiveElement, IntoElement, KeyDownEvent, Keystroke, Modifiers, ParentElement,
+    AnyElement, App, Bounds, ClipboardItem, ContentMask, Context, Div, EventEmitter, FontWeight,
+    Hsla, InteractiveElement, IntoElement, KeyDownEvent, Keystroke, Modifiers, ParentElement,
     PathBuilder, Pixels, Role, SharedString, StatefulInteractiveElement, Styled, TestSupportExt,
     Transformation, Window, div, point, px, radians, rgb, white,
 };
@@ -40,6 +40,7 @@ use super::sections::{Drawn, Section};
 use super::{Model, ModelView, moment};
 use crate::output::shown;
 use crate::unbroken::which;
+use crate::window::bar::{Droppable, Offered, Room};
 use crate::window::card::As;
 use crate::window::choice::How;
 use crate::window::said::sentence;
@@ -60,6 +61,8 @@ const TOGETHER: f32 = 0.001;
 const TO_WRITE: &str = "[modules]\ndestruction = true\n";
 /// With Shift: alone, it shows the model as it was opened.
 const KEY: &str = "b";
+/// What `Apart` does.
+const APART: &str = "Moves the pieces that are there away from each other";
 /// The lines of the piece that is chosen, of those that touch it, and of its envelope, in pixels of the
 /// interface, with how much of each is there.
 const LINES: [(f32, f32); 3] = [(3.0, 1.0), (1.2, 0.75), (1.2, 1.0)];
@@ -1134,12 +1137,20 @@ impl ModelView {
         (breaking.asked(self.now), breaking.is_moving(self.now))
     }
 
+    /// Why the button of the section does nothing now.
+    fn pieces_why_not(&self) -> Option<&'static str> {
+        // Once they are asked for, the model is always seen again.
+        let changed = self.breaking.changed.as_ref();
+        let is_none = changed.is_some_and(|changed| changed.seen == 0);
+        (is_none && !self.breaking.is_on).then_some("None of the parts that are seen can be broken")
+    }
+
     /// `Pieces`, in the bar, for a model that may be broken.
     pub(super) fn pieces_button(
         &self,
         window: &mut Window,
         cx: &mut Context<Self>,
-    ) -> Option<AnyElement> {
+    ) -> Option<Droppable> {
         let is_there = self.can_break();
         let there = fade("pieces-there", is_there, HOVER, window, cx);
         if there <= 0.0 {
@@ -1151,8 +1162,48 @@ impl ModelView {
             .tooltip("What it breaks into (Shift B)")
             .disabled(!is_there)
             .on_click(cx.listener(|view, _, _, cx| view.turn_pieces(cx)));
-        let button = div().flex_none().opacity(there).child(button);
-        Some(button.into_any_element())
+        let view = cx.weak_entity();
+        let offered = Offered {
+            id: "see-pieces",
+            word: "Pieces",
+            key: "Shift B".into(),
+            is_on: Some(self.breaking.is_on),
+            // It is going away.
+            why_not: (!is_there).then_some("Nothing of it can be broken".into()),
+            act: Rc::new(move |_: &mut Window, cx: &mut App| {
+                // The view may be closed.
+                let _ = view.update(cx, |view, cx| view.turn_pieces(cx));
+            }),
+        };
+        Some(Droppable {
+            offered,
+            button: div()
+                .flex_none()
+                .opacity(there)
+                .child(button)
+                .into_any_element(),
+            room: Room::Points,
+        })
+    }
+
+    /// What shows the pieces, or the model again, first in the section: whatever the width of the picture,
+    /// as the bar may have no room for its button.
+    fn pieces_turn(&self, cx: &mut Context<Self>) -> Div {
+        let word = match self.breaking.is_on {
+            true => "Show the model",
+            false => "Show the pieces",
+        };
+        let why_not = self.pieces_why_not();
+        let tip = match why_not {
+            Some(why) => why.to_owned(),
+            None => format!("{word} (Shift B)"),
+        };
+        let button = Button::secondary("pieces-turn", word)
+            .full_width()
+            .tooltip(tip)
+            .disabled(why_not.is_some())
+            .on_click(cx.listener(|view, _, _, cx| view.turn_pieces(cx)));
+        div().px(px(SIDE)).pt(px(4.0)).pb(px(6.0)).child(button)
     }
 
     /// `Pieces`, for the whole model or for the part that is chosen. None where nothing asks for it.
@@ -1165,8 +1216,14 @@ impl ModelView {
         let read = self.made_to_break()?.clone();
         let (note, body) = match read.modules() {
             Ok(modules) => match modules.destruction {
-                Some(true) if is_whole => self.all_pieces(window, cx),
-                Some(true) => self.pieces_of_part(&read, cx)?,
+                Some(true) => {
+                    let (note, body) = match is_whole {
+                        true => self.all_pieces(window, cx),
+                        false => self.pieces_of_part(&read, cx)?,
+                    };
+                    let turn = self.pieces_turn(cx);
+                    (note, div().flex().flex_col().child(turn).child(body))
+                }
                 None if is_whole => (None, to_write(cx)),
                 Some(false) | None => return None,
             },
@@ -1219,11 +1276,16 @@ impl ModelView {
         .on_choose(move |at, _, cx| {
             let _ = told.update(cx, |view, cx| view.colour_pieces(at == 1, cx));
         });
-        let lines = div()
-            .flex()
-            .flex_col()
-            .child(control_line("Apart", breaking.is_on, slider, cx))
-            .child(control_line("Show", breaking.is_on, shows, cx));
+        // Its word could be read as making the pieces.
+        let apart = control_line("Apart", breaking.is_on, slider, cx)
+            .id("pieces-apart-line")
+            .tooltip(|_, cx| Tooltip::view(APART.into(), cx));
+        let lines = div().flex().flex_col().child(apart).child(control_line(
+            "Show",
+            breaking.is_on,
+            shows,
+            cx,
+        ));
         presence("pieces-controls-there", breaking.is_on, lines)
     }
 

@@ -1,13 +1,14 @@
 //! What the mode `Place` has over the picture: the ring of the piece that is chosen, or of several, with the
 //! handle that turns them, why nothing moves, where the hand is, and which places stay when another tool wrote them.
 
+use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Duration;
 
 use gpui_design_system::motion::HOVER;
 use gpui_design_system::{Button, Icon, fade, space, toast};
 use gpui_kit::{
-    AnyElement, BorderStyle, Bounds, ContentMask, Context, Div, InteractiveElement, IntoElement,
+    AnyElement, App, BorderStyle, Bounds, ContentMask, Context, InteractiveElement, IntoElement,
     ParentElement, PathBuilder, Pixels, Point, Role, SharedString, StatefulInteractiveElement,
     Styled, Task, TestSupportExt, Window, black, div, point, px, quad, size, white,
 };
@@ -19,6 +20,7 @@ use super::super::ModelView;
 use super::beside::bounds_of;
 use super::chosen::Chosen;
 use super::{name_of, stood};
+use crate::window::bar::{Droppable, Offered, Room};
 use crate::window::said::floating;
 use crate::window::sizes::{Framing, Seen};
 
@@ -450,9 +452,10 @@ impl ModelView {
         &mut self,
         window: &mut Window,
         cx: &mut Context<Self>,
-    ) -> Option<Div> {
+    ) -> Option<Droppable> {
         let put = self.put_button(window, cx);
         let stop = self.by_hand.button("place-mode", cx);
+        let view = cx.weak_entity();
         self.can_place().then(|| {
             let button = Button::choice("place-mode", "Place", self.by_hand.is_on)
                 .icon_only(self.folded().has_no_name())
@@ -461,7 +464,22 @@ impl ModelView {
                 .track_focus(&stop)
                 .on_click(cx.listener(|view, _, _, cx| view.turn_place(cx)));
             let both = div().flex_none().flex().items_center().gap(px(2.0));
-            both.child(button).children(put)
+            let offered = Offered {
+                id: "place-mode",
+                word: "Place",
+                key: "G".into(),
+                is_on: Some(self.by_hand.is_on),
+                why_not: None,
+                act: Rc::new(move |_: &mut Window, cx: &mut App| {
+                    // The view may be closed.
+                    let _ = view.update(cx, |view, cx| view.turn_place(cx));
+                }),
+            };
+            Droppable {
+                offered,
+                button: both.child(button).children(put).into_any_element(),
+                room: Room::Least,
+            }
         })
     }
 }

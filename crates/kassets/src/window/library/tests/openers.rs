@@ -57,7 +57,7 @@ fn in_the_mode(cx: &mut TestAppContext) -> Bench {
 }
 
 /// Whether the element has the keyboard.
-fn has_keys(bench: &mut Bench, id: &str) -> bool {
+pub(super) fn has_keys(bench: &mut Bench, id: &str) -> bool {
     let id = SharedString::from(id.to_owned());
     bench.cx.update(|window, _| {
         let found = window.try_find(id);

@@ -303,7 +303,7 @@ fn a_long_name_pushes_nothing_out_of_the_bar(cx: &mut TestAppContext) {
     bench.rules_change();
     bench.press("i");
     let widths = [
-        330.0, 479.0, 480.0, 515.0, 554.0, 555.0, 769.0, 770.0, 949.0, 950.0,
+        330.0, 509.0, 510.0, 544.0, 545.0, 554.0, 555.0, 769.0, 770.0, 949.0, 950.0,
     ];
     for width in widths
         .into_iter()
@@ -311,19 +311,20 @@ fn a_long_name_pushes_nothing_out_of_the_bar(cx: &mut TestAppContext) {
     {
         bench.cx.simulate_resize(size(px(width), px(600.0)));
         bench.settle();
-        // The points, then the sizes, the light and the middle leave their place first.
-        let ends: &[&'static str] = match width < 480.0 {
+        // The points, then the sizes, the light and the middle leave their place first, for the menu.
+        let ends: &[&'static str] = match width < 510.0 {
             true => &[],
             false => &["sizes", "inside", "turn-light", "centre"],
         };
         let points = (width >= 555.0).then_some(&"points");
+        let more = (width < 555.0).then_some(&"bar-more");
         let views = match width < 770.0 {
             true => "view",
             false => "view-top",
         };
         let line = [views, "eye-level-split", "before", "pixels-keep", "pixels"];
         let line = line.iter().chain(&["compare", "reference"]);
-        let line = line.chain(points).chain(ends);
+        let line = line.chain(points).chain(ends).chain(more);
         let mut end = px(0.0);
         for id in line {
             let bounds = bench.cx.update(|window, _| window.find(*id).bounds());

@@ -4,6 +4,7 @@
 mod again;
 mod alone;
 mod back;
+mod bar;
 mod behind;
 mod both_sides;
 mod breaking;

@@ -324,8 +324,11 @@ the width it was given. The chosen model stays in sight. The picture keeps
 at least 330 px: when it has no room for them its views fold into a menu, and the numbers of the eye
 level go to the next line. Before that, the button of the eye level shows an eye
 instead of the name of a view, `Sizes` a ruler and `Inside` a lamp. `Smooth` or `Sharp` is the last word
-that becomes an icon; `Points` and `Pieces`, just before it, have no button any more, and Shift P and Shift B are left. In the narrowest
-picture the sizes, the light and the middle have no button either: S, L, Shift I, 0 and the mouse are left.
+that becomes an icon; `Points` and `Pieces`, just before it, go into the menu at the end of the bar, the three dots. In the
+narrowest picture `Place`, the sizes, the light and the middle go there too. The menu has them in the order of the bar,
+each with its key and a mark when it is on, and does what their buttons do; it is there only when something is in it,
+and Tab reaches it. Its room is counted before what goes into it is chosen. `Pieces` is in its
+[section of the panel](#what-a-model-breaks-into) too, and `Put down` in the panel with nothing chosen.
 
 The pictures are made in the background, those in sight first, and none while the model that is looked
 at is read: see [`thumbnails.md`](thumbnails.md). A faint box holds the place of one that is not made
@@ -596,14 +599,17 @@ They are drawn in place of the model: with its cracks, then away from each other
 
 | | Mouse | Keys |
 |---|---|---|
-| See them, or the model again | `Pieces`, in the bar | Shift B |
-| Draw them apart, and back together | `Apart` | ← →, with the keyboard in the slider |
+| See them, or the model again | `Show the pieces`, or `Show the model`, first in the section; `Pieces`, in the bar or its menu | Shift B |
+| Draw them apart, and back together: it moves the pieces that are there away from each other, and makes none | `Apart` | ← →, with the keyboard in the slider |
 | See what is inside, or tell each from its neighbours | `Show`: `Materials` or `Colours` | |
 | Choose a part of the list | Its line | |
 | Choose a piece, with its part | Click on it in the picture | ↑ ↓, with the keyboard in the line of the piece |
 | Let go of the piece | The cross of its line | Escape |
 
 - **`Apart` and `Show` are there while the pieces are.** How far apart they were is kept for when they come back.
+- **The first button of the section is there for the whole model and for a part**, whatever the width of the picture:
+  it does what Shift B does. While the pieces are made, or when no part that is seen can be broken, it waits, and its
+  tip says why.
 - **Everything goes away from the foot of the model**, what is not broken too: nothing goes through anything. When the
   hand is off, the camera steps back if they left the picture. It goes back to where it was once they are together or
   let go of, out of [what is seen alone](#seen-alone) and in a tab that was left too, unless it was moved since. The
