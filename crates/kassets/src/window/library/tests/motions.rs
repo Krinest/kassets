@@ -7,6 +7,7 @@ use kassets_core::glam::Vec3;
 use kassets_render::{Noting, Wanted};
 
 use super::super::again::PATIENCE;
+use super::by_hand::of_view;
 use super::exports::{records, width_of};
 use super::scripts::trusted;
 use super::*;
@@ -95,6 +96,44 @@ pub(super) fn door(cx: &mut TestAppContext) -> (Bench, PathBuf) {
     (bench, folder)
 }
 
+/// A drum in a yard, whose shape is 3 m above its origin, turned around itself: its clip takes many moments.
+const DRUM: &str = "return ka.model({ version = 1,
+    settings = { ka.angle('turn', 0, { min = 0, max = 360 }) },
+    motions = { ka.motion('spin', 'turn', 0, 360, { seconds = 4 }) },
+    make = function(s)
+        local drum = ka.part('drum', { ka.box(1, 0.6, 0.6):move(0, 3, 0) })
+        return ka.part('yard', {
+            ka.part('post', { ka.box(0.1, 2, 0.1) }),
+            drum:move(0, -3, 0):turn('x', s.turn):move(0, 3, 0),
+        })
+    end })";
+
+/// A crate whose movement goes along a setting that its script does not read.
+const STILL: &str = "return ka.model({ version = 1,
+    settings = { ka.length('lift', 0, { min = 0, max = 1 }) },
+    motions = { ka.motion('rise', 'lift', 0, 1, { seconds = 1 }) },
+    make = function(s)
+        return ka.part('crate', { ka.box(1, 1, 1) })
+    end })";
+
+/// A door whose leaf turns, and a yard that places two of them and opens their leaves.
+const GATE_DOOR: &str = "return ka.model({ version = 1,
+    settings = { ka.angle('open', 0, { min = 0, max = 90 }) },
+    make = function(s)
+        local leaf = ka.part('leaf', { ka.box(0.8, 2, 0.04):move(0.4, 1, 0) })
+        return ka.part('door', { ka.part('frame', { ka.box(0.1, 2, 0.1) }), leaf:turn('y', -s.open) })
+    end })";
+const DOORS: &str = "local door = require('./door.kasset')
+return ka.model({ version = 1,
+    settings = { ka.angle('open', 0, { min = 0, max = 90 }) },
+    motions = { ka.motion('open', 'open', 0, 90, { seconds = 1 }) },
+    make = function(s)
+        return ka.part('yard', {
+            door:make({ open = s.open }),
+            door:make({ open = s.open }):move(2, 0, 0),
+        })
+    end })";
+
 impl Bench {
     fn noting(&self, motion: &str) -> Option<Noting> {
         self.library
@@ -108,6 +147,17 @@ impl Bench {
             let waits =
                 |motion| matches!(bench.noting(motion), Some(Noting::Waits | Noting::Coming));
             !waits("open") && !waits("close")
+        });
+        self.settle();
+    }
+
+    /// The model rests until a movement is noted, and what is said of it is known.
+    fn motion_judged(&mut self, motion: &str) {
+        self.pass(1000);
+        self.until("its movement judged", |bench| {
+            bench.library.read_with(&bench.cx, |library, cx| {
+                library.view.read(cx).is_motion_judged(motion)
+            })
         });
         self.settle();
     }
@@ -578,6 +628,73 @@ fn a_movement_that_is_refused_says_why_in_the_panel(cx: &mut TestAppContext) {
     bench.presses("motion-open-line");
     bench.settle();
     assert!(!bench.sees("motion-open-time-track"));
+}
+
+#[gpui_kit::test]
+fn a_far_pivot_is_said_on_the_line_of_its_movement(cx: &mut TestAppContext) {
+    let (mut bench, _) = opened("drum.kasset", DRUM, cx);
+    bench.motion_judged("spin");
+    let said = bench.label("motion-spin-said-0");
+    assert!(said.starts_with("The movement spin takes "), "{said}");
+    let far =
+        ": yard/drum turns around an axis 3 m away from its origin, which goes along a circle";
+    assert!(said.contains(far), "{said}");
+    assert!(!bench.sees("motion-spin-said-1"));
+    // It can still be played.
+    assert_eq!(bench.label("motion-spin-line"), "Spin, 4.0 s");
+}
+
+#[gpui_kit::test]
+fn a_movement_that_moves_nothing_is_said(cx: &mut TestAppContext) {
+    let (mut bench, _) = opened("crate.kasset", STILL, cx);
+    bench.motion_judged("rise");
+    let said =
+        "The movement rise moves nothing that is written: no part changes its place with lift.";
+    assert_eq!(bench.label("motion-rise-said-0"), said);
+    // One that moves a part says nothing.
+    let (mut bench, _) = door(cx);
+    bench.motion_judged("open");
+    assert!(!bench.sees("motion-open-said-0"));
+}
+
+#[gpui_kit::test]
+fn a_movement_a_build_leaves_out_is_said_when_the_project_asks_for_a_build(
+    cx: &mut TestAppContext,
+) {
+    let build = "[engine.models]\n\"yard.kasset\" = \"always\"\n";
+    for toml in ["", build] {
+        let files = [
+            ("door.kasset", GATE_DOOR),
+            ("yard.kasset", DOORS),
+            ("kassets.toml", toml),
+        ];
+        let (mut bench, folder) = trusted(&files, cx);
+        bench.wait("the model", |bench| bench.draws() > 0);
+        bench.goes_to(&folder, "yard.kasset");
+        bench.press("p");
+        bench.resize(1500.0, 1200.0);
+        bench.motion_judged("open");
+        match toml.is_empty() {
+            true => assert!(!bench.sees("motion-open-said-0")),
+            false => {
+                let said = bench.label("motion-open-said-0");
+                let moves = "The movement open moves yard/door/leaf and 1 more, in a model that is placed: \
+                             a build for an engine leaves that out";
+                assert!(said.starts_with(moves), "{said}");
+            }
+        }
+    }
+}
+
+#[gpui_kit::test]
+fn things_to_know_count_the_movements(cx: &mut TestAppContext) {
+    let (mut bench, _) = opened("crate.kasset", STILL, cx);
+    bench.motion_judged("rise");
+    bench.until("the movement counted", |bench| {
+        bench.words_of("findings") == "1 thing to know"
+    });
+    let count = |bench: &Bench| of_view(bench, ModelView::to_know);
+    assert_eq!(count(&bench), 1);
 }
 
 #[gpui_kit::test]

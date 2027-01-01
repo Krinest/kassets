@@ -34,7 +34,7 @@ use super::by_hand::by_key;
 use super::rope::{Tied, tied};
 use super::sections::{self, Drawn, Section};
 use super::{Model, ModelView, moment};
-use crate::output::shown;
+use crate::output::{away, shown};
 use crate::window::said::sentence;
 use crate::window::zoned::{Way, Wish};
 
@@ -87,6 +87,8 @@ struct Judged {
     said: [Option<SharedString>; 2],
     /// Each of its ends that is on a rope, and the place of its line there, in the space of the part.
     on_rope: Vec<(usize, [f64; 3])>,
+    /// How far each of its ends is from its part, in the words of `ka inspect`: nothing when it is not.
+    away: Vec<String>,
     /// The piece that carries each of its ends, by its number in the part, and its lines.
     carriers: Vec<Option<Carried>>,
 }
@@ -633,11 +635,18 @@ impl ModelView {
         let role = role.map(|role| SharedString::from(shown(role)));
         // The numbers are of the pieces that are looked at.
         let carriers = self.carriers_of(&path);
+        // How far it is, once that is known of this very model.
+        let model = self.shown.as_ref().map(Model::id);
+        let found = self.fixings.found.as_ref();
+        let found = found.filter(|found| Some(found.of.model) == model);
+        let far = found.and_then(|found| found.judged.get(&*path));
+        let far = far.map_or(&[][..], |judged| &judged.away[..]);
         let ends = fixing.ends.all().iter().enumerate().map(|(at, end)| {
             let name = under_root(read, end.part);
+            let far = far.get(at).map_or("", String::as_str);
             match carriers.get(at) {
-                Some(Some((piece, _))) => format!("{name}, piece {piece}"),
-                _ => name.to_string(),
+                Some(Some((piece, _))) => format!("{name}{far}, piece {piece}"),
+                _ => format!("{name}{far}"),
             }
         });
         let mut ends: Vec<String> = ends.collect();
@@ -1275,12 +1284,14 @@ fn look_at(
             left_out: facts.left_out,
             said: [joined(whole), joined(&said)],
             on_rope: ties.iter().map(|tie| (tie.end, tie.at)).collect(),
+            away: facts.ends.iter().map(|end| away(end.distance)).collect(),
             carriers: carriers.next().unwrap_or_default(),
         };
         let [_, said] = &one.said;
         let has_place = said.is_some() || !one.on_rope.is_empty();
         let is_carried = one.carriers.iter().any(Option::is_some);
-        if one.left_out.is_some() || has_place || is_carried {
+        let is_far = one.away.iter().any(|far| !far.is_empty());
+        if one.left_out.is_some() || has_place || is_carried || is_far {
             judged.insert(facts.path, one);
         }
     }

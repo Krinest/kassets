@@ -724,7 +724,8 @@ fn motions_of(
                 Ok(noted) => {
                     said.extend(tries::out_of_motion(motion, rest, &noted));
                     said.extend(tries::far_pivot(motion, model, &noted));
-                    said.extend(tries::left_out(script, motion, rest, &noted));
+                    let of = (model, &rest.made_of);
+                    said.extend(tries::left_out(motion, of, script.folder(), &noted));
                     NotedFacts {
                         parts: noted
                             .tracks
@@ -1599,10 +1600,7 @@ fn fixings_listed(lines: &mut Vec<String>, fixings: &[FixingFacts]) {
     let rows = fixings.iter().map(|fixing| {
         let ends = fixing.ends.iter().map(|end| {
             let mut said = shown(&end.path);
-            // Under half a millimetre, it is written as none.
-            if let Some(far) = end.distance.filter(|far| *far >= 5e-4) {
-                said.push_str(&format!(", {} away", length(far)));
-            }
+            said.push_str(&output::away(end.distance));
             if let Some(piece) = end.piece {
                 said.push_str(&format!(", piece {piece}"));
             }
@@ -1644,11 +1642,8 @@ fn ropes_listed(lines: &mut Vec<String>, ropes: &[RopeFacts]) {
         ];
         row.extend((rope.hangs > 0.0).then(|| format!("hangs {}", length(rope.hangs))));
         row.extend(rope.ties.iter().map(|tie| {
-            let mut said = format!("{} at {}", shown(&tie.fixing), length(tie.along));
-            if let Some(also) = tie.also {
-                said.push_str(&format!(" or {}", length(also)));
-            }
-            said
+            let along = output::along(tie.along, tie.also);
+            format!("{} at {along}", shown(&tie.fixing))
         }));
         // An end that nothing holds hangs free, which is right: it is said, and is no warning.
         let free = match rope.free() {

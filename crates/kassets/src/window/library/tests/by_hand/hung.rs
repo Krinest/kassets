@@ -144,3 +144,51 @@ fn a_rope_says_what_it_was_tied_to_once_a_hand_undid_it(cx: &mut TestAppContext)
     let tie = bench.label("rope-tie-1");
     assert!(tie.starts_with("Tied to lamp_1, at "), "{tie}");
 }
+
+/// Once the lamp is pushed aside and let go, the cord is chosen: what holds it is looked for once its sections are open.
+fn chooses_the_cord(bench: &mut Bench) {
+    pushes_the_lamp_aside(bench);
+    said(bench);
+    picks_all(bench, &["yard/cord"]);
+    let start = Instant::now();
+    while !bench.sees("rope-tie-1") {
+        assert!(start.elapsed() < Duration::from_secs(60), "its ties");
+        thread::sleep(Duration::from_millis(5));
+        bench.settle();
+    }
+}
+
+#[gpui_kit::test]
+fn a_tie_undone_by_a_hand_is_said_so_before_it_is_saved(cx: &mut TestAppContext) {
+    let (mut bench, _) = yard_of_lamp(LAMP, None, cx);
+    chooses_the_cord(&mut bench);
+    // The title says it too, in the words of the title of `Fixings`.
+    assert_eq!(bench.label("rope-tied"), "Tied to, 1 left out");
+    let tie = bench.label("rope-tie-1");
+    assert!(tie.starts_with("Was tied to lamp_1, at "), "{tie}");
+    for _ in 0..5 {
+        bench.press("ctrl-z");
+    }
+    bench.settle();
+    assert_eq!(bench.label("rope-tied"), "Tied to");
+}
+
+#[gpui_kit::test]
+fn a_tie_undone_is_said_so_with_fixings_folded(cx: &mut TestAppContext) {
+    let (mut bench, _) = yard_of_lamp(LAMP, None, cx);
+    chooses_the_cord(&mut bench);
+    bench.click("fixings");
+    assert!(!bench.sees("fixing-yard/tie"));
+    bench.settle();
+    assert_eq!(bench.label("rope-tied"), "Tied to, 1 left out");
+    let tie = bench.label("rope-tie-1");
+    assert!(tie.starts_with("Was tied to lamp_1, at "), "{tie}");
+    // The rope follows the hand without the list: given back, it holds again.
+    for _ in 0..5 {
+        bench.press("ctrl-z");
+    }
+    bench.settle();
+    assert_eq!(bench.label("rope-tied"), "Tied to");
+    let tie = bench.label("rope-tie-1");
+    assert!(tie.starts_with("Tied to lamp_1, at "), "{tie}");
+}

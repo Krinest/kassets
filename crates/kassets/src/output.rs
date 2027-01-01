@@ -343,6 +343,20 @@ pub fn length(metres: f64) -> String {
     format!("{number} {unit}")
 }
 
+/// What follows an end of a fixing that is far from its part: `, 0.3 cm away`. Under half a millimetre, it is written
+/// as none, and so is a distance that is not known.
+pub fn away(distance: Option<f64>) -> String {
+    let far = distance.filter(|far| *far >= 5e-4);
+    far.map(|far| format!(", {} away", length(far)))
+        .unwrap_or_default()
+}
+
+/// Where a fixing is on a rope, from its start: `2 m`, or `2 m or 6.03 m` when it is as near to another place.
+pub fn along(along: f64, also: Option<f64>) -> String {
+    let also = also.map(|also| format!(" or {}", length(also)));
+    length(along) + &also.unwrap_or_default()
+}
+
 /// So many bytes, as they are read.
 pub fn bytes(count: u64) -> String {
     let count = count as f64;

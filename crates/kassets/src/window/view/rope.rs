@@ -17,9 +17,9 @@ use kassets_render::Loaded;
 
 use super::ModelView;
 use super::breaking::{LABEL, SIDE, pair, says};
-use super::changing::metres_read;
 use super::fixings::{is_in, under_root};
 use super::sections::{self, Drawn, Section};
+use crate::output;
 
 /// The height of the line of a tie.
 const LINE: f32 = 26.0;
@@ -49,10 +49,9 @@ struct Tie {
 }
 
 impl Tie {
-    /// `2.00 m`, or `2.00 m or 6.03 m`.
+    /// `2 m`, or `2 m or 6.03 m`, in the words of `ka inspect`.
     fn place(&self) -> String {
-        let also = self.also.map(|also| format!(" or {}", metres_read(also)));
-        metres_read(self.along) + &also.unwrap_or_default()
+        output::along(self.along, self.also)
     }
 }
 
@@ -146,7 +145,7 @@ impl ModelView {
             }
         };
         let length = rope.line.last().map_or(0.0, |it| it[3]);
-        let (length, width) = (metres_read(length), metres_read(rope.width));
+        let (length, width) = (output::length(length), output::length(rope.width));
         let under = hangs(rope, &read.model.parts[part].world);
         let path = &read.facts.parts[part].path;
         let tied = self.fixings.tied(path, model);
@@ -161,28 +160,47 @@ impl ModelView {
 
         let name = name.map(|name| pair(id("name"), "Rope", name.to_string(), cx));
         let hangs = (under > 0.0).then(|| {
-            let under = format!("{} from a straight line", metres_read(under));
+            let under = format!("{} from a straight line", output::length(under));
             pair(id("hangs"), "Hangs", under, cx)
         });
+        let undone: Vec<bool> = listed
+            .iter()
+            .map(|tie| self.is_undone_by_hand(&tie.fixing))
+            .collect();
+        // As the title of `Fixings` counts those that are left out.
+        let heading = match undone.iter().filter(|was| **was).count() {
+            0 => SharedString::from("Tied to"),
+            count => format!("Tied to, {} left out", grouped(count as u64)).into(),
+        };
         let title = (!listed.is_empty()).then(|| {
-            let title = div().px(px(SIDE)).pt(px(4.0)).text_size(px(12.0));
-            title.text_color(palette(cx).mute).child("Tied to")
+            let title = div()
+                .id(id("tied"))
+                .px(px(SIDE))
+                .pt(px(4.0))
+                .text_size(px(12.0));
+            let title = title
+                .aria_label(heading.clone())
+                .text_color(palette(cx).mute);
+            title.child(heading.clone()).test_support()
         });
-        let lines = listed.iter().enumerate().map(|(on, tie)| {
-            // Chosen as the line of its fixing under `Fixings` is. A fixing between two ropes is in both blocks.
-            let is_chosen = self.fixings.chosen() == Some(&tie.fixing);
-            let id = ElementId::Name(format!("rope-{at}-tie-{}~on", tie.fixing).into());
-            let chosen = fade(id, is_chosen, HOVER, window, cx);
-            let was = self.is_undone_by_hand(&tie.fixing);
-            tie_line(
-                *ties + on,
-                tie,
-                (part, was),
-                (is_chosen, chosen),
-                window,
-                cx,
-            )
-        });
+        let lines = listed
+            .iter()
+            .zip(undone)
+            .enumerate()
+            .map(|(on, (tie, was))| {
+                // Chosen as the line of its fixing under `Fixings` is. A fixing between two ropes is in both blocks.
+                let is_chosen = self.fixings.chosen() == Some(&tie.fixing);
+                let id = ElementId::Name(format!("rope-{at}-tie-{}~on", tie.fixing).into());
+                let chosen = fade(id, is_chosen, HOVER, window, cx);
+                tie_line(
+                    *ties + on,
+                    tie,
+                    (part, was),
+                    (is_chosen, chosen),
+                    window,
+                    cx,
+                )
+            });
         let lines: Vec<Div> = lines.collect();
         *ties += lines.len();
         let more = (more > 0).then(|| {
@@ -195,7 +213,7 @@ impl ModelView {
         let end = end.then(|| says(id("free-end"), "Free at its end", cx));
         let lines = (!lines.is_empty()).then(|| {
             let list = div().id(id("ties")).role(Role::List);
-            list.aria_label("Tied to").children(lines)
+            list.aria_label(heading).children(lines)
         });
         let held = div()
             .children(start)

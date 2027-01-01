@@ -596,6 +596,10 @@ the button that plays it again and again. The section is there only for a script
   and it is played as soon as it is noted.
 - **One that is refused says why**: its line is in the colour of what is wrong, with the whole sentence under it,
   and it has no button.
+- **Once it is noted, what `ka validate` says of it is under its line**, in its words and in the colour of a warning: a
+  part whose pivot makes it long, `far_pivot`, that it moves nothing, `moves_nothing`, and in a project that asks for [a
+  build](#for-the-engine), what that build leaves out of it, `motion_left_out`. [What there is to
+  know](#what-there-is-to-know) counts them. It is judged with what was noted: nothing runs again.
 
 ### What a model breaks into
 
@@ -658,7 +662,8 @@ They are drawn in place of the model: with its cracks, then away from each other
 ### What holds two parts together
 
 **[What the points of a script hold together](fixings.md) is under `Fixings`**, in the panel: a line for each, with its
-name, its `role` and its two ends, `outside` for that of an anchor. For the whole model they are all there; for a part,
+name, its `role` and its two ends, `outside` for that of an anchor. An end that is half a millimetre or more from its
+part says how far, `post, 0.3 cm away`, as [`ka inspect`](cli.md#inspect) does, once that is known of this very model. For the whole model they are all there; for a part,
 an occurrence or a group, those that it or anything that it holds is in, those that hold it to something else first and
 those whose two ends are inside it after them; for a point its own. The title counts what is listed.
 
@@ -707,10 +712,11 @@ those whose two ends are inside it after them; for a point its own. The title co
 one is tied to, or what it holds: each rope is then under its name, in the order of the parts, twenty at the most, then
 `and 12 more ropes`. Each says how long it is, how wide, and how far it hangs from the straight line between its two
 ends, across that line, or under its lower end where it goes deeper: a stay with 1 cm of slack, 10 m up and 1 m across,
-hangs 0.18 m. That is not there for one that is taut from one end to the other.
+hangs 18 cm. That is not there for one that is taut from one end to the other. Lengths are written as [`ka
+inspect`](cli.md#inspect) writes them: in centimetres under a metre, in metres from there, to the millimetre.
 It says nothing of what is between two points of the script: a rope over a post hangs from the line between its two ends,
 and not from each of its halves, and one that is taut over a post 1 m lower than its ends hangs 1 m. Then what it is tied
-to, from its start to its end: at how many metres, and the part at the other end, or `outside`. Forty ties are listed at
+to, from its start to its end: how far along it, and the part at the other end, or `outside`. Forty ties are listed at
 the most, for all the ropes together, then `and 3 more, under Fixings` under each rope that has more.
 
 | | Mouse | Keys |
@@ -719,7 +725,8 @@ the most, for all the ropes together, then `and 3 more, under Fixings` under eac
 | Go near what it is tied to | Click on its line | Tab, then Enter |
 | Let go of it | Choose something else | Escape |
 
-- **A tie that a hand undid says `was tied to`**, as soon as `Fixings` says that it is left out.
+- **A tie that a hand undid says `was tied to`**, as soon as `Fixings` says that it is left out, whether that list is
+  folded or not, and the title over the ties counts it, `Tied to, 1 left out`, as that of `Fixings` does.
 - **A line does what that of `Fixings` does**, whether that list is folded or not: it lights the rope and what is tied to
   it, and the one that is pressed has the background of what is chosen, until Escape. A click goes near what is at the
   other end alone, as a rope may be as long as the model, and the rope stays chosen.
@@ -732,7 +739,7 @@ the most, for all the ropes together, then `and 3 more, under Fixings` under eac
   the point may be beside it, on the skin of a thick one. Between two ropes, it is on the one that is chosen, or on the
   first in the order of the parts.
 - **A place that is as near to two bits of the rope** is said on its line under `Fixings`, in the words of `ka inspect`, and
-  comes first there. Under `Rope`, it has both numbers: `2.00 m or 6.03 m`.
+  comes first there. Under `Rope`, it has both numbers: `2 m or 6.03 m`.
 - The length, the width and how it hangs are there at once. What holds it comes with what is found for `Fixings`, by the same
   look at the model. With more than 40 ties, the others are counted: `Fixings` has them all.
 
@@ -1228,9 +1235,10 @@ model is there. A texture that is missing is not said any more once each part th
 by a trial or by a variant: with the trial taken back, it is said again. An opacity, or what emits light, is never
 replaced, and is still said. All of this is found away from the window.
 
-Three things of `ka validate` are not there. The settings of a script are not tried at their limits. The parts of a
-variant that are gone, and the settings that the script does not take, are said over the picture once it is worn.
-[`Checks`](#checking-the-project) has all of them.
+What `ka validate` says of [the movements](#the-movements) is there once each is noted, as it is noted for the model that
+is shown. Three things of `ka validate` are not there. The settings of a script are not tried at their limits, nor is a
+movement that it would take too long to note. The parts of a variant that are gone, and the settings that the script does
+not take, are said over the picture once it is worn. [`Checks`](#checking-the-project) has all of them.
 
 **The numbers of the model** are under its controls when it is chosen whole, and scroll with them: its triangles, its
 parts, its materials, its textures, and what it takes in the memory of a graphics card, as `ka inspect` counts it. One
