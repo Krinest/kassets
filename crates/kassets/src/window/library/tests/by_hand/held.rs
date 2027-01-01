@@ -45,8 +45,9 @@ fn a_piece_put_too_far_from_its_fixing_is_said_once_it_is_let_go(cx: &mut TestAp
     let (mut bench, _) = yard_that_holds(STRAP, cx);
     let met = |bench: &Bench| of_view(bench, ModelView::met_by_hand);
     assert!(met(&bench).is_empty());
-    // A metre and more behind, on the slab: it meets nothing there.
-    drags_second(&mut bench, SECOND - Vec3::Z * 1.5);
+    // A metre and more in front, on the slab: it meets nothing there. Behind, crate_3 is between the camera and
+    // the place, and the crate would come before it.
+    drags_second(&mut bench, SECOND + Vec3::Z * 1.5);
     let all = met(&bench);
     let [said] = &all[..] else { panic!("{all:?}") };
     let what = "the fixing \"strap\" is left out, as a hand moved \"crate_2\": it is 1.";
@@ -62,7 +63,7 @@ fn a_piece_put_too_far_from_its_fixing_is_said_once_it_is_let_go(cx: &mut TestAp
 #[gpui_kit::test]
 fn fixings_that_take_too_long_are_said_once_the_piece_is_let_go(cx: &mut TestAppContext) {
     let (mut bench, _) = yard_that_holds(CROWD, cx);
-    drags_second(&mut bench, SECOND - Vec3::Z * 1.5);
+    drags_second(&mut bench, SECOND + Vec3::Z * 1.5);
     let all = of_view(&bench, ModelView::met_by_hand);
     let [said] = &all[..] else { panic!("{all:?}") };
     let why = "its 4,000 fixings are not looked at, as that takes too long";
@@ -80,7 +81,7 @@ fn the_fixings_follow_a_hand_before_the_next_run(cx: &mut TestAppContext) {
     assert_eq!(bench.label("fixings"), "Fixings, 1");
 
     // Its line says what is over the picture. What the loader has is not taken yet: nothing ran again.
-    drags_second(&mut bench, SECOND - Vec3::Z * 1.5);
+    drags_second(&mut bench, SECOND + Vec3::Z * 1.5);
     let all = of_view(&bench, ModelView::met_by_hand);
     let [said] = &all[..] else { panic!("{all:?}") };
     let far = format!("{holds}, {}", sentence(said));
@@ -149,7 +150,8 @@ ka.point('strap'):move(2.4, 0.2, -1.5):holds('two', 'post'),
     let lid = Vec3::new(-2.0, 0.8, -1.5);
     let ends = [lid, lid - Vec3::X].map(|place| in_window(&bench, place));
     drags(&mut bench, ends[0], ends[1]);
-    assert!(pivot(&bench, "two").distance(Vec3::new(-3.0, 0.0, -1.5)) < 0.15);
+    let two = pivot(&bench, "two");
+    assert!(two.distance(Vec3::new(-3.0, 0.0, -1.5)) < 0.15, "{two}");
     let (met, far) = said_of(&mut bench, line);
     let [said] = &met[..] else { panic!("{met:?}") };
     let metres = said
@@ -189,7 +191,7 @@ fn a_fixing_that_a_hand_took_whole_has_no_mark(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 fn a_drag_goes_through_the_fixings_once(cx: &mut TestAppContext) {
     let (mut bench, _) = yard_that_holds(STRAP, cx);
-    drags_second(&mut bench, SECOND - Vec3::Z * 1.5);
+    drags_second(&mut bench, SECOND + Vec3::Z * 1.5);
     let far = bench.label("fixing-yard/strap");
     let times = |bench: &Bench| of_view(bench, ModelView::times_followed);
     let before = times(&bench);
