@@ -685,6 +685,10 @@ mod tests {
                     Ok(read) => assert!(read.is_none_or(|it| it.triangles.len() <= 4)),
                     Err(why) => assert!(!why.is_empty()),
                 }
+                match OfFile::open(&other).and_then(|file| file.envelopes("post")) {
+                    Ok(read) => assert!(read.is_none_or(|(_, all)| all.len() <= 2)),
+                    Err(why) => assert!(!why.is_empty()),
+                }
             }
         }
     }
