@@ -631,6 +631,15 @@ They are drawn in place of the model: with its cracks, then away from each other
 - **A part whose pieces are in several groups that touch nowhere is said**, with what to do, once they are there: on its
   line, and for the part, in the words of [`ka inspect --pieces`](broken.md#several-shapes). So is one whose shapes go
   through each other into a piece that is most of it.
+- **[What the pieces of two parts rest on](pieces.md#what-rests-on-another-part) is said once all the pieces are made**,
+  in the words of [`ka inspect --pieces`](cli.md#inspect): for the whole model, how many two pieces rest, of how many two
+  parts, then how many two parts go too deep into each other to rest, with the deepest two. When it takes too long, the
+  sentence of the command says so. For a part, each part that its pieces rest on, `under it`, that rests on them, `on it`,
+  or that they touch level, `beside it`, with how many of its own pieces do, in the order of the parts: a click chooses
+  it. 12 are listed at most, then how many more. On means that the way from a piece to the other goes up in the model as
+  it stands, Y as in the picture, by more than a thousandth; the build and `ka inspect` give the way, and judge none. It
+  is found away from the window, of the parts that are seen, and given up with the pieces: nothing is said of it until it
+  is known. A part in several groups that touch nowhere is said of itself alone: what rests is between two parts.
 - **A click on a piece chooses its part, and the piece in it.** The piece has a thick line around it, and those that
   touch it a thin one, over the picture and seen through the model; no colour changes. The section of the part says its
   number, [as a build has it](pieces.md), from 0, its size along the axes of the part, its volume and how many pieces it

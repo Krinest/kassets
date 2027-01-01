@@ -50,6 +50,7 @@
 80 made_of_light
 80 sizes_at_once_dark
 215 script::tests::a_door_is_timed_alone_and_in_its_building
+165 window::library::tests::breaking::rests_that_take_too_long_are_not_read
 149 layers::a_layer_has_a_texture_like_a_part_has
 140 window::library::tests::closing::a_closed_tab_comes_back_with_its_trials
 135 window::library::tests::nothing_lost::a_card_lost_again_and_again_is_said
