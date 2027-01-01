@@ -127,16 +127,17 @@ fn puts_down_on_the_list(bench: &mut Bench, folder: &Path, after: Option<u64>) -
             bench.pass(50);
             // It is still there, leaving, over the picture: that is what the click has to go through.
             assert!(bench.sees("put-down-menu"), "the list is gone");
-            let at = list.center();
-            assert!(
-                of_view(bench, |view| view.picture().contains(&at)),
-                "{list:?}"
-            );
         }
     }
-    clicks_at(bench, list.center());
+    let at = list.center();
+    assert!(
+        of_view(bench, |view| view.picture().contains(&at)),
+        "{list:?} is not over the picture"
+    );
+    clicks_at(bench, at);
 
-    let text = made(bench, folder).expect("it is put down");
+    let text = made(bench, folder);
+    let text = text.unwrap_or_else(|| panic!("it is put down, {after:?}: {}", told(bench)));
     let all = places(&text);
     assert_eq!(all.len(), 1, "{text}");
     bench.press("ctrl-z");
