@@ -167,9 +167,9 @@ fn a_piece_slides_on_what_looks_up() {
         [1.234, 0.0, 2.5]
     );
     assert_eq!(slide.follow(to(Vec3::new(2.0, 0.8, 0.0))), [2.0, 0.8, 0.0]);
-    // On its front, which does not look up: it goes down before it, by as far as its lid reaches.
+    // On its front, which does not look up: it goes down before it, against it, its lid over the top of the other.
     let before = slide.follow(to(Vec3::new(2.0, 0.4, 0.5)));
-    assert_near(before, [2.0, 0.0, 1.1], 2e-3);
+    assert_near(before, [2.0, 0.0, 1.0], 2e-3);
     // Past the slab, the ground is at the lowest point of the model.
     assert_eq!(
         slide.follow(to(Vec3::new(-5.0, -0.1, 1.0))),

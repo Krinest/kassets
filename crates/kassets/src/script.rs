@@ -275,7 +275,7 @@ impl Script {
         let noted = note(motion, rest, asked, &Stop::default(), runs, run)?;
         if let Some(kept) = kept {
             let read = read.into_inner().unwrap_or_else(PoisonError::into_inner);
-            let noting = (&noted, &read, began, start.elapsed());
+            let noting = (&noted, &read, began, runs.served(start.elapsed()));
             kept.keep(folder, path, (motion, asked), rest, noting);
         }
         Ok((noted, false))

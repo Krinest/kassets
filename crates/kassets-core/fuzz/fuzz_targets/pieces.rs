@@ -79,7 +79,7 @@ libfuzzer_sys::fuzz_target!(|bytes: &[u8]| {
             let _ = Near::of_broken(&broken);
         }
         Err(Unbroken::Alone(why)) => assert!(!why.what.is_empty()),
-        Err(Unbroken::Together(_) | Unbroken::Heavy(_) | Unbroken::Stopped) => {}
+        Err(Unbroken::Together | Unbroken::Heavy(_) | Unbroken::Stopped) => {}
     }
 });
 
