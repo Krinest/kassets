@@ -3,6 +3,7 @@
 //! `Stop` and `Undo` as the list of a script has. A line shows its model in the picture beside.
 
 use std::collections::HashMap;
+use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::atomic::Ordering;
 use std::time::SystemTime;
@@ -13,8 +14,8 @@ use gpui_design_system::{
 };
 use gpui_kit::{
     AnyElement, App, AppContext, ClickEvent, Context, FocusHandle, FontWeight, InteractiveElement,
-    IntoElement, ParentElement, Role, ScrollHandle, SharedString, StatefulInteractiveElement,
-    Styled, TestSupportExt, Window, div, px,
+    IntoElement, KeyDownEvent, ParentElement, Role, ScrollHandle, SharedString,
+    StatefulInteractiveElement, Styled, TestSupportExt, Window, div, px,
 };
 use kassets_core::exports::Numbers;
 use kassets_core::solids::grouped;
@@ -58,6 +59,10 @@ pub struct AllExports {
     is_unfolded: bool,
     /// The key of the chosen line.
     pub(super) chosen: Option<SharedString>,
+    /// The key that moved the line is held: the picture waits for it to be let go.
+    is_held: bool,
+    /// The script whose picture waits for the key to be let go.
+    waiting: Option<PathBuf>,
     scroll: ScrollHandle,
     /// The buttons that take a record away, by record.
     away: HashMap<String, FocusHandle>,
@@ -92,6 +97,8 @@ impl AllExports {
             round: 0,
             is_unfolded: false,
             chosen: None,
+            is_held: false,
+            waiting: None,
             scroll: ScrollHandle::new(),
             away: HashMap::new(),
         }
@@ -245,6 +252,7 @@ impl Library {
             return;
         };
         self.all_exports.chosen = Some(self.all_exports.key(line));
+        self.all_exports.waiting = None;
         cx.notify();
         let Line::Row(row) = line else {
             return;
@@ -252,10 +260,27 @@ impl Library {
         let known = &self.all_exports.known;
         let script = known.root.join(&known.rows[row].export.script);
         self.is_used = true;
+        // Each line of a held key would ask for a picture that the next one takes away.
+        if self.all_exports.is_held {
+            self.all_exports.waiting = Some(script);
+            return;
+        }
+        self.show_export(&script, cx);
+    }
+
+    /// The key that moved the line is let go: the picture of the line it stopped on comes.
+    pub(super) fn show_held_export(&mut self, cx: &mut Context<Self>) {
+        self.all_exports.is_held = false;
+        if let Some(script) = self.all_exports.waiting.take() {
+            self.show_export(&script, cx);
+        }
+    }
+
+    fn show_export(&mut self, script: &Path, cx: &mut Context<Self>) {
         let chosen = self.rows.chosen();
-        let is_there = chosen.is_some_and(|it| it.path == script && it.variant.is_none());
+        let is_there = chosen.is_some_and(|it| it.path == *script && it.variant.is_none());
         // A script that is gone has no model to show.
-        if (!is_there || self.rows.count_chosen() > 1) && self.rows.choose_path(&script) {
+        if (!is_there || self.rows.count_chosen() > 1) && self.rows.choose_path(script) {
             self.show_chosen(cx);
         }
     }
@@ -541,7 +566,14 @@ impl Library {
             });
         })
         .children(rows);
-        div().size_full().px(px(SIDE)).child(list)
+        div()
+            .size_full()
+            .px(px(SIDE))
+            // Before the list, which acts on the key: whether it is held is known when it moves the line.
+            .capture_key_down(cx.listener(|this, event: &KeyDownEvent, _, _| {
+                this.all_exports.is_held = event.is_held;
+            }))
+            .child(list)
     }
 
     fn export_line(&mut self, at: usize, line: Line, cx: &mut Context<Self>) -> AnyElement {
