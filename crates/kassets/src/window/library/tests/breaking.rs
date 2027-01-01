@@ -373,11 +373,17 @@ end })
     bench.resize(1500.0, 1200.0);
     bench.press("enter");
     bench.press("shift-b");
-    bench.wait("the end", |bench| {
-        bench
-            .shards()
-            .is_some_and(|shards| shards.told().end.is_some())
-    });
+    // Thirteen breaks, one after the other, take longer than a wait.
+    let start = Instant::now();
+    while !bench
+        .shards()
+        .is_some_and(|shards| shards.told().end.is_some())
+    {
+        assert!(start.elapsed() < Duration::from_secs(240), "the end");
+        thread::sleep(Duration::from_millis(5));
+        bench.library.update(&mut bench.cx, Library::woken);
+        bench.cx.run_until_parked();
+    }
     bench.settle();
     let told = bench.shards().expect("they were asked for").told();
     if let Some(Err(why)) = &told.end {
