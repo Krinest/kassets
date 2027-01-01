@@ -194,4 +194,12 @@ Another one stops the build: to find that one is too heavy takes as long as to b
 are in: they may stop at a model that is built. The first counts what comes before, and
 [says where it stopped](cli.md#inspect). The second draws nothing.
 
+**The parts are broken on all the cores at once**, the longest first, and then counted in their order, as if they were
+broken one after the other: the pieces, the part that goes past the limit and the sentences are the same, to the
+byte, on one core as on sixteen. Each is broken within a share of what is left, so that all of them at once take
+no more than the limit: one that goes past its share is broken again when it is counted, alone, and one that
+cannot fit in what is left is not begun. So when the first part is already too much, the others have made for
+nothing no more than the limit holds, and a share for each that went past its own; the first, broken again, takes
+as much again for a moment, as a part that is tried alone does.
+
 A build that is stopped while it breaks a part ends within a second, and writes nothing.

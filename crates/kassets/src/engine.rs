@@ -501,11 +501,18 @@ fn on_threads<J: Send, T: Send>(jobs: Vec<J>, most: usize, work: impl Fn(J) -> T
     };
     thread::scope(|scope| {
         for _ in 1..most.min(count) {
+            // Each on a core of its own: the parts that a model breaks take those that are left.
+            let Some(core) = kassets_core::threads::spare() else {
+                break;
+            };
             let builder = thread::Builder::new()
                 .name("model for an engine".into())
                 .stack_size(STACK);
             // Those that do not begin leave their jobs to the others.
-            let _ = builder.spawn_scoped(scope, run);
+            let _ = builder.spawn_scoped(scope, move || {
+                run();
+                drop(core);
+            });
         }
         run();
     });

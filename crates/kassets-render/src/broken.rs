@@ -115,6 +115,7 @@ impl Shattered {
     /// false stops it, and stays false from then on.
     pub fn of(all: &Breaks, go_on: &dyn Fn() -> bool) -> Result<Self, Unshattered> {
         let mut together = Together::default();
+        let mut ahead = together.ahead(all.breaks.iter().collect(), go_on);
         let mut shattered = Self::default();
         // Of each break, the pieces of the first part that has them, or why there are none.
         let mut firsts: Vec<Option<Result<Arc<InPieces>, String>>> = vec![None; all.breaks.len()];
@@ -132,7 +133,7 @@ impl Shattered {
             let first = match &firsts[own.at] {
                 Some(first) => first.clone(),
                 None => {
-                    let made = match together.pieces(&all.breaks[own.at], go_on) {
+                    let made = match together.pieces_ahead(&mut ahead, own.at, go_on) {
                         Ok(broken) => {
                             Ok(Arc::new(InPieces::worn(Arc::new(broken), &own.breakable)))
                         }

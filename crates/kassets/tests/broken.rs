@@ -378,11 +378,17 @@ impl Workshop {
     }
 
     fn run(&self, args: &[&str]) -> Output {
+        self.run_on(None, args)
+    }
+
+    /// The same, as if the machine had so many cores.
+    fn run_on(&self, cores: Option<usize>, args: &[&str]) -> Output {
         let binary = Path::new(env!("CARGO_BIN_EXE_kassets"));
-        let output = command(binary, self.project.path(), &self.home)
-            .args(args)
-            .output()
-            .unwrap();
+        let mut command = command(binary, self.project.path(), &self.home);
+        if let Some(cores) = cores {
+            command.env("KASSETS_THREADS", cores.to_string());
+        }
+        let output = command.args(args).output().unwrap();
         println!("$ ka {}", args.join(" "));
         println!("{}{}", text(&output.stdout), text(&output.stderr));
         output
@@ -1488,6 +1494,77 @@ fn the_parts_of_an_output_have_one_limit_for_all() {
     // Not the first one: it is what those before it took.
     assert!(!said.contains("\"yard/block_1\""), "{said}");
     assert!(!workshop.at("kassets").exists());
+}
+
+#[test]
+fn the_part_that_is_too_much_is_the_same_one_each_time() {
+    let workshop = Workshop::with_yard(BLOCKS);
+    let said = |cores: usize, args: &[&str]| {
+        let output = workshop.run_on(Some(cores), args);
+        let said = format!("{}{}", text(&output.stdout), text(&output.stderr));
+        (output.status.code(), said)
+    };
+    for args in [
+        &["export", "yard.kasset", "--engine"][..],
+        &["inspect", "yard.kasset", "--pieces"][..],
+        &["inspect", "yard.kasset", "--pieces", "--json"][..],
+    ] {
+        let one = said(1, args);
+        assert!(one.1.contains("all together"), "{}", one.1);
+        assert_eq!(said(8, args), one);
+    }
+    assert!(!workshop.at("kassets").exists());
+}
+
+/// Walls that each break in their own way, a crate whose boards go through its battens, a part that cannot be
+/// broken and one whose pieces are too many.
+const WALLS: &str = "\
+local concrete = require('./concrete.luau')
+local dust = ka.matter('dust', { pieces = 0.01 })
+return ka.model({ version = 1, make = function()
+	local parts = {}
+	for at = 1, 12 do
+		parts[at] = ka.part('wall_' .. at, { ka.box(0.5 + at * 0.25, 1 + at * 0.1, 0.2) }):move(at * 4, 0, 0)
+	end
+	parts[13] = ka.part('crate', {
+		ka.box(1, 0.1, 1),
+		ka.box(0.1, 1, 1):move(0.3, 0, 0),
+		ka.box(0.1, 1, 1):move(-0.3, 0, 0),
+	}):move(0, 0, 5)
+	parts[14] = ka.part('steps', { ka.box(1, 0.2, 1), ka.skin({ ka.ring(1, 0.5, 0.1), ka.ring(1, 0.5, 0.3) }, { open = 'end' }) }):move(0, 0, -5)
+	parts[15] = ka.part('slab', { ka.box(4, 0.2, 4) }, { matter = dust }):move(10, 0, -5)
+	return ka.part('yard', parts, { matter = concrete })
+end })
+";
+
+#[test]
+fn a_model_breaks_the_same_on_one_core_and_on_many() {
+    let workshop = Workshop::with_yard(WALLS);
+    let built = |cores: usize| {
+        let output = workshop.run_on(
+            Some(cores),
+            &["export", "yard.kasset", "--engine", "--json"],
+        );
+        assert_eq!(output.status.code(), Some(0), "{}", text(&output.stderr));
+        let files = workshop.files();
+        fs::remove_dir_all(workshop.at("kassets")).unwrap();
+        (text(&output.stdout), files)
+    };
+    let one = built(1);
+    let pieces = one.1.iter().find(|(name, _)| name.ends_with(".pieces"));
+    let file = File::read(pieces.unwrap_or_else(|| panic!("{:?}", one.1.keys())).1);
+    assert!(file.parts.len() >= 12, "{:?}", one.1.keys());
+    let counted = |cores: usize| {
+        let args = ["inspect", "yard.kasset", "--pieces"];
+        text(&workshop.run_on(Some(cores), &args).stdout)
+    };
+    let lines = counted(1);
+    let is_counted = lines.lines().any(|line| line.starts_with("pieces "));
+    assert!(is_counted, "{lines}");
+    for _ in 0..2 {
+        assert!(built(8) == one);
+        assert_eq!(counted(8), lines);
+    }
 }
 
 /// A column that takes more than all that there is, by its sides that each go through all of its pieces, and a wall

@@ -961,14 +961,16 @@ impl<'a> Building<'a> {
         (from, of): (&str, &str),
     ) -> Result<Option<Vec<u8>>, EngineError> {
         let (mut pieces, mut together) = (Pieces::default(), Together::default());
+        let all = breaking.iter().map(|part| &part.made).collect();
+        let mut ahead = together.ahead(all, ran.go_on);
         let mut done = 0;
         // By what is said of those that are in several, or that hardly break: the first of them, and how many.
         let mut several_ones: BTreeMap<String, (String, usize)> = BTreeMap::new();
         // Those that the output has inside alone: no variant changes them.
         let mut alone: BTreeMap<Option<usize>, pieces::Worn> = BTreeMap::new();
-        for part in breaking {
+        for (at, part) in breaking.iter().enumerate() {
             // First: what is only inside one that is refused is not in the build.
-            let (broken, drawn) = match together.drawn(&part.made, ran.go_on) {
+            let (broken, drawn) = match together.drawn_ahead(&mut ahead, at, ran.go_on) {
                 Ok(made) => made,
                 Err(Unbroken::Stopped) => return Err(EngineError::Stopped),
                 Err(Unbroken::Heavy(why)) => {

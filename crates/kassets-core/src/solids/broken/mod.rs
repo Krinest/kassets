@@ -248,6 +248,12 @@ impl Solid {
         Ok(Grid::new(low, high, pieces))
     }
 
+    /// The cells that [`Self::broken`] makes, to know which shapes take the longest. It breaks nothing, and
+    /// is none for a size that is refused.
+    pub(crate) fn cell_count(&self, pieces: Pieces) -> f64 {
+        self.grid(pieces).map_or(0.0, |grid| grid.count())
+    }
+
     /// The lowest and the highest corner of its box as it was made, before it was moved or turned.
     fn ends(&self) -> [DVec3; 2] {
         let places = self.geometry.vertices.iter().map(|vertex| vertex.place);

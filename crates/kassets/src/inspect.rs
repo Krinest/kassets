@@ -819,6 +819,9 @@ fn count_pieces(
     let mut apart: HashMap<usize, Vec<usize>> = HashMap::new();
     let mut said_apart: HashMap<String, usize> = HashMap::new();
     let (mut together, mut stopped) = (Together::default(), None);
+    // Those of the parts that the changes took away too: they are few, and say nothing of the others.
+    let ahead = || together.ahead(all.breaks.iter().collect(), &|| true);
+    let mut ahead = times::spent(times::PIECES, ahead);
     let to_break = all.parts.iter().flatten().filter(|it| it.is_ok()).count();
     let mut done = 0;
     for (before, asked) in all.parts.into_iter().enumerate() {
@@ -845,7 +848,7 @@ fn count_pieces(
                 }
                 None if stopped.is_some() => PiecesFacts::default(),
                 None => {
-                    let said = match together.pieces(&all.breaks[own.at], &|| true) {
+                    let said = match together.pieces_ahead(&mut ahead, own.at, &|| true) {
                         Ok(broken) => {
                             done += 1;
                             if on_fixings.contains(&own.at) {

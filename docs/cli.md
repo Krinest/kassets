@@ -1535,6 +1535,10 @@ its kind being `read`, `script`, `motion` (with its runs), `meets`, `distances`,
 `prepared`, `picture` or `written`. A model made twice has two lines. Then `the rest`, which no kind took, and the
 whole with the five largest kinds. Work on several threads at once may add up to more than the whole, and it says so.
 
+The parts that are broken, as the models of a build, go on all the cores of the machine, never more threads than
+cores. `KASSETS_THREADS` says how many there are in its place: what is written and said is the same, to the byte,
+with one as with sixteen.
+
 ## JSON
 
 Under `--json` the standard output holds one JSON document and nothing else, errors and wrong
