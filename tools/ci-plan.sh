@@ -21,7 +21,7 @@ case "${1:-}" in
   shares)
     case "${2:-}" in
       window) shares 5 ;;
-      scenes) shares 9 ;;
+      scenes) shares 6 ;;
       *) refuse "no shares of \"${2:-}\"" ;;
     esac
     exit ;;
