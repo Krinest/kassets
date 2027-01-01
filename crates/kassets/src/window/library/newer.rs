@@ -212,7 +212,7 @@ impl Library {
         if !self.newer.is_updated_here() || !self.newer.looks_at_start {
             return;
         }
-        let (now, channel, aim) = (now(), self.newer.channel, self.newer.aim);
+        let (channel, aim) = (self.newer.channel, self.newer.aim);
         self.newer.is_looking = true;
         cx.spawn(async move |library, cx| {
             let day = cx.background_spawn(async move {
@@ -224,7 +224,7 @@ impl Library {
                         kept,
                     )
                 };
-                keeper.look_once_a_day(now, |then| is_due(then, now), look)
+                keeper.look_once_a_day(now, is_due, look)
             });
             let day = day.await;
             // The window may be closed.
@@ -272,8 +272,18 @@ impl Library {
         self.newer.is_looking = true;
         cx.notify();
         let channel = self.newer.channel;
+        // Only of the channel that is kept: it is the one another window reads.
+        let keeper = self.back.keeper().filter(|_| channel == self.newer.kept);
         cx.spawn(async move |library, cx| {
-            let found = cx.background_spawn(async move { here.look(channel) }).await;
+            let found = cx.background_spawn(async move {
+                let found = here.look(channel);
+                // What fails says nothing of what is out: what was found before stays.
+                if let (Some(keeper), Ok(found)) = (keeper, &found) {
+                    keeper.keep_found(now, kept_of(found).as_ref());
+                }
+                found
+            });
+            let found = found.await;
             let found = found.map_err(|failure| Why::of(&failure.into_error()));
             // The window may be closed.
             let _ = library.update(cx, |library, cx| {
@@ -918,7 +928,8 @@ impl Library {
             .children(list)
     }
 
-    /// What waits on a model, as its tab says it. What is tried is counted: nothing of it is lost.
+    /// What waits on a model, as its tab says it. What is tried is counted, on the model and on each of
+    /// its variants added up: nothing of it is lost.
     fn waits_on(&self, model: &Path, cx: &App) -> Option<String> {
         let said = self.kept.unkept(model)?;
         if !self.kept.is_tried(model) || self.kept.unsaved.contains(model) {
@@ -926,9 +937,17 @@ impl Library {
         }
         let trials = &self.view.read(cx).trials;
         let counted = self.file_of(model).and_then(|file| {
-            let of = Of::opened(&file);
-            let tried = trials.of(&of).filter(|_| trials.is_unkept(&of))?;
-            trials.counted(&of, tried)
+            let tried = |of: &Of| {
+                let changes = trials.of(of).filter(|_| trials.is_unkept(of));
+                changes.map(|changes| (of.clone(), changes))
+            };
+            let variants = trials.variants.list(&file);
+            let all = std::iter::once(Of::opened(&file))
+                .chain(variants.iter().map(|variant| Of::on(&file, variant)))
+                .filter_map(|of| tried(&of))
+                .collect::<Vec<_>>();
+            let all: Vec<_> = all.iter().map(|(of, changes)| (of, *changes)).collect();
+            trials.counted_all(&all)
         });
         Some(match counted {
             Some(counted) => format!("{counted} tried"),

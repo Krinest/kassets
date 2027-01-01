@@ -1068,10 +1068,11 @@ closes; each of its buttons is a stop of the Tab key.
 - **Once it is there, `Open again for 1.8.0`**, as when it is [updated under the window](#updated-under-the-window):
   where it opens again, and what is not kept and comes back with it, as `1 setting tried`.
 - **It is looked for as the window starts, once a day at most**, in the background: GitHub is asked which versions
-  exist, as `ka update --check` asks it, and nothing of the person or of the project is sent. What was found is
-  kept in the state beside the time: a window that opens later that day says it without asking, and one that
-  opens while another asks waits for its answer. A computer without a network sees nothing of it; `Look now`
-  says why.
+  exist, as `ka update --check` asks it, and nothing of the person or of the project is sent. The time is kept
+  as it asks, so a window that is closed meanwhile does not make the next one ask again that day; what was found
+  is kept beside it: a window that opens later that day says it without asking, and one that opens while another
+  asks waits for its answer. A computer without a network sees nothing of it; `Look now` says why, and keeps
+  what it finds of the channel in use the same way, or takes away what was found before when it finds nothing.
 - **At the foot of the card, folded: the channel and the switch.** Stable, beta or next, each with its sentence,
   looked at at once, and kept in `settings.toml` only once a version of it is installed, as `ka update --channel`
   keeps it: the card says so meanwhile, and a card closed without an install leaves `ka update` as it was. `Look

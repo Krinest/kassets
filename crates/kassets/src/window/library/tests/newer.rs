@@ -9,6 +9,7 @@ use std::time::{Duration, UNIX_EPOCH};
 
 use kassets_core::state::VersionFound;
 
+use super::kept::chair;
 use super::settings::{STOOL, stool};
 use super::*;
 use crate::update::tests::Home;
@@ -401,7 +402,7 @@ const DAY_AND_A_BIT: u64 = 25 * 60 * 60;
 
 /// Looks as the window does at start, when it was never done: `found` is what GitHub gives.
 fn looks_once(keeper: &Keeper, found: Option<VersionFound>) -> Day<()> {
-    keeper.look_once_a_day(42, |then| then.is_none(), || ((), found))
+    keeper.look_once_a_day(|| 42, |then, _| then.is_none(), || ((), found))
 }
 
 #[test]
@@ -424,6 +425,73 @@ fn the_day_is_kept_under_the_lock_of_the_state() {
 }
 
 #[test]
+fn a_window_that_closes_while_it_asks_does_not_make_the_next_ask_again() {
+    let home = tempfile::tempdir().unwrap();
+    let state = state_in(&home);
+    let found = VersionFound {
+        from: RUNS.into(),
+        channel: "stable".into(),
+        to: "1.2.0".into(),
+        ..VersionFound::default()
+    };
+    // The time is there while the question is asked, and what it finds is not yet.
+    let keeper = Keeper::new(state.clone());
+    let asked = keeper.look_once_a_day(
+        || 42,
+        |then, _| then.is_none(),
+        || {
+            assert_eq!(state::version_looked_at(&state), Some(42));
+            assert_eq!(state::version_found(&state), None);
+            ((), Some(found.clone()))
+        },
+    );
+    assert!(matches!(asked, Day::Looked(())));
+    assert_eq!(state::version_found(&state), Some(found));
+
+    // One that is closed while it asks never gives an answer.
+    let home = tempfile::tempdir().unwrap();
+    let state = state_in(&home);
+    let dying = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        let keeper = Keeper::new(state.clone());
+        let look = || -> ((), Option<VersionFound>) { panic!("the window is closed") };
+        keeper.look_once_a_day(|| 42, |then, _| then.is_none(), look)
+    }));
+    assert!(dying.is_err());
+    // The next one is told that it was looked for, and that nothing was found.
+    assert!(matches!(
+        looks_once(&Keeper::new(state), None),
+        Day::Known(None)
+    ));
+}
+
+#[test]
+fn the_clock_is_read_once_the_folder_is_held() {
+    let home = tempfile::tempdir().unwrap();
+    let state = state_in(&home);
+    let folder = state.parent().unwrap().to_owned();
+    fs::create_dir_all(&folder).unwrap();
+    let held = File::open(&folder).unwrap();
+    held.lock().unwrap();
+    let is_read = Arc::new(AtomicUsize::new(0));
+    let asking = {
+        let (keeper, is_read) = (Keeper::new(state), is_read.clone());
+        thread::spawn(move || {
+            let now = || {
+                is_read.fetch_add(1, Ordering::SeqCst);
+                42
+            };
+            keeper.look_once_a_day(now, |then, now| then.is_none() && now == 42, || ((), None))
+        })
+    };
+    thread::sleep(Duration::from_millis(300));
+    // A clock that is read before the wait sees a second that is gone when its turn comes.
+    assert_eq!(is_read.load(Ordering::SeqCst), 0);
+    drop(held);
+    assert!(matches!(asking.join().unwrap(), Day::Looked(())));
+    assert_eq!(is_read.load(Ordering::SeqCst), 1);
+}
+
+#[test]
 fn two_windows_at_once_ask_once() {
     let home = tempfile::tempdir().unwrap();
     let asked = Arc::new(AtomicUsize::new(0));
@@ -440,8 +508,8 @@ fn two_windows_at_once_ask_once() {
             let (asked, found) = (asked.clone(), found.clone());
             thread::spawn(move || {
                 let day = keeper.look_once_a_day(
-                    42,
-                    |then| then.is_none(),
+                    || 42,
+                    |then, _| then.is_none(),
                     || {
                         asked.fetch_add(1, Ordering::SeqCst);
                         // GitHub takes its time.
@@ -524,6 +592,38 @@ fn a_version_found_earlier_today_is_said_without_asking(cx: &mut TestAppContext)
 }
 
 #[gpui_kit::test]
+fn what_a_look_that_is_asked_for_finds_is_said_by_the_next_window(cx: &mut TestAppContext) {
+    let mut bench = bench(cx);
+    bench.with_a_folder();
+    let mut github = Home::new("old");
+    // The window started, and the answer that day is that nothing is out.
+    fs::write(github.path("releases-1.json"), "[]").unwrap();
+    bench.is_told_it_runs(github.here(RUNS), true);
+    assert_eq!(looked(&github), 1);
+    assert_eq!(bench.label("version"), RUNS);
+    // A hand asks, and GitHub says more.
+    github.publish("1.2.0");
+    bench.click("version");
+    bench.click("version-look");
+    assert_eq!(looked(&github), 2);
+    bench.press("escape");
+    assert_eq!(bench.label("version"), "1.2.0 is out");
+    // A window that starts later says it, and asks nothing.
+    bench.is_told_it_runs(github.here(RUNS), true);
+    assert_eq!(looked(&github), 2);
+    assert_eq!(bench.label("version"), "1.2.0 is out");
+    // A look that finds nothing takes it away, for the window after it too.
+    fs::write(github.path("releases-1.json"), "[]").unwrap();
+    bench.click("version");
+    bench.click("version-look");
+    assert_eq!(looked(&github), 3);
+    bench.press("escape");
+    bench.is_told_it_runs(github.here(RUNS), true);
+    assert_eq!(looked(&github), 3);
+    assert_eq!(bench.label("version"), RUNS);
+}
+
+#[gpui_kit::test]
 fn an_older_version_is_not_announced(cx: &mut TestAppContext) {
     let mut bench = bench(cx);
     bench.with_a_folder();
@@ -595,6 +695,20 @@ fn a_setting_that_is_tried_is_said_so_once_a_version_is_installed(cx: &mut TestA
     let opens = bench.label("version-opens");
     assert!(opens.ends_with("Nothing of this is lost:"), "{opens}");
     assert_eq!(bench.label("version-kept-0"), "a.kasset, 1 setting tried");
+}
+
+#[gpui_kit::test]
+fn what_is_tried_on_a_variant_is_counted_too(cx: &mut TestAppContext) {
+    let (mut bench, file) = chair(cx);
+    // On the model, and on one of its variants: the model alone would say one part.
+    bench.tries_twice(&file);
+    let mut github = Home::new("old");
+    github.publish("1.2.0");
+    bench.is_told_it_runs(github.here(RUNS), true);
+    bench.click("version");
+    bench.click("version-install");
+    let said = bench.label("version-kept-0");
+    assert!(said.ends_with("some parts, 1 part tried"), "{said}");
 }
 
 #[gpui_kit::test]

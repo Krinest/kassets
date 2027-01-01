@@ -104,37 +104,56 @@ impl Keeper {
             .unwrap_or_default()
     }
 
-    /// Looks for the versions of Kassets with `look` when `is_due` says so of the time before, then
-    /// keeps `now` and what it found; otherwise gives what was found then. Each window is a process of
-    /// its own: the folder of the state is held meanwhile, so that another one waits and says what was
-    /// found, and the system lets it go with a process that dies. `state.toml` is written whole: without
-    /// the lock of the files, what the window keeps at the same moment could be lost.
+    /// Looks for the versions of Kassets with `look` when `is_due` says so of the time before and of
+    /// the time now, then keeps what it found; otherwise gives what was found then. Each window is a
+    /// process of its own: the folder of the state is held meanwhile, so that another one waits and says
+    /// what was found, and the system lets it go with a process that dies. The clock is read once it is
+    /// held: one that waited sees the time of its turn. The time is kept before the question, so that a
+    /// window that closes while it asks does not make the next one ask again that day; what was found
+    /// is of that time only, and what is there from another is not read as found. `state.toml` is
+    /// written whole: without the lock of the files, what the window keeps at the same moment could
+    /// be lost.
     pub(super) fn look_once_a_day<R>(
         &self,
-        now: u64,
-        is_due: impl FnOnce(Option<u64>) -> bool,
+        now: impl FnOnce() -> u64,
+        is_due: impl FnOnce(Option<u64>, u64) -> bool,
         look: impl FnOnce() -> (R, Option<VersionFound>),
     ) -> Day<R> {
-        // Without it, each looks as before.
-        let _held = self.state.parent().and_then(|folder| {
-            fs::create_dir_all(folder).ok()?;
-            let held = File::open(folder).ok()?;
-            held.lock().ok()?;
-            Some(held)
-        });
+        let _held = self.hold_state();
+        let now = now();
         {
             let _files = lock(&self.files);
-            if !is_due(state::version_looked_at(&self.state)) {
+            if !is_due(state::version_looked_at(&self.state), now) {
                 return Day::Known(state::version_found(&self.state));
             }
+            // Kept whatever it gives: one that fails is not asked again before the next day. What fails
+            // to be written is not said: nobody asked.
+            let _ = state::keep_version_looked_at(&self.state, now);
         }
         let (looked, found) = look();
         let _files = lock(&self.files);
-        // Kept whatever it gave: one that fails is not asked again before the next day. What fails to
-        // be written is not said: nobody asked.
-        let _ = state::keep_version_looked_at(&self.state, now);
         let _ = state::keep_version_found(&self.state, now, found.as_ref());
         Day::Looked(looked)
+    }
+
+    /// Keeps what a look that was asked for found, for another window to say it that day: after the
+    /// one that is asking, if there is one, so that the older find does not come after.
+    pub(super) fn keep_found(&self, now: impl FnOnce() -> u64, found: Option<&VersionFound>) {
+        let _held = self.hold_state();
+        let now = now();
+        let _files = lock(&self.files);
+        let _ = state::keep_version_looked_at(&self.state, now);
+        let _ = state::keep_version_found(&self.state, now, found);
+    }
+
+    /// The folder of the state, held until this is dropped. None when it cannot be: each goes on as
+    /// before.
+    fn hold_state(&self) -> Option<File> {
+        let folder = self.state.parent()?;
+        fs::create_dir_all(folder).ok()?;
+        let held = File::open(folder).ok()?;
+        held.lock().ok()?;
+        Some(held)
     }
 
     /// The folder is the last one.
