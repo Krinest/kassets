@@ -134,7 +134,8 @@ the model has them. It reads two parts out of hundreds sixty times a second with
 
 **It costs runs of the script**: three for each way between two moments, five at first. It is never done where nobody
 asks; a model that is read says only which movements it declares, checked as above. It can be stopped as any run,
-its runs on the way with it, and what it gives is kept by whoever asked for it.
+its runs on the way with it, and what it gives is kept by whoever asked for it, and by the commands for [the next
+one](#what-the-next-command-takes).
 
 - **The runs go on all the cores**, sixteen at most, one at a time in [the window](#a-moment-without-the-script) and
   shared out with the models that a build makes at once. What a way asks for is run together, then looked at in the
@@ -148,6 +149,40 @@ its runs on the way with it, and what it gives is kept by whoever asked for it.
 - **The 60 seconds are those of the runs added up**, those that another movement ran included: what the movement
   costs, and not the time on the wall, so that a machine with more cores does not take what another refuses. A run
   that shares its core is slower, so many cores at once may add up to a little more than one.
+
+### What the next command takes
+
+**What a command noted whole is kept in the cache folder of the user**, `kassets/motions/` beside
+[the thumbnails](thumbnails.md#where-they-are-kept), with what it was made from. `ka validate`, `ka inspect --motions`,
+`ka export`, `ka render --motion` and the build then take it without running the script, once the disk says that all
+of it is as it was. The model at rest is run all the same: it takes a moment.
+
+- **It is found by what it was asked**: the script by its real path in its project, its movement as the script
+  declares it, the settings as they are given, the detail, the variant, what is tried on its pieces, whether each
+  value is on the grid of [a build](engine.md), and the build of Kassets, by its version and by the file of its
+  program. A build runs each value on that grid, so it notes a movement once more after `ka validate`, then takes it.
+- **It is taken only when it is proven, never guessed**: each file that its runs read, scripts, textures, variants
+  and the texts of the places given by hand, has the content it had, by its SHA-256; each one that they looked for and
+  did not find is still not there, with the same names beside it, which an error of the script says; what the
+  command read so far is among what they read, so a link that leads to another file is another movement; and the
+  model at rest has the parts that it moves, under the same paths. A movement is kept once for what it is asked: the
+  entry of another content of its files is replaced.
+- **What cannot be proven is not kept**: a script that places a file with `ka.file`, whose pictures are looked for by
+  their names in folders that no run lists, one that looks for a variant or a text of places that is not there, whose
+  error says what the others hold, and one that looks for more than a thousand files that are not there. Nor is a
+  movement that is refused, which a limit of time may say on one machine and not another, nor one whose files changed
+  while it was noted, nor one of texts that are typed and not saved.
+- **A project that is not trusted gets nothing**: a script that is named runs as it would without a cache, and
+  nothing is read or written for it.
+- **The cache may be deleted at any time.** An entry that is cut, changed, of another version or too large is as if it
+  was not there, and is written again. An entry is written beside, then put in its place, so two commands at once
+  keep one or the other whole. A folder that cannot be written, or a disk that is full, keeps nothing, silently.
+- **256 MiB at most**, the last used kept first, as [the thumbnails](thumbnails.md#where-they-are-kept) are: past it, the
+  ones used the longest ago go, down to nine tenths. An entry is 16 MiB at most: a hinge takes about a kilobyte, a crank
+  of 200 moments some tens, and one that moves more than some four hundred thousand places is noted each time.
+- **What it costs**: one file to read for each movement, the content of each file that its runs read, and a list of
+  the folder of each one that they did not find. On a network disk, a command that notes nothing writes nothing.
+- [The window](#a-moment-without-the-script) notes as it did: it neither takes nor keeps.
 
 ## On the command line
 

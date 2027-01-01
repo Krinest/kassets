@@ -367,8 +367,9 @@ fn clips_of(
     script: &Script,
     (opened, run_with): (&Opened, &kassets_script::Asked),
 ) -> Result<Clips, Failure> {
-    let run = |asked: &kassets_script::Asked| script.run(asked);
-    let (rest, _) = run(run_with).map_err(|error| script.failure(error))?;
+    let (rest, _) = script
+        .run(run_with)
+        .map_err(|error| script.failure(error))?;
     // The clips are of the parts of this run, by their rank.
     let (now, before) = (&rest.reading.model.parts, &opened.reading.model.parts);
     let mut both = now.iter().zip(before);
@@ -382,7 +383,7 @@ fn clips_of(
             what,
         ));
     }
-    let clips = Clips::of(&rest, run_with, script.runs_at_once(), run);
+    let clips = Clips::of_script(script, &rest, run_with);
     clips.map_err(|why| not_noted(asked, &why))
 }
 

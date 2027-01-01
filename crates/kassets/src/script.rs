@@ -5,12 +5,13 @@ use std::collections::{BTreeMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::slice;
-use std::sync::{Mutex, MutexGuard, PoisonError};
-use std::time::{Duration, Instant};
+use std::sync::{Mutex, MutexGuard, OnceLock, PoisonError};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use kassets_core::changes::{Changes, Known, Places};
 use kassets_core::facts::{self, Facts, SourceFacts};
 use kassets_core::made_of::{MadeOf, ValueFrom};
+use kassets_core::motions::{Motion, Noted};
 use kassets_core::report::{ScriptLine, Side};
 use kassets_core::solids::{Detail, grouped};
 use kassets_core::times;
@@ -18,6 +19,7 @@ use kassets_core::trust::Runnable;
 use kassets_core::typed::Typed;
 use kassets_core::{Folder, Reading};
 use kassets_render::Scripts;
+use kassets_script::motions::{Runs, Unnoted, note};
 use kassets_script::{
     Asked, Chosen, Files, Given, Limits, Lines, Made, ScriptError, ScriptErrorKind, SettingKind,
     Sleeping, Stop, model, plain,
@@ -27,6 +29,7 @@ use serde_json::Value;
 
 use crate::engine;
 use crate::inspect::open;
+use crate::kept_motions::Kept;
 use crate::output::{Code, Failure, shown};
 
 /// The words of Luau that name nothing. `continue`, `type` and `export` may.
@@ -57,6 +60,11 @@ pub struct Script {
     used: Mutex<Files>,
     /// How long it waited for its turns.
     waited: Mutex<Duration>,
+    /// When it first ran: a file that changed since may have been read either way.
+    began: OnceLock<SystemTime>,
+    /// Where its movements are kept from a command to the next. None beside a window, with texts that were
+    /// typed, and in a project that is not trusted.
+    kept: OnceLock<Option<Kept>>,
 }
 
 impl Script {
@@ -77,7 +85,27 @@ impl Script {
             alone: Stop::default(),
             used: Mutex::default(),
             waited: Mutex::default(),
+            began: OnceLock::new(),
+            kept: OnceLock::new(),
         }
+    }
+
+    /// The same, with its movements kept there.
+    #[cfg(test)]
+    pub fn kept_in(self, kept: Kept) -> Self {
+        let _ = self.kept.set(Some(kept));
+        self
+    }
+
+    /// Looked for once, when a movement is first noted.
+    pub(crate) fn kept(&self) -> Option<&Kept> {
+        let kept = self.kept.get_or_init(|| {
+            if self.beside.is_some() || !self.runnable.typed().is_empty() {
+                return None;
+            }
+            Kept::of(&self.runnable)
+        });
+        kept.as_ref()
     }
 
     /// It runs while a window is open, whose own scripts go first, until `stop` is asked.
@@ -173,6 +201,7 @@ impl Script {
 
     /// Runs it, and gives its model with the files it used.
     pub fn run(&self, asked: &Asked) -> Result<(Made, Files), ScriptError> {
+        self.began.get_or_init(SystemTime::now);
         let limits = Limits::default();
         let run = || {
             self.in_turn(|stop| {
@@ -184,6 +213,35 @@ impl Script {
         let (made, files) = times::script(|| self.timed(asked), run);
         lock(&self.used).also(&files);
         Ok((made?, files))
+    }
+
+    /// Notes a movement of `rest`, the model as `asked`, with what the other ones of it ran: see [`Runs`].
+    /// What a command before noted is taken when nothing that it was made from changed, and what is noted
+    /// whole is kept for the next one.
+    pub fn note(
+        &self,
+        motion: &Motion,
+        rest: &Made,
+        asked: &Asked,
+        runs: &mut Runs,
+    ) -> Result<Noted, Unnoted> {
+        let (folder, path, kept) = (self.folder(), self.path(), self.kept());
+        let found =
+            kept.and_then(|kept| kept.find(folder, path, (motion, asked), rest, &self.used()));
+        if let Some((noted, files)) = found {
+            lock(&self.used).also(&files);
+            times::kept();
+            return Ok(noted);
+        }
+        let run = |asked: &Asked| self.run(asked).map(|(made, _)| made);
+        let noted = note(motion, rest, asked, &Stop::default(), runs, run)?;
+        if let Some(kept) = kept {
+            // The run at rest set it at the latest: without one, nothing is kept.
+            let began = self.began.get().copied().unwrap_or(UNIX_EPOCH);
+            let noting = (&noted, &self.used(), began);
+            kept.keep(folder, path, (motion, asked), rest, noting);
+        }
+        Ok(noted)
     }
 
     /// The parts that some changes say, that the shown model does not have, and that come back with

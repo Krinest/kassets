@@ -478,9 +478,9 @@ impl Of {
     /// Whether Kassets writes a file, or a folder, at this place.
     fn names(self, at: &[&str], is_folder: bool) -> bool {
         match (self, at, is_folder) {
-            (Self::Cache, ["thumbnails"], true) => true,
-            (Self::Cache, ["thumbnails", version], true) => is_number(version),
-            (Self::Cache, ["thumbnails", _, name], false) => {
+            (Self::Cache, ["thumbnails" | "motions"], true) => true,
+            (Self::Cache, ["thumbnails" | "motions", version], true) => is_number(version),
+            (Self::Cache, ["thumbnails" | "motions", _, name], false) => {
                 // The second is one that was being written.
                 let beside = name.strip_prefix('.').and_then(|it| it.split_once('-'));
                 is_hash(name, 32) || beside.is_some_and(|(a, b)| is_number(a) && is_number(b))

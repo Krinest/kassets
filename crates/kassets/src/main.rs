@@ -9,6 +9,7 @@ mod engine;
 mod export;
 mod giving;
 mod inspect;
+mod kept_motions;
 mod limits;
 mod looks;
 mod named;

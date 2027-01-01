@@ -30,8 +30,8 @@ use kassets_core::solids::{Detail, grouped};
 use kassets_core::times;
 use kassets_core::{Finding, FindingKind, Folder, Limits, Model, Reading, read_model, zones};
 use kassets_render::{memory, memory_in_picture};
-use kassets_script::motions::{Runs, note};
-use kassets_script::{Chosen, PutByHand, Shared, Sleeping, Stop, plain};
+use kassets_script::motions::Runs;
+use kassets_script::{Chosen, PutByHand, Shared, Sleeping, plain};
 use serde::{Serialize, Serializer};
 
 use crate::asked::{Asked, Making, Opened};
@@ -677,9 +677,8 @@ fn motions_of(
     let mut runs = Runs::new(script.runs_at_once());
     let facts = opened.motions.iter().map(|motion| {
         let noted = rest.as_ref().map(|(asked, rest)| {
-            let run = |asked: &kassets_script::Asked| script.run(asked).map(|(made, _)| made);
             let model = &rest.reading.model;
-            let noted = || note(motion, rest, asked, &Stop::default(), &mut runs, run);
+            let noted = || script.note(motion, rest, asked, &mut runs);
             match times::spent_with(times::MOTION, || motion.name.clone(), noted) {
                 Ok(noted) => {
                     said.extend(tries::out_of_motion(motion, rest, &noted));

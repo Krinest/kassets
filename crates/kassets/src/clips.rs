@@ -50,11 +50,28 @@ impl Clips {
                 files.also(&read);
                 Ok(made)
             };
-            let one = noted_of(motion, rest, asked, &mut runs, run)?;
+            let one = noted_of(motion, || {
+                note(motion, rest, asked, &Stop::default(), &mut runs, run)
+            })?;
             noted.push((motion.name.clone(), one));
         }
         let files = files.into_inner().unwrap_or_else(PoisonError::into_inner);
         Ok(Self { noted, files })
+    }
+
+    /// The same, of a script that a command runs: what a command before noted may be taken, and the files
+    /// are all that the script read.
+    pub fn of_script(script: &Script, rest: &Made, asked: &Asked) -> Result<Self, Unwritten> {
+        let mut noted = Vec::with_capacity(rest.motions.len());
+        let mut runs = Runs::new(script.runs_at_once());
+        for motion in &rest.motions {
+            let one = noted_of(motion, || script.note(motion, rest, asked, &mut runs))?;
+            noted.push((motion.name.clone(), one));
+        }
+        Ok(Self {
+            noted,
+            files: script.used(),
+        })
     }
 
     /// What the export came from, with what the movements read too. `first` is that of the model,
@@ -97,16 +114,12 @@ pub enum Unwritten {
     Stopped,
 }
 
-/// A movement noted from `rest`, the model as `asked`, with what the other ones of it ran: see [`Runs`].
+/// A movement as `note` notes it, in the words of an export.
 pub fn noted_of(
     motion: &Motion,
-    rest: &Made,
-    asked: &Asked,
-    runs: &mut Runs,
-    run: impl Fn(&Asked) -> Result<Made, ScriptError> + Sync,
+    note: impl FnOnce() -> Result<Noted, Unnoted>,
 ) -> Result<Noted, Unwritten> {
-    let noted = || note(motion, rest, asked, &Stop::default(), runs, run);
-    let noted = times::spent_with(times::MOTION, || motion.name.clone(), noted);
+    let noted = times::spent_with(times::MOTION, || motion.name.clone(), note);
     noted.map_err(|error| match error {
         Unnoted::Stopped => Unwritten::Stopped,
         Unnoted::Run { with, error } => {
@@ -175,15 +188,14 @@ pub fn moves_of(
         on_grid,
         ..Asked::default()
     };
-    let run = |asked: &Asked| script.run(asked).map(|(made, _)| made);
-    let rest = run(&asked).map_err(|error| error.to_string())?;
+    let (rest, _) = script.run(&asked).map_err(|error| error.to_string())?;
     let mut movements = Vec::with_capacity(rest.motions.len());
     let mut runs = Runs::new(runs);
     for motion in &rest.motions {
         if is_over() {
             return Ok(None);
         }
-        let noted = noted_of(motion, &rest, &asked, &mut runs, run);
+        let noted = noted_of(motion, || script.note(motion, &rest, &asked, &mut runs));
         let noted = noted.map_err(|why| match why {
             Unwritten::Refused(what) => of_source(project, source, &what),
             Unwritten::Stopped => of_source(project, source, "it was stopped"),

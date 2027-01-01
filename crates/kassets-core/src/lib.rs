@@ -8,7 +8,7 @@ pub mod changes;
 pub mod checking;
 mod checks;
 mod conflicts;
-mod content;
+pub mod content;
 pub mod coordinates;
 pub mod declared;
 pub mod distances;
@@ -68,6 +68,7 @@ pub mod trust;
 pub mod typed;
 #[cfg(target_os = "linux")]
 pub mod unsaved;
+pub mod user_cache;
 pub mod variants;
 pub mod views;
 #[cfg(target_os = "linux")]

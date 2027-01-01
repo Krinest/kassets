@@ -66,6 +66,8 @@ struct Open {
     runs: usize,
     /// Their time added up, which threads make more than its own.
     work: Duration,
+    /// Whether a movement was taken from the cache of the user, without a run.
+    kept: bool,
 }
 
 /// Notes the work from now on.
@@ -120,6 +122,7 @@ pub fn spent_with<T>(
         inside: Duration::ZERO,
         runs: 0,
         work: Duration::ZERO,
+        kept: false,
     };
     OPEN.with_borrow_mut(|all| all.push(open));
     let done = work();
@@ -142,6 +145,7 @@ pub fn run_of_motion<T>(work: impl FnOnce() -> T) -> T {
         inside: Duration::ZERO,
         runs: 0,
         work: Duration::ZERO,
+        kept: false,
     };
     OPEN.with_borrow_mut(|all| all.push(open));
     let done = work();
@@ -159,6 +163,18 @@ pub fn ran(runs: usize, work: Duration) {
         if let Some(last) = all.last_mut().filter(|last| last.kind == MOTION) {
             last.runs = runs;
             last.work = work;
+        }
+    });
+}
+
+/// Says that the movement that is noted on this thread was kept by a command before: it ran nothing.
+pub fn kept() {
+    if !is_on() {
+        return;
+    }
+    OPEN.with_borrow_mut(|all| {
+        if let Some(last) = all.last_mut().filter(|last| last.kind == MOTION) {
+            last.kept = true;
         }
     });
 }
@@ -186,6 +202,7 @@ fn close() {
         }
     });
     let more = match (done.kind, done.runs) {
+        (MOTION, _) if done.kept => format!("{}, kept", done.more),
         // Its own time is that on the wall: its runs may go on several threads at once.
         (MOTION, runs) => {
             let runs = match runs {

@@ -26,10 +26,10 @@ use kassets_core::solids::grouped;
 use kassets_core::times;
 use kassets_core::{Finding, FindingKind, Limits, Model};
 use kassets_render::{memory, memory_in_picture};
-use kassets_script::motions::{self, Runs, Unnoted, note};
+use kassets_script::motions::{self, Runs, Unnoted};
 use kassets_script::{
     Asked, Chosen, Given, Made, ScriptError, ScriptErrorKind, Setting, SettingKind, Shared,
-    Sleeping, Stop,
+    Sleeping,
 };
 use serde::Serialize;
 use serde_json::Value;
@@ -591,17 +591,7 @@ fn of_motions(script: &Script, made: &Made) -> (Vec<Finding>, Vec<Moving>) {
     let mut movements = Vec::new();
     let mut runs = Runs::new(script.runs_at_once());
     for motion in &made.motions {
-        let run = |asked: &Asked| script.run(asked).map(|(made, _)| made);
-        let noted = || {
-            note(
-                motion,
-                made,
-                &Asked::default(),
-                &Stop::default(),
-                &mut runs,
-                run,
-            )
-        };
+        let noted = || script.note(motion, made, &Asked::default(), &mut runs);
         let noted = times::spent_with(times::MOTION, || motion.name.clone(), noted);
         let (kind, what) = match noted {
             Ok(noted) => {
@@ -881,6 +871,7 @@ mod tests {
 
     use kassets_core::{Folder, project};
     use kassets_render::Scripts;
+    use kassets_script::Stop;
 
     use super::*;
 

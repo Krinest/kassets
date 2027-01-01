@@ -14,6 +14,11 @@ use tempfile::TempDir;
 use super::*;
 
 const CACHED: &str = ".cache/kassets/thumbnails/7/0123456789abcdef0123456789abcdef";
+/// A movement that was noted, and one that was being written.
+const KEPT: [&str; 2] = [
+    ".cache/kassets/motions/1/0123456789abcdef0123456789abcdef",
+    ".cache/kassets/motions/1/.4242-0",
+];
 
 struct Home {
     /// Removed at the end.
@@ -66,6 +71,11 @@ impl Home {
         let cached = home.user.join(CACHED);
         fs::create_dir_all(cached.parent().unwrap()).unwrap();
         fs::write(cached, "a picture").unwrap();
+        for kept in KEPT {
+            let kept = home.user.join(kept);
+            fs::create_dir_all(kept.parent().unwrap()).unwrap();
+            fs::write(kept, "a movement").unwrap();
+        }
         home
     }
 

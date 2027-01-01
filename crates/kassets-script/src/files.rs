@@ -49,6 +49,11 @@ impl Files {
         before
     }
 
+    /// Whether all that was not found is listed: past so many, no more is.
+    pub fn has_all_missing(&self) -> bool {
+        self.missing.len() < MOST_MISSING
+    }
+
     /// With those of another run of the same script.
     pub fn also(&mut self, other: &Self) {
         for file in &other.scripts {

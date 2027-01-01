@@ -742,9 +742,8 @@ fn pose(
     let (rest, _) = script
         .run(run_with)
         .map_err(|error| script.failure(error))?;
-    let run = |asked: &kassets_script::Asked| script.run(asked).map(|(made, _)| made);
     let mut runs = Runs::new(script.runs_at_once());
-    let noted = clips::noted_of(motion, &rest, run_with, &mut runs, run);
+    let noted = clips::noted_of(motion, || script.note(motion, &rest, run_with, &mut runs));
     let noted = noted.map_err(|why| export::not_noted(asked, &why))?;
     let places: Vec<_> = noted.at(at).collect();
     let moment = Moment {
