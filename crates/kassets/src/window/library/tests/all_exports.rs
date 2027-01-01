@@ -6,6 +6,7 @@ use super::exports::{all_of, records, stool, width_of};
 use super::kept::copy_all;
 use super::scripts::a_box;
 use super::*;
+use crate::window::exporting;
 
 /// `ka export`, as the command line reads it.
 #[derive(clap::Parser)]
@@ -79,12 +80,14 @@ fn the_exports_entry_counts_those_out_of_date(cx: &mut TestAppContext) {
     bench.until_late(2);
     assert_eq!(bench.label("exports-said"), "2 out of date");
     assert_eq!(bench.label("exports-act"), "Export the 2");
-    for file in ["stool.glb", "stool-light.glb"] {
+    for (file, detail) in [("stool.glb", "Fine"), ("stool-light.glb", "Light")] {
         let record = record_of(&folder, file);
-        assert_eq!(
-            bench.label(&format!("exports-said-{record}")),
-            "Out of date"
+        let said = bench.label(&format!("exports-said-{record}"));
+        assert!(
+            said.starts_with(&format!("stool.kasset · {detail} · ")),
+            "{said}"
         );
+        assert!(!bench.sees(&format!("exports-why-{record}")));
     }
     // The script's own list says the same.
     assert_eq!(bench.exporting(), "Export, 2 out of date");
@@ -135,7 +138,7 @@ fn an_export_changed_by_something_else_is_said_and_not_made(cx: &mut TestAppCont
     bench.click("column-exports");
     assert_eq!(bench.label("exports-said"), "1 out of date · 1 to look at");
     let record = record_of(&folder, "stool-light.glb");
-    let why = bench.label(&format!("exports-said-{record}"));
+    let why = bench.label(&format!("exports-why-{record}"));
     assert_eq!(
         why,
         "Something else has written it since it was exported: it is left."
@@ -171,7 +174,7 @@ fn a_record_whose_script_is_gone_is_said(cx: &mut TestAppContext) {
     assert!(bench.sees("column-exports"));
     bench.click("column-exports");
     assert_eq!(bench.label("exports-said"), "1 to look at");
-    let why = bench.label(&format!("exports-said-{record}"));
+    let why = bench.label(&format!("exports-why-{record}"));
     assert_eq!(
         why,
         "Its script, stool.kasset, is not in the project any more. Export it again from where it \
@@ -267,6 +270,97 @@ fn a_record_whose_script_is_gone_is_taken_away_and_comes_back(cx: &mut TestAppCo
         last,
         "The record of stool.glb is taken away | stool.glb stays where it is."
     );
+
+    bench.press("ctrl-z");
+    bench.wait("the record", |bench| {
+        bench.read(|library| library.all_exports.known.orphans.contains(&record))
+    });
+    assert_eq!(all_of(&folder), before);
+}
+
+/// The stool, exported in full and light, then its light file written by hand: one to look at, one
+/// up to date.
+fn one_changed(cx: &mut TestAppContext) -> (Bench, PathBuf, String) {
+    let (mut bench, folder) = stool(cx);
+    bench.exports();
+    bench.click("export-pill");
+    bench.click("export-detail-light");
+    bench.click("export-do");
+    let light = folder.join("stool-light.glb");
+    bench.wait("the light export", |_| light.exists());
+    bench.until_late(0);
+    fs::write(&light, "by hand").unwrap();
+    bench.changed(&saved(&light));
+    let record = record_of(&folder, "stool-light.glb");
+    let is_said = |bench: &Bench| {
+        bench.read(|library| {
+            let rows = &library.all_exports.known.rows;
+            let row = rows.iter().find(|row| row.export.record == record);
+            row.is_some_and(|row| matches!(row.state, exporting::State::Untold(_)))
+        })
+    };
+    bench.wait("the file written by hand", is_said);
+    bench.settle();
+    (bench, folder, record)
+}
+
+#[gpui_kit::test]
+fn end_goes_to_the_last_export(cx: &mut TestAppContext) {
+    let (mut bench, _folder, record) = one_changed(cx);
+    bench.click("column-exports");
+    // The last line is the heading of those up to date, folded.
+    bench.library.update(&mut bench.cx, |library, cx| {
+        library.takes_focus = true;
+        cx.notify();
+    });
+    bench.settle();
+    bench.press("end");
+    let chosen = bench.read(|library| library.all_exports.chosen.clone());
+    assert_eq!(chosen.as_deref(), Some(&*format!("exports-line-{record}")));
+}
+
+#[gpui_kit::test]
+fn an_export_to_look_at_says_its_folder_its_detail_and_its_date(cx: &mut TestAppContext) {
+    let (mut bench, _folder, record) = one_changed(cx);
+    bench.click("column-exports");
+    assert_eq!(bench.label("exports-said"), "1 to look at · 1 up to date");
+    // As a line that is up to date says it, and its reason under it, whole.
+    let said = bench.label(&format!("exports-said-{record}"));
+    assert_eq!(said, "stool.kasset · Light · now");
+    let why = bench.label(&format!("exports-why-{record}"));
+    assert_eq!(
+        why,
+        "Something else has written it since it was exported: it is left."
+    );
+}
+
+#[gpui_kit::test]
+fn the_record_of_a_file_that_is_gone_is_taken_away(cx: &mut TestAppContext) {
+    let (mut bench, folder) = stool(cx);
+    bench.exports();
+    bench.until_late(0);
+    let record = record_of(&folder, "stool.glb");
+    let file = folder.join("stool.glb");
+    fs::remove_file(&file).unwrap();
+    bench.changed(&left(&file));
+    bench.wait("the record", |bench| {
+        bench.read(|library| library.all_exports.known.orphans.contains(&record))
+    });
+    bench.settle();
+    let before = all_of(&folder);
+
+    bench.click("column-exports");
+    assert_eq!(bench.label("exports-said"), "1 to look at");
+    let why = bench.label(&format!("exports-why-{record}"));
+    assert_eq!(
+        why,
+        "It is nowhere in the project. Export it again, or take its record away."
+    );
+    bench.click(&format!("exports-away-{record}"));
+    bench.wait("the record", |bench| {
+        bench.read(|library| !library.all_exports.has_records())
+    });
+    assert!(records(&folder).is_empty());
 
     bench.press("ctrl-z");
     bench.wait("the record", |bench| {

@@ -224,11 +224,17 @@ impl Library {
 
     /// Whether the objects are others than all the models, or may be: as long as a script is to be read.
     pub(super) fn has_objects(&self) -> bool {
+        self.rows.has_pieces() || self.is_reading_objects()
+    }
+
+    /// Whether what the scripts place may still change which models are objects: one that is not
+    /// read is counted among them, in case it says so.
+    fn is_reading_objects(&self) -> bool {
         let is_whole = matches!(&self.page, Page::Open(open) if open.is_whole);
         let is_coming = !is_whole && self.rows.expects_scripts();
         // Without pictures nothing says what a script places.
         let may_read = self.pictures.is_some();
-        self.rows.has_pieces() || may_read && (is_coming || self.rows.unknown() > 0)
+        may_read && (is_coming || self.rows.unknown() > 0)
     }
 
     /// Goes to the entry that is awaited once it has something. Not when someone went elsewhere, or
@@ -844,6 +850,21 @@ impl Library {
         })
     }
 
+    /// The number on the line of an entry.
+    pub(super) fn count_said(&self, entry: Entry, count: usize) -> SharedString {
+        match entry {
+            // Nothing is known before the first check.
+            Entry::Checks if self.checks.count().is_none() => SharedString::default(),
+            // How many are out of date: none has no number.
+            Entry::Exports if count == 0 => SharedString::default(),
+            // It would fall as the scripts are read: it is said once it is known.
+            Entry::Objects if self.is_reading_objects() => SharedString::default(),
+            // What waits, and not how many there are.
+            Entry::Engine => self.engine.count(),
+            _ => grouped(count as u64).into(),
+        }
+    }
+
     fn category_row(&self, line: &Line, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let Some(entry) = line.entry else {
             return div().h(px(GAP)).into_any_element();
@@ -870,15 +891,7 @@ impl Library {
             ),
             Entry::Engine => ("column-engine".to_owned(), Some(Icon::Lucide("upload"))),
         };
-        let count = match entry {
-            // Nothing is known before the first check.
-            Entry::Checks if self.checks.count().is_none() => SharedString::default(),
-            // How many are out of date: none has no number.
-            Entry::Exports if line.count == 0 => SharedString::default(),
-            // What waits, and not how many there are.
-            Entry::Engine => self.engine.count(),
-            _ => grouped(line.count as u64).into(),
-        };
+        let count = self.count_said(entry, line.count);
         let counted = changed(&ElementId::from(format!("{id}-count")), &count, window, cx);
         let row = TreeRow::new(id.clone(), line.name.clone())
             .selected(self.column.chosen == entry)

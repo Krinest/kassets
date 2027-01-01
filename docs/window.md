@@ -175,7 +175,8 @@ the others, by name: the models that no other one places. What an object is made
   `in 5 models` over two.
 - **Nothing is out of reach.** `All` has every model, flat. A piece that nobody places any more is an object again. A
   model that is not read yet may be one: it is in the list until it is, and a line at the foot says how many are,
-  `6 models not read yet: in the list until they are`. One whose script cannot be read stays there.
+  `6 models not read yet: in the list until they are`. One whose script cannot be read stays there. `Objects` has
+  no number as long as one is not read: it would fall as they are.
 - **What is chosen stays in view**: its object unfolds when the search is emptied, or when it is chosen from elsewhere.
   An object that is folded over the piece that is chosen is chosen in its place.
 - **In the grid**, the tile of an object has the count of its pieces. Once it is unfolded they are in a band under its
@@ -272,13 +273,16 @@ from the window, when a file of the folder changes, as the number of [a script's
 | Make again those that are out of date, or stop | `Export the 3`, `Stop` | Tab to it, then Enter |
 | Show the model of an export beside | Click on it | ↑ ↓, Page Up, Page Down, Home, End in the list |
 | Open it in a tab | Two clicks | Enter |
-| Take away the record of one whose script is gone | `Take it away` | Tab to it, then Enter |
+| Take away the record of one whose script or file is gone | `Take it away` | Tab to it, then Enter |
 | List those that are up to date | `Show` | Tab to it, then Enter |
 | Let the scripts of the project run | `Run them` | Tab to it, then Enter |
 
 - **Out of date first**, in the order `ka export --all` makes them, then those to look at, with their reason in the
   words of its code 3: changed by something else, gone, or made by a script or a variant that is gone. They are not
-  in the number, and the button never makes them. Those up to date are folded to their number.
+  in the number, and the button never makes them. Those up to date are folded to their number. Each export is where
+  the command puts it, and the numbers over the list are its own, those that nobody can tell being to look at.
+- **Each line says its folder, its detail and its date**, whatever its state, and its reason under it, whole, on as
+  many lines as it takes.
 - **`Export the 3` writes what `ka export --all` writes**, file for file and record for record, but for those to look
   at and the record of one that was moved and is up to date: one at a time, how far, and `Stop` after the one on its
   way. One that fails says why on its line, and the others go on. The message has `Undo` (also Ctrl Z) for all that
@@ -287,7 +291,8 @@ from the window, when a file of the folder changes, as the number of [a script's
 - In a project that is not trusted, what is out of date is counted and the button is not there: `Run them` is the yes,
   as in `Checks`.
 - **A record whose script is gone** has no model to show. `Take it away` takes its record away, never its file, and the
-  message has `Undo`, which puts the record back as it was.
+  message has `Undo`, which puts the record back as it was. One whose file is gone has `Take it away` too, which its
+  reason offers.
 - Under the numbers: `Exports` keeps up to date the files that were exported one by one, each where it was written;
   `For the engine` writes the one folder that an engine reads.
 
