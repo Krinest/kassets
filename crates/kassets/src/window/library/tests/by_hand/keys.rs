@@ -215,13 +215,8 @@ fn turn_in(text: &str, key: &str) -> Option<f64> {
 #[gpui_kit::test]
 fn g_in_a_tab_is_place_wherever_the_keyboard_is(cx: &mut TestAppContext) {
     let (mut bench, _) = yard_with(None, cx);
-    for id in [
-        "place-mode",
-        "bar-more",
-        "favourite",
-        "export-pill",
-        "panel-button",
-    ] {
+    // The stops of Tab in the bar and in the line: the star and the panel have no stop, F and P are theirs.
+    for id in ["place-mode", "bar-more", "export-pill"] {
         tabs_to(&mut bench, id);
         bench.press("g");
         assert!(is_placing(&bench), "G on {id}");
