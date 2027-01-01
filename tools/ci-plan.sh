@@ -42,7 +42,7 @@ esac
 core=false script=false adapters=false tests=()
 everything() { core=true script=true adapters=true; }
 # A name of a file reaches a command line: only one that cannot be taken for an option.
-file=^[A-Za-z0-9_][A-Za-z0-9_./~-]*$
+file='^[A-Za-z0-9_][A-Za-z0-9_./~-]*$'
 while IFS= read -r path; do
   case "$path" in
     '') continue ;;

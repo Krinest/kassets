@@ -6,12 +6,14 @@ here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
 
 mkdir -p "$tmp/tools" "$tmp/crates/kassets/src/window/tests" "$tmp/crates/kassets/tests" \
-  "$tmp/crates/kassets-render/tests/images"
+  "$tmp/crates/kassets-render/tests/images" "$tmp/crates/kassets/tests/common"
 cp "$here/changed-tests.py" "$tmp/tools/"
 printf '%s\n' '# the rules' crates/kassets/tests/skill.rs every_icon >"$tmp/tools/everywhere.txt"
 cd "$tmp/crates"
 touch kassets/src/main.rs kassets/src/update.rs kassets/src/window/glide.rs kassets/src/window/tests/glide.rs \
-  kassets/tests/skill.rs kassets-render/tests/images/main.rs kassets-render/tests/images/solids.rs
+  kassets/tests/skill.rs kassets-render/tests/images/main.rs kassets-render/tests/images/solids.rs \
+  kassets/src/wide.rs kassets/tests/common/mod.rs
+printf 'mod common;\n' >kassets/tests/shared.rs
 echo 'const ICON: &str = include_str!("../../../assets/icon/kassets.svg");' >kassets/src/desktop.rs
 echo 'let made = made.join("../../adapters/unity/Tests/Editor/Data~/broken");' >kassets/tests/broken.rs
 cd "$tmp"
@@ -27,6 +29,10 @@ crates/kassets/tests/broken.rs|a_part_breaks
 crates/kassets-render/tests/images/main.rs|solids::a_solid
 crates/kassets-render/tests/images/main.rs|model::a_model
 END
+printf 'crates/kassets/tests/shared.rs\twith_the_helper\n' >>listing
+# A module that holds most of the program.
+printf 'crates/kassets/src/main.rs\twide::tests::its_own\n' >>listing
+seq 201 | sed 's/^/crates\/kassets\/src\/main.rs\twide::narrow::tests::n/' >>listing
 rules=(the_commands_exist window::bar::tests::every_icon)
 
 failed=0
@@ -47,6 +53,9 @@ expect() { # <scenario> <the chosen names, apart from the rules, or "refused: <w
 expect 'a file takes the tests of its module' update::tests::a_channel crates/kassets/src/update.rs
 expect 'a file without tests takes those of a module of its name' \
   'window::tests::glide::a_model_glides window::tests::glide::it_comes_back' crates/kassets/src/window/glide.rs
+expect 'a file whose modules are most of the program takes its own tests' wide::tests::its_own crates/kassets/src/wide.rs
+expect 'the root of the program does not take it all' '' crates/kassets/src/main.rs
+expect 'a file that the tests share takes those that declare it' with_the_helper crates/kassets/tests/common/mod.rs
 expect 'a file of tests takes its binary' a_part_breaks crates/kassets/tests/broken.rs
 expect 'a file of tests in a folder takes its module there' solids::a_solid crates/kassets-render/tests/images/solids.rs
 expect 'another file takes the tests of the files that name it' desktop::tests::the_icon assets/icon/kassets.svg
