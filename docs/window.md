@@ -325,7 +325,8 @@ at least 330 px: when it has no room for them its views fold into a menu, and th
 level go to the next line. Before that, the button of the eye level shows an eye
 instead of the name of a view, `Sizes` a ruler and `Inside` a lamp. `Smooth` or `Sharp` is the last word
 that becomes an icon; `Points` and `Pieces`, just before it, go into the menu at the end of the bar, the
-three dots. In the narrowest picture `Place`, the sizes, `Inside`, the light and the middle go there too.
+three dots. When it is narrower, `Place`, the sizes, `Inside`, the light and the middle go there too, and at last what
+keeps how the textures look for the project.
 The menu has them in the order of the bar, each with its key and a mark when it is on, and does what
 their buttons do. It is there only when something is in it, and Tab reaches it. `Pieces` is in its
 [section of the panel](#what-a-model-breaks-into) too, and `Put down` in the panel with nothing chosen.

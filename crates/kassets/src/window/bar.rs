@@ -82,8 +82,8 @@ const NUMBERS: f32 = 740.0;
 /// The same for what the bar has, at its fullest: a view that is worn, something tried on the model,
 /// and the way textures look that is not the one of the project. What gives way first is what keeps
 /// that way, then `Before` and the length of the name of the view, the names of the buttons, the views,
-/// the points and the pieces, the word that says how textures look, and at last `Place`, the sizes, the
-/// light and the middle. What has no button any more is in the menu at the end of the bar.
+/// the points and the pieces, the word that says how textures look, then `Place`, the sizes, the
+/// light and the middle, and at last what keeps how textures look. What has no button any more is in the menu at the end of the bar.
 const WHOLE: f32 = 1225.0;
 const KEEP: f32 = 1100.0;
 const NAMES: f32 = 950.0;
@@ -92,6 +92,7 @@ const POINTS: f32 = 555.0;
 /// The menu is there from the points on: its room is taken before what gives way after them is chosen.
 const WORD: f32 = 515.0 + MORE;
 const LEAST: f32 = 480.0 + MORE;
+const NARROWEST: f32 = 355.0;
 /// The button of the menu, and the gap before it.
 const MORE: f32 = 30.0;
 /// The letters of the name of a view.
@@ -119,6 +120,8 @@ pub struct Folded {
     word: bool,
     /// `Place`, the sizes, the inside, the light and the middle are in the menu too.
     least: bool,
+    /// So is what keeps the way textures look.
+    narrowest: bool,
 }
 
 impl Folded {
@@ -159,6 +162,7 @@ impl Folded {
         match room {
             Room::Points => !self.points,
             Room::Least => !self.least,
+            Room::Narrowest => !self.narrowest,
         }
     }
 
@@ -184,6 +188,7 @@ impl Folded {
             points: is_under(POINTS),
             word: is_under(WORD),
             least: is_under(LEAST),
+            narrowest: is_under(NARROWEST),
         }
     }
 }
@@ -193,6 +198,7 @@ impl Folded {
 pub enum Room {
     Points,
     Least,
+    Narrowest,
 }
 
 /// What a button of the bar does, and its line in the menu too.
@@ -246,7 +252,7 @@ pub struct Extras {
     /// What shows the pieces of a model that breaks.
     pub pieces: Option<Droppable>,
     /// How textures look, and what keeps it for the project.
-    pub keep_pixels: Option<AnyElement>,
+    pub keep_pixels: Option<Droppable>,
     pub pixels: AnyElement,
     /// What shows the points and the pivots.
     pub points: Droppable,
@@ -508,7 +514,7 @@ pub fn bar(
     items.push(InBar::Always(div().flex_1().into_any_element()));
     items.extend(extras.before.map(InBar::Always));
     items.extend(extras.pieces.map(InBar::Droppable));
-    items.extend(extras.keep_pixels.map(InBar::Always));
+    items.extend(extras.keep_pixels.map(InBar::Droppable));
     items.extend([extras.pixels, extras.compare, extras.references].map(InBar::Always));
     items.push(InBar::Droppable(extras.points));
     items.extend([
