@@ -1615,6 +1615,9 @@ fn a_setting_that_is_not_there_says_a_command_that_a_shell_takes() {
                 settings = { \"a b\" = 1, \"it's\" = 2, \"-x\" = 3, \"x=y\" = 4 }\n";
     write(&project, "yard.placed.toml", text);
     let said = unmet(&project);
+    // What else is found, when none of them is.
+    let all = document(&run(project.path(), &["validate", "yard.kasset", "--json"]));
+    let all = &all["models"][0]["findings"];
     let start = ". ka place yard.kasset yard/crate_3 ";
     for (name, end) in [
         ("\"a b\"", format!("{start}--setting 'a b'= takes it out")),
@@ -1628,7 +1631,7 @@ fn a_setting_that_is_not_there_says_a_command_that_a_shell_takes() {
     ] {
         let of_it = format!("crate_3: there is no setting {name}");
         let is_it = |it: &String| it.starts_with(&of_it) && it.ends_with(&end);
-        assert!(said.iter().any(is_it), "{said:?}");
+        assert!(said.iter().any(is_it), "{said:?} of {all}");
     }
 }
 
