@@ -4,8 +4,9 @@
 use std::time::UNIX_EPOCH;
 
 use super::*;
-use crate::update::Here;
 use crate::update::tests::Home;
+use crate::update::{Here, Watch};
+use crate::window::said::sentence;
 
 /// What the window runs: a published build of the stable channel.
 const RUNS: &str = "1.1.0";
@@ -272,10 +273,10 @@ fn a_failure_says_why_and_can_be_tried_again(cx: &mut TestAppContext) {
     assert_eq!(bench.label("version-title"), "1.2.0 is not installed");
     // In the words of the command.
     let why = bench.label("version-why");
-    assert!(
-        why.contains("cannot be downloaded: GitHub cannot be reached"),
-        "{why}"
-    );
+    let command = github.here(RUNS).install("1.2.0", &Watch::default());
+    let said = command.err().unwrap().into_error().message().to_owned();
+    assert_eq!(why, sentence(&said));
+    assert!(why.contains("GitHub cannot be reached"), "{why}");
     assert_eq!(
         bench.label("version-before"),
         "1.1.0 is as it was. `ka update`, in a terminal, says the same."

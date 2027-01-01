@@ -170,6 +170,10 @@ impl Library {
         self.newer.channel = here.channel();
         self.newer.looks_at_start = here.looks_at_start();
         self.newer.here = Some(here);
+        // What was known of another build is of no use.
+        self.newer.stage = Stage::Quiet(None);
+        self.newer.aim += 1;
+        self.newer.is_looking = false;
         cx.notify();
         let Some(state) = state else {
             return;
