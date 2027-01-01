@@ -235,6 +235,8 @@ impl Library {
             let toast = Toast::failure("The scripts of this project do not run").detail(why);
             return self.toasts.update(cx, |toasts, cx| toasts.push(toast, cx));
         }
+        // What is late may be made now.
+        self.count_all_exports(cx);
         self.plan_again(cx);
         self.renew_pictures();
         self.varying.shots.draw_again(|_| true);

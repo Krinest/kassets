@@ -551,7 +551,7 @@ struct NotRun {
 
 #[derive(Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
-enum State {
+pub(crate) enum State {
     UpToDate,
     OutOfDate,
     Unknown,
@@ -559,20 +559,20 @@ enum State {
 
 /// An export, once what could be done of it is done. Its paths go from the root of the project.
 #[derive(Serialize)]
-struct Entry {
+pub(crate) struct Entry {
     /// Where it is: when it was moved, where it is now.
-    file: String,
+    pub(crate) file: String,
     record: String,
     script: String,
     /// The name of its file.
     variant: Option<String>,
-    state: State,
+    pub(crate) state: State,
     /// Whether the file was written now.
     written: bool,
     /// Where its record said it was, when it was moved.
     moved_from: Option<String>,
     /// What is to be looked at by somebody.
-    problem: Option<String>,
+    pub(crate) problem: Option<String>,
     /// The names of the parts that the file of before had, and the one written now has not.
     parts_gone: Vec<String>,
     /// Why it could not be made or written again.
@@ -695,6 +695,25 @@ impl Entry {
     }
 }
 
+/// What `--all` and `--check` say of each export of a list, in its order: the order they are made in.
+/// Nothing is run nor written.
+pub(crate) fn entries(exports: &Exports, listed: &Listed, checked: &[Checked]) -> Vec<Entry> {
+    let both = listed.exports.iter().zip(checked);
+    both.map(|(it, checked)| Entry::of(exports.root(), it, checked))
+        .collect()
+}
+
+impl Entry {
+    /// Whether `--all` makes it again. One that is not as it was written may be what a cut left: made
+    /// again, it is the same.
+    pub(crate) fn is_to_make(&self, checked: &Checked) -> bool {
+        let place = &checked.place;
+        !self.is_renamed
+            && checked.is_current == Ok(false)
+            && matches!(place, Place::There | Place::Moved(_) | Place::Changed)
+    }
+}
+
 /// Those of the project of a folder.
 fn all(options: &Options, json: bool) -> Result<Code, Failure> {
     let path = options.folder.as_deref().unwrap_or(Path::new("."));
@@ -709,18 +728,11 @@ fn all(options: &Options, json: bool) -> Result<Code, Failure> {
     times::making(|| "the exports".to_owned());
     let checked = times::spent(times::READ, || exports.check(&listed));
     let both = || listed.exports.iter().zip(&checked);
-    let entries = both().map(|(it, checked)| Entry::of(exports.root(), it, checked));
-    let mut entries: Vec<Entry> = entries.collect();
+    let mut entries = entries(&exports, &listed, &checked);
 
     let mut not_run = None;
     if !options.check {
-        // One that is not as it was written may be what a cut left: made again, it is the same.
-        let is_to_make = |checked: &Checked, entry: &Entry| {
-            let place = &checked.place;
-            !entry.is_renamed
-                && checked.is_current == Ok(false)
-                && matches!(place, Place::There | Place::Moved(_) | Place::Changed)
-        };
+        let is_to_make = |checked: &Checked, entry: &Entry| entry.is_to_make(checked);
         let to_make: Vec<&Export> = both()
             .zip(&entries)
             .filter(|((_, checked), entry)| is_to_make(checked, entry))

@@ -46,6 +46,7 @@ const FILES: &str = "Files";
 const ANIMATIONS: &str = "Animations";
 const VARIANTS: &str = "Variants";
 const CHECKS: &str = "Checks";
+const EXPORTS: &str = "Exports";
 const CORRECTED: &str = "Corrected";
 const ENGINE: &str = "For the engine";
 
@@ -63,6 +64,8 @@ pub enum Entry {
     Variants,
     /// What is wrong with the models of the project: its list is not one of models.
     Checks,
+    /// The exports of the whole project: the same.
+    Exports,
     /// By its id, which it keeps under another name.
     Category(usize),
     /// The files that no script made, in a folder that has scripts. Nothing is dropped there.
@@ -182,6 +185,7 @@ impl Library {
             | Entry::Corrected
             | Entry::Variants
             | Entry::Checks
+            | Entry::Exports
             | Entry::Files
             | Entry::Animations
             | Entry::Engine => self.column.awaited.as_deref(),
@@ -241,7 +245,9 @@ impl Library {
             Entry::Variants => self.rows.has_variant(),
             Entry::Files => self.rows.files().next().is_some(),
             Entry::Animations => self.rows.counts().shapeless > 0,
-            Entry::All | Entry::Category(_) | Entry::Checks | Entry::Engine => true,
+            Entry::All | Entry::Category(_) | Entry::Checks | Entry::Exports | Entry::Engine => {
+                true
+            }
         };
         if is_there && self.is_untouched() {
             self.look_in_as_left(entry, cx);
@@ -276,6 +282,7 @@ impl Library {
             Entry::Corrected => Some(CORRECTED),
             Entry::Variants => Some(VARIANTS),
             Entry::Checks => Some(CHECKS),
+            Entry::Exports => Some(EXPORTS),
             Entry::Files => Some(FILES),
             Entry::Animations => Some(ANIMATIONS),
             Entry::Engine => Some(ENGINE),
@@ -312,6 +319,10 @@ impl Library {
             self.list.scroll_to(*left);
         }
         self.count_changed(cx);
+        // What changed where nothing is watched is seen too.
+        if entry == Entry::Exports {
+            self.count_all_exports(cx);
+        }
     }
 
     pub(super) fn column_entry(&self) -> Entry {
@@ -321,7 +332,7 @@ impl Library {
     fn part(&self) -> Part {
         match self.column.chosen {
             Entry::Objects => Part::Objects,
-            Entry::All | Entry::Checks | Entry::Engine => Part::Models,
+            Entry::All | Entry::Checks | Entry::Exports | Entry::Engine => Part::Models,
             Entry::Favourites => Part::Favourites,
             Entry::Corrected => Part::Corrected,
             Entry::Variants => Part::Variants,
@@ -383,6 +394,7 @@ impl Library {
             | Entry::Corrected
             | Entry::Variants
             | Entry::Checks
+            | Entry::Exports
             | Entry::Animations
             | Entry::Engine => false,
         };
@@ -604,6 +616,7 @@ impl Library {
             | Entry::Corrected
             | Entry::Variants
             | Entry::Checks
+            | Entry::Exports
             | Entry::Files
             | Entry::Animations
             | Entry::Engine => return,
@@ -683,6 +696,10 @@ impl Library {
         }
         let checks = self.checks.count().unwrap_or_default();
         lines.push(("checks".to_owned(), line(Entry::Checks, CHECKS, checks)));
+        if self.all_exports.has_records() || self.column.chosen == Entry::Exports {
+            let late = self.all_exports.count().unwrap_or_default();
+            lines.push(("exports".to_owned(), line(Entry::Exports, EXPORTS, late)));
+        }
         let kinds = self.filing.shelf.list().iter().enumerate();
         let kinds = kinds.filter_map(|(at, kind)| {
             let entry = Entry::Category(kind.id);
@@ -841,6 +858,10 @@ impl Library {
                 "column-checks".to_owned(),
                 Some(Icon::Lucide("list-checks")),
             ),
+            Entry::Exports => (
+                "column-exports".to_owned(),
+                Some(Icon::Lucide("refresh-cw")),
+            ),
             Entry::Category(id) => (format!("column-{id}"), None),
             Entry::Files => ("column-files".to_owned(), Some(Icon::Lucide("box"))),
             Entry::Animations => (
@@ -852,6 +873,8 @@ impl Library {
         let count = match entry {
             // Nothing is known before the first check.
             Entry::Checks if self.checks.count().is_none() => SharedString::default(),
+            // How many are out of date: none has no number.
+            Entry::Exports if line.count == 0 => SharedString::default(),
             // What waits, and not how many there are.
             Entry::Engine => self.engine.count(),
             _ => grouped(line.count as u64).into(),
@@ -878,6 +901,7 @@ impl Library {
             | Entry::Corrected
             | Entry::Variants
             | Entry::Checks
+            | Entry::Exports
             | Entry::Files
             | Entry::Animations
             | Entry::Engine => {

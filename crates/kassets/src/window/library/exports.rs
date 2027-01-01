@@ -76,12 +76,12 @@ pub struct Gone {
 }
 
 /// What is being exported.
-struct Work {
-    done: usize,
-    total: usize,
+pub(super) struct Work {
+    pub(super) done: usize,
+    pub(super) total: usize,
     /// The record of the one that is made, when it has one.
-    now: Option<String>,
-    is_stopped: Arc<AtomicBool>,
+    pub(super) now: Option<String>,
+    pub(super) is_stopped: Arc<AtomicBool>,
 }
 
 /// What is chosen for the next export. It is as usual again each time the list opens.
@@ -167,8 +167,8 @@ pub struct Exporting {
     late: usize,
     form: Form,
     /// Why some could not be made, by their records, until they are.
-    failed: HashMap<String, String>,
-    work: Option<Work>,
+    pub(super) failed: HashMap<String, String>,
+    pub(super) work: Option<Work>,
     /// The window of the desktop that chooses a folder is there.
     is_asking: bool,
     /// The scripts that were saved for the export that is made, as they are called.
@@ -354,6 +354,8 @@ impl Library {
 
     /// Looks at the exports of the script that is chosen, on the disk. No script is run.
     pub(super) fn count_exports(&mut self, cx: &mut Context<Self>) {
+        // What changed for one script may have for any: those of the project follow.
+        self.count_all_exports(cx);
         let script = self.wanted().map(|row| row.place.path.clone());
         let script = script.filter(|path| self.exporting.is_trusted && is_script(path));
         if self.exporting.of != script {
@@ -754,7 +756,12 @@ impl Library {
     }
 
     /// Makes them one at a time. `kept` is what was kept for it.
-    fn work(&mut self, orders: Vec<Order>, kept: Option<String>, cx: &mut Context<Self>) {
+    pub(super) fn work(
+        &mut self,
+        orders: Vec<Order>,
+        kept: Option<String>,
+        cx: &mut Context<Self>,
+    ) {
         let total = orders.len();
         if total == 0 {
             return;
@@ -828,7 +835,8 @@ impl Library {
             self.exporting.failed.remove(record);
         }
         let why = failed.first().map(|(record, why)| {
-            let mut rows = self.exporting.known.rows.iter();
+            let all = &self.all_exports.known.rows;
+            let mut rows = self.exporting.known.rows.iter().chain(all);
             let row = rows.find(|row| Some(&row.export.record) == record.as_ref());
             match row.filter(|_| total > 1) {
                 Some(row) => format!("{}: {why}", shown(name_of(&row.file))),
@@ -966,6 +974,57 @@ impl Library {
                     Err(why) => library.say_not_taken_back(last, &why, cx),
                 }
                 library.say_last(cx);
+                library.count_exports(cx);
+            });
+        })
+        .detach();
+    }
+
+    /// Takes the record of an export away, never its file. `Undo` puts it back.
+    pub(super) fn take_record_away(&mut self, row: &Row, cx: &mut Context<Self>) {
+        let Some(folder) = self.folder().cloned() else {
+            return;
+        };
+        if !self.varying.begin() {
+            return;
+        }
+        let (export, round) = (row.export.clone(), self.exporting.round);
+        let name = shown(name_of(&row.file));
+        cx.spawn(async move |library, cx| {
+            let done = cx.background_spawn(async move {
+                let done = exporting::forget(&folder, &export);
+                (folder, export, done)
+            });
+            let (folder, export, done) = done.await;
+            // The window may be closed.
+            let _ = library.update(cx, |library, cx| {
+                library.varying.end();
+                if library.exporting.round != round {
+                    return;
+                }
+                let said = match done {
+                    Ok(undo) => {
+                        library.varying.exported(Gone {
+                            files: vec![export.record_path()],
+                            folder,
+                            undo,
+                            after: library.varying.tries,
+                        });
+                        library.say_last(cx);
+                        let weak = cx.weak_entity();
+                        Toast::success(format!("The record of {name} is taken away"))
+                            .detail(format!("{name} stays where it is."))
+                            .keyed(DONE)
+                            .action("Undo", move |_, cx: &mut App| {
+                                // The window may be closed.
+                                let _ = weak.update(cx, Self::undo);
+                            })
+                    }
+                    Err(why) => Toast::failure("The record is not taken away")
+                        .detail(sentence(&why.to_string()))
+                        .keyed(REFUSED),
+                };
+                toast(said, cx);
                 library.count_exports(cx);
             });
         })

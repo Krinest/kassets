@@ -3,6 +3,7 @@
 
 mod acting;
 mod again;
+mod all_exports;
 pub mod back;
 mod behind;
 mod checking;
@@ -74,6 +75,7 @@ use kassets_core::unsaved::Listed as Typed;
 use kassets_render::{Loaded, Loader, Unread};
 
 use self::again::Again;
+use self::all_exports::AllExports;
 use self::back::{Back, Keeper};
 use self::behind::Behind;
 use self::checking::Checks;
@@ -216,6 +218,8 @@ pub struct Library {
     column: Column,
     /// What is wrong with the models of the folder.
     checks: Checks,
+    /// The exports of the whole project.
+    all_exports: AllExports,
     toasts: Entity<ToastStack>,
     /// How many models there are in the list.
     count: Entity<PulsingLabel>,
@@ -591,6 +595,7 @@ impl Library {
             recent: Recent::new(cx),
             column: Column::new(cx),
             checks: Checks::new(cx),
+            all_exports: AllExports::new(cx),
             toasts: cx.new(ToastStack::new),
             count: cx.new(|cx| PulsingLabel::new("", false, cx)),
             is_used: false,
@@ -760,6 +765,7 @@ impl Library {
         self.leave_waiting(cx);
         self.column.leave();
         self.checks.leave();
+        self.all_exports.leave();
         self.back.leave();
         self.list.back_to_the_top();
         self.is_used = false;
@@ -1414,9 +1420,14 @@ impl Library {
         self.offer_to_put(cx);
         self.tell_adrift(cx);
         let is_there = is_library || share > 0.0;
-        let column = (is_there && !is_engine).then(|| match self.is_checking() {
-            true => self.checks_pane(width, window, cx),
-            false => self.models_pane(width, cx).into_any_element(),
+        let column = (is_there && !is_engine).then(|| {
+            if self.is_checking() {
+                self.checks_pane(width, window, cx)
+            } else if self.is_exporting_all() {
+                self.all_exports_pane(width, window, cx)
+            } else {
+                self.models_pane(width, cx).into_any_element()
+            }
         });
         if column.is_none()
             && let Some(pictures) = &mut self.pictures

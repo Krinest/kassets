@@ -1,6 +1,7 @@
 //! What the exports of a script ask of the disk and of the scripts, for the background. Nothing here
 //! knows of the window.
 
+use std::collections::HashSet;
 use std::fs;
 use std::path::{Component, Path, PathBuf};
 use std::time::SystemTime;
@@ -13,11 +14,12 @@ use kassets_core::project::root_of;
 use kassets_core::solids::{Detail, grouped};
 use kassets_core::variants::{Variant, Variants};
 use kassets_core::{Folder, Limits, export, glb, zones};
-use kassets_render::{Scripts, Unread};
+use kassets_render::{Scripts, Unread, Untrusted};
 use kassets_script::{Asked, Made, ScriptError, ScriptErrorKind, Shown};
 
 use super::said::sentence;
 use crate::clips::{self, Clips, Unwritten};
+use crate::export::{self as command, entries};
 use crate::output::shown;
 use crate::picture;
 use crate::variants::unfound;
@@ -132,6 +134,93 @@ impl Known {
     pub fn late(&self) -> impl Iterator<Item = &Row> {
         self.rows.iter().filter(|row| row.state == State::Late)
     }
+}
+
+/// The exports of the whole project, as `ka export --all --check` finds them.
+#[derive(Clone, Debug, Default)]
+pub struct All {
+    /// In the order `ka export --all` makes them. Those it makes are late, and those that its code 3
+    /// is for are to be looked at.
+    pub rows: Vec<Row>,
+    /// The records whose script is not in the project any more: they may be taken away.
+    pub orphans: HashSet<String>,
+    /// What keeps some of them from being known.
+    pub trouble: Option<String>,
+    /// The project has a record, read or not.
+    pub has_records: bool,
+    /// What is to be asked before the scripts of the late ones run, when it is.
+    pub locked: Option<Untrusted>,
+    /// The root of the project, which the paths of the records go from.
+    pub root: PathBuf,
+}
+
+impl All {
+    /// No script is run, and nothing is written.
+    pub fn read(folder: &Folder, scripts: &Scripts) -> Self {
+        let Ok(exports) = Exports::of(folder) else {
+            return Self::default();
+        };
+        let listed = match exports.list() {
+            Ok(listed) => listed,
+            Err(error) => {
+                return Self {
+                    trouble: Some(sentence(&error.to_string())),
+                    has_records: true,
+                    root: exports.root().to_owned(),
+                    ..Self::default()
+                };
+            }
+        };
+        let checked = exports.check(&listed);
+        let entries = entries(&exports, &listed, &checked);
+        let mut orphans = HashSet::new();
+        let all = listed.exports.iter().zip(&checked).zip(&entries);
+        let rows = all.map(|((export, checked), entry)| {
+            let script = exports.whole(&export.script);
+            let is_orphan =
+                entry.state == command::State::Unknown && fs::symlink_metadata(&script).is_err();
+            let state = match &entry.problem {
+                _ if is_orphan => {
+                    orphans.insert(export.record.clone());
+                    State::Untold(format!(
+                        "Its script, {}, is not in the project any more. Export it again from \
+                         where it went, or take its record away.",
+                        shown(&export.script)
+                    ))
+                }
+                Some(problem) => State::Untold(sentence(problem)),
+                None if entry.is_to_make(checked) => State::Late,
+                None => State::Current,
+            };
+            let known = fs::metadata(exports.whole(&entry.file));
+            Row {
+                export: export.clone(),
+                file: entry.file.clone(),
+                state,
+                when: known.and_then(|known| known.modified()).ok(),
+            }
+        });
+        let rows: Vec<Row> = rows.collect();
+        let has_late = rows.iter().any(|row| row.state == State::Late);
+        Self {
+            has_records: !rows.is_empty() || !listed.unread.is_empty() || listed.cut,
+            rows,
+            orphans,
+            trouble: trouble(&listed),
+            locked: has_late.then(|| scripts.ask(folder).err()).flatten(),
+            root: exports.root().to_owned(),
+        }
+    }
+
+    /// Those that `ka export --all` makes again, in its order.
+    pub fn late(&self) -> impl Iterator<Item = &Row> {
+        self.rows.iter().filter(|row| row.state == State::Late)
+    }
+}
+
+/// Takes the record of an export away, and gives what puts it back. Its file stays.
+pub fn forget(folder: &Folder, export: &Export) -> Result<Undo, ExportError> {
+    Exports::of(folder)?.forget(export)
 }
 
 /// The records of the project that are not understood: which script they are of is not known.

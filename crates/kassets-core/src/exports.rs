@@ -1340,6 +1340,23 @@ impl Exports {
         Ok(())
     }
 
+    /// Takes the record of an export away, and never its file, nor its pictures: nothing would say any
+    /// more that they are out of date. What puts the record back is given.
+    pub fn forget(&self, export: &Export) -> Result<Undo, ExportError> {
+        let _lock = self.lock()?;
+        let step = Step {
+            path: self.files.path_of(&export.record)?,
+            before: Some(export.bytes.clone()),
+            after: None,
+        };
+        // A record that something else wrote since is left.
+        rewrite::all(std::slice::from_ref(&step))?;
+        Ok(Undo {
+            steps: vec![step],
+            folders: Vec::new(),
+        })
+    }
+
     /// The pictures that the records list, by their whole paths, but for those of the records that an
     /// undo puts back.
     fn pictures_used(&self, undo: &Undo) -> Result<HashSet<PathBuf>, ExportError> {
