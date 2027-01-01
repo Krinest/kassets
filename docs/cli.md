@@ -862,14 +862,15 @@ waits: object `lamp/shade`: tint #d8d2c4: it is not there with these settings
 
 - **All of the trial goes, as it was**: the settings, what is set on the parts and the materials, and what is tried on
   [single pieces](assemblies.md#other-settings-tried-on-one). So do the trials of its variants, each line with the file
-  of the variant first.
+  of the variant first. Each thing is said as [`reset`](#what-is-tried) says it: a layer by its name, with all it has.
 - **What the model does not take as it is now waits** in the trial, and is said with why: a setting that is gone, of
   another kind or out of its limits, a part that is not there, a piece that is not made by `:make` any more. It comes back
   with what it is for. A part that is not there with these settings may be there with others.
 - **A trial that the new path has already is never written over**: the command is wrong, and nothing is written. End
   that one, in the window or with [`keep` or `reset`](#what-is-tried), then ask again: the message gives both commands,
-  a line each, as they are typed from the current folder. With variants to give, they go, and a warning says which
-  trial stays.
+  a line each, as they are typed from the current folder. For the trial of a variant that the new path does not have,
+  which `--variant` would not find, it says to end it in the window instead. With variants to give, they go, and a
+  warning says which trial stays, with the same commands.
 - The new file is written before the old one goes. A machine that stops in between leaves both, and the same command,
   with the two paths, ends it.
 - **What waits is told once all is given**: the model is read, or its script is run once for each trial, 20 at most. A
@@ -901,18 +902,28 @@ $ ka variants reset yard.kasset --json | jq -c '{error, action, variant, tried}'
 ```
 
 - **The model is as it was opened again** once what is tried on it is kept, and the variant is as it was kept once
-  what is tried on it is kept over it. A model made by a script and a file are the same here.
+  what is tried on it is kept over it. A model made by a script and a file are the same here. A texture from outside the
+  project is copied in it, as the window copies it, and its folder is said: `copied: kassets/textures/wood/`.
 - **A name that another variant of the model has**, whatever the case and the accents, is a wrong command, as the
-  window asks before it writes over it: `--replace` writes over that one, as `Replace` does.
+  window asks before it writes over it: `--replace` writes over that one, as `Replace` does. When something is tried on
+  that one too, and not kept, `--replace` is a wrong command that gives the two commands that end it first, a line each:
+  what is tried on it would stay, on what it said before.
 - **What is tried on [single pieces](assemblies.md#other-settings-tried-on-one) is of no variant**: `keep` leaves it
-  tried where it was, and says it. With nothing else that is tried, `keep` is a wrong command, and
-  [`ka place --setting`](#place) keeps it beside its place. [Places given by hand](assemblies.md#places-given-by-hand)
-  are in the text of the places and in no trial: neither command touches them. `reset` gives up the pieces too.
+  tried where it was, and says it, a line `still tried: yard/lamp_2: high = 4` for each thing. With nothing else that
+  is tried, `keep` is a wrong command, and [`ka place --setting`](#place) keeps it beside its place.
+  [Places given by hand](assemblies.md#places-given-by-hand) are in the text of the places and in no trial: neither
+  command touches them. `reset` gives up the pieces too.
 - **A variant that was changed by something else** since what is tried on it began is not written over, as in the
   window: `keep` with a name keeps it in a new one.
-- **`reset` says each thing it gives up**, as `give` says it, before it is gone: on a variant, what the variant says
-  too is not said, and what it says and is not seen any more is said `without …`. `--check` says it, and gives up
+- **`reset` says each thing it gives up**, as `give` says it, before it is gone, in words that let it be done again:
+  place by place and setting by setting, and each layer by its name, with what was changed of it, as
+  `material `red`: layer `dirt`: strength 0.5, mask edges, tint #8a5a3c`. On a variant, what the variant says too is
+  not said, and only what it says and the trial took away is said `without …`. What words do not tell, as the order of
+  zones, is said in a line of its own: something given up is never said as nothing. `--check` says it, and gives up
   nothing. Nothing tried is no error: it is said, and nothing is written.
+- **A trial that is not understood is set aside** as soon as a command opens it, `--check` too, as the window does:
+  the file is renamed beside the others, never removed. `--check` then says so as an error, code 3, rather than
+  nothing tried; `keep`, and `reset` without it, say it in a warning.
 - `keep` with nothing tried is a wrong command, code 2. So is a model that is not there any more: `give` gives what
   is tried on it to another one.
 - **A window that holds the trial of the same model** is told at its next write that another one changed it, as
@@ -1944,8 +1955,15 @@ After a change, they are what they became, with:
 | `file` | The file of the variant, said as `folder` is |
 | `variant` | The variant, as in `variants`: the copy after `duplicate`. After `delete`, what it was |
 
-After `keep`, they are as after `rename`: `file` and `variant` are the variant that was written. After `reset`, `variant`
-and `file` are not there, and these are:
+After `keep`, they are as after `rename`: `file` and `variant` are the variant that was written. And these are:
+
+| Field | |
+|---|---|
+| `copied` | The folders of the textures from outside the project that were copied in it for the variant, said as `folder` is |
+| `still_tried` | What stays tried on [single pieces](#what-is-tried), each thing in words as `reset` says it. Empty when nothing does |
+| `left_out` | What the trial held and was not understood, each as its warning says it: the variant does not keep it |
+
+After `reset`, `variant` and `file` are not there, and these are:
 
 | Field | |
 |---|---|

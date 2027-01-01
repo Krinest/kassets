@@ -23,7 +23,7 @@ use kassets_render::thumbnails::Stamp;
 use serde::Serialize;
 
 use crate::categories::by_folder;
-use crate::ending::{self, Keep, Reset};
+use crate::ending::{self, Besides, Keep, Reset};
 use crate::giving::{self, Give};
 use crate::inspect::table;
 use crate::named::{
@@ -690,6 +690,9 @@ struct Changed {
     file: String,
     /// What it is now, or was before it was removed.
     variant: Kept,
+    /// After `keep`.
+    #[serde(flatten)]
+    besides: Option<Besides>,
     #[serde(flatten)]
     listing: Listing,
 }
@@ -713,12 +716,17 @@ pub fn run(options: &Options, json: bool) -> Result<Code, Failure> {
             output::print(&text(&listing), Code::Done)
         });
     };
+    let mut besides = None;
     let (variant, action) = match change {
         Change::Rename { variant, name } => project.rename(variant, name)?,
         Change::Duplicate { variant, name } => project.duplicate(variant, name.as_deref())?,
         Change::Delete { variant } => project.delete(variant)?,
         Change::Give(asked) => return giving::run(asked, &project, json),
-        Change::Keep(asked) => ending::keep(asked, &project)?,
+        Change::Keep(asked) => {
+            let (kept, also) = ending::keep(asked, &project)?;
+            besides = Some(also);
+            (kept, "written")
+        }
         Change::Reset(asked) => return ending::reset(asked, &project, json),
     };
     let listing = project.list()?;
@@ -729,6 +737,7 @@ pub fn run(options: &Options, json: bool) -> Result<Code, Failure> {
             action,
             file,
             variant: project.kept(&variant),
+            besides,
             listing,
         };
         return Ok(output::print_document(&body, Code::Done));
@@ -737,7 +746,8 @@ pub fn run(options: &Options, json: bool) -> Result<Code, Failure> {
         return Ok(output::print("nothing to change\n", Code::Done));
     }
     let row = table(vec![row(&project.kept(&variant))]).concat();
-    let text = format!("{}\n{action}: {}\n", row.trim(), shown(&file));
+    let mut text = format!("{}\n{action}: {}\n", row.trim(), shown(&file));
+    text.extend(besides.iter().map(Besides::lines));
     Ok(output::print(&text, Code::Done))
 }
 
