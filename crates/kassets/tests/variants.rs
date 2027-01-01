@@ -9,9 +9,10 @@ use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::Output;
 
+use kassets_core::changes::text::read_zone;
 use kassets_core::changes::{
     Changes, Choices, Given, Layer, LayerId, Layers, Mask, PieceTried, Said, Settings, Share,
-    Target, Tint, Worn,
+    Target, Tint, Trial, Worn,
 };
 use kassets_core::trials::{TrialError, Trials};
 use kassets_core::variants::{Variant, Variants};
@@ -910,4 +911,262 @@ fn keep_refused_says_why_in_json() {
     let why = told["error"]["message"].as_str().unwrap();
     assert!(why.contains("nothing is tried on it"), "{why}");
     assert!(project.files().is_empty());
+}
+
+const BENCH: &str = "\
+return ka.model({
+	version = 1,
+	settings = { ka.length('width', 1.2, { min = 0.6, max = 2 }), ka.switch('back', true) },
+	make = function(s)
+		local things = { ka.part('seat', { ka.box(s.width, 0.05, 0.4):move(0, 0.45, 0) }) }
+		if s.back then
+			table.insert(things, ka.part('back', { ka.box(s.width, 0.4, 0.05):move(0, 0.7, -0.2) }))
+		end
+		return ka.part('bench', things)
+	end,
+})
+";
+
+impl Project {
+    fn with_bench(&self) {
+        fs::write(self.path("bench.kasset"), BENCH).unwrap();
+    }
+
+    fn variant(&self, name: &str) -> Variant {
+        let variants = Variants::of(&self.opened()).unwrap();
+        let listed = variants.list().unwrap().variants;
+        let found = listed.iter().find(|it| it.name == name).unwrap();
+        variants.open(&found.file).unwrap()
+    }
+
+    /// What the file of that variant holds.
+    fn text_of(&self, name: &str) -> String {
+        let file = self.variant(name).file;
+        fs::read_to_string(self.path(&format!("kassets/variants/{file}.toml"))).unwrap()
+    }
+
+    fn inspected(&self, args: &[&str]) -> Output {
+        let binary = Path::new(env!("CARGO_BIN_EXE_kassets"));
+        let mut command = command(binary, &self.path(""), &self.home);
+        command.arg("inspect").args(args).output().unwrap()
+    }
+}
+
+/// The settings of the bench, each given in the window as one gesture.
+fn chosen(all: &[(&str, Given)]) -> Changes {
+    let mut trial = Trial::new(Changes::default());
+    for (name, value) in all {
+        trial.choose(name, Some(value.clone()), &["width", "back"]);
+    }
+    trial.changes().clone()
+}
+
+fn narrow() -> Changes {
+    chosen(&[
+        ("width", Given::Number(0.62)),
+        ("back", Given::Switch(false)),
+    ])
+}
+
+#[test]
+fn keep_writes_the_settings_that_are_given() {
+    let project = Project::new();
+    project.with_bench();
+    let args = [
+        "keep",
+        "bench.kasset",
+        "Narrow",
+        "--set",
+        "width=0.62",
+        "--set",
+        "back=false",
+    ];
+    let said = words(&project.said(&args));
+    let kept = project.variant("Narrow");
+    let file = format!("{}.toml", kept.file);
+    assert_eq!(
+        said,
+        [
+            format!("bench.kasset Narrow {file}"),
+            format!("written: kassets/variants/{file}"),
+        ]
+    );
+    // To the byte what `Keep` writes in the window for the same settings.
+    let window = Project::new();
+    window.with_bench();
+    let variants = Variants::of(&window.opened()).unwrap();
+    variants
+        .keep(&window.path("bench.kasset"), "Narrow", &narrow())
+        .unwrap();
+    assert_eq!(project.text_of("Narrow"), window.text_of("Narrow"));
+    assert!(project.tried("bench.kasset").is_empty());
+}
+
+#[test]
+fn keep_with_set_writes_only_what_differs_from_the_script() {
+    let project = Project::new();
+    project.with_bench();
+    let args = ["keep", "bench.kasset", "Plain"];
+    project.said(&[&args[..], &["--set", "width=1.2", "--set", "back=false"]].concat());
+    let only_back = chosen(&[("back", Given::Switch(false))]);
+    assert_eq!(project.variant("Plain").changes, only_back);
+    assert_eq!(project.variant("Plain").changes.choices().len(), 1);
+
+    // What the script says already keeps nothing.
+    let why = project.refused(&[&args[..], &["--set", "back=true"]].concat(), 2);
+    assert!(why.contains("nothing differs from it"), "{why}");
+}
+
+#[test]
+fn keep_with_set_comes_over_what_is_tried() {
+    let project = Project::new();
+    project.with_bench();
+    let mut tried = chosen(&[
+        ("width", Given::Number(0.8)),
+        ("back", Given::Switch(false)),
+    ]);
+    tried.put(Target::Model, tinted([1, 2, 3]).get(&Target::Model));
+    project.tries("bench.kasset", &tried);
+
+    let args = ["keep", "bench.kasset", "Narrow", "--set", "width=0.62"];
+    project.said(&args);
+    let mut wanted = narrow();
+    wanted.put(Target::Model, tinted([1, 2, 3]).get(&Target::Model));
+    assert_eq!(project.variant("Narrow").changes, wanted);
+    assert!(project.tried("bench.kasset").is_empty());
+
+    // The value of the script, typed over one that is tried, gives it back to the script.
+    project.tries("bench.kasset", &tried);
+    project.said(&["keep", "bench.kasset", "Wide", "--set", "width=1.2"]);
+    let mut wanted = chosen(&[("back", Given::Switch(false))]);
+    wanted.put(Target::Model, tinted([1, 2, 3]).get(&Target::Model));
+    assert_eq!(project.variant("Wide").changes, wanted);
+}
+
+#[test]
+fn keep_with_set_over_a_variant() {
+    let project = Project::new();
+    project.with_bench();
+    let wide = chosen(&[("width", Given::Number(1.8))]);
+    let variants = Variants::of(&project.opened()).unwrap();
+    let kept = variants
+        .keep(&project.path("bench.kasset"), "Wide", &wide)
+        .unwrap();
+
+    let args = ["keep", "bench.kasset", "--variant", "Wide"];
+    project.said(&[&args[..], &["--set", "back=false"]].concat());
+    let both = chosen(&[
+        ("width", Given::Number(1.8)),
+        ("back", Given::Switch(false)),
+    ]);
+    let over = project.variant("Wide");
+    assert_eq!((&over.file, &over.changes), (&kept.file, &both));
+    assert_eq!(project.files().len(), 1);
+    let on_wide = project.trials().open_on(&project.opened(), &over).unwrap();
+    assert_eq!(on_wide.changes, both);
+
+    // With a name, in a new one, and the variant stays as it is.
+    project.said(&[&args[..], &["Low", "--set", "width=0.7"]].concat());
+    let low = chosen(&[
+        ("width", Given::Number(0.7)),
+        ("back", Given::Switch(false)),
+    ]);
+    assert_eq!(project.variant("Low").changes, low);
+    assert_eq!(project.variant("Wide").changes, both);
+}
+
+#[test]
+fn keep_with_a_setting_the_script_does_not_take_is_a_wrong_command() {
+    let project = Project::new();
+    project.with_bench();
+    let tried = chosen(&[("width", Given::Number(0.8))]);
+    project.tries("bench.kasset", &tried);
+    // The words of `--set` of the other commands, to the letter.
+    let cases: [(&str, &[&str]); 5] = [
+        ("bench.kasset", &["--set", "widht=1"]),
+        ("bench.kasset", &["--set", "width=3"]),
+        ("bench.kasset", &["--set", "width=1", "--set", "width=1.1"]),
+        ("bench.kasset", &["--set", "detail=light"]),
+        ("table.gltf", &["--set", "width=1"]),
+    ];
+    for (model, set) in cases {
+        let why = project.refused(&[&["keep", model, "Other"][..], set].concat(), 2);
+        let inspected = project.inspected(&[&[model][..], set].concat());
+        assert_eq!(inspected.status.code(), Some(2), "{set:?}");
+        assert_eq!(why, text(&inspected.stderr), "{set:?}");
+    }
+    let why = project.refused(&["keep", "bench.kasset", "Other", "--set", "width"], 2);
+    assert!(why.contains("a setting is NAME=VALUE"), "{why}");
+    let one = [
+        "keep",
+        "bench.kasset",
+        "Other",
+        "--set",
+        "bench/seat:width=1",
+    ];
+    let why = project.refused(&one, 2);
+    assert!(why.contains("ka place"), "{why}");
+    assert!(why.contains("--setting"), "{why}");
+    // What was tried waits, as it was.
+    assert_eq!(project.tried("bench.kasset"), tried);
+}
+
+const SEAT: &str =
+    r##"{ object = "thing", steps = [{ region = [0, 0.45, 0.1] }], tint = "#3f6a8c" }"##;
+
+#[test]
+fn keep_with_a_zone_writes_it_on_its_object() {
+    let project = Project::new();
+    let zone = format!("zone.Seat={SEAT}");
+    project.said(&["keep", "table.gltf", "Seat", "--set", &zone]);
+    let mut wanted = Changes::default();
+    wanted.take_zones(&read_zone("Seat", SEAT).unwrap());
+    let kept = project.variant("Seat").changes;
+    assert_eq!(kept, wanted);
+    let on: Vec<&Target> = kept.zones().map(|(on, _)| on).collect();
+    let seat = Target::Zone {
+        object: "thing".to_owned(),
+        zone: "Seat".to_owned(),
+    };
+    assert_eq!(on, [&seat]);
+
+    // With what is tried on it, over it; a zone that is not understood is said as `render` says it.
+    project.tries("table.gltf", &tinted([1, 2, 3]));
+    let bad = "zone.Seat={ object = ";
+    let why = project.refused(&["keep", "table.gltf", "Other", "--set", bad], 2);
+    let inspected = project.inspected(&["table.gltf", "--set", bad]);
+    assert_eq!(why, text(&inspected.stderr));
+    project.said(&["keep", "table.gltf", "Tinted", "--set", &zone]);
+    wanted.put(Target::Model, tinted([1, 2, 3]).get(&Target::Model));
+    assert_eq!(project.variant("Tinted").changes, wanted);
+}
+
+/// The window opens the model wearing it, with nothing that is not kept, and the settings that were given.
+#[test]
+fn keep_with_set_is_read_by_the_window_as_kept() {
+    let project = Project::new();
+    project.with_bench();
+    let args = ["keep", "bench.kasset", "Narrow", "--set", "width=0.62"];
+    project.said(&[&args[..], &["--set", "back=false"]].concat());
+    let narrow = project.variant("Narrow");
+    assert!(narrow.wrong.is_empty());
+    assert!(project.tried("bench.kasset").is_empty());
+    let on_it = project
+        .trials()
+        .open_on(&project.opened(), &narrow)
+        .unwrap();
+    assert!(!on_it.has_moved);
+    assert_eq!(on_it.changes, narrow.changes);
+
+    let output = project.inspected(&["bench.kasset", "--variant", "Narrow", "--json"]);
+    assert_eq!(output.stderr, b"", "{}", text(&output.stderr));
+    let found = document(&output);
+    let value = |name: &str| {
+        let all = found["settings"].as_array().unwrap();
+        let setting = all.iter().find(|it| it["name"] == name).unwrap();
+        setting["value"].clone()
+    };
+    assert_eq!((value("width"), value("back")), (json!(0.62), json!(false)));
+    let parts = found["parts"].to_string();
+    assert!(!parts.contains("bench/back"), "{parts}");
 }
