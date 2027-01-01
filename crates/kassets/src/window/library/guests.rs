@@ -27,9 +27,9 @@ use crate::window::view::{Ask, Guest, Offer, Who};
 /// How many of the last models that were looked at are offered.
 const LAST: usize = 5;
 /// Every line of the list is laid out at each image while it is open: some dozens of them at most.
-const MOST: usize = 60;
+pub(super) const MOST: usize = 60;
 /// Of them, those that are kept for the files, which come after the models.
-const FILES: usize = 15;
+pub(super) const FILES: usize = 15;
 /// The first line of the list.
 const NOW: &str = "As it is now";
 
@@ -66,6 +66,11 @@ impl Guests {
         if let Some(loader) = &self.loader {
             loader.leave();
         }
+    }
+
+    /// The models that were looked at, the last one first.
+    pub fn last(&self) -> &[Row] {
+        &self.last
     }
 
     /// This model is looked at.

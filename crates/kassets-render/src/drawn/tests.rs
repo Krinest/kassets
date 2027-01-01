@@ -195,6 +195,7 @@ fn what_is_out_of_sight_is_not_drawn() {
         times: vec![0.0, 1.0],
         values: vec![0.0, 1.0],
         tracks: vec![track],
+        stays: Vec::new(),
     });
     bench.scene.pose(&noted, 1.0);
     let (moved, [_, triangles]) = bench.picture();

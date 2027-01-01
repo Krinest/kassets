@@ -472,9 +472,16 @@ control that its limits allow. Nothing chosen is the whole model: they are in si
   the hand is on the control. They step back at the end, only if the model left the picture. The exact light and
   the layers on the edges and in the hollows come once the hand rests; nothing else moves then. So does what is
   checked and measured of the model, and how far each piece is from the others, when [the project asks
-  it](kassets-toml.md#pieces-that-touch-nothing): until then, the line of what there is to know stays in its place
-  and says `Things to know once the hand rests`, the limits say `once the hand rests`, and no number nor part is
-  marked by what was judged of the model before. Its size, its parts and its numbers are counted at once.
+  it](kassets-toml.md#pieces-that-touch-nothing), as for a model that is opened and for each text that is typed:
+  its picture comes first, and it is judged once nothing moves. Until then, the line of what there is to know
+  stays in its place and says `Things to know once the hand rests`, the limits say `once the hand rests`, and no
+  number nor part is marked by what was judged of the model before. For any other model of the same parts, when no
+  hand is on a setting, nothing blinks: what was said stays until the new judgement. So it is for a text that is
+  typed, a file that is written again, a value typed in its field, a variant, `As written` or a piece put down by
+  hand. The size of a model, its parts and its numbers are counted at once, and the limits judge them: a
+  strange size is said, or not any more, with its card. A texture that is there now, or that is another one, is not
+  said to be missing. The rest is of the model before, and says so: `being checked` is after a number on [the page of
+  the limits](#the-limits-of-the-project), and after the line of what there is to know once that has lasted a second.
 - **A hand on the setting of a [movement](#the-movements) runs no script** while its value is between the two ends
   of that movement and the movement is noted: the model takes the moment of that value, from the places that were
   noted, at each image. Of several movements along one setting, the first whose ends hold the value is taken. The
@@ -619,8 +626,9 @@ They are drawn in place of the model: with its cracks, then away from each other
   without it. The script then runs once more, away from the window, and the section says how far the breaking is. It
   stops once nobody waits for it, inside a shape too: when they are let go of, a hand takes a setting, or another model
   or tab is shown.
-- **A hand on a setting, a movement and a zone that is chosen are seen on the whole model.** The pieces come back once
-  the hand rests, as far as they were, and only the shapes that changed are broken again. A movement that is played, or
+- **A hand on a setting, a movement, a zone that is chosen and [`Place`](#placing-the-pieces-by-hand) are seen on the
+  whole model.** The pieces come back once the hand rests, or out of that mode, as far as they were, and only the shapes
+  that changed are broken again. They are where a hand put what they are of, saved or not: the script runs once for it. A movement that is played, or
   gone along by hand, puts the model together first, and lets go of the pieces.
 - **A script that is saved with its pieces apart is seen whole at once**, without a fade: two models are not held for it.
   The new pieces then go away from each other as the first ones did.
@@ -701,7 +709,8 @@ in the grid. A text that is typed back as it was has none.
 beside the script, `Keep` beside the parts. The file holds the text and nothing else changes in it: the ends of
 the lines that were not touched stay, and so do its rights. It is written whole or not at all, and `Undo`, in the
 message, puts back the bytes of before, with the text still there to be saved. It does nothing when something else
-wrote the file since. A file that cannot be written is said, and the text stays.
+wrote the file since. A file that cannot be written is said, and the text stays. Several that are saved together are all
+written, or none: so are they taken back, and what stops them is said by its name.
 
 **When another tool wrote the file meanwhile**, nothing is chosen for you: `chair.kasset changed on the disk`, with
 `Take it`, which one undo of the text takes back, and `Keep mine`, which is then still to be saved. The file is
@@ -733,6 +742,9 @@ the folder is opened.
 waits. **Nothing is ever written over**, nor through a link, nor out of the project. When the script came back
 meanwhile it is left as it is, and its text waits in the tab of the model, where [it is asked](#writing-it) which one
 stays. `Save` beside a model whose script has just gone makes it again too.
+
+[The places that a hand gave](#placing-the-pieces-by-hand) wait there too once their model is gone. `Save` makes their
+file at its place, over nothing. When the model came back meanwhile, they wait in its tab.
 
 #### Where it is wrong
 
@@ -777,8 +789,9 @@ closes.
 
 The button says what it does: `Export`, `Replace` when it takes the place of an export, `Keep and export`
 when something tried is not kept, `Save and export` when a [text of the script](#writing-it), or of one it uses, is
-not saved. A text is then written as `Save` does, and nothing is exported when it cannot be. When both wait the word is
-`Save and export`, and a line over it says that what is tried is kept too.
+not saved, or when the [places](#placing-the-pieces-by-hand) of the pieces that are seen are not, also those of a
+model that it places. A text is then written as `Save` does, and nothing is exported when it cannot be. When both wait
+the word is `Save and export`, and a line over it says that what is tried is kept too.
 What is tried is then kept as `Keep` does, with its name asked when it has none, and exported after. Escape in place
 of the name keeps nothing and exports nothing; the text is saved by then.
 
@@ -804,7 +817,8 @@ it uses is saved by another tool. The camera, the light and the sizes stay, and 
 picture before is there until the new one takes its place. A view that is chosen is framed again for
 the new shape, as when the window changes size. A texture that was missing is worn as soon as it is
 put where it is looked for. A texture of the folder that was [put on a part](#choosing-a-texture) is
-read again too, and the list of the textures follows those that come and go. One from elsewhere is not
+read again too, and the list of the textures follows those that come and go. So is a text of [places given by
+hand](assemblies.md#places-given-by-hand). One from elsewhere is not
 watched.
 
 - A file is read once nothing was written in the folder for half a second. If it cannot be read then,
@@ -946,6 +960,7 @@ of the tabs, which both keep those above for themselves: Shift ↑ ↓ in the li
 | [Points and pivots](#points-and-pivots), or no longer | The bar | Shift P |
 | [What is chosen alone](#seen-alone), or the whole model again | The eye in a frame beside its name, or `Alone` under that of an occurrence | O |
 | [Smooth or sharp textures](#smooth-or-sharp) | The bar | I |
+| [`Place`](#placing-the-pieces-by-hand): move the pieces of an assembly, or no longer. In its tab | The bar | G |
 | [Compare](#comparing-two-models) with another model, or stop | The bar | X |
 | [A picture of reference](#a-picture-of-reference) beside the model, or over it | Drop it on the view, or `Reference` in the bar | Ctrl V, Shift R |
 
@@ -1037,9 +1052,11 @@ model that is shown, from a file or from a script, in the library and in a tab.
 - **Beside the list it leaves at least 400 px to the model**, and does not come by itself where there is less, as in
   a window of 1100 px. The button opens it all the same.
 - **What is chosen is in sections, one under the other**: for the whole model `Settings`,
-  [`Animations`](#the-movements) when its script declares movements, [`Pieces`](#what-a-model-breaks-into) when it
-  breaks, `Look`, `Numbers` and `Made of`, the look folded at first; for a part, its `Look`, after its `Pieces` and the [`Settings`](#the-occurrences-of-an-assembly) it was made with
-  when it is an occurrence. They scroll together under the name of what is
+  [`Animations`](#the-movements) when its script declares movements, [`Placed by hand`](#placing-the-pieces-by-hand)
+  when a hand placed some of its pieces or in that mode, [`Pieces`](#what-a-model-breaks-into) when it breaks, `Look`, `Numbers` and `Made of`, the look folded at first; for a part, its `Look`, after its `Pieces` and the
+  [`Settings`](#the-occurrences-of-an-assembly) it was made with when it is an occurrence, and
+  [`Place`](#placing-the-pieces-by-hand) before them when it is placed by hand or in that mode.
+  They scroll together under the name of what is
   chosen. The title of each stays in sight: at the foot of the panel while what it holds is further down, at
   its top while that is scrolled through. A click on a title goes there, or folds it once it is there. Each
   stays folded or unfolded as the hand left it, until another model is shown. The list keeps about a third of
@@ -1129,7 +1146,8 @@ what it has. The file and the rules are those of [`ka limits`](cli.md#limits).
 With no limit nothing is judged, and nothing is said. The limits, and the category of the model, are followed without
 reading the model again, but for [`apart`](kassets-toml.md#pieces-that-touch-nothing): how far its pieces are is
 measured only once a line of the project says it, so a model is read again then. Until that line is saved, a model
-has no number for it and a trial of it judges nothing: its line says `once saved` where the number would be. A script
+has no number for it and a trial of it judges nothing: its line says `once saved` where the number would be, then
+`once the hand rests` from the save to the measure. A script
 is judged as it is seen, with the settings that are tried: what goes over only with other settings is for
 `ka validate`.
 
@@ -1299,6 +1317,165 @@ place](assemblies.md#other-settings-tried-on-one), under the hand, and all the r
   more. One that a setting of the assembly takes away waits in silence, as any part.
 - The small pictures of the library, of a model or of a variant, are of what is kept: they never have it. Those of the
   list over the picture do, as they are of what is seen now, and so does another model that it is compared with.
+
+### Placing the pieces by hand
+
+`Place`, in the bar of an assembly that is in its tab, is a mode: a hand then moves, turns and takes away its pieces,
+and puts others down.
+Without it, a drag that starts on a crate would move it when one wanted to turn around it. What the hand does is written
+in [the text of the places](assemblies.md#places-given-by-hand), `yard.placed.toml`, as [`ka place`](cli.md#place) writes
+it. The script is not touched, but for the line that asks for that text, the first time.
+
+| | Mouse | Keys |
+|---|---|---|
+| The mode, or no longer | `Place`, in the bar | G; Escape leaves it |
+| Move a piece, with what stands on it | Drag it | ← → ↑ ↓, by 10 cm; with Alt, by 1 cm |
+| Move it alone, from under a pile too | Drag it, with Ctrl | Ctrl and the arrows; with Alt too, by 1 cm |
+| Move several together | Choose them, with Ctrl and a click, then drag one of them | The same keys as for one |
+| Line it up with nothing | Alt, while it is dragged | |
+| Raise it, lower it | `Y`, in the panel | Page Up, Page Down, by the same |
+| Turn it, or several around their middle | The handle of the ring at the foot, by 5° | R, by 15°; Alt R, the other way |
+| Take away what is chosen | `Take away`, in the panel | Delete |
+| Put one more model down | `Put down`, in the bar, or in the panel with nothing chosen; then a click | Enter, in the middle of the picture |
+| Repeat what is chosen | `Repeat`, in the panel: how many, how far apart, and which way | Ctrl D: one more, against it, along X; again, one more after that |
+| Give up what is held | | Escape: it is where it was |
+| Where its script puts it | The arrow beside `Place`, in the panel | |
+| Type where it is | `X`, `Y`, `Z` and `Turn`, in the panel | |
+| Turn the camera, move it | As always, beside the pieces | Shift and the arrows |
+
+- **What is dragged follows the pointer, and rests on what is under its middle and looks up**: the ground, a slab, the lid
+  of another crate. Nobody has to think of a height. [The ground](assemblies.md#what-a-piece-put-by-hand-meets) is as low as
+  the model, which no hand lowers. Seen from under 10° over the ground, a piece moves across only.
+- **A piece that is held stays under the pointer when the camera moves**: by the wheel, by a view, or as the panel comes or
+  goes. One that follows the pointer without a button waits while a button moves the camera, and comes once it is
+  released.
+- **What stands on a piece goes with it**, two crates on a third, when it is dragged, turned, pushed by a key or by a
+  number: all of it is one step. It is found by contact as the gesture starts, and each piece gets its own place in the
+  text. `Take away`, `As the script says` and `Repeat` are for what is chosen alone, and the picture says what is left
+  over nothing.
+- **Several pieces that are chosen move as one**, with what stands on any of them, once. The one that is dragged leads:
+  it rests on what is under it, and the others keep their place beside it, in height too: over nothing, or under the
+  ground, if need be. For the keys, the ring and the panel, the last one that was chosen leads: the numbers are its own,
+  `crate_7 and 3 others.`, and one that is written moves them all by as much. With Ctrl, what stands on them stays.
+- They turn around the mean of their pivots, the same way whoever leads, so that a turn back brings them back. They line up
+  by the sides and the middle of the box that is around them all. When the one that leads is in a group that leans, they turn
+  around the axis of that group, and one that is upright may not keep its place beside the others.
+- **Turns that follow each other count from the first**: turned, then turned back, all is where it was. Each is a step.
+- `Take away`, `As the script says` and `Repeat` are for them all, in one step. `Repeat` puts down whole groups, and the
+  last one is then chosen. When one of them cannot be repeated, none is, and it says why.
+- One that was taken away, and is chosen with others, is neither moved nor counted. `As the script says` brings it back.
+- A press on one of them that moves nothing chooses that one alone, and a drag of any other piece takes that one alone.
+- What cannot be moved is left where it is and said, with how many others are, and the rest moves.
+- **A piece that is dragged lines up** with the sides and the middle of what is less than 3 m away, when they are within 8
+  pixels, however far the camera is. A line goes to the other piece, with how far it is.
+- With Ctrl, a click on a piece chooses it with the others, or no longer: by any of its parts, once the pieces are made
+  ready. Beside the pieces, a drag with Ctrl turns the light, as out of the mode.
+- **`Put down` lists the models of the folder**, those that were looked at last first: 60 at most. The one that is chosen
+  is made away from the window, then follows the pointer as a piece that is dragged, until a click. Escape gives it up.
+  The model is put down as it is written.
+- Up to 15 of the 60 are files, and an export is none of them. A model that is not in the list is there, first, once it
+  was looked at in the library.
+- While one is waited for, or follows the pointer, a press of the left button is for it and does not turn the camera. The
+  wheel, the other buttons, and the left one with Shift or Ctrl act as always.
+- **`Repeat` puts as many more of a piece in a line**, from 1 to 50. How far apart is what is left between two of them,
+  and not from pivot to pivot as the `--by` of [`ka place`](cli.md#place).
+  Each has its own key, and nothing ties them afterwards. They are seen once the script has run, and the last one is then
+  chosen: the next `Repeat` goes on from it.
+- **No script runs while a piece moves, nor when it lets go**: only places change, and they are those that the script will
+  give, to the last bit. What the script computed from the piece does not follow, and the panel says it: `Only the piece
+  moved: yard.kasset does not follow.` Only a piece that the model does not have asks for a run: one that is put down, as
+  soon as it is chosen in the list, those of `Repeat`, and one that the last run took away and that comes back. So does
+  one that was put down and is not there any more: given up, taken back or taken away, the script runs again without it.
+- **A piece of a loop is moved alone**: `One of 12 that yard.kasset:26 places. The others stay.`
+- **An arrow goes along the axis of the model that is the nearest to its way in the picture.** With nothing chosen, the
+  arrows turn the camera.
+- **The places are a text that is not saved**, [as what is typed in a script](#writing-it): a dot on the tab, `Save` and
+  `Give up` at the foot of the panel, the question when the tab is closed, and the text there again after a crash. As
+  long as they are not saved, Ctrl S is for them, and what can be [kept](#keeping-it-as-a-variant) comes after. `Script`
+  has the text in a tab of its own, where it is only read.
+- **`Save` writes both files or none**, and so does its `Undo`: when one of them was changed since, both stay as they are.
+  When it is not sure where the script is to ask for its places, it says the line to write. A script that has a text not
+  saved, and needs that line, is to be saved first, or with them, as the question of the tab does.
+- **A script may stop asking for a file**: what is not saved of that one stays in its tab, beside the script, where it can
+  only be given up. It is saved once the script asks for it again.
+- A file that is not a text any more is neither written over nor taken: `Save` and `Give up` say why, and what was placed
+  stays.
+- **When another tool wrote the places meanwhile, both are kept**: each piece is taken from the side that changed it, and
+  nothing is asked. `yard.placed.toml changed on the disk: crate_9 is as on the disk, yours are kept` is said over the
+  picture. That is no step of the history: Ctrl Z takes back the last gesture of the hand, and what the other tool wrote
+  stays. While a piece is held, all of it waits for the release.
+- **Only a piece that both changed is asked about**: `yard.placed.toml changed on the disk: crate_3 was changed here and
+  there`, with `Take it`, which Ctrl Z takes back, and `Keep mine`. Whatever the answer, the rest of both stays. It is
+  asked over the text too, when that is what is beside the model, and again after a Ctrl Z that leads to such a piece. A
+  file that is not there any more, or that cannot be read as places, is asked about as a whole.
+- **A piece that a gesture brings back where its script puts it, and as turned, is not in the text any more**, unless its table
+  says [something else](assemblies.md#places-given-by-hand), which stays. A gesture that would leave a table that is not taken
+  is not written, and the picture says why.
+- **One gesture is one step of [the history](#taking-it-back)**, beside a tint or a setting: a drag, a key however long it
+  is held, a number that is stepped through, `Give up`. One that ends where it began is no step. When another tool
+  writes the places while all of them are saved, the steps of before are forgotten.
+- A piece that is held as the tab or the window closes is let go where it is.
+- A piece that was taken away is grey in the list until the script runs again. `Placed by hand`, in the panel of the whole
+  model, then has it, with `Put it back`.
+- A [movement](#the-movements) was noted with the pieces where the last run had them: they go back there while it is played.
+
+What does not move says why, where the hand is:
+
+| Said | When |
+|---|---|
+| `slab is drawn by yard.kasset, not placed: its lines say where` | `ka.part` made it. The camera turns all the same. With several chosen, `2 others stay too` comes after |
+| `door is in shed.kasset: open it to move it there` | A part inside a piece, for a key. A drag on it takes the whole piece |
+| `yard.kasset does not run: its pieces can be moved once it does` | The last model is shown, over an error |
+| `middle and high stood on it, and now hang over nothing` | A piece is taken away, given back to its script, or moved alone, and nothing holds up any more what stood on it |
+| `there is too much to look at to know what stands on it: nothing else is moved` | A model of very many triangles. Of several: `what stands on them: only what is chosen is moved` |
+| `crate_2 is not placed by yard.kasset any more: none of the 3 was moved` | The script ran while they were dragged, and the one that leads is gone. When it is another one, the rest moves |
+| `crate.kasset places nothing yet: what is put down makes it an assembly` | The first piece that is put down in it |
+| `crate is being made. Escape gives it up.` | A model was chosen, and is not under the pointer yet |
+| `yard.kasset has a text that is not saved, and needs one line more: save it first` | The first piece that is put down or repeated, while something is typed in the script |
+| `it is not sure where yard.kasset is to ask for its places: write placed = "./yard.placed.toml" in its ka.model first` | A piece is put down, or was and the script is typed in since: only a script with that line has it |
+| `crate.kasset says it is an asset, which places nothing` | Its script says `kind = "asset"`: nothing is put down |
+| `yard.kasset is in town.kasset already: it would hold itself` | A model that places the one that is shown is chosen |
+
+#### What a placed piece meets
+
+Once the hand lets go, the window says [what `ka validate` would](assemblies.md#what-a-piece-put-by-hand-meets), in the same
+words: that a piece goes through another one, touches nothing, or is in the way of a door. **Nothing is refused**: the piece
+stays where it was put.
+
+| | Mouse | Keys |
+|---|---|---|
+| Play the movement up to the moment that is said | `See it` | Tab to it, Enter |
+| Back at rest | `Back at rest`, in its place | Escape, before it leaves the mode |
+| It is right, and is not said again | `It is right so`, or `crate_4 is right so` when several pieces are chosen | Tab to it, Enter |
+
+- **One line over the picture, the worst first**: what goes through, what is in the way, what touches nothing, what does not
+  go along a movement any more, then what could not be looked at. When something is said of the pieces that are chosen, the
+  line is about the worst of theirs,
+  whatever the others have. `2 more to know.` says that there are others.
+- **Of several that are chosen, those that hang over nothing are counted**: `2 of the 4 that are chosen hang over nothing.`
+  `It is right so` is for the one piece that the line names.
+- **It is said of the model that is seen**, with its settings, its variant and what is tried on it. `ka validate` looks at the
+  script as it is written, and may say something else: a gate that is tried open has another way to go.
+- **The piece has a colour**: red when it goes through another one, amber for the rest. It is a way of looking, and not a
+  change: nothing is to be kept, and the model as it was opened is seen without it.
+- **It is said soon after a gesture**, a drag, a key, a number or a step of the history, and never while a piece is held: a
+  hand that takes one again stops what was looked at. What was said of a piece goes as soon as it moves, and all of it once
+  another model is read, until that one is looked at. The script does not run for it. When the mode is entered, what is
+  there already is looked at.
+- **A hand on a setting is waited for**: the pieces are looked at once it lets go. Nothing is said, and nothing has a colour,
+  while a movement is played: the pieces are then where the last run had them.
+- When a gesture needs a run, as one more piece does, what was found before stays until the script has run, or if it fails.
+- **The movements are those that the last run noted, and those of the models that are placed**, whose scripts run alone, once
+  for each run of the assembly. Until they are known, the line says what it knows. When that is nothing for a second, it is
+  `The movements around it are still being looked at.`, until they are.
+- A movement of the assembly that is refused is said too, with why: `the movement open is not looked at: …`.
+- **The way of a door is drawn in amber** while the line speaks of it: the ground that the box around the part that moves
+  covers from its start to its end, with one outline.
+- **`See it` stays on the moment**, with the pieces where the hand has them, also while a run is awaited or once it failed.
+  A gesture gives the gate back its place, and so does a line that is about something else.
+- **`It is right so` writes it in [`meant`](assemblies.md#what-a-piece-put-by-hand-meets)**, in the table of the piece, for that
+  thing and not for the others. It is one step of the history. A word that changes nothing any more, as the piece is
+  elsewhere, is said by `ka validate`, and not here.
 
 ### Beside the list
 
@@ -1808,8 +1985,8 @@ them**: how many tabs, how many with something tried, and on which models. No ta
 | `Throw the trials away` | The tabs go, and the models and their variants are as they were kept |
 | `Cancel`, or Escape | All the tabs stay |
 
-**What is not a trial stays as it is**, whatever is answered: a script that is not saved and a picture of reference
-have lines of their own, and go only when these are ticked. Nothing is written in the project from there: a tab
+**What is not a trial stays as it is**, whatever is answered: a script that is not saved, [what a hand
+placed](#placing-the-pieces-by-hand) and is not saved, and a picture of reference have lines of their own, and go only when these are ticked. Nothing is written in the project from there: a tab
 closed alone asks for the names.
 
 **`Throw away all that is tried`** closes no tab. It is offered by a click on `Not kept`, at the foot of the panel, and
@@ -2075,8 +2252,8 @@ With `KASSETS_TIMES=1` in the environment, the window writes on the error output
   first picture, and where that time went: the script and its shapes, what is prepared for the card, what is
   judged of the model, and the sending. One that was made before says 0 for what it did not make again. Only
   the name of the script is said, never its folder: the line can be sent as it is with an issue. What is
-  checked of a model, its measures and its gaps are not on the way to its picture and wait for the hand to
-  rest: they are not in the line. `facts` is only what is counted of it for the panel, and `measures` and
+  checked of a model, its measures and its gaps are not on the way to its picture and come once nothing
+  moves: they are not in the line. `facts` is only what is counted of it for the panel, and `measures` and
   `gaps` say 0.
 - `moment: door.kasset: places 0.01, light 1.20, picture 0.40, in all 1.61 ms`: each image of a
   [movement](movements.md#a-moment-without-the-script) that is played without its script, on the processor: the
@@ -2115,7 +2292,8 @@ tools/measure.sh ./kassets ./large-models
 thousand times, then as many that are all different, made by a script. For each, the time of its first
 picture, then of those while the camera moves and while the light moves: on the processor step by step,
 until the card is done, and of its commands on the card by its own clock; the draws and the triangles of a
-picture, from where all of it is seen and from close by; and a click; then two of its pieces that turn along
+picture, from where all of it is seen and from close by, with what choosing its pieces takes, and their boxes
+against the view alone; and a click; then two of its pieces that turn along
 a movement, held as the window plays it, without the script, with the same line as `moment` above. No time
 makes the test fail. CI times up to a thousand pieces with its software driver
 (`the_pictures_of_a_large_assembly_are_timed`), and ten thousand when
@@ -2134,10 +2312,12 @@ What the window holds in the memory of the machine, beside what is on the card:
 | What | Until when |
 |---|---|
 | The decoded pixels of a model: four bytes each, and a third more for the smaller levels | The card has them, or another model is given before they were sent |
-| The files of its textures as they were read, and its shapes: once to be drawn, once to be given [zones](#choosing-a-zone) | The model leaves the last ones seen: 1 GiB for all of them, and any one that is shown, compared or in a question |
+| The files of its textures as they were read, its shapes, once to be drawn and once to be given [zones](#choosing-a-zone), and what the panel says of its parts | The model leaves the last ones seen: 1 GiB for all of them, and any one that is shown, compared or in a question |
 | The pixels of a texture that is tried, or of the layers | They are sent. Two are read at once at most |
 | The [shapes that a script made](scripts.md#speed), for its next run | The window is closed: 256 MiB at most, counted by what a run may take to make them, which is over what they hold. Those that no run asked for since the longest leave first |
 | The meshes of the parts that were laid from these shapes, for its next run too | The same, beside them: 64 MiB at most, counted by what they hold |
+| What was checked of these meshes, for the next model to be judged sooner | The same, 40,000 of them at most: past that, all are forgotten |
+| What was found of the parts where they stand, and of those that are near each other: how their pictures lie, the planes they share, the boxes around them and the gaps between them | Another model is judged, which leaves what its parts have not, or no model of a script is among the last ones seen. It counts once in their 1 GiB. 64 MiB at most, by estimate, a quarter for each of the four: past that, one is looked at each time. A model that is judged while another one still is leaves nothing there |
 | The [pictures of the list](thumbnails.md#where-they-are-kept) and of the textures | 96 MiB of each, those in sight and those seen last |
 
 **Two poses of a script share what did not change.** A shape whose mesh is the same to the last bit, as

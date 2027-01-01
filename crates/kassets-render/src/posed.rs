@@ -1,6 +1,9 @@
 //! A model on the card that takes the places of a moment of a movement, without its script: the
 //! places of the pieces that move, and of all that they hold, are written over those of the model,
-//! and nothing else is sent. How the places are noted is in `docs/movements.md`.
+//! and nothing else is sent. How the places are noted is in `docs/movements.md`. Those that a hand
+//! gives are shown in the same way.
+
+mod by_hand;
 
 use std::fmt;
 use std::sync::Arc;
@@ -41,12 +44,14 @@ impl fmt::Display for Posing {
     }
 }
 
-/// A moment of a movement that a scene showed: the movement, by a number of its own, and the time.
+/// A moment of a movement that a scene showed: the movement, by a number of its own, and the time. The
+/// places that a hand gives have a number each time.
 pub(crate) type Moment = (u64, u32);
 
-/// What a scene keeps of the movement it shows.
+/// What a scene keeps of the movement it shows, or of what a hand moved.
 pub(crate) struct Posed {
-    noted: Arc<Noted>,
+    /// None for a hand.
+    noted: Option<Arc<Noted>>,
     /// Never the same for two of them.
     id: u64,
     seconds: f32,
@@ -57,7 +62,7 @@ pub(crate) struct Posed {
     locals: Vec<Mat4>,
     /// And in the model.
     worlds: Vec<Mat4>,
-    /// The place among `parts` of the part of each track.
+    /// The place among `parts` of the part of each track, or of each one that a hand moved.
     tracks: Vec<Option<usize>>,
     /// Their pieces, in the order of the scene.
     pieces: Vec<Moved>,
@@ -90,14 +95,32 @@ struct Moved {
     mirrored: bool,
 }
 
+/// Never the same.
+fn next() -> u64 {
+    static NEXT: AtomicU64 = AtomicU64::new(0);
+    NEXT.fetch_add(1, Ordering::Relaxed)
+}
+
 impl Posed {
     fn new(scene: &Scene, noted: Arc<Noted>) -> Self {
-        static NEXT: AtomicU64 = AtomicU64::new(0);
+        let moving: Vec<usize> = noted.tracks.iter().map(|track| track.part).collect();
+        let mut posed = Self::of(scene, &moving);
+        // Once for all its moments, so that its ball does not change with each of them.
+        for seconds in &noted.times {
+            posed.follow(&noted, *seconds);
+            posed.reach(&scene.pieces);
+        }
+        posed.noted = Some(noted);
+        posed
+    }
+
+    /// With all that follows these parts, which are where the model has them.
+    fn of(scene: &Scene, moving: &[usize]) -> Self {
         let tree = &scene.tree;
         let count = tree.parents.len();
         let mut moves = vec![false; count];
-        for track in noted.tracks.iter().filter(|track| track.part < count) {
-            moves[track.part] = true;
+        for part in moving.iter().filter(|part| **part < count) {
+            moves[*part] = true;
         }
         let mut children = vec![Vec::new(); count];
         for (part, parent) in tree.parents.iter().enumerate() {
@@ -150,10 +173,9 @@ impl Posed {
             })
         });
         let pieces: Vec<Moved> = pieces.collect();
-        let tracks = noted.tracks.iter();
-        let tracks = tracks.map(|track| *place.get(track.part)?);
-        let mut posed = Self {
-            id: NEXT.fetch_add(1, Ordering::Relaxed),
+        let tracks = moving.iter().map(|part| *place.get(*part)?);
+        Self {
+            id: next(),
             seconds: 0.0,
             locals: parts.iter().map(|part| tree.locals[*part]).collect(),
             worlds: vec![Mat4::IDENTITY; parts.len()],
@@ -163,28 +185,31 @@ impl Posed {
             parts,
             above,
             bounds: scene.bounds,
-            noted,
+            noted: None,
             #[cfg(test)]
             written_bytes: 0,
-        };
-        // Once for all its moments, so that its ball does not change with each of them.
-        let noted = posed.noted.clone();
-        for seconds in &noted.times {
-            posed.follow(*seconds);
-            posed.reach(&scene.pieces);
         }
-        posed
     }
 
     /// Where the parts are at a time.
-    fn follow(&mut self, seconds: f32) {
-        let at = self.noted.at(seconds);
+    fn follow(&mut self, noted: &Noted, seconds: f32) {
+        let at = noted.at(seconds);
         for (track, (_, local)) in self.tracks.iter().zip(at) {
             if let Some(track) = track {
                 self.locals[*track] = local;
             }
         }
+        self.settle(|_| None);
+    }
+
+    /// Finds where the parts are in the model, from what holds each of them, but for those that `given` says
+    /// it of, by their places among them.
+    fn settle(&mut self, given: impl Fn(usize) -> Option<Mat4>) {
         for (at, above) in self.above.iter().enumerate() {
+            if let Some(world) = given(at) {
+                self.worlds[at] = world;
+                continue;
+            }
             let above = match above {
                 Above::Nothing => Mat4::IDENTITY,
                 Above::Still(world) => *world,
@@ -221,6 +246,12 @@ impl Posed {
             None => reached,
         });
         true
+    }
+
+    /// The places of its pieces in the scene, in their order.
+    pub(crate) fn moving(&self) -> Arc<[u32]> {
+        let pieces = self.pieces.iter();
+        pieces.map(|moved| moved.piece as u32).collect()
     }
 
     /// Writes the places of its pieces, those that follow each other at once.
@@ -267,7 +298,11 @@ impl Scene {
         if self.apart.is_some() {
             return;
         }
-        if (self.posed.as_ref()).is_some_and(|posed| !Arc::ptr_eq(&posed.noted, noted)) {
+        let is_it = |posed: &Posed| {
+            let shown = posed.noted.as_ref();
+            shown.is_some_and(|shown| Arc::ptr_eq(shown, noted))
+        };
+        if self.posed.as_ref().is_some_and(|posed| !is_it(posed)) {
             self.rest();
         }
         let was_current = self.has_masks_of_now();
@@ -276,7 +311,12 @@ impl Scene {
             None => Posed::new(self, noted.clone()),
         };
         posed.seconds = seconds;
-        posed.follow(seconds);
+        posed.follow(noted, seconds);
+        self.show(posed, was_current);
+    }
+
+    /// Shows the parts where they are now.
+    fn show(&mut self, mut posed: Posed, was_current: bool) {
         for (moved, written) in posed.pieces.iter().zip(&mut posed.written) {
             let world = &posed.worlds[moved.part];
             let piece = &mut self.pieces[moved.piece];
@@ -311,18 +351,19 @@ impl Scene {
             piece.mirrored = moved.mirrored;
             *written = place;
         }
+        self.pieces.iter_mut().for_each(|it| it.is_gone = false);
         posed.write(&self.queue, &self.places);
         (self.center, self.radius, self.ground) = ball(self.bounds.as_ref());
         self.has_moved(was_current);
     }
 
-    /// Whether it shows a moment of a movement, and not the model as it is made.
+    /// Whether it shows a moment of a movement, or what a hand moved, and not the model as it is made.
     pub fn is_posed(&self) -> bool {
         self.posed.is_some()
     }
 
-    /// Where a part is in the model at the moment it shows, when a movement moved it: the points and
-    /// the pivot over the picture follow it. None when it is where the model has it.
+    /// Where a part is in the model at the moment it shows, when a movement or a hand moved it: the
+    /// points and the pivot over the picture follow it. None when it is where the model has it.
     pub fn moved(&self, part: usize) -> Option<Mat4> {
         let posed = self.posed.as_ref()?;
         let at = posed.parts.iter().position(|it| *it == part)?;

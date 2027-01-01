@@ -12,6 +12,7 @@ use kassets_core::Model;
 use kassets_core::changes::{Choices, Given, PieceTried, TriedVariant};
 use kassets_core::made_of::{MadeOf, MadeValue, MadeWith, ValueFrom};
 use kassets_core::model::key;
+use kassets_core::solids::Place;
 
 use crate::check::Bench;
 use crate::error::{Said, ScriptErrorKind};
@@ -151,6 +152,13 @@ struct Swapped {
     _content: Rc<Content>,
 }
 
+/// An occurrence that is made again, for the model.
+pub struct Remade {
+    pub part: Part,
+    /// Where the part of before was made, and where this one is: see [`Place::instead`].
+    pub made_at: [Place; 2],
+}
+
 /// What was kept, and that an occurrence does not have.
 struct Left {
     unmet: Vec<Unmet>,
@@ -177,7 +185,7 @@ impl Tries {
         (parent, rank): (Option<usize>, usize),
         model: &Model,
         bench: &Bench,
-    ) -> Result<Option<Part>, Said> {
+    ) -> Result<Option<Remade>, Said> {
         let was = part.given_by.as_ref().and_then(|all| all.first());
         // The root is given too: it is the model itself.
         let (Some(holder), Some(was), Some(trying)) = (parent, was, &bench.trying) else {
@@ -194,7 +202,8 @@ impl Tries {
         };
         let key = key.clone();
         *trying.now.borrow_mut() = Some(key.clone());
-        let (new, left) = made(part, (was, instead), (trying, &self.scripts), bench)?;
+        let (remade, left) = made(part, (was, instead), (trying, &self.scripts), bench)?;
+        let new = &remade.part;
         self.weigh((&part.content, &new.content), holder, model, bench)?;
         *trying.now.borrow_mut() = None;
         // It was just given by `:make`.
@@ -208,7 +217,7 @@ impl Tries {
                 _content: Rc::clone(&new.content),
             });
         }
-        Ok(Some(new))
+        Ok(Some(remade))
     }
 
     /// Refuses a model that holds too much once `new` is in the place of `old`: what the script gave was
@@ -376,7 +385,7 @@ fn made(
     (was, instead): (&Occurrence, &Instead),
     (trying, scripts): (&Trying, &Scripts),
     bench: &Bench,
-) -> Result<(Part, Left), Said> {
+) -> Result<(Remade, Left), Said> {
     let making = trying.makings.borrow().get(&Rc::as_ptr(&was.home)).cloned();
     let (Some(making), Some(calling)) = (making, &was.calling) else {
         // What cannot be: both are kept as soon as something is tried.
@@ -404,14 +413,15 @@ fn made(
     let new = part_of_model(bench, &making, given, was.detail, variant, calling.at);
     bench.detail.set(around);
     let (new, _) = new?;
-    let place = part.place.instead(&calling.place, &new.place);
+    let place = part.place.instead(&was.place, &new.place);
     let place = place.ok_or_else(|| {
         let name = quoted(&part.name);
         Said::failed(format!(
             "the part {name} is flat as the assembly made it: nothing says where another one goes"
         ))
     })?;
-    let new = Part {
+    let made_at = [was.place, new.place];
+    let part = Part {
         name: Rc::clone(&part.name),
         place,
         named: part.named.clone(),
@@ -419,7 +429,7 @@ fn made(
         id: part.id.clone(),
         ..new
     };
-    Ok((new, Left { unmet, unworn }))
+    Ok((Remade { part, made_at }, Left { unmet, unworn }))
 }
 
 /// The variant that an occurrence is made again with, and why it is not the one that was kept.

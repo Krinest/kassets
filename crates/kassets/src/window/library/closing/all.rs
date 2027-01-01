@@ -15,11 +15,13 @@ use gpui_kit::{
     InteractiveElement, IntoElement, ParentElement, Role, ScrollHandle, SharedString,
     StatefulInteractiveElement, Styled, TestSupportExt, Window, div, px,
 };
+use kassets_core::by_hand::is_by_hand;
 use kassets_core::changes::Changes;
 
 use super::{Answer, Unkept};
 use crate::window::library::Library;
 use crate::window::library::filing::DONE;
+use crate::window::library::unsaved::counted;
 use crate::window::library::variants::{Came, Done};
 use crate::window::parts::of_each;
 use crate::window::rows::Row;
@@ -62,8 +64,10 @@ struct Held {
     /// As its tab says it.
     name: SharedString,
     trials: Vec<Unkept>,
-    /// How many scripts typed beside it are not saved.
+    /// How many texts beside it are not saved, of its scripts and of what a hand placed, and what is said of
+    /// them.
     texts: usize,
+    texts_said: SharedString,
     is_pictured: bool,
     /// Their lines are ticked: they go too.
     are_texts_ticked: bool,
@@ -344,19 +348,28 @@ impl Library {
         let view = self.view.read(cx);
         // The others are nothing that is tried.
         let is_closed = matches!(what, What::Close(..));
-        let (texts, is_pictured) = match is_closed {
+        let (drafts, is_pictured) = match is_closed {
             true => (
-                view.drafts_of(&row.place.path).len(),
+                view.drafts_of(&row.place.path),
                 view.placing.on(&file).is_some_and(Laying::is_unkept),
             ),
-            false => (0, false),
+            false => (Vec::new(), false),
+        };
+        let texts_said = match &drafts[..] {
+            [(script, _)] if is_by_hand(script) => "what was placed by hand, not saved".to_owned(),
+            [_] => "text of the script, not saved".to_owned(),
+            all => {
+                let texts = counted(all.iter().map(|(script, _)| script.as_path()));
+                format!("texts of {texts}, not saved")
+            }
         };
         Held {
             row,
             file,
             name,
             trials,
-            texts,
+            texts: drafts.len(),
+            texts_said: texts_said.into(),
             is_pictured,
             are_texts_ticked: false,
             is_picture_ticked: false,
@@ -428,14 +441,11 @@ impl Library {
 
         let others = asked.models.iter().enumerate().flat_map(|(at, held)| {
             let texts = (held.texts > 0).then(|| {
-                let said = match held.texts {
-                    1 => "text of the script, not saved".to_owned(),
-                    many => format!("texts of {many} scripts, not saved"),
-                };
+                let said = held.texts_said.clone();
                 (at, held, Other::Texts, said, held.are_texts_ticked)
             });
             let picture = held.is_pictured.then(|| {
-                let said = "reference that was placed".to_owned();
+                let said = "reference that was placed".into();
                 (at, held, Other::Picture, said, held.is_picture_ticked)
             });
             texts.into_iter().chain(picture)

@@ -4,12 +4,7 @@ A script **declares** the movements of its model: one setting goes from a value 
 only moves parts. Kassets never guesses one. Its places are noted once, at a few values of the setting; what plays
 it then needs the script no more: a door is dragged in a large assembly, and two parts turn, where the whole script
 would run again for each pose. This page says how it is written, what is refused, how the places are noted, and
-what waits.
-
-Of it are built: the declaration, the noting with its checks, [`ka inspect`](cli.md#inspect),
-[`ka validate`](cli.md#validate), [what plays a moment](#a-moment-without-the-script) on the card, [the
-window](window.md#the-movements), which plays them and shows them under a hand on their setting, [the clips of a
-GLB and of an FBX](#the-clips-of-an-export) and [a moment drawn](#on-the-command-line) by `ka render`.
+what is left out.
 
 | Question | Answer |
 |---|---|
@@ -19,7 +14,7 @@ GLB and of an FBX](#the-clips-of-an-export) and [a moment drawn](#on-the-command
 | How it is noted | [The script is run](#how-the-places-are-noted) at even values, then where a straight line between two moments leaves the way of a part by more than 1 mm |
 | What is noted | The moments in seconds, and for each part that moves its place relative to what holds it: move, turn, size |
 | Who reads a moment | One function, `Noted::at`, for the window, the command line and the exports |
-| Where it is written | [In the GLB or the FBX](#the-clips-of-an-export), an animation under its name, when the script says `clips = "file"`. Nowhere without it |
+| Where it is written | [In the GLB or the FBX](#the-clips-of-an-export), an animation under its name, when the script says `clips = "file"`, and always in [the build for an engine](engine.md#outputsnamejson) |
 | What it costs | Some twenty runs of the script for a hinge, more for a crank. Only when it is asked |
 
 ## How it is written
@@ -71,7 +66,7 @@ the movement open renames frame/lock as lock_open at open = 67.5
 So a door is a part that is turned, `door:turn("y", -s.open)`, and not a shape that is: the shape of a part is made
 around its pivot and stays, as in [a setting that moves](scripts.md#a-setting-that-moves). A part that is placed twice,
 the two leaves of a gate, moves as the others, each its own way and at its own time. A lamp that changes its material
-on the way is refused too: [it is out of a movement](#what-waits).
+on the way is refused too: [it is out of a movement](#what-is-left-out).
 
 ## How the places are noted
 
@@ -149,9 +144,17 @@ part and what mends it.
 `motion_refused`. One that is long for the pivot of a part is the same warning, and one that moves no part is another,
 `moves_nothing`, in the words of [the export](#the-clips-of-an-export), which writes no clip for it.
 
+A piece that a hand put at [a place of its own](assemblies.md#places-given-by-hand) does not go along a movement that moved
+it, as the hand comes over the script at each value: it may only turn there. Both say it, `out_of_motion`, and
+`moves_nothing` names it when it was the only one.
+
 In a project that [asks for a build for an engine](engine.md#what-an-engine-gets), both say with a warning,
 `motion_left_out`, that a movement moves something in a model that is placed: the build leaves that out. A piece that is
 moved whole, as a door on its hinge, is moved by what places it, and stays.
+
+It also says [the piece put by hand that is in the way](assemblies.md#what-a-piece-put-by-hand-meets) of what a movement
+moves, `in_the_way`, with the moment: of the movements of the script, and of those of the models that it places, each noted
+alone. A script without places given by hand is not looked at for it, and what it places is not run.
 
 [`ka render`](cli.md#a-moment-of-a-movement) draws a moment: `ka render door.kasset --motion open --at 0.7`, in seconds
 from its start. The model is put at the places that are noted, by `Noted::at`, and drawn as one at rest is, with the
@@ -247,16 +250,19 @@ the byte.
   moments reaches further. So the light, its shadows on the ground and the near side of the camera do not move with
   each image; at rest they are those of the model again. The ground that the window gives goes on being its own.
 - **The light** is drawn again at each moment: from one direction of four while the scene is held, as under a hand,
-  from a few for a very large model; then the exact one once it is let go. Those few take several images: the pieces
-  may move meanwhile, and the light is then drawn once more where they stop.
+  from a few for a very large model; then the exact one once it is let go. When even these few are too much for one
+  image, what does not move is drawn once for them, over the first images of the movement, and kept: each image then
+  copies it and draws only what moves, so the main shadow is the one of the place that is seen. The softer shadow of
+  what comes from around waits for the end, as before: each of its maps is read from the ball it was drawn from, so
+  it stays in its place when the ball changes. What does not move is drawn again when the light turns, when a piece
+  that does not move is hidden, shown or has other holes, or when other pieces move. A light that takes several images
+  is drawn once more where the pieces stop.
 - **What waits for the hand to rest**: the masks of the layers on the edges and in the hollows, which are looked for
   again for the moment where it stops, and are those of the model again at rest; how far the pieces are from each
   other, which the window measures on the model. The patches of a layer keep the size of the model at rest.
 
-## What waits
+## What is left out
 
-- A material that changes on the way, as a lamp that flashes while a gate opens: it is refused, and stays out of a
-  movement, as the issue says.
-
-Left to settle, from the issue: the movements beside the model, in files of their own, and how they are named; and
-whether `ka validate` says which parts go through each other on the way.
+- A material that changes on the way, as a lamp that flashes while a gate opens: it is refused.
+- What the parts of a script go through on the way, when no hand put them: shapes that go into each other are how most
+  models are made.

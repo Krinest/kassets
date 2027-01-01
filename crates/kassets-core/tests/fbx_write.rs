@@ -64,7 +64,7 @@ fn read_back(model: &Model) -> Model {
     // Their files go with the folder.
     for texture in &mut back.textures {
         if let TextureSource::File(path) = &texture.source {
-            texture.source = TextureSource::Embedded(fs::read(path).unwrap());
+            texture.source = TextureSource::Embedded(fs::read(path).unwrap().into());
         }
     }
     back
@@ -205,7 +205,7 @@ fn given(model: &Model, map: Option<&Map>, value: &[f32], is_colour: bool) -> (u
         return (1, 1, value.to_vec());
     };
     let bytes = match &model.textures[map.texture].source {
-        TextureSource::Embedded(bytes) => bytes.clone(),
+        TextureSource::Embedded(bytes) => bytes.to_vec(),
         TextureSource::File(path) => fs::read(path).unwrap(),
         TextureSource::Missing(name) => panic!("{name} is missing"),
     };
@@ -1191,7 +1191,7 @@ fn pictured() -> Model {
     ];
     let textures = pictures.into_iter().map(|(name, bytes)| Texture {
         name: name.into(),
-        source: TextureSource::Embedded(bytes),
+        source: TextureSource::Embedded(bytes.into()),
         found: None,
     });
     let named = |name: &str| Material {
@@ -1349,7 +1349,7 @@ fn what_a_picture_shows_is_in_it() {
             unreachable!()
         };
         let file = files_of(&back)[map.as_ref().unwrap().texture].clone();
-        fs::read(file).unwrap() == *bytes
+        fs::read(file).unwrap() == **bytes
     };
     let plain = named("as they are");
     assert!(same_bytes(&plain.base_color_map, 0));
@@ -1551,6 +1551,7 @@ fn noted(ways: &[(usize, Way)], count: usize, seconds: f32) -> Noted {
         times: shares.iter().map(|it| it * seconds).collect(),
         values: shares.iter().map(|&it| f64::from(it)).collect(),
         tracks: tracks.collect(),
+        stays: Vec::new(),
     }
 }
 

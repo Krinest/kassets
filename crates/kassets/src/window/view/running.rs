@@ -117,7 +117,13 @@ impl ModelView {
         cx.notify();
     }
 
-    #[cfg(test)]
+    /// Whether the script of the model that is shown gives none any more: this is the last one.
+    pub(super) fn is_stale(&self) -> bool {
+        let shown = self.shown.as_ref();
+        shown.is_some_and(|model| self.stale.over(&model.file).is_some())
+    }
+
+    /// What is said of it.
     pub fn wrong(&self) -> Option<&Wrong> {
         self.stale.over(&self.shown.as_ref()?.file)
     }
@@ -127,10 +133,8 @@ impl ModelView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
-        let shown = self.shown.as_ref();
-        let is_stale = shown.is_some_and(|model| self.stale.over(&model.file).is_some());
         // Not under the hand of who types, as the message beside the text.
-        let is_there = is_stale && self.scripting.is_wrong_told();
+        let is_there = self.is_stale() && self.scripting.is_wrong_told();
         let there = fade("wrong-there", is_there, HOVER, window, cx);
         if there <= 0.0 {
             return None;

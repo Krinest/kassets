@@ -80,7 +80,8 @@ pub use kassets_core::eyes::EyeLevel;
 pub use kassets_core::pixels::Filter;
 pub use laid::Laid;
 pub use loader::{
-    Judging, Loaded, Loader, Noting, Ready, Shards, Spent, Times, Told, Wanted, panicked,
+    Judged, Judging, LaidOut, LayOut, Loaded, Loader, Noting, Ready, Shards, Spent, Times, Told,
+    Wanted, panicked,
 };
 pub use memory::{memory, memory_in_picture};
 pub use offscreen::{COLOR_FORMAT, DEPTH_FORMAT, Offscreen, Picture, SAMPLES};

@@ -32,11 +32,14 @@ pub fn made_of(parts: &[Noted], ran: &[RanScript], bench: &Bench) -> Result<Made
     let mut said: HashMap<(usize, Option<u32>, String), usize> = HashMap::new();
     // The settings of a model, once for all its calls.
     let mut declared: HashMap<*const Rc<Setting>, Arc<[Setting]>> = HashMap::new();
-    for part in parts {
+    for (at, part) in parts.iter().enumerate() {
         bench.go_on()?;
         // The copies of a part share the text.
         made_of.labels.push(part.label.clone());
         made_of.ids.push(part.id.clone());
+        let gone = part.gone.iter();
+        let gone = gone.map(|(name, rank)| (at, Arc::<str>::from(&**name), *rank));
+        made_of.gone.extend(gone);
         made_of.points.push(part.is_point);
         made_of.roles.push(part.role.clone());
         made_of.mirrored.push(part.mirrored);
@@ -53,7 +56,7 @@ pub fn made_of(parts: &[Noted], ran: &[RanScript], bench: &Bench) -> Result<Made
             .push(given.map(|given| Arc::from(&*given.name)));
         made_of
             .made_mirrored
-            .push(given.is_some_and(|given| given.is_mirrored));
+            .push(given.is_some_and(|given| given.place.is_mirrored()));
         let Some(given_by) = &part.given_by else {
             made_of.parts.push(None);
             continue;

@@ -60,7 +60,7 @@ impl Scripts {
         lua.set_named_registry_value(GIVEN_BACK, lua.create_table()?)?;
         let ran = Rc::<RefCell<Vec<RanScript>>>::default();
         let shelf = Shelf::new(folder.clone(), used.clone(), Rc::clone(&ran));
-        let scripts = Self {
+        let scripts = Rc::new(Self {
             folder,
             typed,
             ran,
@@ -69,13 +69,13 @@ impl Scripts {
             used,
             models: Rc::default(),
             shelf: Rc::new(shelf),
-        };
+        });
         scripts.desk(scripts.folder.root()).give_methods(lua)?;
-        Ok(Rc::new(scripts))
+        Ok(scripts)
     }
 
     /// What the functions of the scripts of a folder work with.
-    fn desk(&self, from: &Path) -> Rc<Desk> {
+    fn desk(self: &Rc<Self>, from: &Path) -> Rc<Desk> {
         Rc::new(Desk {
             bench: Rc::clone(&self.bench),
             folder: self.folder.clone(),
@@ -83,6 +83,7 @@ impl Scripts {
             from: from.into(),
             models: Rc::clone(&self.models),
             shelf: Rc::clone(&self.shelf),
+            scripts: Rc::clone(self),
         })
     }
 
@@ -90,6 +91,23 @@ impl Scripts {
     pub fn run(self: &Rc<Self>, lua: &Lua, path: &Path) -> Result<Value> {
         let path = self.folder.locate(path).map_err(|error| unread(&error))?;
         self.value_of(lua, path)
+    }
+
+    /// The bytes of a file of the project, or those of the text that stands for it.
+    pub fn source(&self, path: &Path, most: u64) -> std::result::Result<Vec<u8>, FolderError> {
+        let Some(text) = self.typed.get(path) else {
+            return self.folder.read(path, most);
+        };
+        let size = text.len() as u64;
+        if size > most {
+            return Err(FolderError::TooLarge { size, most });
+        }
+        Ok(text.as_bytes().to_vec())
+    }
+
+    /// Whether a text stands for this file, which may not be on the disk.
+    pub fn is_typed(&self, path: &Path) -> bool {
+        self.typed.get(path).is_some()
     }
 
     /// Those that ran, by their rank.
@@ -148,9 +166,13 @@ impl Scripts {
             let what = format!("{ASK} takes a text, the path of a script");
             return Err(Said::failed(what).into());
         };
-        let written = written.to_string_lossy();
-        let name = with_ending(&written);
         let folder = from.parent().unwrap_or(from);
+        self.given_by(lua, folder, &written.to_string_lossy())
+    }
+
+    /// What a script gives back, by the path that is written of it from this folder.
+    pub fn given_by(self: &Rc<Self>, lua: &Lua, folder: &Path, written: &str) -> Result<Value> {
+        let name = with_ending(written);
         let path = self.folder.find(folder, &name);
         let path = path.map_err(|refused| {
             let mut why = library::why_not(&self.folder, &self.used, folder, &name, &refused);
@@ -213,17 +235,8 @@ impl Scripts {
 
     fn value(self: &Rc<Self>, lua: &Lua, rank: usize, path: &Path) -> Result<Value> {
         // The reader of Luau takes up to some hundred times the bytes of a script, not counted.
-        let source = match self.typed.get(path) {
-            Some(text) if text.len() as u64 > MOST_BYTES => {
-                let (size, most) = (text.len() as u64, MOST_BYTES);
-                return Err(unread(&FolderError::TooLarge { size, most }).into());
-            }
-            Some(text) => text.as_bytes().to_vec(),
-            None => {
-                let read = self.folder.read(path, MOST_BYTES);
-                read.map_err(|error| unread(&error))?
-            }
-        };
+        let source = self.source(path, MOST_BYTES);
+        let source = source.map_err(|error| unread(&error))?;
         // Its last line, where an error of what it gives back is said.
         let mut last = 1;
         if let Ok(text) = str::from_utf8(&source) {

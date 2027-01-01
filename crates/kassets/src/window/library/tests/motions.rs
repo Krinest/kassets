@@ -154,7 +154,7 @@ impl Bench {
     }
 
     /// A click on a button: no time goes by.
-    fn presses(&mut self, id: &str) {
+    pub(super) fn presses(&mut self, id: &str) {
         let id = SharedString::from(id.to_owned());
         self.cx.update(|window, cx| window.click(id, cx));
         self.cx.run_until_parked();
@@ -258,7 +258,7 @@ impl Bench {
     }
 
     /// Two clicks at once, at a place of the window.
-    fn double_clicks(&mut self, at: Point<Pixels>) {
+    pub(super) fn double_clicks(&mut self, at: Point<Pixels>) {
         for click_count in [1, 2] {
             let press = |window: &mut Window, cx: &mut App| {
                 let button = MouseButton::Left;

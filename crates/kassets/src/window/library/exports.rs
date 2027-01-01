@@ -32,7 +32,7 @@ use kassets_core::variants::Variant;
 
 use super::Library;
 use super::filing::DONE;
-use super::unsaved::name_of as name_of_script;
+use super::unsaved::{counted, name_of as name_of_script};
 use crate::output::{message_line, shown};
 use crate::window::exporting::{self, Exported, Known, Order, Row, State, Target, Wanted};
 use crate::window::parts::pieces_said;
@@ -286,7 +286,7 @@ fn first(drafts: &[(PathBuf, Draft)], is_unkept: bool) -> Option<String> {
     let what = match drafts {
         [] => return None,
         [(script, _)] => name_of_script(script).to_string(),
-        all => format!("{} scripts", all.len()),
+        all => counted(all.iter().map(|(script, _)| script.as_path())),
     };
     let kept = if is_unkept {
         ", and keeps what is tried"
@@ -659,7 +659,7 @@ impl Library {
         popover.update(cx, |popover, cx| popover.close(window, cx));
         let saved = match &drafts[..] {
             [(script, _)] => name_of_script(script).to_string(),
-            all => format!("{} scripts", all.len()),
+            all => counted(all.iter().map(|(script, _)| script.as_path())),
         };
         let (script, handle) = (self.exporting.of.clone(), window.window_handle());
         let then = move |_: &mut Self, is_done: bool, cx: &mut Context<Self>| {

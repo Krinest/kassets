@@ -1,6 +1,7 @@
 //! No time decides of a result: the reader stops at each model until the test lets it go. The
 //! delays are only there for a test that fails to end.
 
+mod again;
 mod large;
 
 use std::collections::HashMap;
@@ -232,6 +233,7 @@ fn ready(folder: &Folder, name: &str, bytes: usize) -> Ready {
         spent: Default::default(),
         gaps_wait: false,
         judging: None,
+        laid_out: None,
     }
 }
 
@@ -494,6 +496,23 @@ fn the_memory_of_the_models_seen_is_bounded() {
 }
 
 #[test]
+fn what_is_laid_out_is_counted_in_the_memory() {
+    // Two of them and a half, of models that hold nothing.
+    let bench = Bench::new(2_500_000);
+    let lay_out = |_: &Ready, _: &Path| LaidOut {
+        what: Arc::new(()),
+        bytes: 1_000_000,
+    };
+    bench.loader.lay_out_with(Arc::new(lay_out));
+    for name in ["a", "b", "c"] {
+        assert!(bench.is_read(name, 0));
+    }
+    assert!(!bench.is_read("c", 0));
+    assert!(!bench.is_read("b", 0));
+    assert!(bench.is_read("a", 0), "all three are kept");
+}
+
+#[test]
 fn a_model_too_large_to_be_kept_is_not_read_again_while_it_is_shown() {
     let bench = Bench::new(0);
     bench.gates.open("huge", End::Give(1_000_000));
@@ -543,7 +562,6 @@ fn a_model_that_nobody_holds_is_freed_by_another_thread() {
         path: home.path().to_owned(),
         with: With::default(),
         is_again: false,
-        is_held: false,
     });
     let loaded = Loaded(Arc::new(Held {
         ready: Some((ready(&folder, "chair", 0), made_of)),
@@ -627,7 +645,9 @@ fn a_model_is_read_again_when_its_correction_changes() {
     kept("[scale]\n\"./\" = 0\n");
     let damaged = read();
     assert_eq!(height(&damaged), height(&as_said));
-    let mut findings = damaged.facts.findings.iter();
+    let judging = damaged.judging.as_ref().expect("its picture comes first");
+    let (facts, _) = judging.judge(&|| true).expect("it is wanted");
+    let mut findings = facts.findings.iter();
     assert!(findings.any(|finding| finding.kind == FindingKind::NotCorrected));
 }
 
@@ -654,11 +674,8 @@ const STOOL: &str = r#"{
     "buffers": [{ "byteLength": 104, "uri": "stool.bin" }]
 }"#;
 
-/// The model read by a loader, with a picture of this side.
-fn stool(home: &Path, side: u32) -> Loaded {
-    let pixel = |x: u32, y: u32| image::Rgb([(x % 256) as u8, (y % 256) as u8, 60]);
-    let picture = image::RgbImage::from_fn(side, side, pixel);
-    picture.save(home.join("wood.png")).unwrap();
+/// The corners of the square, their coordinates and its triangles.
+fn square() -> Vec<u8> {
     let corners = [
         0.0_f32, 0.0, 0.0, 1.0, 0.0, 0.0, 1.0, 1.0, 0.0, 0.0, 1.0, 0.0,
     ];
@@ -670,7 +687,15 @@ fn stool(home: &Path, side: u32) -> Loaded {
             .iter()
             .flat_map(|at| at.to_le_bytes()),
     );
-    fs::write(home.join("stool.bin"), bytes).unwrap();
+    bytes
+}
+
+/// The model read by a loader, with a picture of this side.
+fn stool(home: &Path, side: u32) -> Loaded {
+    let pixel = |x: u32, y: u32| image::Rgb([(x % 256) as u8, (y % 256) as u8, 60]);
+    let picture = image::RgbImage::from_fn(side, side, pixel);
+    picture.save(home.join("wood.png")).unwrap();
+    fs::write(home.join("stool.bin"), square()).unwrap();
     fs::write(home.join("stool.gltf"), STOOL).unwrap();
     let folder = Folder::open(home).unwrap();
     let (wake, woken) = mpsc::channel();
@@ -807,11 +832,39 @@ fn a_model_is_measured_apart_once_its_project_asks() {
     let own = ModelLimits::default();
 
     kept("[limits]\nparts = 100\n");
+    let has_apart = |loaded: &Loaded| {
+        let judging = loaded.judging.as_ref().expect("its picture comes first");
+        let (facts, measures) = judging.judge(&|| true).expect("it is wanted");
+        has(&own, &facts, &measures).contains_key(&Kind::Apart)
+    };
     let first = read();
-    assert!(!has(&own, &first.facts, &first.measures).contains_key(&Kind::Apart));
+    assert!(!has_apart(&first));
     // A line for a category is enough: the category of the model is not asked.
     kept("[limits.categories.\"Lamps\"]\napart = 0.002\n");
     let second = read();
     assert!(!Arc::ptr_eq(&second.0, &first.0));
-    assert!(has(&own, &second.facts, &second.measures).contains_key(&Kind::Apart));
+    assert!(has_apart(&second));
+}
+
+#[test]
+fn a_check_that_fails_is_told_and_ends_no_thread() {
+    let home = tempfile::tempdir().unwrap();
+    let stool = stool(home.path(), 8);
+    let fails = |_: &dyn Fn() -> bool| -> Option<(Facts, Measures)> { panic!("a corner too far") };
+    let judging = Judging {
+        judged: OnceLock::new(),
+        judge: Box::new(fails),
+        parts: None,
+        counted: stool.facts.clone(),
+        path: PathBuf::from("stool.gltf"),
+    };
+    let (facts, _) = judging.judge(&|| true).expect("it is told");
+    let [finding] = facts.findings.as_slice() else {
+        panic!("{:?}", facts.findings)
+    };
+    assert!(finding.what.contains("a corner too far"), "{finding:?}");
+    // What was counted stays, and it is not tried again.
+    assert_eq!(facts.size_m, stool.facts.size_m);
+    let (again, _) = judging.judge(&|| true).expect("it is told");
+    assert!(Arc::ptr_eq(&again, &facts));
 }

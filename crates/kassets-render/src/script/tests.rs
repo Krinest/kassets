@@ -649,7 +649,7 @@ fn a_door_is_timed_alone_and_in_its_building() {
             let compared = ms(start.elapsed());
             let start = Instant::now();
             let judging = loaded.judging.as_ref().expect("it is judged at rest");
-            let (_, measures) = judging(&|| true).expect("it is wanted");
+            let (_, measures) = judging.judge(&|| true).expect("it is wanted");
             assert!(measures.is_measured_apart());
             let judged = ms(start.elapsed());
             println!(
@@ -916,8 +916,12 @@ fn a_model_that_follows_a_hand_is_judged_once_it_rests() {
     assert!(held.facts.findings.is_empty());
     assert_eq!(held.spent.measures + held.spent.gaps, Duration::ZERO);
     let judging = held.judging.as_ref().expect("it is judged at rest");
-    assert!(judging(&|| false).is_none(), "judged for nobody");
-    let (facts, measures) = judging(&|| true).expect("it is wanted");
+    assert!(judging.judge(&|| false).is_none(), "judged for nobody");
+    assert!(held.judged().is_none());
+    let (facts, measures) = judging.judge(&|| true).expect("it is wanted");
+    // Once: it comes back with the model.
+    let again = held.judged().expect("it was judged");
+    assert!(Arc::ptr_eq(&again.0, &facts) && Arc::ptr_eq(&again.1, &measures));
 
     let beside = bench.loader.beside().unwrap();
     beside.ask(&bench.folder, &path, &opened(30.0));
@@ -1191,6 +1195,36 @@ fn a_movement_that_is_refused_says_why() {
     looked_at(&bench, 2);
     assert_eq!(notings(&bench)[1], before[1]);
     assert_eq!(loaded.noting("open"), Some(Noting::Refused(why.to_owned())));
+}
+
+#[test]
+fn what_a_hand_needs_to_move_pieces_comes_with_the_model() {
+    let yard = "local crate = require('./crate.kasset')
+        return ka.model({ version = 1, placed = './yard.placed.toml', make = function()
+            return ka.part('yard', { crate:make():named('crate_1') })
+        end })";
+    let plain = yard.replace("placed = './yard.placed.toml', ", "");
+    let moved = "version = 1\n\n[[placed]]\nkey = \"yard/crate_1\"\nat = [1, 0, 0]\n";
+    let bench = Bench::trusted(&[
+        ("yard.kasset", yard),
+        ("crate.kasset", &a_box("1")),
+        ("yard.placed.toml", moved),
+    ]);
+    let loaded = bench.ask("yard.kasset").unwrap();
+    let script = &loaded.script;
+    let asked = script.by_hand.as_ref().expect("it asks for them");
+    assert!(asked.path.ends_with("yard.placed.toml"));
+    assert_eq!(script.stands.pieces.len(), 1);
+    assert_eq!(script.stands.parts.len(), loaded.model.parts.len());
+
+    let path = bench.path("yard.kasset");
+    let asks = |typed: Typed| bench.scripts.asks_for_places(&bench.folder, &path, &typed);
+    let places = bench.path("yard.placed.toml");
+    assert_eq!(asks(Typed::default()), Ok(Some(places)));
+    let typed = Typed::default().with(&path, plain.into());
+    assert_eq!(asks(typed), Ok(None));
+    let typed = Typed::default().with(&path, "return ka.nothing".into());
+    assert!(asks(typed).is_err());
 }
 
 /// Four gates, each with its setting and its movement. The runs that open the first or the third are

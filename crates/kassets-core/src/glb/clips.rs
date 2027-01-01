@@ -97,7 +97,8 @@ pub(super) fn animations(
         }
         if channels.is_empty() {
             lost.push(format!(
-                "the movement {name} moves nothing that is written: it has no clip"
+                "the movement {name} moves nothing that is written{}: it has no clip",
+                noted.why_still(model)
             ));
             continue;
         }

@@ -447,7 +447,7 @@ mod tests {
             }],
             textures: vec![Texture {
                 name: "colour".into(),
-                source: TextureSource::Embedded(picture),
+                source: TextureSource::Embedded(picture.into()),
                 found: None,
             }],
             animated: false,

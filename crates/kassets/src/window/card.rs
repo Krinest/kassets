@@ -10,6 +10,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use gpui_kit::{AppContext, Bounds, Context, Pixels, Task, Window};
+use kassets_core::by_hand::standing::Puts;
 use kassets_core::changes::Looks;
 use kassets_core::glam::Mat4;
 use kassets_core::motions::Noted;
@@ -63,8 +64,8 @@ pub struct Card {
     is_waiting: bool,
     /// What is under a click, on its way. One at a time.
     question: Option<(Question, Click)>,
-    /// The model that shows a moment of a movement, with the movement and the time.
-    posed: Option<(u64, Arc<Noted>, f32)>,
+    /// The model whose parts are not where it was made with them, and where they are.
+    posed: Option<(u64, Posed)>,
     /// What writing the places of the last moment took, and of which script, for its line.
     moment: Option<(String, Duration)>,
     /// The models that were sent, and the times changes were put on one.
@@ -73,6 +74,27 @@ pub struct Card {
     /// Each picture that was drawn: of which model, and of which time of a movement.
     #[cfg(test)]
     pub pictures: Vec<(u64, Option<f32>)>,
+}
+
+/// What moves the parts of a model that is shown, without its script.
+#[derive(Clone)]
+pub enum Posed {
+    /// A movement, so many seconds from its start.
+    Moment(Arc<Noted>, f32),
+    /// A hand, which puts its pieces elsewhere.
+    ByHand(Arc<Puts>),
+}
+
+impl Posed {
+    fn is(&self, other: &Self) -> bool {
+        match (self, other) {
+            (Self::Moment(noted, at), Self::Moment(other, seconds)) => {
+                Arc::ptr_eq(noted, other) && at.to_bits() == seconds.to_bits()
+            }
+            (Self::ByHand(puts), Self::ByHand(other)) => Arc::ptr_eq(puts, other),
+            _ => false,
+        }
+    }
 }
 
 /// All that a picture depends on, but for what the models wear.
@@ -440,13 +462,11 @@ impl Card {
         }
     }
 
-    /// Shows a moment of a movement on a model that is there, or the model as it is made. One that
-    /// showed a moment before is put back at rest. Nothing is sent but places.
-    pub fn pose(&mut self, id: u64, moment: Option<(&Arc<Noted>, f32)>, script: &str) {
-        let is_same = match (&self.posed, moment) {
-            (Some((on, was, at)), Some((noted, seconds))) => {
-                *on == id && Arc::ptr_eq(was, noted) && at.to_bits() == seconds.to_bits()
-            }
+    /// Shows a model that is there where a movement or a hand puts its parts, or as it is made. One that
+    /// was posed before is put back at rest. Nothing is sent but places.
+    pub fn pose(&mut self, id: u64, posed: Option<Posed>, script: &str) {
+        let is_same = match (&self.posed, &posed) {
+            (Some((on, was)), Some(now)) => *on == id && was.is(now),
             (None, None) => true,
             _ => false,
         };
@@ -454,27 +474,30 @@ impl Card {
             return;
         }
         self.drawn = None;
-        if let Some((on, ..)) = self.posed.take()
-            && (on != id || moment.is_none())
+        if let Some((on, _)) = self.posed.take()
+            && (on != id || posed.is_none())
             && let Some((_, scene)) = self.scenes.iter_mut().find(|(there, _)| *there == on)
         {
             scene.rest();
         }
-        let Some((noted, seconds)) = moment else {
+        let Some(posed) = posed else {
             return;
         };
         let Some((_, scene)) = self.scenes.iter_mut().find(|(there, _)| *there == id) else {
             return;
         };
         let start = Instant::now();
-        scene.pose(noted, seconds);
+        match &posed {
+            Posed::Moment(noted, seconds) => scene.pose(noted, *seconds),
+            Posed::ByHand(puts) => scene.place(puts),
+        }
         if is_measured() {
             self.moment = Some((script.to_owned(), start.elapsed()));
         }
-        self.posed = Some((id, noted.clone(), seconds));
+        self.posed = Some((id, posed));
     }
 
-    /// Where a part of a model is at the moment it shows, when a movement moved it.
+    /// Where a part of a model is as it is shown, when a movement or a hand moved it.
     pub fn moved(&self, id: u64, part: usize) -> Option<Mat4> {
         let (_, scene) = self.scenes.iter().find(|(there, _)| *there == id)?;
         scene.moved(part)
@@ -654,9 +677,12 @@ impl Card {
         self.is_lit = is_exact;
         #[cfg(test)]
         {
-            let posed = self.posed.as_ref().filter(|(on, ..)| *on == id);
-            self.pictures
-                .push((id, posed.map(|(_, _, seconds)| *seconds)));
+            let posed = self.posed.as_ref().filter(|(on, _)| *on == id);
+            let seconds = posed.and_then(|(_, posed)| match posed {
+                Posed::Moment(_, seconds) => Some(*seconds),
+                Posed::ByHand(_) => None,
+            });
+            self.pictures.push((id, seconds));
         }
         if !is_measured() {
             return Ok(Duration::ZERO);

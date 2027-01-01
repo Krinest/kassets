@@ -26,7 +26,7 @@ use kassets_core::solids::{Detail, grouped};
 use kassets_core::{Finding, FindingKind, Folder, Limits, Model, Reading, read_model, zones};
 use kassets_render::{memory, memory_in_picture};
 use kassets_script::motions::note;
-use kassets_script::{Chosen, Shared, Sleeping, Stop, plain};
+use kassets_script::{Chosen, PutByHand, Shared, Sleeping, Stop, plain};
 use serde::{Serialize, Serializer};
 
 use crate::asked::{Asked, Making, Opened};
@@ -89,6 +89,8 @@ struct Inspection {
     signs: Option<Vec<SignFacts>>,
     /// The occurrences that something is tried on, by their keys. None for a file.
     tried: Option<Vec<TriedFacts>>,
+    /// Those that a hand placed, in the order of their text. None for a file.
+    placed: Option<Vec<PlacedFacts>>,
     /// The one that was asked for.
     variant: Option<Named>,
     /// What is tried on it was asked for.
@@ -105,6 +107,33 @@ struct Inspection {
     /// By name.
     variants: Vec<Entry>,
     unread_variants: Vec<Unread>,
+}
+
+/// A piece that a hand placed: described in `docs/cli.md`.
+#[derive(Serialize)]
+struct PlacedFacts {
+    /// The path of the part.
+    part: String,
+    /// The line of its table in the text of the places.
+    line: usize,
+    at: Option<[f64; 3]>,
+    turn: f64,
+    /// Where the script puts it.
+    given: Option<[f64; 3]>,
+    model: Option<String>,
+}
+
+impl PlacedFacts {
+    fn of(put: &PutByHand) -> Self {
+        Self {
+            part: put.key.clone(),
+            line: put.line,
+            at: put.at,
+            turn: put.turn,
+            given: put.given,
+            model: put.model.clone(),
+        }
+    }
 }
 
 /// The part that was too much with those before it. Those after it have a count only when they break as one of
@@ -465,6 +494,8 @@ fn inspect(asked: &Asked, noting: bool, breaking: bool) -> Result<Inspection, Fa
         signs_of(&opened.folder, model, &opened.signs, by_pixel)
     });
     let tried = script.as_ref().map(|_| TriedFacts::of(&opened));
+    let placed = opened.placed.iter().map(PlacedFacts::of);
+    let placed = script.is_some().then(|| placed.collect());
     let is_dressed = !opened.reading.model.dressed.is_empty();
     let is_changed =
         asked.trial || opened.variant.is_some() || asked.making.has_zones() || is_dressed;
@@ -534,6 +565,7 @@ fn inspect(asked: &Asked, noting: bool, breaking: bool) -> Result<Inspection, Fa
         motions,
         signs,
         tried,
+        placed,
         variant: opened.variant.map(Named::from),
         trial: asked.trial,
         same: Groups::of(&same, became.as_deref(), &facts.parts),
@@ -596,6 +628,7 @@ fn motions_of(
             let model = &rest.reading.model;
             match note(motion, rest, asked, &Stop::default(), run) {
                 Ok(noted) => {
+                    said.extend(tries::out_of_motion(motion, rest, &noted));
                     said.extend(tries::far_pivot(motion, model, &noted));
                     said.extend(tries::left_out(script, motion, rest, &noted));
                     NotedFacts {
@@ -926,6 +959,7 @@ fn text(inspection: &Inspection) -> String {
     );
     made_of(&mut lines, facts.sources.as_deref().unwrap_or_default());
     tried_said(&mut lines, inspection);
+    placed_said(&mut lines, inspection.placed.as_deref().unwrap_or_default());
     let rows = tree(&facts.parts, &inspection.same);
     section(&mut lines, "parts", facts.parts.len(), rows);
     // Every material of an FBX is double sided: it is only worth a word when some are not.
@@ -1132,6 +1166,32 @@ fn tried_said(lines: &mut Vec<String>, inspection: &Inspection) {
     lines.push(format!("  only there: {model} does not follow"));
 }
 
+/// Each piece that a hand placed, with where its script puts it. Nothing without any.
+fn placed_said(lines: &mut Vec<String>, placed: &[PlacedFacts]) {
+    if placed.is_empty() {
+        return;
+    }
+    let place = |[x, y, z]: [f64; 3]| format!("{}, {}, {}", plain(x), plain(y), plain(z));
+    let titles = ["part", "at", "turn", "in place of"];
+    let mut rows = vec![titles.map(str::to_owned).to_vec()];
+    rows.extend(placed.iter().take(MOST_ROWS).map(|it| {
+        let turn = Some(it.turn).filter(|turn| *turn != 0.0);
+        let before = match &it.model {
+            Some(model) => format!("nothing: it is {}", shown(model)),
+            None => it.given.map(place).unwrap_or_default(),
+        };
+        let at = it.at.map_or_else(|| "taken away".to_owned(), place);
+        vec![
+            shown(&it.part),
+            at,
+            turn.map(plain).unwrap_or_default(),
+            before,
+        ]
+    }));
+    section(lines, "placed by hand", placed.len(), table(rows));
+    lines.extend(left_out(placed.len()));
+}
+
 /// Each variant, and under it the parts it lost and the patterns that change nothing. Nothing for a
 /// model without any.
 fn variants_of(lines: &mut Vec<String>, variants: &[Entry]) {
@@ -1272,6 +1332,8 @@ fn tree(parts: &[PartFacts], same: &Groups) -> Vec<String> {
         }
     }
     let more = cut(&mut shown_at);
+    // The first part that has each reason not to be broken.
+    let mut whys: HashMap<&str, &str> = HashMap::new();
     let rows = shown_at.into_iter().map(|(at, depth)| {
         let part = &parts[at];
         let materials: Vec<_> = part.materials.iter().map(|key| shown(key)).collect();
@@ -1305,7 +1367,7 @@ fn tree(parts: &[PartFacts], same: &Groups) -> Vec<String> {
         }
         // Last: why a part is not broken is a sentence.
         if some_are_broken {
-            row.push(pieces(part, &times));
+            row.push(pieces(part, &times, &mut whys));
         }
         row
     });
@@ -1379,13 +1441,21 @@ fn broken_as(part: &PartFacts) -> Option<&str> {
 }
 
 /// How many pieces a part gives and their mean size, why it is not broken, or that it was not counted. `times` is
-/// how many parts have those of each first one.
-fn pieces(part: &PartFacts, times: &HashMap<&str, usize>) -> String {
+/// how many parts have those of each first one, and `whys` the first part of the rows before with each reason.
+fn pieces<'a>(
+    part: &'a PartFacts,
+    times: &HashMap<&str, usize>,
+    whys: &mut HashMap<&'a str, &'a str>,
+) -> String {
     let Some(pieces) = &part.pieces else {
         return String::new();
     };
     if let Some(why) = &pieces.why {
-        return format!("not broken: {}", shown(why));
+        let first = *whys.entry(why).or_insert(&part.path);
+        return match first == part.path {
+            true => format!("not broken: {}", shown(why)),
+            false => format!("not broken, as {}", shown(first)),
+        };
     }
     if pieces.count.is_none() {
         return "not counted".to_owned();

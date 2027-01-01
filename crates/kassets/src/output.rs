@@ -4,6 +4,7 @@
 use std::io::{self, Write};
 use std::path::Path;
 use std::process::ExitCode;
+use std::slice;
 
 use kassets_core::{ReadError, ReadErrorKind};
 use serde::Serialize;
@@ -45,9 +46,9 @@ pub struct Error {
     /// Of a script.
     line: Option<u32>,
     message: String,
-    /// Whether each line of the message is a refusal of its own, said on its own line.
+    /// What the error output says in place of the message, a line each. Empty when it says the message.
     #[serde(skip)]
-    is_lines: bool,
+    lines: Vec<String>,
 }
 
 impl Error {
@@ -96,10 +97,9 @@ impl Error {
     /// Says it on the error output.
     pub fn say(&self) {
         let (file, place) = (self.file_and_line(), self.place.as_deref());
-        let lines = match self.is_lines {
-            true => self.message.split('\n').collect(),
-            // A line of a message that a file gave is not one of Kassets.
-            false => vec![self.message.as_str()],
+        let lines = match self.lines.is_empty() {
+            true => slice::from_ref(&self.message),
+            false => &self.lines[..],
         };
         for line in lines {
             message_line("error", file.as_deref(), place, line);
@@ -162,9 +162,13 @@ impl Failure {
 
     /// A failure of several refusals, each on its line. In JSON they are one message, a line each.
     pub fn of_lines(code: Code, kind: &str, lines: &[String]) -> Self {
-        let mut failure = Self::new(code, kind.into(), None, lines.join("\n"));
-        failure.error.is_lines = true;
-        failure
+        Self::new(code, kind.into(), None, lines.join("\n")).said_by(lines.to_vec())
+    }
+
+    /// The same failure, said by these lines on the error output. JSON has its message all the same.
+    pub fn said_by(mut self, lines: Vec<String>) -> Self {
+        self.error.lines = lines;
+        self
     }
 
     fn new(code: Code, kind: Value, file: Option<String>, message: String) -> Self {
@@ -174,7 +178,7 @@ impl Failure {
             place: None,
             line: None,
             message,
-            is_lines: false,
+            lines: Vec::new(),
         };
         Self {
             code,

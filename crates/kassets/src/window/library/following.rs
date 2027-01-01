@@ -14,6 +14,7 @@ use std::time::{Duration, Instant};
 
 use gpui_design_system::motion::PANEL;
 use gpui_kit::{AppContext, Context, SharedString, Task};
+use kassets_core::by_hand::is_by_hand;
 use kassets_core::exports::{Exports, Filed, Numbers};
 use kassets_core::scripts::is_script;
 use kassets_core::watch::{Changes, Unwatched};
@@ -207,9 +208,9 @@ impl Library {
             let shots = &mut self.varying.shots;
             shots.draw_again(|model| is_any || is_script(model) || changes.changed.contains(model));
         }
-        // A script may place any of them, and one that it looked for may come.
+        // A script may place any of them, and one that it looked for may come: a file of places too.
         let mut moved = changes.added.iter().chain(&changes.removed);
-        let is_placed = changes.variants || moved.any(|path| is_model(path));
+        let is_placed = changes.variants || moved.any(|path| is_model(path) || is_by_hand(path));
         if is_placed && self.rows.paths().iter().any(|(_, path)| is_script(path)) {
             self.renew_pictures();
             self.varying.shots.draw_again(is_script);

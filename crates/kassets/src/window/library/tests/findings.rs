@@ -5,6 +5,7 @@ use kassets_core::Role;
 use kassets_core::changes::{LayerChange, Said, Setting, Target, Worn};
 
 use super::again::{came, paint};
+use super::by_hand::of_view;
 use super::scripts::trusted;
 use super::*;
 use crate::window::trials::{Change, Way};
@@ -100,6 +101,46 @@ fn a_texture_that_comes_back_takes_its_finding_away(cx: &mut TestAppContext) {
     bench.changed(&came(&picture));
     bench.wait_for_another(before);
     assert_eq!(bench.label("findings"), "1 thing to know");
+}
+
+#[gpui_kit::test]
+fn a_texture_that_comes_back_is_not_missing_before_the_judgement(cx: &mut TestAppContext) {
+    let (mut bench, folder) = bare_plate(cx);
+    bench.click("findings");
+    assert!(bench.sees("finding-NotFound"));
+    let before = bench.reading();
+    let picture = folder.join("maps/paint.png");
+    paint(&picture, [20, 250, 20]);
+    bench.holds_judgement(true);
+    bench.changed(&came(&picture));
+    bench.wait_for_another(before);
+    assert_eq!(bench.mark("plate"), None);
+    assert_eq!(of_view(&bench, ModelView::to_know), 1);
+    assert!(!bench.sees("finding-NotFound"));
+}
+
+#[gpui_kit::test]
+fn a_missing_texture_is_not_said_of_the_one_that_took_its_rank(cx: &mut TestAppContext) {
+    let (mut bench, folder) = bare_plate(cx);
+    bench.click("findings");
+    let said = "The texture \"paint.png\" is left out";
+    assert_eq!(bench.label("finding-NotFound"), said);
+    let before = bench.reading();
+    bench.holds_judgement(true);
+    let other = NO_PICTURE.replace("paint.png", "other.png");
+    bench.save(&folder.join("plate.gltf"), &other);
+    bench.wait_for_another(before);
+    assert_eq!(of_view(&bench, ModelView::to_know), 1);
+    assert!(!bench.sees("finding-NotFound"));
+
+    // It is missing too, which is said once it is judged.
+    bench.holds_judgement(false);
+    bench.wait("the other texture", |bench| {
+        of_view(bench, ModelView::to_know) == 2
+    });
+    bench.settle();
+    let said = "The texture \"other.png\" is left out";
+    assert_eq!(bench.label("finding-NotFound"), said);
 }
 
 #[gpui_kit::test]

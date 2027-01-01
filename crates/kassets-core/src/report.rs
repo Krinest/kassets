@@ -9,6 +9,7 @@ use serde::{Serialize, Serializer};
 
 use crate::folder::FolderError;
 use crate::limits::Over;
+use crate::meets::Meeting;
 use crate::model::Model;
 
 /// Something to know about a model that was read.
@@ -37,6 +38,10 @@ pub struct Finding {
     pub limit: Option<Box<Over>>,
     /// What else there is to say of two faces in one plane. None for any other kind.
     pub conflict: Option<Box<Conflict>>,
+    /// What a piece that a hand put meets, for the window to act on it: the sentence says it already. None
+    /// for any other kind.
+    #[serde(skip)]
+    pub meeting: Option<Box<Meeting>>,
 }
 
 /// A material of a part, by their places in the model.
@@ -83,6 +88,7 @@ impl Finding {
             texture: None,
             limit: None,
             conflict: None,
+            meeting: None,
         }
     }
 
@@ -172,8 +178,21 @@ pub enum FindingKind {
     SameName,
     /// A variant says something of the settings that the script does not take as it is.
     SettingUnmet,
+    /// A place that a hand gave to a piece is not put on: the piece is not there, or is not one that the
+    /// script places, or the place makes no sense.
+    NotPlaced,
+    /// The script puts a piece elsewhere since a hand moved it, turned it or took it away.
+    MovedSince,
+    /// A piece that a hand put goes through another thing of the model.
+    GoesThrough,
+    /// A piece that a hand put is near nothing.
+    TouchesNothing,
+    /// A piece that a hand put stands where a movement moves a part.
+    InTheWay,
     /// A change of a variant has a key that is not known: it changes nothing.
     UnknownKey,
+    /// A piece that a hand put stays there, where the script goes on moving it along a movement.
+    OutOfMotion,
     /// Not all the settings of a script were tried.
     NotTried,
     /// An open skin of a script goes through the flat piece that closes it: its outside may be its
@@ -232,6 +251,12 @@ impl FindingKind {
             | Self::PatternAlone
             | Self::SameName
             | Self::SettingUnmet
+            | Self::NotPlaced
+            | Self::MovedSince
+            | Self::GoesThrough
+            | Self::TouchesNothing
+            | Self::InTheWay
+            | Self::OutOfMotion
             | Self::UnknownKey
             | Self::NotTried
             | Self::SideNotSure
@@ -265,6 +290,18 @@ impl FindingKind {
             Self::NotFound => "textures are not found: put them back, or choose others",
             Self::Outside => "textures are out of the opened folder: open one that holds them all",
             Self::Ambiguous => "textures are left out: several files could be each of them",
+            Self::GoesThrough => {
+                "times, a piece put by hand goes through something: move it, or say that it is meant"
+            }
+            Self::TouchesNothing => {
+                "pieces put by hand touch nothing: move them, or say that it is meant"
+            }
+            Self::InTheWay => {
+                "times, a piece put by hand is in the way of what moves: move it, or say that it is meant"
+            }
+            Self::OutOfMotion => {
+                "times, a piece put by hand does not go along a movement any more: give it back to its script, or say that it is meant"
+            }
             Self::CannotBreak => {
                 "parts cannot be broken into pieces: each is to be one closed shape that a script makes, larger than its pieces"
             }
@@ -280,6 +317,8 @@ impl FindingKind {
             | Self::NothingShown
             | Self::PatternAlone
             | Self::SettingUnmet
+            | Self::NotPlaced
+            | Self::MovedSince
             | Self::UnknownKey
             | Self::NotTried
             | Self::SideNotSure

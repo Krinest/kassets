@@ -10,6 +10,8 @@ use kassets_core::model::Bounds;
 use kassets_core::motions::{Noted, Track};
 use kassets_core::{Folder, Limits, read_model};
 
+use wgpu::naga;
+
 use super::*;
 use crate::{
     Beside, COLOR_FORMAT, Camera, Driver, Error, Gpu, Outline, Picture, Prepared, Progress,
@@ -127,6 +129,7 @@ impl Studio {
             times: vec![0.0, 1.0],
             values: vec![0.0, 1.0],
             tracks: tracks.collect(),
+            stays: Vec::new(),
         })
     }
 
@@ -136,7 +139,11 @@ impl Studio {
 }
 
 /// An image of a window, and whether it is the last one it needs.
-fn followed(renderer: &mut Renderer, scene: &Scene, request: &Request) -> (Picture, bool) {
+pub(super) fn followed(
+    renderer: &mut Renderer,
+    scene: &Scene,
+    request: &Request,
+) -> (Picture, bool) {
     let common = renderer.common.clone();
     let texture = common.device.create_texture(&wgpu::TextureDescriptor {
         label: None,
@@ -156,13 +163,34 @@ fn followed(renderer: &mut Renderer, scene: &Scene, request: &Request) -> (Pictu
 }
 
 /// The largest difference of a channel, the mean of them, and how much lighter the second one is.
-fn difference(one: &Picture, other: &Picture) -> (u8, f64, f64) {
+pub(super) fn difference(one: &Picture, other: &Picture) -> (u8, f64, f64) {
     let pairs = || one.rgba.iter().zip(&other.rgba);
     let largest = pairs().map(|(a, b)| a.abs_diff(*b)).max().unwrap();
     let count = one.rgba.len() as f64;
     let mean = pairs().map(|(a, b)| f64::from(a.abs_diff(*b))).sum::<f64>() / count;
     let lighter = pairs().map(|(a, b)| f64::from(*b) - f64::from(*a));
     (largest, mean, lighter.sum::<f64>() / count)
+}
+
+#[test]
+fn the_shader_reads_the_lights_as_they_are_written() {
+    let module = naga::front::wgsl::parse_str(include_str!("../shaders/lights.wgsl")).unwrap();
+    let mut types = module.types.iter().map(|(_, own)| own);
+    let lights = types.find(|own| own.name.as_deref() == Some("Lights"));
+    let naga::TypeInner::Struct { members, span } = &lights.unwrap().inner else {
+        panic!("it is no struct");
+    };
+    let place = |name: &str| {
+        let member = members.iter().find(|it| it.name.as_deref() == Some(name));
+        member.unwrap().offset as usize
+    };
+    assert_eq!(place("center"), offset_of!(LightsValues, center));
+    assert_eq!(place("ground"), offset_of!(LightsValues, ground));
+    assert_eq!(place("lift"), offset_of!(LightsValues, lift));
+    assert_eq!(place("main_rays"), offset_of!(LightsValues, main_rays));
+    assert_eq!(place("rays"), offset_of!(LightsValues, rays));
+    assert_eq!(place("around"), offset_of!(LightsValues, around));
+    assert_eq!(*span as usize, size_of::<LightsValues>());
 }
 
 #[test]

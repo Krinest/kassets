@@ -65,7 +65,7 @@ fn two(kept: &[(&str, EyeLevel, f32)], cx: &mut TestAppContext) -> (Bench, PathB
 }
 
 impl Bench {
-    fn does(&mut self, act: Act) {
+    pub(super) fn does(&mut self, act: Act) {
         let act = |library: &mut Library, cx: &mut Context<Library>| {
             library.view.update(cx, |view, cx| view.act(act, cx));
         };
@@ -86,7 +86,7 @@ impl Bench {
     }
 
     /// Keeps the eye level under a name that is typed.
-    fn keeps_view(&mut self, name: &str) {
+    pub(super) fn keeps_view(&mut self, name: &str) {
         self.click("eye-keep");
         assert!(self.sees(NAME), "no name is asked");
         self.write(name);

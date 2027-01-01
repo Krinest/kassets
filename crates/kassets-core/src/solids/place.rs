@@ -53,6 +53,17 @@ impl Place {
         Ok(self.then(DMat3::from_cols_array_2d(&turn)))
     }
 
+    /// The same thing where a hand puts it: its own origin is at `at`, and it is turned there around the
+    /// vertical of what holds it, over the turn, the size and the mirror that it has.
+    pub fn put(&self, at: [f64; 3], degrees: f64) -> Result<Self, Refusal> {
+        // Not by the way there from where it was: a sum of two numbers may not be the one that was given.
+        let Self { at, .. } = Self::HERE.moved(at)?;
+        Ok(Self {
+            at,
+            ..self.turned(Axis::Y, degrees)?
+        })
+    }
+
     pub fn mirrored(&self, axis: Axis) -> Self {
         let mut flip = DVec3::ONE;
         flip[axis as usize] = -1.0;
@@ -113,6 +124,23 @@ impl Place {
         };
         let place = by.inside(&since).without_noise();
         (place.turn.is_finite() && place.at.is_finite()).then_some(place)
+    }
+
+    /// How far a thing that was made at `from` was turned around the vertical since, in degrees, by what
+    /// put it here. None when it was laid down, mirrored or made of another size too.
+    pub(crate) fn turned_since(&self, from: &Self) -> Option<f64> {
+        let turn = self.turn * from.turn_back()?;
+        let (x, z) = (turn.x_axis, turn.z_axis);
+        let around = (z.x - x.z).atan2(x.x + z.z);
+        let is_all = turn.abs_diff_eq(DMat3::from_rotation_y(around), ALONG);
+        is_all.then_some(around.to_degrees())
+    }
+
+    /// From the space of what holds what is placed so to its own, for a way from one point to another.
+    /// None when it is flat: nothing then tells where such a way was.
+    pub(crate) fn turn_back(&self) -> Option<DMat3> {
+        let back = self.turn.inverse();
+        (self.turn.determinant() != 0.0 && back.is_finite()).then_some(back)
     }
 
     pub fn at(&self) -> [f64; 3] {
@@ -177,7 +205,7 @@ impl Place {
         bits
     }
 
-    pub(super) fn point(&self, point: DVec3) -> DVec3 {
+    pub(crate) fn point(&self, point: DVec3) -> DVec3 {
         self.turn * point + self.at
     }
 
@@ -233,6 +261,19 @@ mod tests {
         assert_eq!(place.matrix().w_axis, Vec4::new(1.0, 2.0, 3.0, 1.0));
         matrix.x_axis.w = 1e-3;
         assert!(Place::of_matrix(matrix).is_none());
+    }
+
+    #[test]
+    fn what_a_hand_puts_turns_over_what_it_was() {
+        let place = Place::HERE.mirrored(Axis::X).moved([4.0, 0.0, 1.0]);
+        let place = place.unwrap().put([0.1, 0.2, 0.3], 90.0).unwrap();
+        assert_eq!(place.at(), [0.1, 0.2, 0.3]);
+        assert!(place.is_mirrored());
+        // What went to its +X goes to -X by the mirror, then to +Z by the turn.
+        let matrix = place.matrix();
+        assert_eq!(matrix.x_axis, Vec4::new(0.0, 0.0, 1.0, 0.0));
+        assert_eq!(matrix.z_axis, Vec4::new(1.0, 0.0, 0.0, 0.0));
+        assert!(place.put([0.0, 1e7, 0.0], 0.0).is_err());
     }
 
     #[test]

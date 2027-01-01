@@ -13,6 +13,10 @@ pub const LONGEST_SECONDS: f64 = 3600.0;
 /// of a part that only turns is 0.99999994 at a moment and 1 at another.
 const NOISE: f32 = 1e-6;
 
+/// What the places that a script gives to one piece may differ by, in metres, and be one: those of a hand are
+/// written to the millimetre, and the last bit of an `f32` is 4 micrometres at 40 m.
+pub const ONE_PLACE: f32 = 1e-4;
+
 /// A movement, as a script declares it: one setting goes evenly from a value to another.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Motion {
@@ -100,6 +104,9 @@ pub struct Noted {
     pub values: Vec<f64>,
     /// One for each part that moves, in the order of the parts.
     pub tracks: Vec<Track>,
+    /// The pieces that the script moves along it and that stay where a hand put them, in the order of the parts.
+    /// One that still turns there with its script has a track too.
+    pub stays: Vec<usize>,
 }
 
 /// A movement as a file holds it: its name, and its places, of the parts of the model that is
@@ -143,6 +150,22 @@ impl Noted {
         })
     }
 
+    /// Why it moves nothing, for the sentence that says so, when that is for the pieces that a hand put:
+    /// `, as crate_2 is placed by hand`.
+    pub fn why_still(&self, model: &Model) -> String {
+        let there = self.stays.iter().filter(|part| **part < model.parts.len());
+        let there: Vec<usize> = there.copied().collect();
+        let Some(first) = there.first() else {
+            return String::new();
+        };
+        let path = model.part_path(*first);
+        let name = path.rsplit('/').next().unwrap_or_default();
+        match there.len() - 1 {
+            0 => format!(", as {name} is placed by hand"),
+            more => format!(", as {name} and {more} more are placed by hand"),
+        }
+    }
+
     /// How long it takes.
     pub fn seconds(&self) -> f32 {
         self.times.last().copied().unwrap_or_default()
@@ -163,6 +186,9 @@ impl Noted {
             times: self.times.clone(),
             values: self.values.clone(),
             tracks: tracks.collect(),
+            stays: (self.stays.iter())
+                .filter_map(|part| became.get(*part).copied().flatten())
+                .collect(),
         }
     }
 
@@ -245,6 +271,7 @@ mod tests {
                 rotations: vec![Quat::IDENTITY, quarter, quarter * quarter],
                 scales: vec![Vec3::ONE],
             }],
+            stays: Vec::new(),
         };
         let at = |seconds: f32| noted.at(seconds).collect::<Vec<_>>();
         let [(part, half)] = at(0.5)[..] else {

@@ -15,7 +15,14 @@ use common::{demo, document, run, text};
 /// In the order they are read: a command may need what one before it wrote.
 fn pages() -> Vec<String> {
     let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../skills/kassets");
-    let names = ["SKILL.md", "writing.md", "looking.md", "assemblies.md"];
+    let names = [
+        "SKILL.md",
+        "writing.md",
+        "looking.md",
+        "assemblies.md",
+        "placing.md",
+        "engine.md",
+    ];
     let there = fs::read_dir(&folder).unwrap().count();
     assert_eq!(there, names.len(), "a page that no test reads");
     let pages = names.map(|name| fs::read_to_string(folder.join(name)).unwrap());
@@ -104,7 +111,8 @@ fn the_commands_of_the_skill_exist() {
         assert_eq!(output.status.code(), Some(0), "{command}: {error}");
     }
 
-    let help = text(&run(project.path(), &["render", "--help"]).stdout);
+    let help = ["render", "place"].map(|it| text(&run(project.path(), &[it, "--help"]).stdout));
+    let help = help.concat();
     let options = said.iter().filter(|it| it.starts_with("--"));
     for option in options.filter_map(|it| it.split_whitespace().next()) {
         assert!(

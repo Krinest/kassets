@@ -32,7 +32,7 @@ use super::Library;
 use super::filing::DONE;
 use super::references::{self, Step as Referred};
 use super::setting::Artist;
-use super::unsaved::{self, Lost, SavedScript};
+use super::unsaved::{self, Lost, SavedTexts};
 use super::variants::{Came, Done, Writing, path_said, say_not_kept};
 use super::written::{Place, Written};
 use crate::output::{message_line, shown};
@@ -175,7 +175,7 @@ struct Answer {
     waited: Vec<(SharedString, Changes)>,
     /// The texts that were given up.
     typed: Vec<(PathBuf, Draft)>,
-    saved: Vec<SavedScript>,
+    saved: SavedTexts,
     /// The reference that was written, and the picture as it was before.
     pictured: Option<(Referred, Laying)>,
     /// The picture that was given up.
@@ -434,6 +434,7 @@ impl Library {
     /// A hand that is still on a control, or on the keys, has done what it did.
     fn hands_are_done(&mut self, cx: &mut Context<Self>) {
         self.view.update(cx, |view, cx| {
+            view.let_piece_go(cx);
             view.trials.finish();
             view.take_all_typed(cx);
         });
@@ -802,7 +803,7 @@ impl Library {
         let window = window.window_handle();
         let drafts = self.view.read(cx).drafts_of(&model);
         if drafts.is_empty() {
-            self.write_all(writings, Vec::new(), window, cx);
+            self.write_all(writings, SavedTexts::default(), window, cx);
             return true;
         }
         let then = move |library: &mut Self, is_done: bool, cx: &mut Context<Self>| {
@@ -816,7 +817,7 @@ impl Library {
                 Some(Done::Saved(saved)) => saved,
                 other => {
                     library.varying.steps.extend(other);
-                    Vec::new()
+                    SavedTexts::default()
                 }
             };
             library.write_all(writings, saved, window, cx);
@@ -829,7 +830,7 @@ impl Library {
     fn write_all(
         &mut self,
         writings: Vec<Writing>,
-        saved: Vec<SavedScript>,
+        saved: SavedTexts,
         window: AnyWindowHandle,
         cx: &mut Context<Self>,
     ) {
@@ -872,7 +873,7 @@ impl Library {
         &mut self,
         written: impl Iterator<Item = (Writing, Result<Variant, VariantError>)>,
         pictured: Option<Result<Referred, ReferenceError>>,
-        saved: Vec<SavedScript>,
+        saved: SavedTexts,
         window: AnyWindowHandle,
         cx: &mut Context<Self>,
     ) {
@@ -1096,16 +1097,26 @@ impl Library {
         } = leaving;
         let is_tried = !trials.is_empty() || picture.is_some();
         let is_typed = !lost.is_empty();
-        let saved = match &answer.saved[..] {
-            [] => None,
-            [one] => Some((
-                format!("{} saved", unsaved::name_of(one.script())),
+        let made_by = unsaved::made_by(lost);
+        let made = made_by.join(" and ");
+        let tried = match made_by.len() {
+            2 => format!("tried, {made}"),
+            _ => format!("tried and {made}"),
+        };
+        let mut scripts = answer.saved.scripts();
+        let saved = match (scripts.len(), scripts.next()) {
+            (1, Some(one)) => Some((
+                format!("{} saved", unsaved::name_of(one)),
                 // At the root it is the name, which is said.
-                self.file_of(one.script())
+                self.file_of(one)
                     .filter(|file| file.contains('/'))
                     .unwrap_or_default(),
             )),
-            all => Some((format!("{} scripts saved", all.len()), Default::default())),
+            (_, None) => None,
+            _ => {
+                let all = unsaved::counted(answer.saved.scripts());
+                Some((format!("{all} saved"), Default::default()))
+            }
         };
         let kept = match &answer.kept[..] {
             [] => None,
@@ -1132,13 +1143,15 @@ impl Library {
                     && answer.waited.is_empty()
                     && answer.typed.is_empty())
                     || answer.unlaid.is_some();
-                let detail = match (is_thrown, is_tried, is_typed) {
-                    (true, true, false) => "What was tried on it is thrown away.",
-                    (true, false, _) => "What was typed in it is not saved.",
-                    (true, true, true) => "What was tried and typed is thrown away.",
-                    (false, true, false) => "What is tried on it stays with it, not kept.",
-                    (false, false, _) => "What is typed in it stays with it, not saved.",
-                    (false, true, true) => "What is tried and typed stays with it, not kept.",
+                let detail = match (is_thrown, is_tried) {
+                    (true, true) if !is_typed => "What was tried on it is thrown away.".to_owned(),
+                    (true, true) => format!("What was {tried} is thrown away."),
+                    (true, false) => format!("What was {made} in it is not saved."),
+                    (false, true) if !is_typed => {
+                        "What is tried on it stays with it, not kept.".to_owned()
+                    }
+                    (false, true) => format!("What is {tried} stays with it, not kept."),
+                    (false, false) => format!("What is {made} in it stays with it, not saved."),
                 };
                 let title = format!("{} closed", row.name);
                 return Toast::notice(title).detail(detail);

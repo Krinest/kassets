@@ -23,6 +23,7 @@ mod listing;
 mod looks;
 mod pixels;
 mod placing;
+mod putting;
 mod recent;
 mod references;
 mod retrying;
@@ -87,6 +88,7 @@ use self::kept::Kept;
 use self::limiting::Limiting;
 use self::listing::List;
 use self::looks::Styling;
+use self::putting::Putting;
 use self::recent::Recent;
 use self::references::Referring;
 use self::retrying::Retrying;
@@ -107,9 +109,10 @@ use super::said::{self, Model, Page as Said, Wrong};
 use super::tabs::{Id, LIBRARY, OpenTabs};
 use super::trials::Way;
 use super::view::{
-    AboutLook, Ask, BreakUp, Give, Keep, KeepPixels, Left, ModelView, NeedsRoom, NoteMotions,
-    OnLimits, OnReference, OnSizes, OnView, OpenPlaced, OpenSource, Resize, Retry, RunScripts,
-    Save, StopRun, TakeBack, ThrowAll, Trouble, WantMotions, WriteSettings, size_keys,
+    AboutLook, Ask, BreakUp, FindMoves, Give, Keep, KeepPixels, Left, ModelView, NeedsRoom,
+    NoteMotions, OnLimits, OnReference, OnSizes, OnView, OpenPlaced, OpenSource, PutDown, Resize,
+    Retry, RunScripts, Save, StopRun, TakeBack, ThrowAll, Trouble, WantMotions, WriteSettings,
+    size_keys,
 };
 use super::widths::{self, Widths};
 use crate::output::{message_line, shown};
@@ -192,6 +195,7 @@ pub struct Library {
     scaling: Scaling,
     /// What the model is compared with.
     guests: Guests,
+    putting: Putting,
     /// The files made from the script that is looked at.
     exporting: Exporting,
     /// What the project gives an engine.
@@ -238,12 +242,14 @@ pub struct Library {
     _run: Subscription,
     _stop: Subscription,
     _note: Subscription,
+    _find_moves: Subscription,
     _want: Subscription,
     _breaks: Subscription,
     _room: Subscription,
     _source: Subscription,
     _placed: Subscription,
     _guests: Subscription,
+    _putting: Subscription,
     _active: Subscription,
     _changed: Subscription,
     _sized: Subscription,
@@ -492,6 +498,7 @@ impl Library {
             this.stop_run(asked, cx);
         });
         let note = cx.subscribe(&view, |this, _, _: &NoteMotions, cx| this.note_motions(cx));
+        let find_moves = cx.subscribe(&view, |this, _, _: &FindMoves, cx| this.find_moves(cx));
         let want = cx.subscribe(&view, |this, _, _: &WantMotions, cx| this.want_motions(cx));
         let breaks = cx.subscribe(&view, |this, _, asked: &BreakUp, cx| {
             this.break_up(asked, cx)
@@ -508,6 +515,9 @@ impl Library {
         });
         let guests = cx.subscribe(&view, |this, _, asked: &Ask, cx| {
             this.guest_asked(asked, cx);
+        });
+        let putting = cx.subscribe(&view, |this, _, asked: &PutDown, cx| {
+            this.put_asked(asked, cx);
         });
         let active = cx.observe_window_activation(window, |this, window, cx| {
             if window.is_window_active() {
@@ -532,6 +542,7 @@ impl Library {
             this.give_texts(cx);
             this.set_down(cx);
         });
+        loader.lay_out_with(Arc::new(said::lay_out));
         Self {
             view,
             loader,
@@ -564,6 +575,7 @@ impl Library {
             sizing: Sizing::new(cx),
             scaling: Scaling::default(),
             guests: Guests::default(),
+            putting: Putting::default(),
             exporting: Exporting::new(window, cx),
             engine: ForEngine::default(),
             starting: Starting::new(window, cx),
@@ -599,12 +611,14 @@ impl Library {
             _run: run,
             _stop: stop,
             _note: note,
+            _find_moves: find_moves,
             _want: want,
             _breaks: breaks,
             _room: room,
             _source: source,
             _placed: placed,
             _guests: guests,
+            _putting: putting,
             _active: active,
             _changed: changed,
             _sized: sized,
@@ -732,6 +746,7 @@ impl Library {
         self.pixels = pixels::Reading::default();
         self.scaling.leave();
         self.guests.leave();
+        self.putting.leave();
         self.exporting.leave();
         self.engine.leave();
         self.starting.leave();
@@ -1101,6 +1116,10 @@ impl Library {
                 (!is_whole).then_some(Mark::Incomplete)
             }
             Err(error) => {
+                if !is_played {
+                    // The model that was left for this one may not be judged.
+                    self.count_over(cx);
+                }
                 if self.refuse_played(&error, cx) {
                     return;
                 }
@@ -1379,6 +1398,7 @@ impl Library {
         self.view
             .update(cx, |view, _| view.has_width(left, !is_library, window));
         self.offer_guests(cx);
+        self.offer_to_put(cx);
         self.tell_adrift(cx);
         let is_there = is_library || share > 0.0;
         let column = (is_there && !is_engine).then(|| match self.is_checking() {

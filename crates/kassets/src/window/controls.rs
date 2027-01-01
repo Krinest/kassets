@@ -18,7 +18,7 @@ const LIGHT: f32 = 0.6;
 /// The lines that one notch of a wheel gives.
 const NOTCH: f32 = 3.0;
 /// The pixels of the interface under which a mouse that is held did not move: it is a click.
-const STILL: f32 = 4.0;
+pub const STILL: f32 = 4.0;
 /// The pixels of a trackpad that are as much as a notch.
 const TRACKPAD: f32 = 100.0;
 

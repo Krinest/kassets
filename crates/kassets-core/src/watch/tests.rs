@@ -169,6 +169,17 @@ fn a_script_is_told_as_a_model_is() {
 }
 
 #[test]
+fn a_file_of_places_is_told_and_no_other_toml() {
+    let mut it = watching(&["yard.kasset", "yard.placed.toml", "Cargo.toml"]);
+    write(&it.path("yard.placed.toml"), "second");
+    write(&it.path("Cargo.toml"), "second");
+    assert_eq!(
+        it.told(),
+        [vec![], vec!["yard.placed.toml".to_owned()], vec![]]
+    );
+}
+
+#[test]
 fn a_model_added_or_removed_is_told() {
     let mut it = watching(&["old/table.fbx"]);
     write(&it.path("chair.gltf"), "model");

@@ -91,7 +91,7 @@ fn stool(surfaces: Vec<Surface>, picture: (u32, u32)) -> Model {
         }],
         textures: vec![Texture {
             name: "wood".into(),
-            source: TextureSource::Embedded(png(picture)),
+            source: TextureSource::Embedded(png(picture).into()),
             found: None,
         }],
         ..Model::default()
@@ -718,7 +718,7 @@ fn with_sign(mut model: Model, size: Vec2) -> (Model, Signs) {
     });
     model.textures.push(Texture {
         name: "number".into(),
-        source: TextureSource::Embedded(png((32, 16))),
+        source: TextureSource::Embedded(png((32, 16)).into()),
         found: None,
     });
     let signed = Signed {

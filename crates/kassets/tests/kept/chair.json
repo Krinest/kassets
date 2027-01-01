@@ -12,6 +12,7 @@
   "motions": null,
   "signs": null,
   "tried": null,
+  "placed": null,
   "variant": null,
   "trial": false,
   "destruction": null,

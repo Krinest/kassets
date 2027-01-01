@@ -16,6 +16,7 @@ use std::sync::Arc;
 use rustix::fs::OFlags;
 use toml_edit::{DocumentMut, Item, value};
 
+use crate::by_hand::is_by_hand;
 use crate::changes::text::{later, on_one_line};
 use crate::content::Number;
 use crate::scripts::{self, is_luau};
@@ -28,6 +29,8 @@ const TEXTS: &str = "texts";
 
 const VERSION_KEY: &str = "version";
 const VERSION: i64 = 1;
+/// Of places given by hand: a Kassets that knows none of them would set the file aside as a damaged one.
+const VERSION_BY_HAND: i64 = 2;
 /// The real path of the script.
 const SCRIPT: &str = "script";
 /// The model it was typed beside.
@@ -35,6 +38,8 @@ const MODEL: &str = "model";
 /// The number of the file it was typed over.
 const BASE: &str = "base";
 const TEXT: &str = "text";
+/// That file, for places given by hand: what another tool writes in it meanwhile is joined.
+const OVER: &str = "over";
 
 /// The largest text, with every character of it escaped.
 const MOST_BYTES: u64 = 8 * scripts::MOST_BYTES;
@@ -59,6 +64,8 @@ pub struct Text {
     pub base: String,
     /// All that the file would hold.
     pub text: Arc<str>,
+    /// The file it was typed over, whole. None when only its number is known.
+    pub over: Option<Arc<str>>,
 }
 
 /// The texts of the scripts of a folder.
@@ -200,11 +207,22 @@ impl Unsaved {
         }
         let utf8 = |path: &Path| path.to_str().map(on_one_line).ok_or(NotKept::NotUtf8);
         let mut document = DocumentMut::new();
-        document[VERSION_KEY] = value(VERSION);
+        let version = match is_by_hand(&text.script) {
+            true => VERSION_BY_HAND,
+            false => VERSION,
+        };
+        document[VERSION_KEY] = value(version);
         document[SCRIPT] = value(utf8(&text.script)?);
         document[MODEL] = value(utf8(&text.model)?);
         document[BASE] = value(on_one_line(&text.base));
         document[TEXT] = value(on_one_line(&text.text));
+        if let Some(over) = &text.over {
+            document[OVER] = value(on_one_line(over));
+            // The text itself is what must not be lost.
+            if document.to_string().len() as u64 > MOST_BYTES {
+                document.remove(OVER);
+            }
+        }
 
         let mut folder = DirBuilder::new();
         folder.recursive(true).mode(0o700).create(&self.folder)?;
@@ -303,8 +321,11 @@ fn parse(bytes: &[u8]) -> Result<Text, Refusal> {
         Refused::NotRead(why) => Refusal::Left(why.into()),
         _ => damaged(&refused.to_string()),
     })?;
+    let script = document.get(SCRIPT).and_then(Item::as_str);
+    let is_places = script.is_some_and(|script| is_by_hand(Path::new(script)));
     match document.get(VERSION_KEY).and_then(Item::as_integer) {
         Some(VERSION) => {}
+        Some(VERSION_BY_HAND) if is_places => {}
         Some(version) if version > VERSION => return Err(Refusal::Later(version)),
         _ => return Err(damaged("it does not say its version")),
     }
@@ -313,12 +334,13 @@ fn parse(bytes: &[u8]) -> Result<Text, Refusal> {
         said.ok_or_else(|| damaged(&format!("it does not say its `{key}`")))
     };
     // What was typed may be one of the helpers that the model uses. A text of before, typed beside a
-    // model in `.luau`, stays as it was: it is written for nobody, and is not lost.
-    let whole = |key: &str| {
+    // model in `.luau`, stays as it was: it is written for nobody, and is not lost. The places that a hand
+    // gives are a text beside their model too.
+    let whole = |key: &str, is_one: fn(&Path) -> bool| {
         let path = Path::new(said(key)?);
         let is_whole =
             path.is_absolute() && !path.components().any(|it| it == Component::ParentDir);
-        let is_whole = is_whole && is_luau(path);
+        let is_whole = is_whole && is_one(path);
         let path = is_whole.then(|| path.to_owned());
         path.ok_or_else(|| damaged(&format!("`{key}` is not the whole path of a script")))
     };
@@ -326,11 +348,14 @@ fn parse(bytes: &[u8]) -> Result<Text, Refusal> {
     if text.len() as u64 > scripts::MOST_BYTES || text.contains('\0') {
         return Err(damaged("`text` is not the text of a script"));
     }
+    let over = document.get(OVER).and_then(Item::as_str);
+    let over = over.filter(|over| said(BASE).is_ok_and(|base| base == number_of(over)));
     Ok(Text {
-        script: whole(SCRIPT)?,
-        model: whole(MODEL)?,
+        script: whole(SCRIPT, |path| is_luau(path) || is_by_hand(path))?,
+        model: whole(MODEL, is_luau)?,
         base: said(BASE)?.to_owned(),
         text: text.into(),
+        over: over.map(Into::into),
     })
 }
 

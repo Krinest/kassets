@@ -51,6 +51,10 @@ pub struct Opened {
     materials: Vec<Own>,
     /// The zones that were looked for on it, found or not.
     zones: Vec<Target>,
+    /// What it looks like without any change.
+    looks: Arc<Looks>,
+    /// The rows nothing is seen of then, and how many pieces that makes: those that the script hid.
+    hidden: (Arc<HashSet<usize>>, usize),
 }
 
 /// What is there before anything is said: what a material of the model says, or what is under a
@@ -192,7 +196,8 @@ impl Opened {
         &self.places
     }
 
-    pub fn of(places: Arc<Places>, facts: &Facts) -> Self {
+    /// `tree` is that of the same model.
+    pub fn of(places: Arc<Places>, facts: &Facts, tree: &Tree) -> Self {
         let tint = |[r, g, b]: [f32; 3], is_picture| {
             // One that is out of what a screen shows starts from the nearest one.
             let value = Tint::of_linear(Vec3::new(r, g, b).clamp(Vec3::ZERO, Vec3::ONE));
@@ -214,11 +219,24 @@ impl Opened {
             roughness: share(neutral.roughness, false),
             metallic: share(neutral.metallic, false),
         };
+        let looks = places.looks(&Changes::default());
+        let (rows, count) = match looks.is_dressed() {
+            true => tree.hidden(|piece| looks.of(piece).hidden),
+            false => (HashSet::new(), 0),
+        };
         Self {
             places,
             materials: materials.chain([neutral]).collect(),
             zones: Vec::new(),
+            looks: Arc::new(looks),
+            hidden: (Arc::new(rows), count),
         }
+    }
+
+    /// About how many bytes it takes, without the places, which are those of the model.
+    pub fn bytes(&self) -> usize {
+        let own = self.materials.capacity() * size_of::<Own>();
+        own + self.looks.bytes() + self.hidden.0.capacity() * size_of::<usize>()
     }
 
     /// Of a model that was given these zones.
@@ -605,24 +623,52 @@ struct Gesture {
     before: History,
 }
 
+/// What the look of each piece is found from: as long as it is the same one, so are they all.
+#[derive(Clone)]
+pub struct SeenAs {
+    file: SharedString,
+    opened: Arc<Opened>,
+    looks: Arc<Looks>,
+}
+
+impl PartialEq for SeenAs {
+    fn eq(&self, other: &Self) -> bool {
+        self.file == other.file
+            && Arc::ptr_eq(&self.opened, &other.opened)
+            && Arc::ptr_eq(&self.looks, &other.looks)
+    }
+}
+
 /// The model that is shown.
 struct Now {
     file: SharedString,
     opened: Arc<Opened>,
     tree: Arc<Tree>,
+    /// What it looks like, with the two that follow.
     looks: Arc<Looks>,
-    /// What it looks like without any change.
-    as_opened: Arc<Looks>,
     /// The rows nothing is seen of.
     hidden: Arc<HashSet<usize>>,
     /// How many pieces are hidden, but for those that the script hid.
     hidden_count: usize,
-    /// The rows nothing is seen of without any change, and how many pieces that makes.
-    given_hidden: (Arc<HashSet<usize>>, usize),
+    /// The changes that these three were found for: others that [look as them](Changes::looks_as) give the
+    /// same. None as it was opened.
+    seen: Option<Changes>,
     /// What is not as it was kept. It is found when something changes, not when it is drawn.
     unkept: Arc<Unkept>,
     /// What was kept of what is worn, and what that looks like: made once for each.
     kept: Option<(Changes, Arc<Looks>)>,
+    /// The last two that were compared part by part.
+    compared: Option<Compared>,
+    /// How many times the looks of all the parts were found, or compared.
+    #[cfg(test)]
+    found: usize,
+}
+
+/// What of the parts is not as it was kept, for all the changes that look as these.
+struct Compared {
+    tried: Changes,
+    kept: Changes,
+    unkept: Unkept,
 }
 
 /// What one piece has of what is chosen: before anything is said, then what is said.
@@ -649,7 +695,7 @@ impl Now {
         let own = self.opened.own(piece).clone();
         let look = self.looks.of(piece);
         let Some(id) = on else {
-            let given = self.as_opened.of(piece);
+            let given = self.opened.looks.of(piece);
             return Some(Held { own, look, given });
         };
         let own = Own {
@@ -666,6 +712,12 @@ impl Now {
         })
     }
 
+    /// Whether what was found for the model stands for this one, which was read again: the looks go by its
+    /// places, and what is said of its rows by these.
+    fn is_as(&self, opened: &Opened, tree: &Tree) -> bool {
+        self.opened.places == opened.places && self.tree.has_rows_of(tree)
+    }
+
     /// Finds what is not as it was kept: `tried` is what is tried, if anything, over `kept`, or
     /// over the model as opened.
     fn compare(&mut self, tried: Option<&Changes>, kept: Option<&Changes>) {
@@ -675,15 +727,33 @@ impl Now {
             self.unkept = Arc::default();
             return;
         };
-        if self.kept.as_ref().is_none_or(|(of, _)| of != kept) {
-            let looks = self.opened.places.looks(kept);
-            self.kept = Some((kept.clone(), Arc::new(looks)));
+        let mut unkept = self.other_looks(tried, kept);
+        unkept.settings = other_settings(kept.choices(), tried.choices());
+        self.tree.say_tried(tried.placed(), &mut unkept);
+        self.unkept = Arc::new(unkept);
+    }
+
+    /// The parts that do not look as they were kept. They are gone through once for what these say of them:
+    /// a setting of the script says nothing.
+    fn other_looks(&mut self, tried: &Changes, kept: &Changes) -> Unkept {
+        if tried.looks_as(kept) {
+            return Unkept::default();
         }
-        let Some((_, before)) = &self.kept else {
-            return;
-        };
+        let is_it = |it: &&Compared| it.tried.looks_as(tried) && it.kept.looks_as(kept);
+        if let Some(known) = self.compared.as_ref().filter(is_it) {
+            return known.unkept.clone();
+        }
+        #[cfg(test)]
+        {
+            self.found += 1;
+        }
+        let known = self.kept.take().filter(|(of, _)| of.looks_as(kept));
+        let (_, before) = self.kept.insert(known.unwrap_or_else(|| {
+            let looks = self.opened.places.looks(kept);
+            (kept.clone(), Arc::new(looks))
+        }));
         let now = &self.looks;
-        let mut unkept = self.tree.unkept(
+        let unkept = self.tree.unkept(
             |piece| before.of(piece) != now.of(piece) || before.layers(piece) != now.layers(piece),
             |place| {
                 kept.get(place) != tried.get(place)
@@ -691,9 +761,12 @@ impl Now {
                     || kept.zone(place) != tried.zone(place)
             },
         );
-        unkept.settings = other_settings(kept.choices(), tried.choices());
-        self.tree.say_tried(tried.placed(), &mut unkept);
-        self.unkept = Arc::new(unkept);
+        self.compared = Some(Compared {
+            tried: tried.clone(),
+            kept: kept.clone(),
+            unkept: unkept.clone(),
+        });
+        unkept
     }
 
     fn layer(&self, piece: PieceKey, id: LayerId) -> Option<&Layer> {
@@ -738,23 +811,31 @@ impl Trials {
             }
             _ => self.leave(),
         }
-        let as_opened = Arc::new(opened.places.looks(&Changes::default()));
-        let given_hidden = match as_opened.is_dressed() {
-            true => tree.hidden(|piece| as_opened.of(piece).hidden),
-            false => (HashSet::new(), 0),
-        };
-        let given_hidden = (Arc::new(given_hidden.0), given_hidden.1);
-        self.now = Some(Now {
-            file: file.clone(),
-            opened: opened.clone(),
-            tree: tree.clone(),
-            looks: as_opened.clone(),
-            as_opened,
-            hidden: Arc::default(),
-            hidden_count: 0,
-            given_hidden,
-            unkept: Arc::default(),
-            kept: None,
+        let before = self.now.take();
+        #[cfg(test)]
+        let found = before.as_ref().map_or(0, |now| now.found);
+        let (opened, tree) = (opened.clone(), tree.clone());
+        self.now = Some(match before.filter(|now| now.is_as(&opened, &tree)) {
+            // Another value of a setting: what is seen of its parts is found already.
+            Some(now) => Now {
+                opened,
+                tree,
+                ..now
+            },
+            None => Now {
+                file: file.clone(),
+                looks: opened.looks.clone(),
+                opened,
+                tree,
+                hidden: Arc::default(),
+                hidden_count: 0,
+                seen: None,
+                unkept: Arc::default(),
+                kept: None,
+                compared: None,
+                #[cfg(test)]
+                found,
+            },
         });
         self.see();
     }
@@ -1474,9 +1555,24 @@ impl Trials {
         self.now.as_ref().map(|now| &now.looks)
     }
 
+    /// What [`Self::values`], [`Self::wearing`] and [`Self::stack`] find what they say from.
+    pub fn seen_as(&self) -> Option<SeenAs> {
+        self.now.as_ref().map(|now| SeenAs {
+            file: now.file.clone(),
+            opened: now.opened.clone(),
+            looks: now.looks.clone(),
+        })
+    }
+
     /// What it looked like when it was opened.
     pub fn as_opened(&self) -> Option<&Arc<Looks>> {
-        self.now.as_ref().map(|now| &now.as_opened)
+        self.now.as_ref().map(|now| &now.opened.looks)
+    }
+
+    /// How many times the looks of all the parts of the model that is shown were found, or compared.
+    #[cfg(test)]
+    pub fn found(&self) -> usize {
+        self.now.as_ref().map_or(0, |now| now.found)
     }
 
     /// The rows nothing is seen of.
@@ -1549,6 +1645,45 @@ impl Trials {
     /// Whether something is looked at, and not done.
     pub fn is_trying(&self) -> bool {
         self.gesture.as_ref().is_some_and(|it| it.is_tried)
+    }
+
+    /// Notes a gesture on the text of the places given by hand: one step among those of the changes, or
+    /// more of the last one when it `goes_on`. The text is a draft, as that of a script.
+    pub fn place(&mut self, was: &Arc<str>, is: &Arc<str>, goes_on: bool) {
+        self.finish();
+        if let Some((trial, _)) = self.trial() {
+            trial.place(was, is, goes_on);
+        }
+        // Nothing of it is a change to keep, but it was done after all that the library did.
+        let worn = self.worn();
+        self.changed.extend(worn);
+    }
+
+    /// The text that the next step this way gives to the places, once what is under way is ended.
+    pub fn text_after(&self, way: Way) -> Option<Arc<str>> {
+        let trial = self.by_worn.get(&self.worn()?)?;
+        trial.text_after(way == Way::Undo).cloned()
+    }
+
+    /// Notes what another tool wrote in the file of the places meanwhile: see [`Trial::join`].
+    pub fn join(&mut self, texts: [&Arc<str>; 2], files: [&Arc<str>; 2], kept: &[String]) {
+        if let Some(trial) = self.worn().and_then(|worn| self.by_worn.get_mut(&worn)) {
+            trial.join(texts, files, kept);
+        }
+    }
+
+    /// The text that the last step gave to the places, and the file that it is over when it is
+    /// [an older one](Trial::over).
+    pub fn given_text(&self) -> Option<(Arc<str>, Option<Arc<str>>)> {
+        let trial = self.by_worn.get(&self.worn()?)?;
+        Some((trial.text()?.clone(), trial.over().cloned()))
+    }
+
+    /// The text of the places is this one, whatever made it so.
+    pub fn follow_text(&mut self, now: &Arc<str>) {
+        if let Some(trial) = self.worn().and_then(|worn| self.by_worn.get_mut(&worn)) {
+            trial.follow_text(now);
+        }
     }
 
     /// Takes the last step back, or does it again. A gesture that is under way is ended first: it
@@ -1893,7 +2028,8 @@ impl Trials {
         self.see();
     }
 
-    /// Finds what the model looks like from its changes.
+    /// Finds what the model looks like from its changes, unless it is known for all that they say of its
+    /// parts: this is the one place where it is judged.
     fn see(&mut self) {
         // What is only looked at changes nothing of what is kept.
         let is_worn_seen = self.pointed.is_none() && !self.is_trying();
@@ -1902,18 +2038,25 @@ impl Trials {
         let of = self.pointed.clone().unwrap_or_else(|| worn.clone());
         let tried = self.by_worn.get(&of).map(Trial::changes);
         let changes = tried.or_else(|| self.variants.kept(&of));
-        match changes.filter(|changes| !changes.is_empty()) {
+        match changes.filter(|changes| !changes.looks_as(&Changes::default())) {
+            Some(changes) if now.seen.as_ref().is_some_and(|it| it.looks_as(changes)) => {}
             Some(changes) => {
                 let looks = now.opened.places.looks(changes);
                 let (rows, count) = now.tree.hidden(|piece| looks.of(piece).hidden);
                 now.looks = Arc::new(looks);
                 now.hidden = Arc::new(rows);
-                now.hidden_count = count.saturating_sub(now.given_hidden.1);
+                now.hidden_count = count.saturating_sub(now.opened.hidden.1);
+                now.seen = Some(changes.clone());
+                #[cfg(test)]
+                {
+                    now.found += 1;
+                }
             }
             None => {
-                now.looks = now.as_opened.clone();
-                now.hidden = now.given_hidden.0.clone();
+                now.looks = now.opened.looks.clone();
+                now.hidden = now.opened.hidden.0.clone();
                 now.hidden_count = 0;
+                now.seen = None;
             }
         }
         if is_worn_seen {
@@ -2010,7 +2153,7 @@ fn show(trial: &mut Trial, now: &Now, pieces: &[PieceKey]) {
     let mut around = HashSet::new();
     let mut shown = Vec::new();
     for target in hidden(trial.changes()) {
-        let inside = now.tree.inside(&target, &rows);
+        let inside = now.tree.inside(&target, rows);
         if inside.iter().any(is_wanted) {
             around.extend(inside.into_iter().filter(|row| !is_wanted(row)));
             shown.push(target);

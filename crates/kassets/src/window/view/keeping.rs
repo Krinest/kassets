@@ -91,6 +91,10 @@ impl ModelView {
             }
             return;
         }
+        // Those of the pieces first: the foot of the panel says them alone.
+        if !is_new && self.save_places(cx) {
+            return;
+        }
         self.keeping.then_export = false;
         self.keep_or_name(is_new, window, cx);
     }

@@ -85,8 +85,7 @@ the back. Write a `while true do end`.
 
 ## What the kit lacks
 
-An editor of code, and a panel that goes from one width to another: see
-[`docs/scripts.md`](../../scripts.md#what-the-kit-lacks).
+An editor of code, which it has since, and a panel that goes from one width to another, which the window does itself.
 
 ## Not sure
 

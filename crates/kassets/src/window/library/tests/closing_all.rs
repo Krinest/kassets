@@ -1,6 +1,7 @@
 //! Several tabs are closed at once, or all that is tried is thrown away: one question, which never throws
 //! away more than it says, and one `Undo`.
 
+use super::by_hand::{drags_second, placing};
 use super::closing::is_said;
 use super::keeping::the_only;
 use super::kept::{BACK, SEAT, chair, files};
@@ -231,6 +232,16 @@ fn a_text_not_saved_is_never_thrown_away_with_the_trials(cx: &mut TestAppContext
         bench.press("ctrl-e");
     }
     assert!(bench.text().starts_with("local wide = 3\n"));
+}
+
+#[gpui_kit::test]
+fn what_a_hand_placed_is_said_as_the_tabs_close(cx: &mut TestAppContext) {
+    let (mut bench, _) = placing(cx);
+    drags_second(&mut bench, Vec3::new(-1.3, 0.0, 2.3));
+    bench.press("ctrl-shift-w");
+    assert_eq!(bench.asked_of_all().as_deref(), Some("Close 1 tab?"));
+    let said = bench.label("leave-all-text-0-line");
+    assert_eq!(said, "what was placed by hand, not saved");
 }
 
 #[gpui_kit::test]
