@@ -216,6 +216,12 @@ impl Laid {
         let at = self.order.iter().position(|it| *it == section)?;
         Some(self.order.len() - at)
     }
+
+    /// Where the first of `under` titles held at the foot is, in the room: they leave room under the one held at the
+    /// top for what has the keyboard, and those that have none go out of sight.
+    fn lowest(&self, under: usize) -> f32 {
+        (self.room - under as f32 * TITLE).max(TITLE + NEAR_FOOT)
+    }
 }
 
 pub struct Sections {
@@ -321,8 +327,8 @@ impl Sections {
             return;
         };
         let scrolled = -f32::from(self.scroll.offset().y);
-        let under = (laid.order.len() - 1 - at) as f32 * TITLE;
-        let foot = scrolled + laid.room - under;
+        let lowest = laid.lowest(laid.order.len() - 1 - at);
+        let foot = scrolled + lowest;
         // Many titles leave little room between them: the air gives way before what is brought does.
         let between = foot - scrolled - TITLE;
         let air = f32::from(space::LG).min((between - (bottom - top)) / 2.0);
@@ -333,7 +339,7 @@ impl Sections {
             true => start,
             false if bottom - top > between => top - TITLE,
             false if top < scrolled + TITLE + air => top - TITLE - air,
-            false if bottom > foot - air => bottom - laid.room + under + air,
+            false if bottom > foot - air => bottom + air - lowest,
             false => return,
         };
         self.glide_to(to, cx);
@@ -347,10 +353,18 @@ impl Sections {
     /// Where the title of a section is drawn: where it is, held at the top, and at the foot under
     /// those that come before the ones after it.
     fn place(&self, at: usize, count: usize, top: f32) -> f32 {
-        let room = self.laid.borrow().room;
+        let laid = self.laid.borrow();
         let scrolled = -f32::from(self.scroll.offset().y);
-        let lowest = room - (count - at) as f32 * TITLE;
-        (top - scrolled).min(lowest).max(0.0)
+        let below = |at: usize| {
+            let top = laid.order.get(at).and_then(|it| laid.top(*it));
+            top.unwrap_or(at as f32 * TITLE) - scrolled
+        };
+        // The first that is held at the foot: those after it are held under it.
+        let first = (0..count).find(|it| below(*it) > laid.lowest(count - it));
+        let held = first.filter(|first| at >= *first);
+        let held = held.map(|first| laid.lowest(count - first) + (at - first) as f32 * TITLE);
+        let place = top - scrolled;
+        held.map_or(place, |held| place.min(held)).max(0.0)
     }
 
     /// Scrolls to a place over the panel's time.
@@ -386,11 +400,11 @@ impl Sections {
         };
         self.opening = None;
         let scrolled = -f32::from(self.scroll.offset().y);
-        let foot = (under - 1) as f32 * TITLE;
-        let seen = laid.room - foot - (top - scrolled + TITLE);
+        let lowest = laid.lowest(under - 1);
+        let seen = lowest - (top - scrolled + TITLE);
         let to = match top < scrolled {
             true => top,
-            false if seen < body.min(NEAR_FOOT) => (top + TITLE + body + foot - laid.room).min(top),
+            false if seen < body.min(NEAR_FOOT) => (top + TITLE + body - lowest).min(top),
             false => return,
         };
         // It may be unfolding still: the scroll goes as far as it will go once it is open.
@@ -410,9 +424,7 @@ impl ModelView {
         let top = laid.top(section);
         let below = top.map(|top| top - scrolled);
         // Its title is held at the foot: what it holds is not in sight.
-        let lowest = laid
-            .at_foot(section)
-            .map(|under| laid.room - under as f32 * TITLE);
+        let lowest = laid.at_foot(section).map(|under| laid.lowest(under));
         let is_under = below
             .zip(lowest)
             .is_some_and(|(below, lowest)| below > lowest);
