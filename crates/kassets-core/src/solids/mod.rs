@@ -181,6 +181,16 @@ impl Budget {
         let faces = faces as u64;
         self.take(faces, faces.saturating_mul(FACE))
     }
+
+    /// Takes what something took when it was made before, for one that is not made again: from the pool too,
+    /// as making it would. False, and nothing taken, when it is not left: making it would be refused.
+    pub(crate) fn take_again(&mut self, taken: &Budget) -> bool {
+        if taken.looks > self.looks || self.take(taken.triangles, taken.bytes).is_err() {
+            return false;
+        }
+        self.looks -= taken.looks;
+        true
+    }
 }
 
 /// What several budgets spent at once on several threads may take together, of the triangles and of the bytes: see

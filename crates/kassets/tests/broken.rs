@@ -1715,6 +1715,7 @@ fn added(
         line_of: &|_| None,
         go_on,
         threads: kassets_core::threads::cores(),
+        kept: None,
     };
     Building::new(folder.root(), |_| Ok(None)).piece(&ran)
 }
@@ -3323,4 +3324,66 @@ fn a_movement_and_its_pieces_are_the_same_on_one_core_and_on_eight() {
     let is_counted = pieces.lines().any(|line| line.starts_with("pieces "));
     assert!(is_counted, "{pieces}");
     assert!((clips(8), built(8), inspected(8)) == one);
+}
+
+/// Two walls that are worth keeping, and a crate that is broken in less time than it is read.
+const KEPT: &str = "\
+local stone = ka.matter('stone', { pieces = 0.2 })
+return ka.model({ version = 1, make = function()
+	return ka.part('yard', {
+		ka.part('wall', { ka.box(3, 2, 0.2) }),
+		ka.part('long_wall', { ka.box(4, 2, 0.2) }):move(0, 0, 3),
+		ka.part('crate', { ka.box(0.5, 0.5, 0.5) }):move(6, 0, 0),
+	}, { matter = stone })
+end })
+";
+
+#[test]
+fn the_pieces_read_back_write_the_same_bytes() {
+    let workshop = Workshop::with_yard(KEPT);
+    // What a command says, and how many parts its time says that it took from the cache.
+    let said = |args: &[&str]| {
+        let binary = Path::new(env!("CARGO_BIN_EXE_kassets"));
+        let mut command = command(binary, workshop.project.path(), &workshop.home);
+        let output = command
+            .env("KASSETS_TIMES", "1")
+            .args(args)
+            .output()
+            .unwrap();
+        let times = text(&output.stderr);
+        assert_eq!(output.status.code(), Some(0), "{times}");
+        let kept = times.lines().map(|line| {
+            let words: Vec<&str> = line.split_whitespace().collect();
+            match words[..] {
+                [_, "ms", "pieces", .., count, "kept"] => count.parse::<usize>().unwrap(),
+                _ => 0,
+            }
+        });
+        (text(&output.stdout), kept.sum::<usize>())
+    };
+    let built = || {
+        let (said, kept) = said(&["export", "yard.kasset", "--engine", "--json"]);
+        let files = workshop.files();
+        fs::remove_dir_all(workshop.at("kassets")).unwrap();
+        (said, files, kept)
+    };
+    let (first, files, kept) = built();
+    assert_eq!(kept, 0);
+    assert!(workshop.home.path().join("kassets/pieces/1").is_dir());
+    let (again, files_again, kept) = built();
+    // The walls, and not the crate.
+    assert_eq!(kept, 2);
+    assert_eq!(again, first);
+    assert!(files_again == files);
+
+    // The two commands take what the build kept, and say the same each time.
+    let inspected = ["inspect", "yard.kasset", "--pieces", "--json"];
+    let drawn = "render yard.kasset --broken 0.5 --driver software --size 64x64 --light inside \
+                 --background transparent --output out.png --force --json";
+    let drawn: Vec<&str> = drawn.split(' ').collect();
+    for args in [&inspected[..], &drawn[..]] {
+        let (one, kept) = said(args);
+        assert_eq!(kept, 2, "{args:?}");
+        assert_eq!(said(args), (one, 2), "{args:?}");
+    }
 }

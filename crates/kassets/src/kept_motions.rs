@@ -178,7 +178,7 @@ impl Kept {
 
 /// This build: its version and its commit as CI gives them, and the size and the date of its file, which
 /// tell two builds of development apart. None when its file cannot be asked.
-fn program() -> Option<Vec<u8>> {
+pub fn program() -> Option<Vec<u8>> {
     let about = fs::metadata(std::env::current_exe().ok()?).ok()?;
     let mut program = Vec::new();
     for said in [

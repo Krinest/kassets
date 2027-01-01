@@ -2,12 +2,12 @@
 //! what an engine gets.
 
 use std::collections::HashMap;
-use std::iter;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::thread::{self, Scope};
-use std::time::Duration;
+use std::time::{Duration, SystemTime};
+use std::{fmt, iter};
 
 use super::cut::{cut, flipped, is_occurrence, number_of};
 use super::same::is_own_mirror;
@@ -25,7 +25,8 @@ use crate::solids::{
     Axis, BrokenPart, Budget, Form, Pieces, Pool, Refusal, SIGNS, Solid, grouped, pooled, seed_of,
 };
 use crate::threads::{self, Core, Panicked};
-use crate::{Limits, Model, project};
+use crate::user_cache::Store;
+use crate::{Limits, Model, project, times};
 
 /// The mark of the faces inside. No cut has one so high, and those of the signs come after it.
 pub const INSIDE: u32 = SIGNS - 1;
@@ -71,12 +72,59 @@ impl Break {
         budget: &mut Budget,
         go_on: &dyn Fn() -> bool,
     ) -> Result<(BrokenPart, Drawn), Refusal> {
+        self.drawn_kept(budget, go_on, None).0
+    }
+
+    /// The same, with its pieces taken from `kept` when they are there and breaking it here would make them: what
+    /// breaking it took is then taken from `budget`, and it gives true. Those that are made are kept there.
+    fn drawn_kept(
+        &self,
+        budget: &mut Budget,
+        go_on: &dyn Fn() -> bool,
+        kept: Option<&KeptPieces>,
+    ) -> (Result<(BrokenPart, Drawn), Refusal>, bool) {
+        let kept = kept.filter(|_| self.weight() >= KeptPieces::LEAST);
+        let key = kept.map(|kept| kept.key(self));
+        let kept = kept.zip(key.as_deref());
+        let found = kept.and_then(|(kept, key)| kept.find(key, self, budget));
+        let is_found = found.is_some();
+        let broken = match found {
+            Some(broken) => Ok(broken),
+            None => self.broken(budget, go_on, kept),
+        };
+        let drawn = broken.and_then(|broken| self.dressed(broken, budget, go_on));
+        (drawn, is_found)
+    }
+
+    /// Breaks it, and keeps what it made in `kept`, under its key there.
+    fn broken(
+        &self,
+        budget: &mut Budget,
+        go_on: &dyn Fn() -> bool,
+        kept: Option<(&KeptPieces, &[u8])>,
+    ) -> Result<BrokenPart, Refusal> {
         #[cfg(test)]
         tests::count(self);
         let (size, into) = (self.size, self.into);
+        let before = budget.clone();
+        let pieces = Pieces { size, into };
+        let broken = BrokenPart::of(&self.shapes, pieces, self.seed, INSIDE, budget, go_on)?;
+        if let Some((kept, key)) = kept {
+            kept.keep(key, self, &broken, (&less(&before, budget), before.looks));
+        }
+        Ok(broken)
+    }
+
+    /// Its pieces with what they draw, or why it gives none.
+    fn dressed(
+        &self,
+        broken: BrokenPart,
+        budget: &mut Budget,
+        go_on: &dyn Fn() -> bool,
+    ) -> Result<(BrokenPart, Drawn), Refusal> {
+        let (size, into) = (self.size, self.into);
         let pieces = Pieces { size, into };
         let shapes = &self.shapes[..];
-        let broken = BrokenPart::of(shapes, pieces, self.seed, INSIDE, budget, go_on)?;
         if broken.pieces.len() == 1 {
             let why = match shapes {
                 [shape] if shape.stays_whole(pieces) => NotBroken::too_large(shape, pieces),
@@ -224,6 +272,8 @@ pub struct Together {
     left: Budget,
     /// How many parts were too much alone.
     heavy: u32,
+    /// Where the pieces that commands made before are found, and those that are made kept.
+    kept: Option<Arc<KeptPieces>>,
 }
 
 /// What a break took of what was left, whether it gave pieces or not: see [`Together::again`].
@@ -250,6 +300,16 @@ impl Together {
             left: whole.clone(),
             whole,
             heavy: 0,
+            kept: None,
+        }
+    }
+
+    /// With the whole budget, the pieces taken from `kept` when they are there, and those that are made kept
+    /// there: what is said is the same, to the byte.
+    pub fn keeping(kept: Option<Arc<KeptPieces>>) -> Self {
+        Self {
+            kept,
+            ..Self::default()
         }
     }
 
@@ -303,7 +363,11 @@ impl Together {
         go_on: &dyn Fn() -> bool,
     ) -> Result<(BrokenPart, Drawn), Unbroken> {
         let before = self.left.clone();
-        let why = match own.drawn(&mut self.left, go_on) {
+        let (made, is_found) = own.drawn_kept(&mut self.left, go_on, self.kept.as_deref());
+        if is_found {
+            times::kept_pieces(1);
+        }
+        let why = match made {
             Ok(made) => return Ok(made),
             Err(_) if !go_on() => return Err(Unbroken::Stopped),
             Err(why) if !why.over_budget => return Err(Unbroken::Alone(why)),
@@ -379,6 +443,7 @@ impl Together {
             done: Mutex::new(done),
             bound: self.left.clone(),
             pool: Arc::new(Pool::new(&self.left)),
+            kept: self.kept.as_deref(),
             most,
             spare,
             stopped: AtomicBool::new(false),
@@ -421,10 +486,14 @@ impl Together {
     ) -> Result<(BrokenPart, Drawn), Unbroken> {
         let own = ahead.all[at];
         let done = ahead.done[at].take();
-        let Some(Done { made, taken }) = done.filter(|done| holds(&self.left, &done.taken)) else {
+        let Some(Done { made, taken, found }) = done.filter(|done| holds(&self.left, &done.taken))
+        else {
             return self.drawn(own, go_on);
         };
         self.left = less(&self.left, &taken);
+        if found {
+            times::kept_pieces(1);
+        }
         match made {
             Ok(made) => Ok(made),
             Err(_) if !go_on() => Err(Unbroken::Stopped),
@@ -457,6 +526,75 @@ fn holds(left: &Budget, taken: &Budget) -> bool {
     taken.triangles <= left.triangles && taken.bytes <= left.bytes && taken.looks <= left.looks
 }
 
+/// The pieces that commands made before, kept in the cache folder of the user by all that they are made from:
+/// see `docs/pieces.md`. Nothing is read from the disk to prove an entry: its key is what the break reads, whole.
+pub struct KeptPieces {
+    store: Store,
+    /// What tells this build of Kassets from another.
+    program: Vec<u8>,
+}
+
+impl fmt::Debug for KeptPieces {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("KeptPieces")
+    }
+}
+
+impl KeptPieces {
+    /// Their folder in the cache of the user.
+    pub const KIND: &'static str = "pieces";
+    /// Raised when what an entry holds changes its meaning.
+    const VERSION: u32 = 1;
+    /// All the entries together: a wall of 192 pieces takes about a megabyte, by estimate.
+    const LIMIT: u64 = 2 << 30;
+    /// One entry: some million triangles of pieces, twice what the limit lets a part make.
+    const LARGEST: u64 = 256 << 20;
+    /// The [weight](Break::weight) under which a part is broken in some milliseconds: an entry would gain nothing,
+    /// and it is neither looked for nor kept. About a hundred cells.
+    const LEAST: f64 = 2_000.0;
+
+    /// Those of `folder`, for the build of Kassets that `program` tells.
+    pub fn new(folder: PathBuf, program: Vec<u8>) -> Self {
+        let sizes = (Self::LIMIT, Self::LARGEST);
+        Self {
+            store: Store::new(folder, Self::VERSION, sizes, SystemTime::now),
+            program,
+        }
+    }
+
+    /// What its pieces are made from: those of its shapes to the bit, with how their faces are put together,
+    /// where they are and how they were made, the size, the way and the number of chance, how Kassets breaks
+    /// them, and the mark of the faces inside. What they wear is drawn once they are read.
+    fn key(&self, own: &Break) -> Vec<u8> {
+        let mut key = self.program.clone();
+        for number in own.key() {
+            key.extend(number);
+        }
+        for shape in &own.shapes {
+            key.extend(shape.whole_number());
+        }
+        key.extend(INSIDE.to_le_bytes());
+        key
+    }
+
+    /// The pieces kept under `key`, when breaking it with `budget` would make them: what breaking it took is then
+    /// taken from the budget, and from the pool of those that are broken at once.
+    fn find(&self, key: &[u8], own: &Break, budget: &mut Budget) -> Option<BrokenPart> {
+        let bytes = self.store.find(key)?;
+        let (broken, taken, bound) = BrokenPart::from_kept(&bytes, &own.shapes, INSIDE)?;
+        // With more looks than it had, one that ran out of them would not, and its volume would be another.
+        (budget.looks <= bound && budget.take_again(&taken)).then_some(broken)
+    }
+
+    /// Keeps what breaking it made, with what that took of a budget that had so many looks. A disk that is full or
+    /// cannot be written keeps nothing.
+    fn keep(&self, key: &[u8], own: &Break, broken: &BrokenPart, made: (&Budget, u64)) {
+        if let Some(bytes) = broken.kept(&own.shapes, made) {
+            self.store.keep(key, &bytes);
+        }
+    }
+}
+
 /// What [`Together::ahead`] broke, before it is counted.
 pub struct Ahead<'b> {
     all: Vec<&'b Break>,
@@ -470,6 +608,8 @@ struct Done {
     /// Never refused for its bound.
     made: Result<(BrokenPart, Drawn), Refusal>,
     taken: Budget,
+    /// It was taken from the cache of the user.
+    found: bool,
 }
 
 /// How long the thread that deals them out waits at most before it asks whether to go on.
@@ -491,6 +631,7 @@ struct Dealing<'a, 'b> {
     /// The triangles and the memory that all of them take together, those that are kept included: no more than
     /// what is left. One that it refuses is broken again where it is counted.
     pool: Arc<Pool>,
+    kept: Option<&'a KeptPieces>,
     most: usize,
     spare: &'a (dyn Fn() -> Option<Core> + Sync),
     stopped: AtomicBool,
@@ -538,14 +679,16 @@ impl Dealing<'_, '_> {
             let _running = Running(self);
             self.more(scope);
             let mut budget = self.bound.clone();
-            let (made, from_pool) = pooled(&self.pool, || self.all[at].drawn(&mut budget, go_on));
+            let kept = self.kept;
+            let drawn = || self.all[at].drawn_kept(&mut budget, go_on, kept);
+            let ((made, found), from_pool) = pooled(&self.pool, drawn);
             let is_kept = !self.stopped.load(Ordering::Relaxed)
                 && !made.as_ref().is_err_and(|why| why.over_budget);
             if !is_kept {
                 self.pool.give(from_pool);
             }
             let taken = less(&self.bound, &budget);
-            let done = is_kept.then_some(Done { made, taken });
+            let done = is_kept.then_some(Done { made, taken, found });
             self.done.lock().unwrap_or_else(PoisonError::into_inner)[at] = done;
         }
     }
@@ -916,6 +1059,7 @@ mod tests {
     use glam::Mat4;
 
     use std::cell::Cell;
+    use std::fs;
     use std::ptr;
     use std::time::Instant;
 
@@ -1310,7 +1454,11 @@ mod tests {
     /// What breaking them says, counted in their order once they are broken ahead on so many threads, till one
     /// ends it, and what is left then.
     fn counted(whole: &Budget, all: &[Break], count: usize) -> Vec<String> {
-        let mut together = Together::new(whole.clone());
+        counted_by(Together::new(whole.clone()), all, count)
+    }
+
+    /// The same, from `together`.
+    fn counted_by(mut together: Together, all: &[Break], count: usize) -> Vec<String> {
         let given = AtomicUsize::new(1);
         let spare = || (given.fetch_add(1, Ordering::Relaxed) < count).then(threads::uncounted);
         let go_on = || true;
@@ -1459,5 +1607,106 @@ mod tests {
         assert!(broken < all.len(), "{broken}");
         let first = together.pieces_ahead(&mut ahead, 0, &go_on);
         assert!(matches!(first, Err(Unbroken::Stopped)));
+    }
+
+    /// The cache of the user in `folder`, for the build of Kassets that `program` tells.
+    fn kept_in(folder: &Path, program: &str) -> Arc<KeptPieces> {
+        let program = program.as_bytes().to_vec();
+        Arc::new(KeptPieces::new(folder.join("pieces"), program))
+    }
+
+    /// A wall that is worth an entry, in pieces of 20 cm: some 150 cells.
+    fn wall(height: f64, seed: u64) -> Break {
+        part_of(vec![block([3.0, height, 0.2])], 0.2, seed)
+    }
+
+    #[test]
+    fn pieces_that_did_not_change_are_not_made_again() {
+        let folder = tempfile::tempdir().unwrap();
+        // Three walls, and a cube that is broken in less time than an entry is read: it is not kept.
+        let mut all: Vec<Break> = (1..=3_u32)
+            .map(|at| wall(1.5 + f64::from(at) * 0.2, u64::from(at)))
+            .collect();
+        all.push(part_of(vec![block([1.0; 3])], 0.5, 4));
+        let made = counted_by(
+            Together::keeping(Some(kept_in(folder.path(), "one"))),
+            &all,
+            4,
+        );
+        assert_eq!(breaks(&all), [1, 1, 1, 1]);
+        let entries = fs::read_dir(folder.path().join("pieces/1")).unwrap();
+        assert_eq!(entries.count(), 3);
+        // What is made, what is refused and what is left, to the last bit, as without a cache.
+        let plain = counted(&Budget::default(), &all, 4);
+        assert_eq!(breaks(&all), [1, 1, 1, 1]);
+        assert_eq!(
+            made.join("\n").replace("Some(KeptPieces)", "None"),
+            plain.join("\n")
+        );
+        // The next command, on one thread and on four.
+        for threads in [1, 4] {
+            let kept = Together::keeping(Some(kept_in(folder.path(), "one")));
+            assert_eq!(counted_by(kept, &all, threads), made, "{threads}");
+            assert_eq!(breaks(&all), [0, 0, 0, 1], "{threads}");
+        }
+    }
+
+    #[test]
+    fn another_seed_makes_them_again() {
+        let folder = tempfile::tempdir().unwrap();
+        let broken = |own: &Break, program: &str| {
+            let kept = Together::keeping(Some(kept_in(folder.path(), program)));
+            counted_by(kept, std::slice::from_ref(own), 1);
+            breaks(std::slice::from_ref(own))
+        };
+        let one = wall(2.0, 1);
+        assert_eq!(broken(&one, "one"), [1]);
+        assert_eq!(broken(&one, "one"), [0]);
+        let shape = block([3.0, 2.0, 0.2]);
+        // Each changes one thing that the pieces are made from, alone.
+        let longer = block([3.0, f64::from_bits(2.0_f64.to_bits() + 1), 0.2]);
+        let splinters = Pieces {
+            size: 0.2,
+            into: Some(Form::Splinters),
+        };
+        let others = [
+            ("the seed", wall(2.0, 2), "one"),
+            ("the size", part_of(vec![shape.clone()], 0.21, 1), "one"),
+            ("the way", broken_into(shape.clone(), splinters), "one"),
+            (
+                "a point, by its last bit",
+                part_of(vec![longer], 0.2, 1),
+                "one",
+            ),
+            (
+                "where the shape is",
+                part_of(vec![shape.turned(Axis::Y, 90.0).unwrap()], 0.2, 1),
+                "one",
+            ),
+            ("the build of Kassets", wall(2.0, 1), "two"),
+        ];
+        for (what, other, program) in &others {
+            assert_eq!(broken(other, *program), [1], "{what}");
+            assert_eq!(broken(other, *program), [0], "{what}");
+        }
+        // Each has its own entry: the first is still there.
+        assert_eq!(broken(&one, "one"), [0]);
+    }
+
+    #[test]
+    fn a_part_that_changed_alone_is_broken_again_alone() {
+        let folder = tempfile::tempdir().unwrap();
+        let broken = |all: &[Break]| {
+            let kept = Together::keeping(Some(kept_in(folder.path(), "one")));
+            counted_by(kept, all, 4);
+            breaks(all)
+        };
+        let mut all: Vec<Break> = (1..=3_u32).map(|at| wall(2.0, u64::from(at))).collect();
+        assert_eq!(broken(&all), [1, 1, 1]);
+        all[1] = wall(2.2, 2);
+        assert_eq!(broken(&all), [0, 1, 0]);
+        // What it was before is still kept.
+        all[1] = wall(2.0, 2);
+        assert_eq!(broken(&all), [0, 0, 0]);
     }
 }

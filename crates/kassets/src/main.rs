@@ -10,6 +10,7 @@ mod export;
 mod giving;
 mod inspect;
 mod kept_motions;
+mod kept_pieces;
 mod limits;
 mod looks;
 mod named;

@@ -18,7 +18,9 @@ use std::sync::Arc;
 
 use bytemuck::{Pod, Zeroable, cast_slice};
 use kassets_core::changes::Tint;
-use kassets_core::engine::breaks::{Break, Breaks, INSIDE, Together, Unbroken, too_much};
+use kassets_core::engine::breaks::{
+    Break, Breaks, INSIDE, KeptPieces, Together, Unbroken, too_much,
+};
 use kassets_core::glam::{Vec3, Vec4};
 use kassets_core::matters::{Breakable, Faces, cover};
 use kassets_core::model::{Bounds, Surface};
@@ -113,9 +115,14 @@ pub(crate) fn worn(own: &Breakable) -> Worn {
 impl Shattered {
     /// Breaks all of them, each break once: it may take seconds. All of them have one limit, for what is made and
     /// for what is shown, and nothing more is broken past it. `go_on` is asked all along, inside a break too:
-    /// false stops it, and stays false from then on.
-    pub fn of(all: &Breaks, go_on: &dyn Fn() -> bool) -> Result<Self, Unshattered> {
-        let mut together = Together::default();
+    /// false stops it, and stays false from then on. The pieces are taken from `kept` when they are there, and
+    /// those that are made are kept there.
+    pub fn of(
+        all: &Breaks,
+        go_on: &dyn Fn() -> bool,
+        kept: Option<Arc<KeptPieces>>,
+    ) -> Result<Self, Unshattered> {
+        let mut together = Together::keeping(kept);
         let mut ahead = together.ahead(all.breaks.iter().collect(), go_on, cores());
         let mut shattered = Self::default();
         // Of each break, the pieces of the first part that has them, or why there are none.

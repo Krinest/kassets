@@ -614,7 +614,7 @@ fn parts_that_share_a_break_share_their_pieces() {
         // The second has far too many pieces.
         breaks: vec![to_break(0.5), to_break(0.002)],
     };
-    let shattered = Shattered::of(&all, &|| true).unwrap();
+    let shattered = Shattered::of(&all, &|| true, None).unwrap();
     let [(0, one), (4, other), (5, iron)] = &shattered.parts[..] else {
         panic!("{:?}", shattered.whole);
     };
@@ -648,7 +648,7 @@ fn what_is_shown_has_one_limit_and_can_be_stopped() {
         parts,
         breaks: vec![to_break(0.5)],
     };
-    let refused = Shattered::of(&all, &|| true).unwrap_err();
+    let refused = Shattered::of(&all, &|| true, None).unwrap_err();
     let Unshattered::TooMuch { part, why } = refused else {
         panic!("nobody stopped it");
     };
@@ -657,10 +657,14 @@ fn what_is_shown_has_one_limit_and_can_be_stopped() {
 
     // Inside a break too.
     let calls = Cell::new(0);
-    let stopped = Shattered::of(&all, &|| {
-        calls.set(calls.get() + 1);
-        calls.get() < 5
-    });
+    let stopped = Shattered::of(
+        &all,
+        &|| {
+            calls.set(calls.get() + 1);
+            calls.get() < 5
+        },
+        None,
+    );
     assert_eq!(stopped.unwrap_err(), Unshattered::Stopped);
 }
 

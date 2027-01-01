@@ -14,10 +14,12 @@ use tempfile::TempDir;
 use super::*;
 
 const CACHED: &str = ".cache/kassets/thumbnails/7/0123456789abcdef0123456789abcdef";
-/// A movement that was noted, and one that was being written.
-const KEPT: [&str; 2] = [
+/// A movement that was noted, the pieces of a part, and one of each that was being written.
+const KEPT: [&str; 4] = [
     ".cache/kassets/motions/1/0123456789abcdef0123456789abcdef",
     ".cache/kassets/motions/1/.4242-0",
+    ".cache/kassets/pieces/1/0123456789abcdef0123456789abcdef",
+    ".cache/kassets/pieces/1/.4242-1",
 ];
 
 struct Home {

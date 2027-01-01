@@ -68,6 +68,8 @@ struct Open {
     work: Duration,
     /// Whether a movement was taken from the cache of the user, without a run.
     kept: bool,
+    /// How many parts had their pieces taken from the cache of the user, without a break.
+    pieces_kept: usize,
 }
 
 /// Notes the work from now on.
@@ -123,6 +125,7 @@ pub fn spent_with<T>(
         runs: 0,
         work: Duration::ZERO,
         kept: false,
+        pieces_kept: 0,
     };
     OPEN.with_borrow_mut(|all| all.push(open));
     let done = work();
@@ -146,6 +149,7 @@ pub fn run_of_motion<T>(work: impl FnOnce() -> T) -> T {
         runs: 0,
         work: Duration::ZERO,
         kept: false,
+        pieces_kept: 0,
     };
     OPEN.with_borrow_mut(|all| all.push(open));
     let done = work();
@@ -179,6 +183,18 @@ pub fn kept() {
     });
 }
 
+/// Says that so many parts whose pieces are made on this thread had them taken from the cache of the user.
+pub fn kept_pieces(count: usize) {
+    if !is_on() {
+        return;
+    }
+    OPEN.with_borrow_mut(|all| {
+        if let Some(open) = all.iter_mut().rev().find(|open| open.kind == PIECES) {
+            open.pieces_kept += count;
+        }
+    });
+}
+
 /// A run of a script for the model `of`. Inside a movement, it is one of its runs, which the movement
 /// counts, and the model stays the one at rest.
 pub fn script<T>(of: impl FnOnce() -> String, work: impl FnOnce() -> T) -> T {
@@ -203,6 +219,10 @@ fn close() {
     });
     let more = match (done.kind, done.runs) {
         (MOTION, _) if done.kept => format!("{}, kept", done.more),
+        (PIECES, _) if done.pieces_kept > 0 => match done.more.is_empty() {
+            true => format!("{} kept", done.pieces_kept),
+            false => format!("{}, {} kept", done.more, done.pieces_kept),
+        },
         // Its own time is that on the wall: its runs may go on several threads at once.
         (MOTION, runs) => {
             let runs = match runs {

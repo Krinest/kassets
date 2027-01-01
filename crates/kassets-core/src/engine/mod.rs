@@ -32,8 +32,8 @@ pub(crate) use self::disk::is_build;
 pub use self::disk::{BUILD, Place, Written};
 
 use self::breaks::{
-    Together, Unbroken, broken_as, changed_in, hardly_breaks, in_several, is_gone, is_symmetric,
-    may_be_its_own_mirror, too_much,
+    KeptPieces, Together, Unbroken, broken_as, changed_in, hardly_breaks, in_several, is_gone,
+    is_symmetric, may_be_its_own_mirror, too_much,
 };
 use self::cut::{Cut, cut, is_occurrence, with_textures};
 use self::held::Held;
@@ -138,6 +138,8 @@ pub struct Ran<'a> {
     pub go_on: &'a dyn Fn() -> bool,
     /// The threads that break its parts at once, at most: a window keeps the others for what is seen.
     pub threads: usize,
+    /// Where the pieces that commands made before are taken from, and those that it makes kept.
+    pub kept: Option<Arc<KeptPieces>>,
 }
 
 /// The movements of a model, noted on this model alone.
@@ -962,7 +964,8 @@ impl<'a> Building<'a> {
         (shown, refused): (&mut Shown, &mut Vec<String>),
         (from, of): (&str, &str),
     ) -> Result<Option<Vec<u8>>, EngineError> {
-        let (mut pieces, mut together) = (Pieces::default(), Together::default());
+        let mut pieces = Pieces::default();
+        let mut together = Together::keeping(ran.kept.clone());
         let all = breaking.iter().map(|part| &part.made).collect();
         let mut ahead = together.ahead(all, ran.go_on, ran.threads);
         let mut done = 0;

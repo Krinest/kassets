@@ -202,4 +202,7 @@ left is broken again when it is counted, and one whose faces alone are more than
 the first part is already too much, the others have made for nothing no more than the limit holds; the first, broken
 again, takes as much again for a moment, as a part that is tried alone does.
 
+What a command before broke is [taken from the cache of the user](broken.md#what-the-next-command-takes), and takes
+from the limit what breaking it took: the file is the same, to the byte.
+
 A build that is stopped while it breaks a part ends within a second, and writes nothing.

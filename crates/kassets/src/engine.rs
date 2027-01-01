@@ -31,6 +31,7 @@ use crate::asked::{self, Asked};
 use crate::clips::noted_alone;
 use crate::export::{line_of, say};
 use crate::inspect::not_misnamed;
+use crate::kept_pieces;
 use crate::named::ENDING;
 use crate::output::{self, Code, Failure, shown};
 use crate::picture;
@@ -213,6 +214,7 @@ impl<'a> Making<'a> {
             line_of: &|part| line_of(&opened, part),
             go_on: &|| !script.is_stopped(),
             threads: self.breaking,
+            kept: kept_pieces::kept(),
         };
         let piece = times::spent(times::PIECES, || self.building.piece(&ran)).map(Arc::new);
         let mut lost = Vec::new();

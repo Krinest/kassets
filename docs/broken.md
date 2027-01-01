@@ -145,3 +145,32 @@ points are then taken, by the same number, so the result is still the same every
 reason is said. What no other points would mend, as too many corners, is refused at once.
 
 Whoever asks for the pieces may stop it: it ends within a second, and gives nothing. In Rust, it is `Solid::broken_while`.
+
+## What the next command takes
+
+**What a part is broken into is kept in the cache folder of the user**, `kassets/pieces/` beside
+[the thumbnails](thumbnails.md#where-they-are-kept). The build, `ka inspect --pieces` and `ka render --broken` then take
+it without breaking the part again, a build made from the window too. What [the window
+shows](window.md#what-a-model-breaks-into) in pieces is broken as it was: it neither takes nor keeps.
+
+- **It is found by all that the pieces are made from**: each point of the shapes of the part and each of their faces, to
+  the last bit, and how they are put together; where they are in the part, and how they were made, their pictures
+  included; the size of the pieces, whether they are splinters, the number of chance, how Kassets breaks a shape, and the
+  build of Kassets, by its version and by the file of its program. Nothing of the project is read to prove it, so it
+  holds for a script, a file and a project that is not trusted alike: a part whose shapes did not change keeps its
+  pieces when another part of the model changed. What they wear is drawn again: a wall that is painted again keeps them.
+- **What is said is the same, to the byte**: a part that is taken takes what breaking it took from [the
+  limit](pieces.md#what-is-not-broken) of the parts that are broken together, so what fits, what is refused and the
+  sentences are those of a command without the cache, on one core as on sixteen. Nothing is kept of a part that is
+  refused, stopped or too much for the limit.
+- **A part that is broken in some milliseconds is not kept**: its triangles and 20 for each cell are 2,000 at least,
+  about a hundred cells.
+- **The cache may be deleted at any time.** An entry that is cut, changed, of another version or too large is as if it
+  was not there, and is written again. An entry is written beside, then put in its place, so two commands at once
+  keep one or the other whole. A folder that cannot be written, or a disk that is full, keeps nothing, silently.
+- **2 GiB at most**, the last used kept first, as [the thumbnails](thumbnails.md#where-they-are-kept) are: past it, the
+  ones used the longest ago go, down to nine tenths. An entry is 256 MiB at most. It holds the triangles of each bit of
+  each piece as they are made, some 220 bytes for each, by estimate: about a megabyte for a wall of 192 pieces, and some
+  100 MB for the largest part that the limit lets a command break, some 500,000 triangles of pieces.
+- **What it costs**: a number of the shapes of each part, and a file to read for each, whose SHA-256 is checked, on the
+  cores that break the parts. What is made is written on the core that broke it.

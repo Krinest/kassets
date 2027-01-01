@@ -1483,7 +1483,7 @@ elsewhere than in a terminal, and under `--json`, nothing is removed without it,
 
 | | |
 |---|---|
-| Always | The entry in the menu and its icon, the cache of the thumbnails and of the movements, `ka`, and the program |
+| Always | The entry in the menu and its icon, the cache of the thumbnails, of the movements and of the pieces, `ka`, and the program |
 | With `--all` | The settings and the state too, with the trials and the texts of scripts that are not saved, and an entry or an icon that was changed |
 | Never | What is kept in the projects |
 
@@ -1532,7 +1532,7 @@ An error of a script has its line after the file, as editors take it: `error: ch
 With `KASSETS_TIMES` set, `inspect`, `validate`, `render` and `export` end by saying where their time went, on the
 error output only: a line for each piece of work in its order, `412.3 ms script     lamp.kasset with high = 4`,
 its kind being `read`, `script`, `motion` (with its runs and their time added up, `24 runs, 430 ms of work`, as they go on several cores at once: those that were thrown away are counted, so the count differs with the cores, and a movement whose values another one ran says `0 runs`. Or
-`kept` when it was [taken from a command before](movements.md#what-the-next-command-takes)), `meets`, `distances`, `planes`, `checks`, `pieces`,
+`kept` when it was [taken from a command before](movements.md#what-the-next-command-takes)), `meets`, `distances`, `planes`, `checks`, `pieces` (with `2 kept` when the pieces of so many parts were [taken from a command before](broken.md#what-the-next-command-takes)),
 `prepared`, `picture` or `written`. A model made twice has two lines. Then `the rest`, which no kind took, and the
 whole with the five largest kinds. Work on several threads at once may add up to more than the whole, and it says so.
 

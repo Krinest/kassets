@@ -158,7 +158,7 @@ How the models of a folder get a picture each: see [`thumbnails.md`](thumbnails.
 | The trials that are not finished | A file for each model, and for each variant, in the user's state folder (XDG): [`kassets/trials/`](changes.md#where-a-trial-is-kept) |
 | The texts of the scripts that are not saved | A file for each script, in the user's state folder (XDG): [`kassets/texts/`](scripts.md#a-text-that-is-not-saved) |
 | The pictures of a look that was copied from inside a model | A folder for each texture, in the user's state folder (XDG): [`kassets/pictures/`](looks.md#the-pictures-that-are-inside-a-model) |
-| Index and thumbnails, and [the movements that were noted](movements.md#what-the-next-command-takes) | The user's cache folder (XDG): can be deleted at any time |
+| Index and thumbnails, [the movements that were noted](movements.md#what-the-next-command-takes) and [the pieces that were made](broken.md#what-the-next-command-takes) | The user's cache folder (XDG): can be deleted at any time |
 | The [entry in the menu](cli.md#the-entry-in-the-menu), and its icon | The user's data folder (XDG): `applications/kassets.desktop`, `icons/hicolor/scalable/apps/kassets.svg` |
 
 [`ka remove`](cli.md#remove) takes away what is out of the projects, by the names that Kassets gives: a new

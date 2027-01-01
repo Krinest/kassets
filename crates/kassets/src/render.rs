@@ -34,6 +34,7 @@ use crate::asked::{Asked, Making, Opened};
 use crate::clips;
 use crate::export;
 use crate::inspect::{self, counted, not_misnamed};
+use crate::kept_pieces;
 use crate::named::Named;
 use crate::output::{self, Code, Failure, shown};
 use crate::references::Referred;
@@ -791,7 +792,8 @@ fn break_up(
     let refused = |kind: &str, what: String| {
         Failure::of_kind(Code::ModelErrors, kind, Some(asked.model), what)
     };
-    let shattered = Shattered::of(breaks, &|| true).map_err(|error| match error {
+    let shattered = Shattered::of(breaks, &|| true, kept_pieces::kept());
+    let shattered = shattered.map_err(|error| match error {
         Unshattered::TooMuch { part, why } => {
             let part = model.part_path(part);
             let what = format!(
