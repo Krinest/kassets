@@ -1653,7 +1653,8 @@ add up to more than the whole, and the last line says so.
   keeps nothing. `ka remove` takes it away.
 - **A project that is not trusted keeps no movement.** Its pieces are kept, as nothing of the project is read to find
   them: only the shapes of the part.
-- **The window takes and keeps only the pieces, in a build that it makes**: what it shows is made again.
+- **The window takes and keeps the movements of what it shows**, as a command, and the pieces only in a build that it
+  makes: the pieces of what it shows are made again.
 - **What was taken is said**: [the plan](engine.md#the-plan) names the outputs under `movements kept` and
   `pieces kept`, and `KASSETS_TIMES` says `kept` on its lines. The plan counts the parts that gave pieces; the times
   count those that gave none too, as their refusal was kept.

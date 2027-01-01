@@ -4,11 +4,13 @@
 //! they looked for is still not there, with the same names beside it, each path that they found a file by
 //! still leads to that file, and the model at rest has the parts that it moves, under the same paths.
 //!
+//! The window takes and keeps them too, by the same code: see [`ForWindow`].
+//!
 //! What is read there is hostile. The store bounds its bytes; each count, index and number is checked here
 //! before it is used, and nothing is made past what a noting may make.
 
 use std::collections::HashMap;
-use std::ffi::OsStr;
+use std::ffi::{OsStr, OsString};
 use std::fs;
 use std::io;
 use std::os::unix::ffi::OsStrExt;
@@ -21,12 +23,14 @@ use kassets_core::by_hand::is_by_hand;
 use kassets_core::content::{self, Number};
 use kassets_core::glam::{Quat, Vec3};
 use kassets_core::motions::{Motion, Noted, Track};
+use kassets_core::times;
 use kassets_core::trust::{Answer, Runnable, Trust};
 use kassets_core::user_cache::{self, Store};
 use kassets_core::variants::VARIANTS;
 use kassets_core::{Folder, Model};
-use kassets_script::motions::{MOST_MOMENTS, MOST_PLACES};
-use kassets_script::{Asked, Files, Made, Stamp};
+use kassets_render::{Noter, Running};
+use kassets_script::motions::{MOST_MOMENTS, MOST_PLACES, Runs, Unnoted, note_reading};
+use kassets_script::{Asked, Files, Made, ScriptError, Stamp, Stop};
 
 /// The folder of the movements in the cache of the user.
 const KIND: &str = "motions";
@@ -67,34 +71,91 @@ type Asking<'a> = (&'a Motion, &'a Asked);
 /// The store of the user, and this build. None without a home, or a program whose file can be told from another.
 type OfUser = Option<(Arc<Store>, Arc<[u8]>, Arc<Numbers>)>;
 
+/// What the runs of a script read so far, what its run at rest read when it is known, and when they began.
+type Read<'a> = (&'a Files, Option<Files>, SystemTime);
+
 fn store(folder: PathBuf) -> Store {
     Store::new(folder, VERSION, (LIMIT, LARGEST), SystemTime::now).at_most(MOST)
+}
+
+fn variable(name: &str) -> Option<OsString> {
+    std::env::var_os(name)
+}
+
+/// One for all the scripts of a process, which count its bytes once.
+fn of_user() -> OfUser {
+    static OF_USER: OnceLock<OfUser> = OnceLock::new();
+    let of_user = OF_USER.get_or_init(|| {
+        let home = variable("HOME");
+        let folder = Store::folder(variable("XDG_CACHE_HOME").as_deref(), home.as_deref(), KIND)?;
+        Some((Arc::new(store(folder)), program()?.into(), Arc::default()))
+    });
+    of_user.clone()
+}
+
+fn trust_of_user() -> Option<Trust> {
+    Trust::of(
+        variable("XDG_STATE_HOME").as_deref(),
+        variable("HOME").as_deref(),
+    )
+}
+
+/// It asks the disk.
+fn is_trusted(trust: Option<&Trust>, runnable: &Runnable) -> bool {
+    trust.is_some_and(|trust| matches!(trust.ask(runnable.folder()), Answer::Trusted(_)))
+}
+
+fn keeps_all() -> bool {
+    cfg!(debug_assertions) && variable(KEEP_ALL).is_some()
 }
 
 impl Kept {
     /// Those of the cache of the user, for a script of a project that is trusted. None for another one, which
     /// gets nothing, and without a home or a program whose file can be told from another.
     pub fn of(runnable: &Runnable) -> Option<Self> {
-        let variable = |name: &str| std::env::var_os(name);
-        let home = variable("HOME");
-        let trust = Trust::of(variable("XDG_STATE_HOME").as_deref(), home.as_deref())?;
-        if !matches!(trust.ask(runnable.folder()), Answer::Trusted(_)) {
+        if !is_trusted(trust_of_user().as_ref(), runnable) {
             return None;
         }
-        // One for all the scripts of a command, which count its bytes once.
-        static OF_USER: OnceLock<OfUser> = OnceLock::new();
-        let of_user = OF_USER.get_or_init(|| {
-            let folder =
-                Store::folder(variable("XDG_CACHE_HOME").as_deref(), home.as_deref(), KIND)?;
-            Some((Arc::new(store(folder)), program()?.into(), Arc::default()))
-        });
-        let (store, program, numbers) = of_user.clone()?;
+        let (store, program, numbers) = of_user()?;
         Some(Self {
             store,
             program,
             numbers,
-            keeps_all: cfg!(debug_assertions) && variable(KEEP_ALL).is_some(),
+            keeps_all: keeps_all(),
         })
+    }
+
+    /// Notes a movement of `rest`, the model of `script` as asked, with `run`: what was noted before is taken
+    /// from `kept` when its proof holds, with the files that its runs read, and what is noted whole is kept
+    /// there. `read` says what is proven against: see [`Self::find`]; what the run at rest read, when it is
+    /// known, is what an entry lists with the runs that the movement took.
+    pub fn note(
+        kept: Option<&Self>,
+        (folder, script): (&Folder, &Path),
+        (motion, asked): Asking,
+        rest: &Made,
+        (used, first, began): Read,
+        runs: &mut Runs,
+        run: impl Fn(&Asked) -> Result<(Made, Files), ScriptError> + Sync,
+    ) -> Result<(Noted, Option<Files>), Unnoted> {
+        let asking = (motion, asked);
+        let found = kept.and_then(|kept| kept.find(folder, script, asking, rest, (used, began)));
+        if let Some((noted, files)) = found {
+            times::kept();
+            return Ok((noted, Some(files)));
+        }
+        let (noted, taken, work) = note_reading(motion, rest, asked, &Stop::default(), runs, run)?;
+        if let Some(kept) = kept {
+            // What the model at rest and the runs that the movement took read, those of another movement too,
+            // and nothing that other runs of the command did: an export from the entry lists what one without
+            // it would.
+            let mut read = first.unwrap_or_else(|| used.clone());
+            read.also(&taken);
+            // Its work, and not the time on the wall: a machine with more cores keeps what another keeps.
+            let noting = (&noted, &read, began, work);
+            kept.keep(folder, script, asking, rest, noting);
+        }
+        Ok((noted, None))
     }
 
     /// Those of `folder`, for the build of Kassets that `program` tells.
@@ -236,6 +297,69 @@ impl Kept {
         }
         lock(&self.numbers).insert(file.to_owned(), (stamp, number.clone()));
         Some((stamp, number))
+    }
+}
+
+/// What the window notes its movements with: the cache of the commands, and the same proof, by the same
+/// code. A window stays open for hours: the trust is asked, and the files are numbered, again for each
+/// movement, never taken from what the window read before.
+pub struct ForWindow {
+    trust: Option<Trust>,
+    /// The store, and this build.
+    kept: Option<(Arc<Store>, Arc<[u8]>)>,
+    keeps_all: bool,
+}
+
+impl ForWindow {
+    /// Those of the user, as the commands find them.
+    pub fn of_user() -> Self {
+        Self {
+            trust: trust_of_user(),
+            kept: of_user().map(|(store, program, _)| (store, program)),
+            keeps_all: keeps_all(),
+        }
+    }
+
+    /// Those of `folder`, for the build that `program` tells, in a project that `trust` trusts.
+    #[cfg(test)]
+    pub fn new(trust: Option<Trust>, folder: PathBuf, program: Vec<u8>) -> Self {
+        Self {
+            trust,
+            kept: Some((Arc::new(store(folder)), program.into())),
+            keeps_all: true,
+        }
+    }
+
+    /// None for texts that were typed and not saved, which no command runs, and in a project that is not
+    /// trusted.
+    fn kept(&self, script: &Runnable) -> Option<Kept> {
+        if !script.typed().is_empty() || !is_trusted(self.trust.as_ref(), script) {
+            return None;
+        }
+        let (store, program) = self.kept.clone()?;
+        Some(Kept {
+            store,
+            program,
+            numbers: Arc::default(),
+            keeps_all: self.keeps_all,
+        })
+    }
+}
+
+impl Noter for ForWindow {
+    fn note(
+        &self,
+        (script, motion, asked): (&Runnable, &Motion, &Asked),
+        (rest, (read, began)): (&Made, (&Files, SystemTime)),
+        runs: &mut Runs,
+        run: &Running<'_>,
+    ) -> Result<Noted, Unnoted> {
+        let kept = self.kept(script);
+        let of = (script.folder(), script.path());
+        // What the run at rest read, as a command that notes this movement alone.
+        let read = (read, Some(read.clone()), began);
+        let (noted, _) = Kept::note(kept.as_ref(), of, (motion, asked), rest, read, runs, run)?;
+        Ok(noted)
     }
 }
 
@@ -554,11 +678,15 @@ impl<'a> Left<'a> {
 mod tests {
     use std::os::unix::fs::symlink;
     use std::process::Command;
+    use std::sync::atomic::{AtomicUsize, Ordering};
     use std::sync::mpsc;
     use std::thread;
+    use std::time::Instant;
 
-    use kassets_script::motions::{Runs, note};
-    use kassets_script::{Given, Stop};
+    use kassets_core::Limits;
+    use kassets_render::{Loader, Noting, Scripts, With};
+    use kassets_script::Given;
+    use kassets_script::motions::note;
 
     use super::*;
     use crate::script::Script;
@@ -680,6 +808,181 @@ mod tests {
             stamps: Vec::new(),
             ..files.clone()
         }
+    }
+
+    /// A state folder where the project of `root` is trusted, or not any more.
+    fn trusting(root: &Path) -> tempfile::TempDir {
+        let state = tempfile::tempdir().unwrap();
+        trust(state.path(), root);
+        state
+    }
+
+    fn trust_in(state: &Path) -> Option<Trust> {
+        Trust::of(Some(state.as_os_str()), Some(state.as_os_str()))
+    }
+
+    fn trust(state: &Path, root: &Path) {
+        let trust = trust_in(state).unwrap();
+        let Answer::Not(question) = trust.ask(&Folder::open(root).unwrap()) else {
+            panic!("it is trusted already");
+        };
+        trust.trust(&question).unwrap();
+    }
+
+    /// The noter of the window, which counts the runs of the movements. With `forgets`, the project is taken
+    /// from the list of the trusted ones once its model at rest is run, before anything is looked for.
+    struct Counted {
+        window: ForWindow,
+        runs: Arc<AtomicUsize>,
+        forgets: Option<(Trust, PathBuf)>,
+    }
+
+    impl Noter for Counted {
+        fn note(
+            &self,
+            of: (&Runnable, &Motion, &Asked),
+            rest: (&Made, (&Files, SystemTime)),
+            runs: &mut Runs,
+            run: &Running<'_>,
+        ) -> Result<Noted, Unnoted> {
+            if let Some((trust, root)) = &self.forgets {
+                trust.remove(root).unwrap();
+            }
+            let counted = |asked: &Asked| {
+                self.runs.fetch_add(1, Ordering::Relaxed);
+                run(asked)
+            };
+            self.window.note(of, rest, runs, &counted)
+        }
+    }
+
+    /// The window of `state`, with the cache of `cache`, whose runs of movements are counted in `runs`.
+    fn window(state: &Path, cache: &Path, runs: &Arc<AtomicUsize>) -> Counted {
+        Counted {
+            window: ForWindow::new(trust_in(state), cache.to_owned(), b"one".to_vec()),
+            runs: runs.clone(),
+            forgets: None,
+        }
+    }
+
+    /// Until `what` gives something.
+    fn waited<T>(mut what: impl FnMut() -> Option<T>) -> T {
+        let until = Instant::now() + Duration::from_secs(120);
+        loop {
+            if let Some(it) = what() {
+                return it;
+            }
+            assert!(Instant::now() < until, "nothing came");
+            thread::sleep(Duration::from_millis(10));
+        }
+    }
+
+    /// The crank opened in a window of `state`, whose movement is noted by `noter`: what it became.
+    fn in_window(home: &Path, state: &Path, noter: Counted) -> Noted {
+        let scripts = Scripts::new(trust_in(state));
+        scripts.note_with(Arc::new(noter));
+        let loader = Loader::with_scripts(Limits::default(), 1 << 30, scripts, || {}).unwrap();
+        let folder = Folder::open(home).unwrap();
+        loader.ask(
+            &folder,
+            &folder.root().join("crank.kasset"),
+            &With::default(),
+        );
+        let loaded = waited(|| loader.take()).unwrap();
+        loader.note(&loaded);
+        let noting = waited(|| {
+            let noting = loaded.noting("turn").unwrap();
+            (!matches!(noting, Noting::Waits | Noting::Coming)).then_some(noting)
+        });
+        let Noting::Noted(noted) = noting else {
+            panic!("{noting:?}");
+        };
+        (*noted).clone()
+    }
+
+    /// The bytes of the entry of the movement of the crank.
+    fn entry(script: &Script, motion: &Motion) -> Vec<u8> {
+        let kept = script.kept().unwrap();
+        let asking = (motion, &Asked::default());
+        let key = kept.key(script.folder(), script.path(), asking);
+        let thing = Kept::thing(script.path(), asking);
+        kept.store.find(thing, &key, |_| true).unwrap()
+    }
+
+    #[test]
+    fn a_model_opened_after_validate_plays_its_movements_at_once() {
+        let (home, cache) = (project(), tempfile::tempdir().unwrap());
+        let state = trusting(home.path());
+        // As `ka validate` notes it.
+        let (script, motion, rest) = crank(home.path(), cache.path(), b"one");
+        let noted = script.note(&motion, &rest, &Asked::default(), &mut Runs::new(1));
+        let noted = noted.unwrap();
+        assert_eq!(entries(cache.path()), 1);
+
+        let runs = Arc::default();
+        let shown = in_window(
+            home.path(),
+            state.path(),
+            window(state.path(), cache.path(), &runs),
+        );
+        assert_eq!(
+            runs.load(Ordering::Relaxed),
+            0,
+            "the movement was run again"
+        );
+        assert_eq!(format!("{shown:?}"), format!("{noted:?}"));
+    }
+
+    #[test]
+    fn movements_noted_in_the_window_are_taken_by_the_next_command() {
+        let home = project();
+        let state = trusting(home.path());
+        let (cache, alone) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+        let runs = Arc::default();
+        let shown = in_window(
+            home.path(),
+            state.path(),
+            window(state.path(), cache.path(), &runs),
+        );
+        assert!(runs.load(Ordering::Relaxed) > 0);
+        assert_eq!(entries(cache.path()), 1);
+
+        let (script, motion, rest) = crank(home.path(), cache.path(), b"one");
+        let (taken, files) = found(&script, &motion, &rest).unwrap();
+        assert_eq!(format!("{taken:?}"), format!("{shown:?}"));
+        // To the byte what a command that noted it alone keeps, and lists.
+        let (command, _, rest) = crank(home.path(), alone.path(), b"one");
+        command
+            .note(&motion, &rest, &Asked::default(), &mut Runs::new(1))
+            .unwrap();
+        assert_eq!(entry(&script, &motion), entry(&command, &motion));
+        assert_eq!(listed(&files), listed(&command.used()));
+    }
+
+    #[test]
+    fn an_untrusted_project_keeps_no_movement_in_the_window() {
+        let home = project();
+        let state = trusting(home.path());
+        let root = Folder::open(home.path()).unwrap().root().to_owned();
+        let forgotten = |cache: &Path, runs: &Arc<AtomicUsize>| Counted {
+            forgets: Some((trust_in(state.path()).unwrap(), root.clone())),
+            ..window(state.path(), cache, runs)
+        };
+        // Its scripts ran, and it is not trusted any more when what they noted would be kept.
+        let (cache, runs) = (tempfile::tempdir().unwrap(), Arc::default());
+        in_window(home.path(), state.path(), forgotten(cache.path(), &runs));
+        assert!(runs.load(Ordering::Relaxed) > 0);
+        assert_eq!(entries(cache.path()), 0, "it was kept");
+
+        // Nor is what a command kept taken.
+        trust(state.path(), &root);
+        let (script, motion, rest) = crank(home.path(), cache.path(), b"one");
+        let noted = script.note(&motion, &rest, &Asked::default(), &mut Runs::new(1));
+        noted.unwrap();
+        assert_eq!(entries(cache.path()), 1);
+        let runs = Arc::default();
+        in_window(home.path(), state.path(), forgotten(cache.path(), &runs));
+        assert!(runs.load(Ordering::Relaxed) > 0, "it was taken");
     }
 
     #[test]

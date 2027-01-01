@@ -593,7 +593,8 @@ the button that plays it again and again. The section is there only for a script
   for one that is only gone through, nor for a model beside it. That of a setting under a hand is noted while the
   hand holds it, and [the one that is waited for](movements.md#a-moment-without-the-script) goes before the others.
   One that is asked to be played is noted at once; until then its button waits, with the sign of what is on its way,
-  and it is played as soon as it is noted.
+  and it is played as soon as it is noted. What [a command noted](movements.md#what-the-next-command-takes), as
+  `ka validate`, is taken after one run of the model at rest, and what is noted here is taken by the next command.
 - **One that is refused says why**: its line is in the colour of what is wrong, with the whole sentence under it,
   and it has no button.
 - **Once it is noted, what `ka validate` says of it is under its line**, in its words and in the colour of a warning: a

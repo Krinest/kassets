@@ -53,6 +53,7 @@ use kassets_core::{Limits, state};
 use kassets_render::thumbnails::Cache;
 use kassets_render::{Loader, Scripts, Thumbnails, give_large_back};
 
+use crate::kept_motions::ForWindow;
 use crate::output::{Code, Failure, message_line};
 use bar::Assets;
 use library::Library;
@@ -156,6 +157,7 @@ async fn open(
         env::var_os("XDG_STATE_HOME").as_deref(),
         env::var_os("HOME").as_deref(),
     ));
+    scripts.note_with(Arc::new(ForWindow::of_user()));
     let loader = Loader::with_scripts(Limits::default(), SEEN, scripts.clone(), wake.clone())
         .map_err(|error| format!("models cannot be read in the background: {error}"))?;
     let [models, textures] =

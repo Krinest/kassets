@@ -8,9 +8,9 @@ use std::collections::BTreeMap;
 use std::fmt;
 use std::path::{Component, Path, PathBuf};
 use std::sync::mpsc::{self, RecvTimeoutError};
-use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock, PoisonError};
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, SystemTime};
 
 use kassets_core::by_hand::standing::Stands;
 use kassets_core::changes::{Changes, Choices, Known, PieceTried, Places};
@@ -24,7 +24,7 @@ use kassets_core::solids::Detail;
 use kassets_core::trust::{Answer, Question, Runnable, Trust, TrustError, Trusted};
 use kassets_core::typed::Typed;
 use kassets_core::{Folder, Limits, Model, ReadError, Reading, Sources, read_with_sources};
-use kassets_script::motions::{Runs, Unnoted, note};
+use kassets_script::motions::{Runs, Unnoted, note_reading};
 use kassets_script::{
     Again, Asked, Chosen, Files, Inscribed, Inside, Instead, Lines, Made, PlacesText, PutByHand,
     Remembered, ScriptError, ScriptErrorKind, Sleeping, Stop, Took, Unmet, Untried, inscribe,
@@ -45,6 +45,8 @@ struct Inner {
     limits: kassets_script::Limits,
     /// The shapes of the models that are looked at, for a hand that moves a setting.
     remembered: Remembered,
+    /// See [`Scripts::note_with`].
+    noter: OnceLock<Arc<dyn Noter>>,
     turns: Mutex<Turns>,
     /// A script has ended, or has to.
     changed: Condvar,
@@ -60,6 +62,32 @@ struct Turns {
     looked_at: Vec<u64>,
     /// How many of these there were.
     begun: u64,
+}
+
+/// What notes the movements of the window in place of [`note_reading`]: whoever runs the window gives it,
+/// to take what a command noted and to keep what is noted for the next one.
+pub trait Noter: Send + Sync {
+    /// Notes a movement of the model at rest, of a script as it is asked, with `run`, as [`note_reading`]
+    /// does. `rest` is that model with what its run read, and when it began.
+    fn note(
+        &self,
+        of: (&Runnable, &Motion, &Asked),
+        rest: (&Made, (&Files, SystemTime)),
+        runs: &mut Runs,
+        run: &Running<'_>,
+    ) -> Result<Noted, Unnoted>;
+}
+
+/// Gives the model as it is asked, with the files that its run read.
+pub type Running<'a> = dyn Fn(&Asked) -> Result<(Made, Files), ScriptError> + Sync + 'a;
+
+/// The model at rest of the movements that are noted, what its run read and when it began, and the runs
+/// of the movements.
+pub(crate) struct Rest {
+    made: Made,
+    read: Files,
+    began: SystemTime,
+    runs: Runs,
 }
 
 /// Whom a script is run for.
@@ -306,6 +334,12 @@ impl Scripts {
         }
     }
 
+    /// What notes the movements from now on, in place of [`note_reading`]. It is said once, before
+    /// anything is noted.
+    pub fn note_with(&self, noter: Arc<dyn Noter>) {
+        let _ = self.0.noter.set(noter);
+    }
+
     /// Does with a script what can wait. It lets the models that are looked at go first, and begins
     /// again when one of them comes meanwhile. None once `stop` is asked. The work ends as soon as the
     /// stop it is given is asked.
@@ -460,15 +494,15 @@ impl Scripts {
     }
 
     /// Notes the places of the parts along a movement of the model of a script, with the settings of
-    /// `with`: see [`note`]. `rest` is the model as it is shown, from which each of its movements goes,
-    /// and what their runs gave: the first of them makes it, and the others find it there. Its runs
-    /// wait for the models that are looked at, one at a time, and it is given up as soon as `go_on`
-    /// says no.
+    /// `with`: see [`note_reading`], or the [`Noter`] that was given. `rest` is the model as it is shown,
+    /// from which each of its movements goes, and what their runs gave: the first of them makes it, and
+    /// the others find it there. Its runs wait for the models that are looked at, one at a time, and it
+    /// is given up as soon as `go_on` says no.
     pub(crate) fn note(
         &self,
         (folder, path, with): (&Folder, &Path, &With),
         motion: &Motion,
-        rest: &mut Option<(Made, Runs)>,
+        rest: &mut Option<Rest>,
         go_on: &(dyn Fn() -> bool + Sync),
     ) -> Result<Noted, Unnoted> {
         let script = self.runnable(folder, path);
@@ -476,13 +510,15 @@ impl Scripts {
         let script = script.with(with.typed.clone());
         let run = |asked: &Asked| {
             while go_on() {
-                if let Some((made, _)) = self.run(&script, Who::Small, asked, (&|| false, go_on)) {
+                if let Some((made, files)) =
+                    self.run(&script, Who::Small, asked, (&|| false, go_on))
+                {
                     #[cfg(test)]
                     {
                         let noted = &self.0.noted;
                         noted.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
                     }
-                    return made;
+                    return made.map(|made| (made, files));
                 }
             }
             Err(ScriptError {
@@ -502,16 +538,29 @@ impl Scripts {
         let made = match rest.take() {
             Some(made) => made,
             None => {
-                let made = run(&asked).map_err(|error| match error.kind {
+                let began = SystemTime::now();
+                let (made, read) = run(&asked).map_err(|error| match error.kind {
                     ScriptErrorKind::Stopped => Unnoted::Stopped,
                     _ => Unnoted::Refused(error.to_string()),
                 })?;
-                // The window keeps the other cores for what is seen.
-                (made, Runs::new(1))
+                Rest {
+                    made,
+                    read,
+                    began,
+                    // The window keeps the other cores for what is seen.
+                    runs: Runs::new(1),
+                }
             }
         };
-        let (made, runs) = rest.insert(made);
-        note(motion, made, &asked, &Stop::default(), runs, run)
+        let rest = rest.insert(made);
+        let Some(noter) = self.0.noter.get() else {
+            let stop = Stop::default();
+            let noted = note_reading(motion, &rest.made, &asked, &stop, &mut rest.runs, run)?;
+            return Ok(noted.0);
+        };
+        let of = (&script, motion, &asked);
+        let read = (&rest.made, (&rest.read, rest.began));
+        noter.note(of, read, &mut rest.runs, &run)
     }
 
     /// Puts the settings that are tried in the text of a script, which stands for what its file holds:
