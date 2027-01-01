@@ -55,6 +55,8 @@ pub struct Stands {
     /// In the order of the model.
     pub parts: Vec<Stand>,
     pub pieces: Arc<[Piece]>,
+    /// For each part, in the same order, whether it draws a rope.
+    pub ropes: Vec<bool>,
 }
 
 impl Stand {
