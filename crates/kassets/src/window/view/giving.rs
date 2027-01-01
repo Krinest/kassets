@@ -352,7 +352,7 @@ impl ModelView {
         self.giving.hot.clear();
         if is_there {
             let tree = self.parts.tree().clone();
-            let rows = tree.inside(to, &tree.places());
+            let rows = tree.inside(to, tree.places());
             let pieces = rows.into_iter().filter_map(|row| tree.get(row)?.piece);
             self.giving.hot = pieces.collect();
         }

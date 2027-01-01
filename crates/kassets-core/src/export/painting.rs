@@ -190,7 +190,9 @@ fn content(model: &Model, material: &Material, number: Option<f32>) -> [u8; 32] 
         };
         match model.textures.get(map.texture).map(|it| &it.source) {
             Some(TextureSource::File(path)) => text(1, path.as_os_str().as_encoded_bytes()),
-            Some(TextureSource::Embedded(bytes)) => text(2, Sha256::digest(bytes).as_slice()),
+            Some(TextureSource::Embedded(bytes)) => {
+                text(2, Sha256::digest(bytes.as_slice()).as_slice())
+            }
             Some(TextureSource::Missing(name)) => text(3, name.as_bytes()),
             None => text(4, &[][..]),
         }
@@ -1004,7 +1006,7 @@ impl Sources<'_> {
             TextureSource::File(path) => Identity::File(path.clone()),
             TextureSource::Embedded(bytes) => {
                 let mut number = [0; 32];
-                number.copy_from_slice(&Sha256::digest(bytes));
+                number.copy_from_slice(&Sha256::digest(bytes.as_slice()));
                 Identity::Held(number)
             }
             TextureSource::Missing(_) => {

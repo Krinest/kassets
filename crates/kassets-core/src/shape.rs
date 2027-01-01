@@ -2,6 +2,7 @@
 //! to the next. The zones and the masks both start from it.
 
 use std::collections::HashMap;
+use std::ops::ControlFlow;
 
 use glam::{DVec3, Mat4, Vec3};
 
@@ -9,7 +10,7 @@ use crate::model::Surface;
 
 /// Corners nearer than this are one, and a face thinner than this is none: a share of the diagonal
 /// of the box around the shape.
-const TOLERANCE: f64 = 1e-5;
+pub(crate) const TOLERANCE: f64 = 1e-5;
 
 /// To go over a bend that is round costs this share of its angle. In a hollow, all of it.
 const ROUND: f64 = 0.05;
@@ -342,10 +343,20 @@ fn plane(points: &[Vec3], corners: [u32; 3], tolerance: f64) -> Option<(Vec3, f6
 /// The points of some surfaces, each once whatever the number of vertices there, the corners of the
 /// triangles among them, and how near two places are the same one.
 pub(crate) fn joined(surfaces: &[(&Surface, Mat4)]) -> (Vec<Vec3>, Vec<[u32; 3]>, f64) {
-    let placed = |(surface, world): (&Surface, Mat4), vertex: u32| {
-        let place = world.transform_point3(surface.positions[vertex as usize]);
-        place.is_finite().then_some(place)
-    };
+    let [min, max] = ends(surfaces);
+    let tolerance = (max.as_dvec3() - min.as_dvec3()).length() * TOLERANCE;
+    let (points, corners) = joined_within(surfaces, tolerance);
+    (points, corners, tolerance)
+}
+
+/// Where a vertex of a surface is in the model, when it is somewhere.
+fn placed((surface, world): (&Surface, Mat4), vertex: u32) -> Option<Vec3> {
+    let place = world.transform_point3(surface.positions[vertex as usize]);
+    place.is_finite().then_some(place)
+}
+
+/// The two ends of the box around some surfaces: the first one is over the last one when they show nothing.
+pub(crate) fn ends(surfaces: &[(&Surface, Mat4)]) -> [Vec3; 2] {
     // By the triangles: a file may keep the vertices of several meshes in one list.
     let (mut min, mut max) = (Vec3::INFINITY, Vec3::NEG_INFINITY);
     for &surface in surfaces {
@@ -355,8 +366,15 @@ pub(crate) fn joined(surfaces: &[(&Surface, Mat4)]) -> (Vec<Vec3>, Vec<[u32; 3]>
             }
         }
     }
-    let diagonal = (max.as_dvec3() - min.as_dvec3()).length();
-    let mut places = Points::new(diagonal * TOLERANCE);
+    [min, max]
+}
+
+/// The points and the corners of [`joined`], when it is said how near two places are the same one.
+pub(crate) fn joined_within(
+    surfaces: &[(&Surface, Mat4)],
+    tolerance: f64,
+) -> (Vec<Vec3>, Vec<[u32; 3]>) {
+    let mut places = Points::new(tolerance);
     let mut corners = Vec::new();
     for &surface in surfaces {
         let mut point = |vertex| placed(surface, vertex).map_or(NONE, |at| places.point_at(at));
@@ -377,11 +395,11 @@ pub(crate) fn joined(surfaces: &[(&Surface, Mat4)]) -> (Vec<Vec3>, Vec<[u32; 3]>
             );
         }
     }
-    (places.points, corners, places.tolerance)
+    (places.points, corners)
 }
 
 /// Points told apart by their places, found again through a grid.
-struct Points {
+pub(crate) struct Points {
     points: Vec<Vec3>,
     tolerance: f64,
     /// The last point put in each cell.
@@ -391,7 +409,7 @@ struct Points {
 }
 
 impl Points {
-    fn new(tolerance: f64) -> Self {
+    pub fn new(tolerance: f64) -> Self {
         Self {
             points: Vec::new(),
             tolerance,
@@ -401,31 +419,53 @@ impl Points {
     }
 
     fn point_at(&mut self, place: Vec3) -> u32 {
-        // Twice the tolerance: a cell never holds more than a few points, and a point is looked for
-        // in eight cells at most.
-        let cell = |place: DVec3| {
-            let at = (place / (self.tolerance * 2.0)).floor();
-            at.to_array().map(|side| side as i64)
-        };
+        let known = self.beside(place, |at, is_near| match is_near {
+            true => ControlFlow::Break(at),
+            false => ControlFlow::Continue(()),
+        });
+        match known {
+            ControlFlow::Break(at) => at,
+            ControlFlow::Continue(()) => self.put(place),
+        }
+    }
+
+    /// Twice the tolerance: a cell never holds more than a few points of [`Self::point_at`], and a point is
+    /// looked for in eight cells at most.
+    fn cell(&self, place: DVec3) -> [i64; 3] {
+        let at = (place / (self.tolerance * 2.0)).floor();
+        at.to_array().map(|side| side as i64)
+    }
+
+    /// Gives to `found` the points around a place, and whether each is near enough to be the same one, until it
+    /// breaks.
+    pub fn beside<B>(
+        &self,
+        place: Vec3,
+        mut found: impl FnMut(u32, bool) -> ControlFlow<B>,
+    ) -> ControlFlow<B> {
         let exact = place.as_dvec3();
-        let low = cell(exact - self.tolerance);
-        let high = cell(exact + self.tolerance);
+        let low = self.cell(exact - self.tolerance);
+        let high = self.cell(exact + self.tolerance);
         for x in low[0]..=high[0] {
             for y in low[1]..=high[1] {
                 for z in low[2]..=high[2] {
                     let mut at = self.cells.get(&[x, y, z]).copied().unwrap_or(NONE);
                     while at != NONE {
                         let known = self.points[at as usize].as_dvec3();
-                        if known.distance(exact) <= self.tolerance {
-                            return at;
-                        }
+                        found(at, known.distance(exact) <= self.tolerance)?;
                         at = self.before[at as usize];
                     }
                 }
             }
         }
+        ControlFlow::Continue(())
+    }
+
+    /// One more, whatever is near it.
+    pub fn put(&mut self, place: Vec3) -> u32 {
         let new = self.points.len() as u32;
-        let before = self.cells.insert(cell(exact), new);
+        let cell = self.cell(place.as_dvec3());
+        let before = self.cells.insert(cell, new);
         self.points.push(place);
         self.before.push(before.unwrap_or(NONE));
         new

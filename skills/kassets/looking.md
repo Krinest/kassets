@@ -1,8 +1,7 @@
 # Looking at a model
 
-`ka render` draws one picture and opens no window. Open the picture with whatever shows you images. If nothing does, say
-that you did not see the model, and do not say what it looks like. `--force` replaces the picture of before: keep it to a
-temporary folder.
+`ka render` draws one picture and opens no window. Open it with whatever shows you images. If nothing does, say that you
+did not see the model, and do not say what it looks like.
 
 ## From where
 
@@ -30,7 +29,7 @@ ka render bench.kasset --camera '{"target":[0.5,0.45,0],"yaw":30,"pitch":15,"dis
 
 ## What to look for
 
-In this order, and in words, as "the back is too thin for its height":
+In this order, and in words:
 
 1. **The size and the proportions.** Would a person sit on it? Is one part too large for the others?
 2. **What floats, what goes through**, what ends in the air, what is upside down.
@@ -38,8 +37,8 @@ In this order, and in words, as "the back is too thin for its height":
 4. **The edges and the thicknesses**: does it look cut out of paper?
 5. **The materials**: too shiny, a picture that is too large or runs the wrong way.
 
-Correct one or two things, draw the same picture again, and compare the two. When you no longer know whether it is
-better, put both side by side:
+Correct one or two things, and draw the same picture again. When you no longer know whether it is better, put both side by
+side:
 
 ```sh
 ka render bench.kasset --beside bench.kasset --other-set lean=20 --output /tmp/bench-two.png --force

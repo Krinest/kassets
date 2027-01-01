@@ -11,22 +11,21 @@ use kassets_core::changes::{Known, Places};
 use kassets_core::engine::parts::PartsOf;
 use kassets_core::engine::plan::{Choices, Plan};
 use kassets_core::engine::{
-    Added, Build, Building, Common, EngineError, MadeFrom, Moves, Moving, Output, Place, Ran,
-    Written,
+    Added, Build, Building, Common, EngineError, MadeFrom, Output, Place, Ran, Written,
 };
 use kassets_core::facts::{self, Facts};
-use kassets_core::made_of::{MadeOf, Source};
+use kassets_core::made_of::MadeOf;
 use kassets_core::matters;
 use kassets_core::project::Modules;
 use kassets_core::scripts::is_script;
 use kassets_core::trust::Trusted;
 use kassets_core::variants::{Variant, Variants};
-use kassets_core::{Finding, Folder, Limits, project, read_model, refusal};
+use kassets_core::{Finding, Folder, Limits, project, read_model};
 use kassets_script::{Sleeping, Stop};
 use serde::Serialize;
 
 use crate::asked::{self, Asked};
-use crate::clips::{Unwritten, noted_of};
+use crate::clips::noted_alone;
 use crate::export::{line_of, say};
 use crate::inspect::not_misnamed;
 use crate::named::ENDING;
@@ -143,7 +142,7 @@ impl<'a> Making<'a> {
         Ok(Self {
             modules,
             project,
-            building: Building::new(place.root(), move |source| moves(project, source)),
+            building: Building::new(place.root(), move |source| noted_alone(project, source)),
             lost: Vec::new(),
             said: BTreeSet::new(),
             gone: Mutex::default(),
@@ -286,7 +285,7 @@ impl<'a> Making<'a> {
             let places = Places::of(&model);
             return Some(variants::gone(&model, &places, &Known::default(), changes));
         }
-        // It ran already, as in `moves`.
+        // It ran already, as in `clips::script_alone`.
         let script = Trusted::for_this_run(self.project).ok()?.script(&real);
         let script = Script::of(script.ok()?, &real);
         let asked = kassets_script::Asked {
@@ -724,47 +723,6 @@ pub fn run_all(folder: Option<&Path>, trust: bool, json: bool) -> Result<Code, F
         (&made.plan.parts, &made.plan.lost),
         json,
     ))
-}
-
-/// The movements of a model, noted from its script alone, with the settings that it was made with. None
-/// for a model that stays in a script, which gives back another one.
-fn moves(project: &Folder, source: &Source) -> Result<Option<Moves>, String> {
-    if source.file.is_some() || source.line.is_some() {
-        return Ok(None);
-    }
-    let named = |what: String| format!("{}: {what}", facts::relative(project, &source.script));
-    let trusted = Trusted::for_this_run(project).map_err(|error| named(refusal(&error)))?;
-    // It ran already: what was asked for places it.
-    let script = trusted.script(&source.script);
-    let script = script.map_err(|error| named(error.to_string()))?;
-    let script = Script::of(script, &source.script);
-    let made_with = &source.made_with;
-    let settings = made_with.settings.iter().zip(&made_with.values);
-    let settings = settings.map(|(setting, made)| (setting.name.clone(), made.value.clone()));
-    let asked = kassets_script::Asked {
-        settings: settings.collect::<BTreeMap<_, _>>(),
-        detail: source.detail,
-        on_grid: true,
-        ..kassets_script::Asked::default()
-    };
-    let run = |asked: &kassets_script::Asked| script.run(asked).map(|(made, _)| made);
-    let rest = run(&asked).map_err(|error| error.to_string())?;
-    let mut movements = Vec::with_capacity(rest.motions.len());
-    for motion in &rest.motions {
-        let noted = noted_of(motion, &rest, &asked, run).map_err(|why| match why {
-            Unwritten::Refused(what) => named(what),
-            Unwritten::Stopped => named("it was stopped".to_owned()),
-        })?;
-        movements.push(Moving {
-            name: motion.name.clone(),
-            seconds: motion.seconds,
-            noted,
-        });
-    }
-    Ok(Some(Moves {
-        rest: rest.reading.model.parts,
-        movements,
-    }))
 }
 
 fn refused(model: Option<&Path>, error: &EngineError) -> Failure {

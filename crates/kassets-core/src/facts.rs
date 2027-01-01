@@ -11,16 +11,18 @@ use glam::Vec3;
 use serde::{Serialize, Serializer};
 use serde_json::Value;
 
+use crate::boxes::Boxes;
 use crate::changes::Given;
+use crate::checking::Checking;
 use crate::engine::one_way;
 use crate::folder::Folder;
 use crate::made_of::{MadeOf, MadeWith, PartKind, Source, ValueFrom, path_from};
 use crate::matters::MatterFacts;
-use crate::model::{Found, Map, Material, Model, TextureSource, Transparency, Volume};
+use crate::model::{Bounds, Found, Map, Material, Model, TextureSource, Transparency, Volume};
 use crate::motions::Place;
 use crate::report::{Finding, ReadError, ReadErrorKind};
 use crate::solids::Detail;
-use crate::{Reading, checks, faces, project};
+use crate::{Reading, checks, project};
 
 /// The bytes the paths of the parts, their labels, the names of their materials and the texts of
 /// their sources may take together. A path holds every name above its part, so a small hostile file
@@ -69,6 +71,11 @@ impl Size {
     /// The longest side.
     pub fn longest(&self) -> f64 {
         self.width.max(self.depth).max(self.height)
+    }
+
+    /// Whether no model is so small or so large: its unit is most likely wrong.
+    pub fn is_strange(&self) -> bool {
+        !(checks::SMALLEST..=checks::BIGGEST).contains(&self.longest())
     }
 }
 
@@ -301,33 +308,32 @@ impl Facts {
         Self::with(file, reading, folder, Some(made_of))
     }
 
-    /// What is counted of the model of a script, without what is [checked](Self::check): no finding, and
-    /// no part says how many of its triangles have the same corners. It is what a model that follows a
-    /// hand needs at once; the rest waits for it to rest.
-    pub fn counted_of_script(
-        file: &Path,
+    /// Adds to what was [counted](Self::counted) of `model` what is checked of it: `findings` are those of
+    /// its reading. They are then the facts of [`Facts::of`] or of [`Facts::of_script`], to the last digit,
+    /// whatever was known of its meshes and of its parts. None once it is given up: what is there is then of no use.
+    pub fn check(
+        &mut self,
         model: &Model,
+        findings: Vec<Finding>,
         folder: &Folder,
-        made_of: &MadeOf,
-    ) -> Result<Self, ReadError> {
-        Self::counted(file, model, folder, Some(made_of))
-    }
-
-    /// Adds to what was [counted](Self::counted_of_script) of `model` what is checked of it: `findings` are
-    /// those of its reading. They are then the facts of [`Facts::of_script`], to the last digit.
-    pub fn check(&mut self, model: &Model, findings: Vec<Finding>, folder: &Folder) {
-        let same_corners: Vec<Option<usize>> =
-            model.meshes.iter().map(faces::same_corners).collect();
+        checking: &Checking,
+    ) -> Option<()> {
+        let same_corners = model.meshes.iter().enumerate().map(|(at, mesh)| {
+            checking.go_on()?;
+            Some(checking.same_corners(at, mesh))
+        });
+        let same_corners: Vec<Option<usize>> = same_corners.collect::<Option<_>>()?;
         for (facts, part) in self.parts.iter_mut().zip(&model.parts) {
             facts.same_corners = part.mesh.map_or(Some(0), |mesh| same_corners[mesh]);
         }
         self.findings = findings;
-        let checked = checks::of(model, self.size_m, &self.parts, folder);
+        let checked = checks::of(model, self.size_m, &self.parts, folder, checking)?;
         self.findings.extend(checked);
         if let Some(sources) = &self.sources {
             self.findings
                 .extend(checks::same_names(&self.parts, sources));
         }
+        Some(())
     }
 
     fn with(
@@ -336,16 +342,30 @@ impl Facts {
         folder: &Folder,
         made_of: Option<&MadeOf>,
     ) -> Result<Self, ReadError> {
-        let mut facts = Self::counted(file, &reading.model, folder, made_of)?;
-        facts.check(&reading.model, reading.findings.clone(), folder);
+        let mut facts = Self::counted(
+            file,
+            &reading.model,
+            folder,
+            made_of,
+            &Boxes::of(&reading.model),
+        )?;
+        let findings = reading.findings.clone();
+        // Nobody gives it up.
+        let _ = Checking::from_nothing(|checking| {
+            facts.check(&reading.model, findings, folder, checking)
+        });
         Ok(facts)
     }
 
-    fn counted(
+    /// What is counted of a model, without what is [checked](Self::check): no finding, and no part says how
+    /// many of its triangles have the same corners. It is what a model needs to be seen; the rest may come
+    /// after. `made_of` is what the parts of a script came from: None for a file.
+    pub fn counted(
         file: &Path,
         model: &Model,
         folder: &Folder,
         made_of: Option<&MadeOf>,
+        boxes: &Boxes,
     ) -> Result<Self, ReadError> {
         let too_large = |what: &str| ReadError {
             file: file.to_owned(),
@@ -354,7 +374,7 @@ impl Facts {
             what: format!("{what} take more than {MOST_NAMES} bytes"),
         };
         let mut left = MOST_NAMES;
-        let parts = parts(model, &mut left);
+        let parts = parts(model, &boxes.meshes, &mut left);
         let mut parts = parts.ok_or_else(|| too_large("the paths of its parts"))?;
         // A file says no identity: its parts are held by their names.
         let none = MadeOf::default();
@@ -411,7 +431,7 @@ impl Facts {
         let matters = matters.filter(|(at, _)| had.contains(at));
         // As those of the sources.
         let root = project::root_of(folder);
-        let size_m = model.bounds().map(|bounds| size(bounds.size()));
+        let size_m = boxes.model.map(|bounds| size(bounds.size()));
         let held = model.held_meshes().map(|mesh| mesh.triangle_count());
         let held: Vec<usize> = held.collect();
         Ok(Self {
@@ -453,8 +473,8 @@ fn to_millionth(value: f32) -> f64 {
     (f64::from(value) * 1e6).round() / 1e6 + 0.0
 }
 
-/// None when their names take more room than there is left.
-fn parts(model: &Model, left: &mut usize) -> Option<Vec<PartFacts>> {
+/// None when their names take more room than there is left. `boxes` are those of the meshes.
+fn parts(model: &Model, boxes: &[Option<Bounds>], left: &mut usize) -> Option<Vec<PartFacts>> {
     let keys: Vec<String> = (0..model.materials.len())
         .map(|index| model.material_key(index))
         .collect();
@@ -468,8 +488,8 @@ fn parts(model: &Model, left: &mut usize) -> Option<Vec<PartFacts>> {
             used.filter(|&material| seen.insert(material)).collect()
         })
         .collect();
-    let boxes = model.meshes.iter().map(|mesh| {
-        let bounds = mesh.bounds()?;
+    let boxes = boxes.iter().map(|bounds| {
+        let bounds = bounds.as_ref()?;
         Some(OwnBox {
             min: bounds.min.to_array().map(to_millionth),
             max: bounds.max.to_array().map(to_millionth),

@@ -59,7 +59,7 @@ pub(super) enum Place {
 }
 
 /// What a material of the model says of what can be changed.
-#[derive(Clone, Copy, Default)]
+#[derive(Clone, Copy, Default, PartialEq)]
 struct Own {
     /// None when it has a picture, which no single colour is the same as.
     tint: Option<Tint>,
@@ -85,7 +85,7 @@ impl Own {
 }
 
 /// What the script of the model put on it: see [`Model::dressed`]. It is as the model was opened.
-#[derive(Debug, Default)]
+#[derive(Debug, Default, PartialEq)]
 struct Given {
     /// None has nothing.
     pieces: HashMap<Piece, GivenLook>,
@@ -93,7 +93,7 @@ struct Given {
     hidden: HashSet<usize>,
 }
 
-#[derive(Debug, Default)]
+#[derive(Debug, Default, PartialEq)]
 struct GivenLook {
     /// None says "as opened".
     settings: Settings,
@@ -103,7 +103,9 @@ struct GivenLook {
 }
 
 /// The places of a model that can be changed, found by their names. It is made once for each model
-/// that is read, and needs nothing of it after.
+/// that is read, and needs nothing of it after. The same changes give the same looks, by the same indexes,
+/// in two models whose places are equal: the same parts and materials by their keys, wherever they are.
+#[derive(PartialEq)]
 pub struct Places {
     /// The parts by the step of their path: those at the root, then those under each part.
     steps: Vec<HashMap<String, usize>>,
@@ -716,6 +718,14 @@ pub struct Looks {
 }
 
 impl Looks {
+    /// About how many bytes it takes, without what it shares.
+    pub fn bytes(&self) -> usize {
+        let settings = self.materials.capacity() + self.objects.capacity();
+        settings * size_of::<Settings>()
+            + self.pieces.capacity() * size_of::<(Piece, Settings)>()
+            + self.layers.capacity() * size_of::<(Piece, Stack)>()
+    }
+
     /// Whether nothing is said of this piece: neither of its settings nor by a layer, even one that
     /// does not show. The one answer for all that says what was changed.
     pub fn is_as_opened(&self, piece: Piece) -> bool {
@@ -770,6 +780,15 @@ impl Looks {
         let mut looks = self.clone();
         for piece in pieces.into_iter().filter(|piece| !is_seen(*piece)) {
             looks.pieces.entry(piece).or_default().hidden = true;
+        }
+        looks
+    }
+
+    /// The same, where these pieces have a colour of their own: a way of looking too, which no change says.
+    pub fn tinted(&self, pieces: impl IntoIterator<Item = (Piece, Tint)>) -> Self {
+        let mut looks = self.clone();
+        for (piece, tint) in pieces {
+            looks.pieces.entry(piece).or_default().tint = Some(Said::To(tint));
         }
         looks
     }

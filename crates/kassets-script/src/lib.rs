@@ -4,9 +4,11 @@
 
 pub mod api;
 mod assemble;
+mod by_hand;
 mod check;
 mod error;
 mod files;
+mod fixed;
 mod given;
 mod instead;
 mod library;
@@ -36,6 +38,7 @@ use std::sync::mpsc::{self, RecvTimeoutError, Sender};
 use std::thread;
 use std::time::{Duration, Instant};
 
+use kassets_core::by_hand::standing::Stands;
 use kassets_core::changes::Choices;
 use kassets_core::layout;
 use kassets_core::made_of::{MadeOf, ModelKind};
@@ -47,8 +50,11 @@ use kassets_core::typed::Typed;
 use kassets_core::{Folder, Reading};
 use mlua::InterruptHandle;
 
+pub use assemble::Inside;
+pub use by_hand::{PlacesText, PutByHand};
 pub use error::{ScriptError, ScriptErrorKind};
 pub use files::Files;
+pub use fixed::Fixed;
 pub use instead::{Again, Instead, Untried};
 pub use lines::{Calls, Line, Lines, RanScript};
 pub use remembered::Remembered;
@@ -59,6 +65,7 @@ pub use value::Value;
 pub use words::{or_which, plain};
 pub use writing::{Inscribed, inscribe};
 
+use by_hand::ByHand;
 use check::Bench;
 use error::Said;
 use files::Used;
@@ -221,6 +228,9 @@ pub struct Made {
     /// The [number](kassets_core::model::Mesh::number) of each mesh of the model, in their order: two runs
     /// that give the same one give the same mesh.
     pub mesh_numbers: Vec<String>,
+    /// Where its textures that are inside a file that it places come from, by their places in the model. Those
+    /// after the last one of them are not there.
+    pub inside: Vec<Option<Inside>>,
     /// The movements it declares, in their order, checked against its settings: they are noted only
     /// when it is asked, by [`motions::note`].
     pub motions: Vec<Motion>,
@@ -230,6 +240,14 @@ pub struct Made {
     pub signs: layout::Signs,
     /// What came of each key of [`Asked::placed`].
     pub tried: BTreeMap<String, Result<Again, Untried>>,
+    /// What a hand placed in it, in the order of its text. What is in a model that it places is of that
+    /// one, and is not there.
+    pub placed: Vec<PutByHand>,
+    /// The text of these places. None when the script asks for none.
+    pub by_hand: Option<PlacesText>,
+    /// Where its parts stand, to put its pieces elsewhere without another run: see
+    /// [`Placer`](kassets_core::by_hand::standing::Placer).
+    pub stands: Arc<Stands>,
     pub took: Took,
 }
 
@@ -588,13 +606,17 @@ impl Ran<'_> {
         let variant = variant.map(|file| self.scripts.variant(self.bench, &making, file));
         let (part, values) =
             library::part_of_model(self.bench, &making, given, None, variant.transpose()?, None)?;
+        let by_hand = making.by_hand.as_ref();
+        let placed = by_hand.map(ByHand::put).unwrap_or_default();
+        let pieces = by_hand.map(ByHand::pieces).unwrap_or_default();
+        let by_hand = by_hand.map(|it| it.text().clone());
         // Those of an occurrence that is made again are in the time of what follows.
         let shapes = self.bench.shaping.get();
         let assembling = Instant::now();
         let is_trying = !asked.placed.is_empty();
         let mut tries =
             is_trying.then(|| Tries::new(Rc::clone(self.scripts), asked.placed, &part.content));
-        let (model, leads, noted, numbers, signs, looks, matters, mesh_numbers) =
+        let (model, leads, noted, parts, numbers, signs, looks, matters, mesh_numbers, inside) =
             assemble::model(&part, self.bench, asked.breaks, tries.as_mut())?;
         if making.picture.is_some() {
             let refused = |what: String| Said {
@@ -674,10 +696,14 @@ impl Ran<'_> {
             sharing: making.sharing.clone(),
             numbers,
             mesh_numbers,
+            inside,
             motions: making.motions.clone(),
             clips: making.clips,
             signs,
             tried,
+            placed,
+            by_hand,
+            stands: Arc::new(Stands { parts, pieces }),
             took,
         })
     }

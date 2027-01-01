@@ -10,7 +10,7 @@ use std::time::Duration;
 use kassets_core::Model;
 use kassets_core::glam::{Mat4, Vec3};
 use kassets_core::model::{Mesh, Surface};
-use kassets_core::motions::{Motion, Noted, Place, Track};
+use kassets_core::motions::{Motion, Noted, ONE_PLACE, Place, Track};
 
 use crate::settings::Given;
 use crate::words::plain;
@@ -108,6 +108,7 @@ pub fn note(
         corners: corners(model),
         worst: None,
         kept: 0,
+        placed: placed(rest),
     };
     let mut moments = vec![noting.moment(0.0)?];
     for at in 1..=FIRST {
@@ -115,6 +116,34 @@ pub fn note(
         noting.between(&mut moments, next)?;
     }
     noting.noted(&moments)
+}
+
+/// The pieces that a hand put somewhere, and where the script puts them. One that is only turned goes on with it.
+fn placed(rest: &Made) -> Vec<Placed> {
+    let there = rest.placed.iter();
+    let there = there.filter(|it| it.is_fixed && it.given.is_some());
+    let there: HashSet<&str> = there.map(|it| it.key.as_str()).collect();
+    if there.is_empty() {
+        return Vec::new();
+    }
+    let parts = 0..rest.stands.parts.len();
+    let placed = parts.filter_map(|part| {
+        let given = given(rest, part)?;
+        let is_there = there.contains(rest.reading.model.part_path(part).as_str());
+        is_there.then_some(Placed {
+            part,
+            given,
+            is_moved: false,
+        })
+    });
+    placed.collect()
+}
+
+/// Where the script puts a piece, whatever a hand did with it, and however it is turned there: a hand that gives
+/// a place gives no more. None for a part that is none.
+fn given(made: &Made, part: usize) -> Option<Vec3> {
+    let given = made.stands.parts.get(part)?.given.as_deref()?;
+    Some(given.before.place.matrix().w_axis.truncate())
 }
 
 /// What shows where each part is, in its own space.
@@ -164,6 +193,16 @@ struct Noting<'a, F> {
     worst: Option<(usize, f64)>,
     /// The places that the runs gave, of parts that are not where they are at rest.
     kept: usize,
+    placed: Vec<Placed>,
+}
+
+/// A piece that a hand put somewhere.
+struct Placed {
+    part: usize,
+    /// Where the script puts it, in the model at rest.
+    given: Vec3,
+    /// Whether the script puts it elsewhere at another value of the setting.
+    is_moved: bool,
 }
 
 /// The model at one value of the setting.
@@ -222,6 +261,10 @@ impl<F: FnMut(&Asked) -> Result<Made, ScriptError>> Noting<'_, F> {
                 }
                 moved.push((part, now.local));
             }
+        }
+        for piece in &mut self.placed {
+            let now = given(&made, piece.part);
+            piece.is_moved |= now.is_some_and(|now| !now.abs_diff_eq(piece.given, ONE_PLACE));
         }
         self.kept += moved.len();
         if self.kept > MOST_PLACES {
@@ -319,9 +362,11 @@ impl<F: FnMut(&Asked) -> Result<Made, ScriptError>> Noting<'_, F> {
             }
             tracks.push(track);
         }
+        let stays = self.placed.iter().filter(|piece| piece.is_moved);
         Ok(Noted {
             times,
             values: moments.iter().map(|it| it.value).collect(),
+            stays: stays.map(|piece| piece.part).collect(),
             tracks,
         })
     }

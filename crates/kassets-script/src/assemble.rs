@@ -7,6 +7,7 @@ use std::sync::Arc;
 
 use kassets_core::Model;
 use kassets_core::Role;
+use kassets_core::by_hand::standing::{Before, Given, Stand};
 use kassets_core::glam::{Affine2, Vec2, Vec3};
 use kassets_core::layout::{Signed, Signs};
 use kassets_core::matters::{Breakable, Faces, Matter, NotBroken, cover};
@@ -15,7 +16,7 @@ use kassets_core::model::{
     Part as ModelPart, Ranks, Surface, Texture, TextureSource, Transparency, Volume, VolumeShape,
     Wrap, convex,
 };
-use kassets_core::solids::{Axis, Budget, Place, Solid, sign_of};
+use kassets_core::solids::{Axis, Budget, Solid, sign_of};
 
 use crate::check::Bench;
 use crate::error::{Said, ScriptErrorKind};
@@ -64,9 +65,11 @@ pub fn model(
         file_ranks: HashMap::new(),
         file_meshes: HashMap::new(),
         pictures_of_files: HashMap::new(),
+        inside: Vec::new(),
         names: HashMap::new(),
         leads: Vec::new(),
         noted: Vec::new(),
+        stands: Vec::new(),
         shaped: HashMap::new(),
         dressed: Vec::new(),
         volumes: HashMap::new(),
@@ -79,7 +82,9 @@ pub fn model(
         insides: Vec::new(),
         to_break: breaks.then(Vec::new),
     };
-    assembly.add(root, None, false)?;
+    // One that gives back the part of another model holds the pieces of that one.
+    let gives_its_own = root.given_by.as_ref().is_none_or(|all| all.len() == 1);
+    assembly.add(root, None, gives_its_own)?;
     assembly.weigh_variants()?;
     assembly.key_files()?;
     assembly.keep_breakable()?;
@@ -98,6 +103,7 @@ pub fn model(
         assembly.model,
         assembly.leads,
         assembly.noted,
+        assembly.stands,
         assembly.engines,
         signs,
         looks,
@@ -107,22 +113,36 @@ pub fn model(
             .zip(assembly.matters_at)
             .collect(),
         numbers,
+        assembly.inside,
     ))
 }
 
-/// A model, what led to each part, what is noted of each, the numbers for the engine, the images laid
-/// with `:sign`, by their materials, what is noted of each material, and the matters of the parts, each with
-/// the script and the line that said it first, and the [number](Mesh::number) of each mesh.
+/// A model, what led to each part, what is noted of each, where each stands, the numbers for the engine,
+/// the images laid with `:sign`, by their materials, what is noted of each material, the matters of the
+/// parts, each with the script and the line that said it first, the [number](Mesh::number) of each mesh, and
+/// [where the textures inside a file come from](crate::Made::inside).
 pub type Assembled = (
     Model,
     Vec<Lead>,
     Vec<Noted>,
+    Vec<Stand>,
     BTreeMap<String, f32>,
     Signs,
     Vec<NotedLook>,
     Vec<(Matter, Option<(usize, u32)>)>,
     Vec<String>,
+    Vec<Option<Inside>>,
 );
+
+/// Where a picture that is inside a file that is placed comes from.
+#[derive(Clone, Debug)]
+pub struct Inside {
+    /// The real paths of all that the file was read from, itself first. As long as none of them changes, the
+    /// picture is the same.
+    pub files: Arc<[PathBuf]>,
+    /// The place of its texture in that file.
+    pub at: usize,
+}
 
 /// What is said of a material, and that the model does not hold.
 #[derive(Clone, Default)]
@@ -168,10 +188,14 @@ struct Assembly<'a> {
     /// The meshes of the files, and whether they are mirrored: several nodes of a file may share one.
     file_meshes: HashMap<(*const FileModel, usize, bool), usize>,
     pictures_of_files: HashMap<(*const FileModel, usize), usize>,
+    /// Where the textures that are inside a file come from, by their places: those after the last one of
+    /// them are not there.
+    inside: Vec<Option<Inside>>,
     /// How many materials have each name: those of a file may have the name of another.
     names: HashMap<String, usize>,
     leads: Vec<Lead>,
     noted: Vec<Noted>,
+    stands: Vec<Stand>,
     /// What led to the shapes of a part, which its copies share.
     shaped: HashMap<*const Content, Arc<[Shaped]>>,
     /// Those that hold others first. With the file that the part is, when it is one.
@@ -198,21 +222,17 @@ struct Assembly<'a> {
 }
 
 impl Assembly<'_> {
-    /// `holder` is the index and the place of the part this one is in, and `mirrored` whether what is
-    /// in that one has to be mirrored across X.
-    ///
-    /// No part of the model is itself mirrored: many tools turn such an object inside out, and its
-    /// picture would be reversed. The mirror goes down into the shapes.
+    /// `parent` is the index of the part this one is in, and `holds_pieces` whether a hand can move an
+    /// occurrence that is there: not in the model of another one.
     ///
     /// Gives what it holds that its matter may break.
     fn add(
         &mut self,
         part: &Part,
-        holder: Option<(usize, Place)>,
-        mirrored: bool,
+        parent: Option<usize>,
+        holds_pieces: bool,
     ) -> Result<Holds, Said> {
         self.bench.go_on()?;
-        let parent = holder.map(|(index, _)| index);
         // A name of a file has no end, and it is copied for each part.
         self.bench.keep(part.name.len().saturating_mul(2))?;
         let rank = match part.content.rank {
@@ -224,19 +244,26 @@ impl Assembly<'_> {
             Some(tries) => tries.again(given, (parent, rank), &self.model, self.bench)?,
             None => None,
         };
-        let part = again.as_ref().unwrap_or(given);
-        let local = if mirrored {
-            part.place.mirrored(Axis::X)
-        } else {
-            part.place
+        let part = again.as_ref().map_or(given, |again| &again.part);
+        let holder = parent.map(|parent| &self.stands[parent]);
+        let made = given.given_by.as_ref().and_then(|all| all.first());
+        let made = made.filter(|_| holds_pieces && holder.is_some());
+        let is_piece = made.is_some();
+        let stand = Stand {
+            given: made.map(|made| {
+                let before = given.before.as_deref().copied();
+                Box::new(Given {
+                    before: before.unwrap_or(Before {
+                        place: given.place,
+                        is_added: false,
+                    }),
+                    left: made.place,
+                    remade: again.as_ref().map(|again| again.made_at),
+                })
+            }),
+            ..Stand::of(&part.place, holder)
         };
-        let mirrored = local.is_mirrored();
-        let local = if mirrored {
-            Place::HERE.mirrored(Axis::X).inside(&local)
-        } else {
-            local
-        };
-        let world = holder.map_or(local, |(_, holder)| local.inside(&holder));
+        let mirrored = stand.mirrored;
         let index = self.model.parts.len();
         let mesh = self.mesh(&part.content, mirrored)?;
         let volume = self.volume(&part.content, mirrored)?;
@@ -244,8 +271,8 @@ impl Assembly<'_> {
             name: part.name.to_string(),
             rank,
             parent,
-            local: local.matrix(),
-            world: world.matrix(),
+            local: stand.local.matrix(),
+            world: stand.world.matrix(),
             mesh,
             volume,
         });
@@ -257,6 +284,7 @@ impl Assembly<'_> {
             shapes: self.shaped(&part.content),
         };
         self.leads.push(lead);
+        self.stands.push(stand);
         let matter = self.matter(part, parent);
         let not_broken = self.not_broken(part, parent, matter);
         let is_broken = mesh.is_some()
@@ -276,23 +304,37 @@ impl Assembly<'_> {
             breakable: None,
             given_by: part.given_by.clone(),
             mirrored,
+            gone: Vec::new(),
         });
         self.dress(part, index)?;
+        let holds_pieces = holds_pieces && !is_piece;
         let mut holds = Holds {
             shape: mesh.is_some(),
             model: false,
         };
         for thing in &part.content.things {
-            if let Held::Part(part) = thing {
-                let its = self.add(part, Some((index, world)), mirrored)?;
-                match part.given_by.as_ref().and_then(|all| all.first()) {
-                    // A file is said by itself.
-                    Some(given) => holds.model |= given.home.file.is_none(),
-                    None => {
-                        holds.shape |= its.shape && part.matter.is_none();
-                        holds.model |= its.model;
+            match thing {
+                Held::Part(part) => {
+                    let its = self.add(part, Some(index), holds_pieces)?;
+                    match part.given_by.as_ref().and_then(|all| all.first()) {
+                        // A file is said by itself.
+                        Some(given) => holds.model |= given.home.file.is_none(),
+                        None => {
+                            holds.shape |= its.shape && part.matter.is_none();
+                            holds.model |= its.model;
+                        }
                     }
                 }
+                Held::Gone(gone) => {
+                    let rank = self.ranks.next(Some(index), &gone.name);
+                    if gone.id.is_some() {
+                        // There, and where what the parts came from is said.
+                        self.bench.keep(64 + gone.name.len())?;
+                        let away = (Rc::clone(&gone.name), rank);
+                        self.noted[index].gone.push(away);
+                    }
+                }
+                Held::Shape(_) | Held::Mesh(_) => {}
             }
         }
         let own = matter.filter(|_| part.matter.is_some());
@@ -344,7 +386,7 @@ impl Assembly<'_> {
         }
         let shapes = part.content.things.iter().filter_map(|thing| match thing {
             Held::Shape(shape) => Some(shape),
-            Held::Part(_) | Held::Mesh(_) => None,
+            Held::Part(_) | Held::Mesh(_) | Held::Gone(_) => None,
         });
         // The signs of a shape are cut in its faces: they are none of these.
         let shapes: Vec<&Shape> = shapes.collect();
@@ -367,7 +409,7 @@ impl Assembly<'_> {
             self.bench.go_on()?;
             let shape = content.things.iter().find_map(|thing| match thing {
                 Held::Shape(shape) => Some(shape),
-                Held::Part(_) | Held::Mesh(_) => None,
+                Held::Part(_) | Held::Mesh(_) | Held::Gone(_) => None,
             });
             let Some(shape) = shape else {
                 continue;
@@ -488,7 +530,7 @@ impl Assembly<'_> {
         }
         let grafted = content.things.iter().find_map(|thing| match thing {
             Held::Mesh(grafted) => Some(grafted),
-            Held::Shape(_) | Held::Part(_) => None,
+            Held::Shape(_) | Held::Part(_) | Held::Gone(_) => None,
         });
         let of_file = grafted.map(|it| (Rc::as_ptr(&it.file), it.mesh, mirrored));
         if let Some(&known) = of_file.and_then(|it| self.file_meshes.get(&it)) {
@@ -822,7 +864,15 @@ impl Assembly<'_> {
             return known;
         }
         let index = self.model.textures.len();
-        self.model.textures.push(file.model.textures[at].clone());
+        let texture = file.model.textures[at].clone();
+        if matches!(texture.source, TextureSource::Embedded(_)) {
+            self.inside.resize(index, None);
+            self.inside.push(Some(Inside {
+                files: Arc::clone(&file.files),
+                at,
+            }));
+        }
+        self.model.textures.push(texture);
         self.pictures_of_files.insert(key, index);
         index
     }

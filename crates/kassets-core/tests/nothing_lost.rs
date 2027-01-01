@@ -71,6 +71,7 @@ impl Desk {
             model: self.root.join("project/post.kasset"),
             base: number_of(BEFORE),
             text: text.into(),
+            over: None,
         }
     }
 

@@ -5,7 +5,10 @@ use std::os::unix::fs::{PermissionsExt, symlink};
 use std::path::PathBuf;
 
 use kassets_core::Folder;
-use kassets_core::typed::{Line, NotSaved, changed, is_gone, save, save_again, shown, written};
+use kassets_core::by_hand::writing::Change;
+use kassets_core::typed::{
+    Line, NotSaved, changed, is_gone, save, save_again, save_all, shown, undo_all, written,
+};
 use tempfile::TempDir;
 
 /// A project with one script.
@@ -231,6 +234,47 @@ fn a_script_is_not_made_again_over_something() {
     }
     assert_eq!(fs::read_dir(&outside).unwrap().count(), 0);
     assert_eq!(project.text(), "a");
+}
+
+#[test]
+fn files_that_are_saved_together_are_written_and_taken_back_together() {
+    let project = project("a");
+    let root = project.folder.root();
+    let (script, places) = (&project.script, root.join("seats/chair.placed.toml"));
+    let change = |path: &PathBuf, before: Option<&str>, after: &str| Change {
+        path: path.clone(),
+        before: before.map(Into::into),
+        after: after.into(),
+    };
+    let both = [change(&places, None, "1"), change(script, Some("a"), "b")];
+    let place = || fs::read_to_string(&places).ok();
+
+    let saved = save_all(&project.folder, &both).unwrap();
+    assert_eq!((place().as_deref(), &*project.text()), (Some("1"), "b"));
+    // Something else wrote one of them since: the other one is not taken back alone.
+    fs::write(&places, "theirs").unwrap();
+    let refused = undo_all(&saved).unwrap_err();
+    assert!(refused.path == places && matches!(refused.why, NotSaved::Changed));
+    assert_eq!(
+        (place().as_deref(), &*project.text()),
+        (Some("theirs"), "b")
+    );
+    fs::write(&places, "1").unwrap();
+    undo_all(&saved).unwrap();
+    assert_eq!((place(), &*project.text()), (None, "a"));
+    assert!(!root.join("seats").exists());
+
+    // The last one is not what was read: nothing is made for the first one.
+    fs::write(script, "theirs").unwrap();
+    let refused = save_all(&project.folder, &both).unwrap_err();
+    assert!(refused.path == *script && matches!(refused.why, NotSaved::Changed));
+    assert!(!root.join("seats").exists());
+    // Nor when one of them is too large.
+    fs::write(script, "a").unwrap();
+    let large = change(script, Some("a"), &"a".repeat((1 << 20) + 1));
+    let refused = save_all(&project.folder, &[both[0].clone(), large]).unwrap_err();
+    assert!(refused.path == *script && matches!(refused.why, NotSaved::TooLarge));
+    assert!(!root.join("seats").exists());
 }
 
 #[test]

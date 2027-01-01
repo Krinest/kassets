@@ -21,6 +21,8 @@ pub struct Files {
     /// hold their data, and the record that refused one as an export. Their pictures are among the
     /// textures.
     pub models: Vec<PathBuf>,
+    /// The texts of the places that a hand gave to the pieces of a model, whether they are right or not.
+    pub placed: Vec<PathBuf>,
     /// The `kassets.toml` that gave its size to a file that was placed: the model is made again when it
     /// changes. It is not among those that are read: an export counts the sizes alone.
     pub project: Option<PathBuf>,
@@ -33,7 +35,10 @@ impl Files {
     pub fn read(&self) -> impl Iterator<Item = &PathBuf> {
         let scripts = self.scripts.iter();
         let others = self.textures.iter().chain(&self.variants);
-        scripts.chain(others).chain(&self.models)
+        scripts
+            .chain(others)
+            .chain(&self.models)
+            .chain(&self.placed)
     }
 
     /// What was read and what was not found, after `before`, each once.
@@ -57,6 +62,9 @@ impl Files {
         }
         for file in &other.models {
             add(&mut self.models, file);
+        }
+        for file in &other.placed {
+            add(&mut self.placed, file);
         }
         if self.project.is_none() {
             self.project.clone_from(&other.project);
@@ -88,6 +96,10 @@ impl Used {
 
     pub fn model(&self, path: &Path) {
         add(&mut self.lock().models, path);
+    }
+
+    pub fn placed(&self, path: &Path) {
+        add(&mut self.lock().placed, path);
     }
 
     pub fn project(&self, path: &Path) {

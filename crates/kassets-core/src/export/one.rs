@@ -258,7 +258,7 @@ pub fn dress(seen: &mut Seen, name: &str, pictures: Pictures) {
     };
     let texture = |what: &str, bytes: Vec<u8>| Texture {
         name: format!("{name} {what}"),
-        source: TextureSource::Embedded(bytes),
+        source: TextureSource::Embedded(bytes.into()),
         found: None,
     };
     let mut drawn = pictures.drawn;

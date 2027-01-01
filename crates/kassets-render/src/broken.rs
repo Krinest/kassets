@@ -678,7 +678,7 @@ impl Scene {
     /// Whether a piece is drawn: it is not hidden, and is not between two pieces that touch.
     pub(crate) fn is_shown(&self, piece: &Piece) -> bool {
         let is_shut = self.is_between(piece) && self.breaking().apart < TOGETHER;
-        !piece.is_hidden && !is_shut
+        piece.is_shown() && !is_shut
     }
 
     /// Whether the layers of a piece are drawn: what draws them knows neither the pieces nor their colours.

@@ -1,6 +1,7 @@
 //! What a hand does to the changes of a model, one gesture after the other.
 
 use std::collections::{BTreeMap, BTreeSet, HashSet, VecDeque};
+use std::sync::Arc;
 
 use super::layers::Stacks;
 use super::looks::Place;
@@ -8,6 +9,7 @@ use super::{
     Appearance, Changes, Choices, Given, Layer, LayerChange, LayerId, Layers, Piece, PieceTried,
     Places, Setting, Settings, Target, TriedVariant, Whole,
 };
+use crate::by_hand::joining::joined;
 use crate::zones::Steps;
 
 /// The gestures that can be undone.
@@ -16,6 +18,9 @@ const MOST_STEPS: usize = 1_000;
 /// The places they have changed, all together: one gesture may change thousands.
 const MOST_CHANGED: usize = 100_000;
 
+/// The bytes of a text that count as one of them.
+const FOR_ONE: usize = 1_000;
+
 /// What was said before a gesture, and after it, where it changed something.
 #[derive(Clone, Debug, Default)]
 struct Step {
@@ -23,18 +28,42 @@ struct Step {
     choices: Option<(Choices, Choices)>,
     /// Of the pieces of an assembly, by their keys.
     placed: BTreeMap<String, (PieceTried, PieceTried)>,
+    /// The text of the places given by hand: it is no change, and only its history is here.
+    text: Option<Texts>,
+}
+
+/// The text of the places before a gesture, and after it.
+#[derive(Clone, Debug)]
+struct Texts {
+    was: Arc<str>,
+    is: Arc<str>,
+    /// How many [joins](Trial::join) were made before it.
+    after: usize,
+}
+
+/// What another tool wrote in the file of the places while they were not saved. It is no step.
+#[derive(Clone, Debug)]
+struct Join {
+    base: Arc<str>,
+    disk: Arc<str>,
+    /// The pieces that both had changed, and that a person kept as they were here.
+    kept: Vec<String>,
 }
 
 impl Step {
     fn is_empty(&self) -> bool {
-        self.places.is_empty() && self.choices.is_none() && self.placed.is_empty()
+        self.places.is_empty()
+            && self.choices.is_none()
+            && self.placed.is_empty()
+            && self.text.is_none()
     }
 
     /// What it holds.
     fn len(&self) -> usize {
         let choices = self.choices.iter().map(|(was, is)| was.len() + is.len());
         let placed = self.placed.values().map(|(was, is)| was.len() + is.len());
-        self.places.len() + choices.chain(placed).sum::<usize>()
+        let text = self.text.iter().map(|text| text.is.len() / FOR_ONE);
+        self.places.len() + choices.chain(placed).chain(text).sum::<usize>()
     }
 }
 
@@ -54,6 +83,15 @@ pub struct Trial {
     gesture: Option<Gesture>,
     done: VecDeque<Step>,
     undone: Vec<Step>,
+    /// The gesture on the text that may still go on is back where it began: it is no step, and the one
+    /// before it is another gesture.
+    is_text_back: bool,
+    /// The text of the places that the steps lead to, once one has it.
+    text: Option<Arc<str>>,
+    /// See [`Self::over`].
+    over: Option<Arc<str>>,
+    /// In their order. The steps keep the texts that they had, and these are put on what a step gives.
+    joins: Vec<Join>,
     /// The highest number a layer has had.
     last_layer: u64,
 }
@@ -107,15 +145,33 @@ impl Trial {
             places: places.collect(),
             choices: choices.map(|was| (was, is.clone())),
             placed: placed.collect(),
+            text: None,
         };
-        if step.is_empty() {
-            return;
+        if !step.is_empty() {
+            self.push(step);
         }
+    }
+
+    fn push(&mut self, step: Step) {
         self.undone.clear();
         self.done.push_back(step);
         let mut changed: usize = self.done.iter().map(Step::len).sum();
         while self.done.len() > MOST_STEPS || (changed > MOST_CHANGED && self.done.len() > 1) {
             changed -= self.done.pop_front().map_or(0, |step| step.len());
+        }
+        self.forget_joins();
+    }
+
+    /// Forgets what was joined before all the steps that are left: each one holds two whole texts.
+    fn forget_joins(&mut self) {
+        let steps = self.done.iter().chain(&self.undone);
+        let first = steps.filter_map(|step| Some(step.text.as_ref()?.after));
+        let count = first.min().unwrap_or(self.joins.len());
+        self.joins.drain(..count);
+        for step in self.done.iter_mut().chain(&mut self.undone) {
+            if let Some(text) = &mut step.text {
+                text.after -= count;
+            }
         }
     }
 
@@ -377,6 +433,129 @@ impl Trial {
         !self.undone.is_empty()
     }
 
+    /// Notes a gesture on the text of the places given by hand, which was `was` and is `is`: a step of its
+    /// own, or more of the last one when it `goes_on`: back where it began, that one is no step. Whoever has
+    /// the text puts it there.
+    pub fn place(&mut self, was: &Arc<str>, is: &Arc<str>, goes_on: bool) {
+        self.end();
+        self.follow_text(was);
+        let is_back = std::mem::take(&mut self.is_text_back);
+        let goes_on = goes_on && !is_back;
+        let after = self.joins.len();
+        let last = self.done.back_mut().and_then(|step| step.text.as_mut());
+        // What another tool wrote since the last time is not one step with the gesture.
+        if let Some(last) = last.filter(|it| goes_on && it.after == after && it.is == *was) {
+            last.is = is.clone();
+            self.is_text_back = last.was == last.is;
+            if self.is_text_back {
+                self.done.pop_back();
+            }
+            self.undone.clear();
+        } else if was != is {
+            self.push(Step {
+                text: Some(Texts {
+                    was: was.clone(),
+                    is: is.clone(),
+                    after,
+                }),
+                ..Step::default()
+            });
+        }
+        self.text = Some(is.clone());
+    }
+
+    /// Notes that another tool wrote `disk` over `base` while the text was `was`, and that `now` has what both
+    /// did. It is no step: what those of before give back has from now on what that tool did too. `kept` are the
+    /// pieces that both had changed, for which a person chose what was here.
+    pub fn join(
+        &mut self,
+        [was, now]: [&Arc<str>; 2],
+        [base, disk]: [&Arc<str>; 2],
+        kept: &[String],
+    ) {
+        self.follow_text(was);
+        self.text = Some(now.clone());
+        let count = self.joins.len();
+        let steps = self.done.iter().chain(&self.undone);
+        let last = steps.filter_map(|step| Some(step.text.as_ref()?.after));
+        let Some(last) = last.max() else {
+            self.joins.clear();
+            return;
+        };
+        let before = self.joins.last_mut();
+        // A tool that writes again and again after one gesture is joined once.
+        match before.filter(|join| last < count && join.disk == *base) {
+            Some(join) => {
+                join.disk = disk.clone();
+                join.kept.extend_from_slice(kept);
+            }
+            None => self.joins.push(Join {
+                base: base.clone(),
+                disk: disk.clone(),
+                kept: kept.to_vec(),
+            }),
+        }
+    }
+
+    /// The text of the places that the steps lead to. None as long as none has it.
+    pub fn text(&self) -> Option<&Arc<str>> {
+        self.text.as_ref()
+    }
+
+    /// The file that the text of the last step that was taken is over, when it is an older one: that step and
+    /// another tool changed the same piece, and which one stays is to be asked.
+    pub fn over(&self) -> Option<&Arc<str>> {
+        self.over.as_ref()
+    }
+
+    /// A step gives this text back, which had `after` joins before it: the others are put on it.
+    fn give(&mut self, text: &Arc<str>, after: usize) {
+        let mut text = text.clone();
+        self.over = None;
+        for rank in after..self.joins.len() {
+            let Join { base, disk, kept } = &self.joins[rank];
+            let both = joined(base, &text, disk);
+            if let Some(both) = both.filter(|it| it.both.iter().all(|key| kept.contains(key))) {
+                text = both.mine.into();
+                continue;
+            }
+            // It is as before this join, which is to be made again.
+            self.over = Some(base.clone());
+            self.joins.truncate(rank);
+            for step in self.done.iter_mut().chain(&mut self.undone) {
+                if let Some(text) = &mut step.text {
+                    text.after = text.after.min(rank);
+                }
+            }
+            break;
+        }
+        self.text = Some(text);
+    }
+
+    /// The text that the next undo gives back, or that the next redo does, without what [was
+    /// joined](Self::join) since.
+    pub fn text_after(&self, is_undo: bool) -> Option<&Arc<str>> {
+        let step = if is_undo {
+            self.done.back()
+        } else {
+            self.undone.last()
+        };
+        let text = step?.text.as_ref()?;
+        Some(if is_undo { &text.was } else { &text.is })
+    }
+
+    /// The text of the places is this one now, whatever made it so: when the steps do not lead to it, those that
+    /// have a text are forgotten, as they would bring back what another one replaced.
+    pub fn follow_text(&mut self, now: &Arc<str>) {
+        if self.text.as_ref() == Some(now) {
+            return;
+        }
+        self.done.retain(|step| step.text.is_none());
+        self.undone.retain(|step| step.text.is_none());
+        self.joins.clear();
+        self.text = Some(now.clone());
+    }
+
     /// Takes back the last gesture. False when there is none.
     pub fn undo(&mut self) -> bool {
         self.end();
@@ -392,7 +571,11 @@ impl Trial {
         for (key, (was, _)) in &step.placed {
             self.changes.put_placed(key, was.clone());
         }
+        let text = step.text.clone();
         self.undone.push(step);
+        if let Some(text) = text {
+            self.give(&text.was, text.after);
+        }
         true
     }
 
@@ -411,7 +594,11 @@ impl Trial {
         for (key, (_, is)) in &step.placed {
             self.changes.put_placed(key, is.clone());
         }
+        let text = step.text.clone();
         self.done.push_back(step);
+        if let Some(text) = text {
+            self.give(&text.is, text.after);
+        }
         true
     }
 
@@ -679,5 +866,31 @@ impl Trial {
         let with = all.filter(|(_, layers)| layers.has(id) || layers.without.contains(&id));
         with.map(|(target, layers)| (target.clone(), layers.clone()))
             .collect()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn what_was_joined_leaves_with_the_steps_of_before_it() {
+        let text = |what: &str, at: usize| Arc::<str>::from(format!("# {what} {at}\n"));
+        let mut trial = Trial::default();
+        for at in 0..MOST_STEPS + 10 {
+            let moved = text("moved", at);
+            trial.place(&text("joined", at), &moved, false);
+            let files = [&text("disk", at), &text("disk", at + 1)];
+            trial.join([&moved, &text("joined", at + 1)], files, &[]);
+        }
+        assert_eq!(
+            (trial.done.len(), trial.joins.len()),
+            (MOST_STEPS, MOST_STEPS)
+        );
+        let after = trial
+            .done
+            .iter()
+            .map(|step| step.text.as_ref().unwrap().after);
+        assert!(after.eq(0..MOST_STEPS));
     }
 }

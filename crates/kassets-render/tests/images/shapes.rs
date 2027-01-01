@@ -144,7 +144,7 @@ pub fn wide_texture(width: u32, height: u32, pixel: impl Fn(u32, u32) -> [u8; 4]
     writer.finish().unwrap();
     Texture {
         name: "made".to_owned(),
-        source: TextureSource::Embedded(bytes),
+        source: TextureSource::Embedded(bytes.into()),
         found: None,
     }
 }

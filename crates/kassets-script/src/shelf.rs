@@ -2,12 +2,14 @@
 //! read here once, whatever asks for it again.
 
 use std::cell::{Cell, OnceCell, RefCell};
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
+use std::iter;
 use std::path::{MAIN_SEPARATOR, Path, PathBuf};
 use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Duration;
 
+use kassets_core::by_hand::MOST_SAID;
 use kassets_core::exports::Exports;
 use kassets_core::facts::relative;
 use kassets_core::model::TextureSource;
@@ -72,8 +74,21 @@ pub struct Shelf {
     /// by real paths. None when they are not read.
     exported: OnceCell<Option<Vec<Exported>>>,
     pictures: Cell<usize>,
-    /// With the variant that each is about, or none for that of a file.
+    /// With the variant that each is about, or none for that of a file and of what a hand placed.
     left: RefCell<Vec<(Option<Rc<Placed>>, Finding)>>,
+    /// By the names of the texts where a hand placed something.
+    told: RefCell<BTreeMap<String, Rc<RefCell<Told>>>>,
+}
+
+/// What was said of a text where a hand placed something: several models may ask for it, and each be made
+/// a thousand times.
+#[derive(Default)]
+pub struct Told {
+    /// With the line of each, [`MOST_SAID`] at most.
+    pub said: HashSet<(usize, String)>,
+    /// How many more there are: the most that one making had, as those that are not kept are not
+    /// compared.
+    pub more: usize,
 }
 
 impl Shelf {
@@ -89,6 +104,7 @@ impl Shelf {
             exported: OnceCell::new(),
             pictures: Cell::default(),
             left: RefCell::default(),
+            told: RefCell::default(),
         }
     }
 
@@ -104,7 +120,32 @@ impl Shelf {
             let of = of.as_ref();
             of.is_none_or(|it| worn.contains(&Rc::as_ptr(it)))
         });
-        seen.map(|(_, finding)| finding.clone()).collect()
+        let told = self.told.borrow();
+        let more = told.iter().map(|(file, told)| (file, told.borrow().more));
+        let more = more.filter(|(_, more)| *more > 0).map(|(file, more)| {
+            let what = format!("and {more} more: only the first {MOST_SAID} are said");
+            Finding::new(FindingKind::NotPlaced, file, what)
+        });
+        seen.map(|(_, finding)| finding.clone())
+            .chain(more)
+            .collect()
+    }
+
+    /// What was said of a text where a hand placed something, by its name.
+    pub fn told(&self, file: &str) -> Rc<RefCell<Told>> {
+        let mut told = self.told.borrow_mut();
+        Rc::clone(told.entry(file.to_owned()).or_default())
+    }
+
+    /// Says something of what a hand placed.
+    pub fn say(&self, finding: Finding) {
+        self.left.borrow_mut().push((None, finding));
+    }
+
+    /// A script of the run by its rank, as the errors say it.
+    pub fn script_named(&self, script: usize) -> String {
+        let path = self.ran.borrow().get(script).map(|ran| ran.path.clone());
+        path.map_or_else(String::new, |path| self.name_of(&path))
     }
 
     /// The folder of a script of the run, by its rank: the one it writes its paths from.
@@ -446,6 +487,7 @@ impl Shelf {
         let file = Rc::new(FileModel {
             model,
             path: Arc::from(path),
+            files: iter::once(path.to_owned()).chain(sources.files).collect(),
             stem: stem.to_string_lossy().into_owned(),
         });
         let (part, holder) = part_of_file(bench, &file, &name, calls)?;
@@ -729,6 +771,7 @@ fn file_part(
     Part {
         name,
         place,
+        before: None,
         content: Rc::new(content),
         named: None,
         label: None,

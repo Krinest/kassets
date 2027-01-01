@@ -219,6 +219,9 @@ pub struct MadeOf {
     /// For each part of the model, the identity that its script wrote with `id`, when it wrote one: see
     /// [`MadeOf::identities`].
     pub ids: Vec<Option<Arc<str>>>,
+    /// The parts that a hand took away and that wrote an identity: the part that held each, its name, and
+    /// its rank there. Those of one holder are in the order of their ranks.
+    pub gone: Vec<(usize, Arc<str>, usize)>,
     /// For each part of the model, whether `ka.point` made it: an empty group is no point.
     pub points: Vec<bool>,
     /// For each part of the model, the word that its script says a point or a volume is for.
@@ -452,6 +455,14 @@ impl MadeOf {
             mirrored: left_of(self.mirrored, became),
             apart: left_of(self.apart, became),
             ids: left_of(self.ids, became),
+            gone: self
+                .gone
+                .into_iter()
+                .filter_map(|(holder, name, rank)| {
+                    let holder = became.get(holder).copied().flatten()?;
+                    Some((holder, name, rank))
+                })
+                .collect(),
             points: left_of(self.points, became),
             roles: left_of(self.roles, became),
             matters: self.matters,
@@ -515,6 +526,12 @@ impl MadeOf {
         let roots = model.parts.iter().filter(|it| it.parent.is_none()).count();
         // Under each holder, those of a name that wrote another identity: they leave their rank.
         let mut renamed: HashMap<(Option<usize>, &str), usize> = HashMap::new();
+        // They left theirs too, for those that came after them alone.
+        let mut gone: HashMap<(Option<usize>, &str), Vec<usize>> = HashMap::new();
+        for (holder, name, rank) in &self.gone {
+            let named = (Some(*holder), &**name);
+            gone.entry(named).or_default().push(*rank);
+        }
         let mut identities: Vec<String> = Vec::with_capacity(model.parts.len());
         for (at, part) in model.parts.iter().enumerate() {
             let named = (part.parent, part.name.as_str());
@@ -524,7 +541,9 @@ impl MadeOf {
                     written.to_owned()
                 }
                 None => {
-                    let before = renamed.get(&named).copied().unwrap_or(0);
+                    let away = gone.get(&named);
+                    let away = away.map_or(0, |all| all.partition_point(|rank| *rank < part.rank));
+                    let before = renamed.get(&named).copied().unwrap_or(0) + away;
                     key(&part.name, part.rank.saturating_sub(before).max(1))
                 }
             };

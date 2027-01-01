@@ -2,8 +2,12 @@
 //! one where the list is compared with it. The time is the one of the window.
 
 use std::collections::BTreeSet;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
+use kassets_core::facts::Size;
 use kassets_core::watch::{Changes, Unwatched};
+use kassets_render::thumbnails::{HEIGHT, Made, Maker, Thumbnail, WIDTH};
+use kassets_render::{Filter, Picture};
 
 use super::super::again::PATIENCE;
 use super::again::{came, left, saved};
@@ -193,6 +197,61 @@ fn a_model_saved_again_has_a_new_picture_in_the_list(cx: &mut TestAppContext) {
     easel.allow(1);
     bench.wait_for_pictures("the new one", |bench| images(bench).0 == 3);
     assert_eq!(easel.made(), ["a", "b", "b"]);
+}
+
+const PLACES: &str = "yard.placed.toml";
+
+/// Fails without the places that the script asks for, as its run does, and counts the times.
+struct Yard(Arc<AtomicUsize>);
+
+impl Maker for Yard {
+    fn make(&mut self, folder: &Folder, _: &Path, _: Filter, _: &dyn Fn() -> bool) -> Made {
+        self.0.fetch_add(1, Ordering::Relaxed);
+        let places = folder.root().join(PLACES);
+        if !places.is_file() {
+            return Made::Failed("the file is not found".into());
+        }
+        let picture = Picture {
+            width: WIDTH,
+            height: HEIGHT,
+            rgba: vec![128; (WIDTH * HEIGHT * 4) as usize],
+        };
+        let size = Size {
+            width: 1.0,
+            depth: 1.0,
+            height: 1.0,
+        };
+        let sources = Sources {
+            files: vec![places],
+            ..Sources::default()
+        };
+        Made::Right(Thumbnail::Picture(Arc::new(picture)), Some(size), sources)
+    }
+}
+
+#[gpui_kit::test]
+fn a_file_of_places_that_comes_or_goes_makes_the_pictures_again(cx: &mut TestAppContext) {
+    let made = Arc::new(AtomicUsize::new(0));
+    let thumbnails = Thumbnails::with_maker(None, 96 << 20, Yard(made.clone()), || {}).unwrap();
+    let loader = Loader::new(Limits::default(), 1 << 30, || {}).unwrap();
+    let mut bench = bench_of(loader, Some(thumbnails), cx);
+    bench.calm(true);
+    let folder = bench.folder("opened", &["yard.kasset"]);
+    let folder = fs::canonicalize(folder).unwrap();
+    bench.open(&folder);
+    let count = || made.load(Ordering::Relaxed);
+    bench.wait_for_pictures("the one that fails", |_| count() > 0);
+
+    let places = folder.join(PLACES);
+    let before = count();
+    fs::write(&places, "version = 1\n").unwrap();
+    bench.changed(&came(&places));
+    bench.wait_for_pictures("the one with the places", |_| count() > before);
+
+    let before = count();
+    fs::remove_file(&places).unwrap();
+    bench.changed(&left(&places));
+    bench.wait_for_pictures("the one without them", |_| count() > before);
 }
 
 #[gpui_kit::test]

@@ -32,6 +32,7 @@ use serde_json::Value;
 
 use super::ModelView;
 use super::history::FOOT;
+use super::knowing::{Basis, CHECKED, being_checked};
 use super::panel::HEAD;
 use crate::output::shown;
 use crate::window::unit_field::UnitField;
@@ -124,6 +125,8 @@ struct Line {
 struct Seen {
     has: BTreeMap<Kind, SharedString>,
     over: BTreeSet<Kind>,
+    /// What is [measured](is_measured) is of the model before.
+    waits: bool,
 }
 
 pub struct Limiting {
@@ -409,6 +412,11 @@ fn said_of(kind: Kind, value: &Value) -> SharedString {
     }
 }
 
+/// Whether it is only known once nothing moves. The others are counted with the model.
+fn is_measured(kind: Kind) -> bool {
+    kind.is_of_pictures() || matches!(kind, Kind::TextureSize | Kind::SignTexels | Kind::Apart)
+}
+
 fn counted(count: usize) -> String {
     match count {
         1 => "1 limit".to_owned(),
@@ -521,15 +529,16 @@ impl ModelView {
             return;
         };
         // Nothing of the pose before is said of this one.
-        if shown.waits_for_facts() {
+        let Some(basis) = self.knowing.basis().cloned() else {
             self.limiting.seen = Seen::default();
             self.limiting._judging = None;
             return;
-        }
-        let (facts, measures) = (shown.facts.clone(), shown.measures.clone());
+        };
         let (file, of) = (shown.file.clone(), self.limiting.of.clone());
         let limits = self.limiting.with_trial();
         let judged = cx.background_spawn(async move {
+            let waits = basis.waits();
+            let (facts, measures) = basis.whole();
             let own = limits.unwrap_or_default().of(of.as_deref());
             let has = has(&own, &facts, &measures);
             let has = has
@@ -540,6 +549,7 @@ impl ModelView {
             Seen {
                 has: has.collect(),
                 over: over.filter_map(|over| Kind::named(over.name)).collect(),
+                waits,
             }
         });
         self.limiting._judging = Some(cx.spawn(async move |view, cx| {
@@ -1014,13 +1024,23 @@ impl ModelView {
         let has = limiting.seen.has.get(&kind).filter(|_| is_beside).cloned();
         // The pieces of a model are measured apart only once the project asks it: a trial waits for
         // its save.
-        let is_unmeasured = self
-            .shown
-            .as_ref()
-            .is_some_and(|shown| kind == Kind::Apart && !shown.measures.is_measured_apart());
-        let is_held = (self.shown.as_ref()).is_some_and(|shown| shown.waits_for_facts());
+        let basis = self.knowing.basis();
+        let is_of_before = limiting.seen.waits || basis.is_some_and(Basis::waits);
+        let is_checked = has.is_some() && is_of_before && is_measured(kind);
+        let is_unmeasured =
+            kind == Kind::Apart && basis.is_some_and(|basis| !basis.is_measured_apart());
+        let is_held = self.shown.is_some() && basis.is_none();
         let waits = is_beside && is_set && (is_unmeasured || is_held);
-        let once = if is_held { ONCE_STILL } else { ONCE_SAVED };
+        // Once the project asks it, the model is read again for it.
+        let mut saved = limiting
+            .known()
+            .into_iter()
+            .flat_map(|limits| limits.iter());
+        let is_saved = saved.any(|line| line.kind == Kind::Apart);
+        let once = match is_held || is_saved {
+            true => ONCE_STILL,
+            false => ONCE_SAVED,
+        };
         let has = has.or_else(|| waits.then(|| SharedString::from(once)));
         let is_over = is_beside && limiting.seen.over.contains(&kind);
 
@@ -1044,6 +1064,9 @@ impl ModelView {
             Some(_) if waits => said.push_str(&format!(", judged {once}")),
             Some(has) => said.push_str(&format!(", it has {has}")),
             None => {}
+        }
+        if is_checked {
+            said.push_str(CHECKED);
         }
         if is_over {
             said.push_str(", over");
@@ -1099,6 +1122,10 @@ impl ModelView {
             }
         };
         let ink = if is_over { colors.fail } else { colors.mute };
+        let has = has.map(|has| match is_checked {
+            true => being_checked(&has, cx).into_any_element(),
+            false => has.into_any_element(),
+        });
         let has = div().mono(11.5).text_color(ink).children(has);
         let row = Self::limit_row(name, field, has).min_h(px(LINE));
         // One that is half typed is not wrong yet for who types it.

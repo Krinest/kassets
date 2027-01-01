@@ -2,10 +2,12 @@
 //! helper that serves them and gives none. The rule is in `docs/scripts.md`. Their texts are read here
 //! too, to be shown.
 
+pub mod asking;
 pub mod values;
 
 use std::collections::HashSet;
 use std::io;
+use std::ops::Range;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -272,6 +274,17 @@ impl<'a> Iterator for Words<'a> {
         self.0 = rest;
         Some(word)
     }
+}
+
+/// Where each word of a script is in it, in bytes.
+fn words_of(text: &str) -> Vec<Range<usize>> {
+    let mut words = Words(text.as_bytes());
+    let mut all = Vec::new();
+    while let Some(word) = words.next() {
+        let end = text.len() - words.0.len();
+        all.push(end - word.len()..end);
+    }
+    all
 }
 
 /// How long the number is that begins a text, as Luau reads it: what cannot be one is still a single

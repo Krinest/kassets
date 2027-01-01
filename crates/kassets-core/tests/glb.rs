@@ -60,7 +60,7 @@ fn write(model: &Model, path: &Path, options: &Options) -> Written {
 
 fn picture(model: &Model, texture: usize) -> Vec<u8> {
     match &model.textures[texture].source {
-        TextureSource::Embedded(bytes) => bytes.clone(),
+        TextureSource::Embedded(bytes) => bytes.to_vec(),
         TextureSource::File(path) => fs::read(path).unwrap(),
         TextureSource::Missing(name) => panic!("{name} is missing"),
     }
@@ -217,7 +217,7 @@ fn png(width: u32, height: u32, color: ExtendedColorType, pixels: &[u8]) -> Vec<
 fn texture(name: &str, bytes: Vec<u8>) -> Texture {
     Texture {
         name: name.to_owned(),
-        source: TextureSource::Embedded(bytes),
+        source: TextureSource::Embedded(bytes.into()),
         found: None,
     }
 }
@@ -617,6 +617,7 @@ fn lid() -> (Model, Clip) {
                 rotations: vec![turn(0.0), turn(0.8), turn(1.6)],
                 scales: vec![Vec3::ONE],
             }],
+            stays: Vec::new(),
         },
     };
     (model, clip)

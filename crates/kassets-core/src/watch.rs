@@ -27,6 +27,7 @@ use std::time::{Duration, Instant, SystemTime};
 use inotify::{EventMask, Inotify, WatchDescriptor, WatchMask};
 use rustix::event::{EventfdFlags, PollFd, PollFlags, Timespec, eventfd, poll};
 
+use crate::by_hand::is_by_hand;
 use crate::engine;
 use crate::exports::EXPORTS;
 use crate::folder::{Folder, is_hidden, listing_of};
@@ -44,8 +45,8 @@ use crate::views::VIEWS;
 /// the pauses of an export that writes in several times, short enough to seem at once.
 pub const QUIET: Duration = Duration::from_millis(500);
 
-/// What changed since the last time it was taken. The paths are those of the models, scripts, pictures
-/// and `.bin` files, as [`Folder::models`] gives them.
+/// What changed since the last time it was taken. The paths are those of the models, scripts, places
+/// given by hand, pictures and `.bin` files, as [`Folder::models`] gives them.
 #[derive(Debug, Default, PartialEq, Eq)]
 pub struct Changes {
     /// Like the two sets after it, holds nothing that is out of the opened folder.
@@ -914,14 +915,15 @@ fn mask() -> WatchMask {
         | WatchMask::DONT_FOLLOW
 }
 
-/// A model, a script, or a file a model may use: the picture of a reference is none.
+/// A model, a script, the places that a hand gave to its pieces, or a file a model may use: the picture
+/// of a reference is none.
 fn is_told(path: &Path) -> bool {
     let kind = |extension: &str| {
         let is = |wanted: &&str| extension.eq_ignore_ascii_case(wanted);
         is(&"bin") || PICTURES.iter().any(is)
     };
     let is_used = path.extension().and_then(|e| e.to_str()).is_some_and(kind);
-    is_model(path) || is_luau(path) || (is_used && !references::is_kept(path))
+    is_model(path) || is_luau(path) || is_by_hand(path) || (is_used && !references::is_kept(path))
 }
 
 /// Why a folder is not watched. None when the listing cannot read it either, or it is no longer

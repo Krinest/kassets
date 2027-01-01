@@ -340,12 +340,12 @@ impl Reader<'_> {
                         }
                     };
                     self.data.memory.take(&place, bytes.len(), 1)?;
-                    TextureSource::Embedded(bytes)
+                    TextureSource::Embedded(bytes.into())
                 }
                 (Some(uri), None) => match data_uri(uri) {
                     Some(Ok(bytes)) => {
                         self.data.memory.take(&place, bytes.len(), 1)?;
-                        TextureSource::Embedded(bytes)
+                        TextureSource::Embedded(bytes.into())
                     }
                     Some(Err(what)) => {
                         self.findings.add(FindingKind::Damaged, place, what);

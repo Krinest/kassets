@@ -64,7 +64,8 @@ pub struct Scene {
     pub(crate) bounds: Option<Bounds>,
     /// For a model in its pieces, what draws them and where they go: see [`Self::break_up`].
     pub(crate) apart: Option<Pieces>,
-    /// The moment of a movement it shows, if any: see [`Self::pose`].
+    /// The moment of a movement it shows, or what a hand moved, if any: see [`Self::pose`] and
+    /// [`Self::place`].
     pub(crate) posed: Option<Posed>,
     /// The pieces whose shadows are drawn, in the order of the maps: see [`lighting::casters`].
     pub(crate) casters: Vec<u32>,
@@ -181,6 +182,14 @@ pub(crate) struct Piece {
     pub instead_of: Option<PieceKey>,
     /// Then nothing of it is there, neither its shadow nor a place to click.
     pub is_hidden: bool,
+    /// The same, when a hand took it away.
+    pub is_gone: bool,
+}
+
+impl Piece {
+    pub fn is_shown(&self) -> bool {
+        !self.is_hidden && !self.is_gone
+    }
 }
 
 /// See [`crate::prepared::Over`].
@@ -276,8 +285,10 @@ impl Scene {
         let limits = device.limits();
         let mut findings = Vec::new();
         let (casters, draws) = lighting::casters(prepared);
-        let few = lighting::few(prepared.triangles_drawn(), draws, common.triangles_an_image);
-        let mut memory = lighting::memory(map_side, few);
+        let (triangles, most) = (prepared.triangles_drawn(), common.triangles_an_image);
+        let few = lighting::few(triangles, draws, most);
+        let kept = lighting::kept(few, triangles, draws, most);
+        let mut memory = lighting::memory(map_side, few, kept);
         let count = prepared.pieces.len();
         let changes = vec![Change::NONE; count.max(1)];
         let changes_size = size_of_val(changes.as_slice()) as u64;
@@ -469,7 +480,8 @@ impl Scene {
         common.shapes().keep(new_shapes);
         let colours = colours.as_ref().unwrap_or(&common.no_colours);
         let lighting = with_memory(device, || {
-            Lighting::new(common, map_side, few, [&buffer, &places], colours)
+            let maps = [few, kept];
+            Lighting::new(common, map_side, maps, [&buffer, &places], colours)
         })?;
         let pieces = (0..).zip(&prepared.pieces).zip(over).zip(first_faces);
         let pieces = pieces.map(|(((index, piece), over), first_face)| Piece {
@@ -490,6 +502,7 @@ impl Scene {
             over,
             instead_of: piece.instead_of,
             is_hidden: false,
+            is_gone: false,
         });
         let resources = vec![places.as_entire_binding()];
         let places_group = bind(device, "places", &layouts.places, resources);

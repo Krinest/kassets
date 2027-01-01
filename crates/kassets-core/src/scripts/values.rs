@@ -4,7 +4,7 @@
 
 use std::ops::Range;
 
-use super::{Words, after_long, quoted};
+use super::{after_long, quoted, words_of};
 use crate::changes::Given;
 
 /// Where the value of a setting is written.
@@ -18,12 +18,7 @@ pub struct Place {
 /// The values that are written as such, in their order. One that is computed, were it `(1.2)` or
 /// `1 + 0.2`, has no place, nor has the one of a setting whose name is computed.
 pub fn values(text: &str) -> Vec<Place> {
-    let mut words = Words(text.as_bytes());
-    let mut all: Vec<Range<usize>> = Vec::new();
-    while let Some(word) = words.next() {
-        let end = text.len() - words.0.len();
-        all.push(end - word.len()..end);
-    }
+    let all = words_of(text);
     let word = |at: usize| {
         all.get(at)
             .map_or(&b""[..], |at| &text.as_bytes()[at.clone()])

@@ -2,6 +2,7 @@
 //! moment after the last key, from the memory, and to the disk of the project only when the user
 //! saves it. The window has the files: it writes, and says here what became of them.
 
+use std::cell::Cell;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::mem;
 use std::path::{Path, PathBuf};
@@ -16,10 +17,11 @@ use gpui_kit::{
     KeyDownEvent, ParentElement, Role, SharedString, StatefulInteractiveElement, Styled, Task,
     TestSupportExt, WeakEntity, Window, div, px,
 };
+use kassets_core::by_hand::is_by_hand;
 use kassets_core::typed::{Typed, shown as as_shown, written};
 use kassets_core::unsaved::{self, number_of};
 
-use super::super::ModelView;
+use super::super::{Model, ModelView};
 use super::{NOT_FOUND, name_of};
 
 /// The model follows what is typed this long after the last key.
@@ -32,8 +34,8 @@ const LONGEST: Duration = Duration::from_millis(500);
 /// What a dot says of a script.
 pub const NOT_SAVED: &str = "Not saved";
 
-/// How the line that asks which text stays ends.
-const CHANGED: &str = " changed on the disk";
+/// What is said over the places that a hand gives, whose text is only read here.
+const BY_HAND: &str = "Written by the hand on the picture, and by ka place";
 
 /// A script has to be written in its file.
 pub struct Save(pub PathBuf);
@@ -99,6 +101,8 @@ pub struct Typing {
     pub is_locked: bool,
     /// Somebody tried to.
     pub is_told: bool,
+    /// What is said over the text asks which one stays: it still does while it goes away.
+    is_asking: Cell<bool>,
 }
 
 impl Typing {
@@ -166,10 +170,9 @@ impl ModelView {
     pub fn drafts_used(&self, model: &Path) -> Vec<(PathBuf, Draft)> {
         let scripting = &self.scripting;
         let of = scripting.of.as_ref().filter(|of| of.path == model);
-        let used = of.and_then(|of| of.used.as_ref());
-        let is_used = |script: &PathBuf| {
-            script == model || used.is_some_and(|used| used.iter().any(|one| one == script))
-        };
+        let read = of.into_iter().flat_map(|of| [&of.used, &of.places]);
+        let read: BTreeSet<&PathBuf> = read.flatten().flatten().collect();
+        let is_used = |script: &PathBuf| script == model || read.contains(script);
         let all = scripting.typing.drafts.iter();
         let own = all.filter(|(script, draft)| draft.model == model || is_used(script));
         own.map(|(script, draft)| (script.clone(), draft.clone()))
@@ -204,7 +207,10 @@ impl ModelView {
         let typing = &mut self.scripting.typing;
         for text in texts {
             typing.drafts.entry(text.script).or_insert(Draft {
-                base: Base::Known(text.base),
+                base: match text.over {
+                    Some(over) => Base::Read(over),
+                    None => Base::Known(text.base),
+                },
                 text: text.text,
                 model: text.model,
                 is_disputed: false,
@@ -212,7 +218,65 @@ impl ModelView {
         }
         typing.gather();
         self.scripting.is_due = true;
+        self.by_hand.is_due = true;
         cx.notify();
+    }
+
+    /// The text that stands for this file: the one that is not saved, or the one of the disk. None while
+    /// it was not read.
+    pub(in crate::window::view) fn text_of(&self, file: &Path) -> Option<&Arc<str>> {
+        let draft = self.scripting.typing.draft(file).map(|draft| &draft.text);
+        draft.or_else(|| self.text_on_disk(file))
+    }
+
+    pub(in crate::window::view) fn text_on_disk(&self, file: &Path) -> Option<&Arc<str>> {
+        self.scripting.sheets.get(file)?.disk.as_ref().ok()
+    }
+
+    /// Why the file cannot be read. None when it was, or was not yet.
+    pub(in crate::window::view) fn why_not_on_disk(&self, file: &Path) -> Option<&SharedString> {
+        self.scripting.sheets.get(file)?.disk.as_ref().err()
+    }
+
+    /// A hand on the pieces gives this text to their places, which is then to be saved unless it is the one
+    /// of the disk.
+    pub(in crate::window::view) fn hand_writes(
+        &mut self,
+        file: &Path,
+        text: &Arc<str>,
+        cx: &mut Context<Self>,
+    ) {
+        let disk = self.text_on_disk(file).cloned();
+        let Some(of) = self.scripting.of.as_ref().map(|of| of.path.clone()) else {
+            return;
+        };
+        let typing = &mut self.scripting.typing;
+        let before = typing.draft(file).cloned();
+        let draft = match (before, disk) {
+            (_, Some(disk)) if disk == *text => None,
+            (Some(before), _) => Some(Draft {
+                text: text.clone(),
+                ..before
+            }),
+            (None, Some(disk)) => Some(Draft {
+                base: Base::Read(disk),
+                text: text.clone(),
+                model: of,
+                is_disputed: false,
+            }),
+            // Nobody writes over what was not read.
+            (None, None) => return,
+        };
+        typing.put(file, draft);
+        cx.notify();
+    }
+
+    /// The text that a hand gave to the places is over this one, whatever the file holds now.
+    pub(in crate::window::view) fn stands_over(&mut self, file: &Path, base: &Arc<str>) {
+        if let Some(draft) = self.scripting.typing.drafts.get_mut(file) {
+            draft.base = Base::Read(base.clone());
+        }
+        self.judge_draft(file);
     }
 
     /// A key changed a text: the model waits for the hand to rest.
@@ -254,6 +318,10 @@ impl ModelView {
         let scripting = &mut self.scripting;
         scripting.typing.resting.remove(script);
         scripting.typing.since.remove(script);
+        // A hand on the pieces has that one: its editor only shows it.
+        if is_by_hand(script) {
+            return;
+        }
         let Some(sheet) = scripting.sheets.get(script) else {
             return;
         };
@@ -342,9 +410,29 @@ impl ModelView {
         }
     }
 
-    /// The file holds this text now, and this window wrote it.
-    pub fn was_saved(&mut self, script: &Path, text: &Arc<str>, cx: &mut Context<Self>) {
+    /// The file holds the text of this draft now, and this window wrote it.
+    pub fn was_saved(&mut self, script: &Path, saved: &Draft, cx: &mut Context<Self>) {
+        let text = &saved.text;
+        let before = self.text_of(script).cloned();
         self.is_on_disk(script, text, cx);
+        if is_by_hand(script) {
+            if self.places_file().is_some_and(|file| file == script) {
+                self.by_hand.saved_on = self.shown.as_ref().map(Model::read_id);
+            }
+            // A step may have been taken back since, up to the text that the disk had: it is then to be saved
+            // over this one.
+            let is_back =
+                before.filter(|before| before != text && !self.scripting.typing.has(script));
+            if let Some(before) = is_back {
+                let draft = Draft {
+                    base: Base::Read(text.clone()),
+                    text: before,
+                    model: saved.model.clone(),
+                    is_disputed: false,
+                };
+                self.scripting.typing.put(script, Some(draft));
+            }
+        }
         let typing = &mut self.scripting.typing;
         if let Some(draft) = typing.draft(script) {
             // Something may be typed since.
@@ -367,6 +455,14 @@ impl ModelView {
     ) {
         self.take_draft(script, cx);
         self.is_on_disk(script, before, cx);
+        if !self.scripting.typing.has(script)
+            && let Some(sheet) = self.scripting.sheets.get_mut(script)
+            && let Some(editor) = &sheet.editor
+            && as_shown(&draft.text) != *editor.read(cx).text(cx)
+        {
+            // It had one line more since, which asked for its places: it is made again with what was typed.
+            (sheet.editor, sheet._told) = (None, None);
+        }
         let typing = &mut self.scripting.typing;
         let now = typing.draft(script).unwrap_or(draft).clone();
         let draft = Draft {
@@ -395,6 +491,9 @@ impl ModelView {
     }
 
     fn is_on_disk(&mut self, script: &Path, text: &Arc<str>, cx: &mut Context<Self>) {
+        if is_by_hand(script) {
+            self.by_hand.read_again();
+        }
         let Some(sheet) = self.scripting.sheets.get_mut(script) else {
             return;
         };
@@ -409,8 +508,13 @@ impl ModelView {
 
     /// The text that is shown is the one of the file again. One undo of the text takes it back.
     pub(super) fn take_the_disk(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if let Some(script) = self.scripting.path().cloned() {
-            self.throw_draft(&script, window, cx);
+        match self.scripting.path().cloned() {
+            // As every gesture, it is a step of the history of the model.
+            Some(script) if is_by_hand(&script) => {
+                self.give_up_places(&script, cx);
+            }
+            Some(script) => self.throw_draft(&script, window, cx),
+            None => {}
         }
     }
 
@@ -460,12 +564,19 @@ impl ModelView {
 
     /// The text that is typed stays, over the file as it is now. It is still to be saved.
     fn keep_mine(&mut self, cx: &mut Context<Self>) {
+        if let Some(script) = self.scripting.path().cloned() {
+            match is_by_hand(&script) {
+                true => self.answer_places(&script, true, cx),
+                false => self.keep_mine_of(&script, cx),
+            }
+            self.scripting.wants_keys = true;
+        }
+    }
+
+    pub(in crate::window::view) fn keep_mine_of(&mut self, script: &Path, cx: &mut Context<Self>) {
         let scripting = &mut self.scripting;
-        let Some(script) = scripting.path().cloned() else {
-            return;
-        };
-        let disk = scripting.sheets.get(&script).map(|sheet| &sheet.disk);
-        let (Some(Ok(disk)), Some(draft)) = (disk, scripting.typing.draft(&script)) else {
+        let disk = scripting.sheets.get(script).map(|sheet| &sheet.disk);
+        let (Some(Ok(disk)), Some(draft)) = (disk, scripting.typing.draft(script)) else {
             return;
         };
         let draft = Draft {
@@ -473,8 +584,7 @@ impl ModelView {
             is_disputed: false,
             ..draft.clone()
         };
-        scripting.typing.put(&script, Some(draft));
-        self.scripting.wants_keys = true;
+        scripting.typing.put(script, Some(draft));
         cx.notify();
     }
 
@@ -522,18 +632,32 @@ impl ModelView {
         }
     }
 
+    /// Whether it is asked over the text that is shown which one stays.
+    fn is_asked_over(&self) -> bool {
+        let script = self.scripting.path();
+        let is_awaited = script.is_some_and(|it| is_by_hand(it)) && self.is_join_awaited();
+        let draft = script.and_then(|script| self.scripting.typing.draft(script));
+        draft.is_some_and(Draft::is_disputed) && !is_awaited
+    }
+
     /// What is said over the text that is shown, when it is not only a text.
     fn said_over(&self) -> Option<SharedString> {
         let scripting = &self.scripting;
         let script = scripting.path()?;
         let name = name_of(script);
-        if let Some(draft) = scripting.typing.draft(script) {
-            if draft.is_disputed {
-                return Some(format!("{name}{CHANGED}").into());
+        if scripting.typing.draft(script).is_some() {
+            if self.is_asked_over() {
+                let why = self.why_disputed(script).map(|why| format!(": {why}"));
+                return Some(
+                    format!("{name} changed on the disk{}", why.unwrap_or_default()).into(),
+                );
             }
             if scripting.sheets.get(script)?.disk.is_err() {
                 return Some(format!("{name} cannot be read on the disk any more").into());
             }
+        }
+        if is_by_hand(script) {
+            return Some(BY_HAND.into());
         }
         let typing = &scripting.typing;
         let is_told = typing.is_locked && typing.is_told;
@@ -545,8 +669,14 @@ impl ModelView {
     pub(super) fn over_text(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let (line, ink) = (palette(cx).line, palette(cx).text);
         let view = cx.weak_entity();
-        presence_of("script-over", self.said_over(), move |said| {
-            let ways = said.ends_with(CHANGED).then(|| ways(view));
+        let said = self.said_over();
+        let is_asking = &self.scripting.typing.is_asking;
+        if said.is_some() {
+            is_asking.set(self.is_asked_over());
+        }
+        let is_asking = is_asking.get();
+        presence_of("script-over", said, move |said| {
+            let ways = is_asking.then(|| ways(view));
             div()
                 .id("script-over-line")
                 .role(Role::Status)
@@ -612,7 +742,10 @@ fn ways(view: WeakEntity<ModelView>) -> AnyElement {
         .child(
             Button::secondary("script-take", "Take it").on_click(move |_, window, cx| {
                 // It is what is drawn: it is there.
-                let _ = view.update(cx, |view, cx| view.take_the_disk(window, cx));
+                let _ = view.update(cx, |view, cx| match view.scripting.path().cloned() {
+                    Some(places) if is_by_hand(&places) => view.answer_places(&places, false, cx),
+                    _ => view.take_the_disk(window, cx),
+                });
             }),
         )
         .child(

@@ -114,8 +114,8 @@ impl Bench {
     /// The names of the rows of the list.
     fn listed(&self) -> Vec<String> {
         self.in_view(|view| {
-            let rows = view.parts.rows().into_iter();
-            rows.filter_map(|row| view.parts.tree().get(row))
+            let rows = view.parts.rows().all.iter();
+            rows.filter_map(|row| view.parts.tree().get(row.part))
                 .map(|part| part.name.to_string())
                 .collect()
         })

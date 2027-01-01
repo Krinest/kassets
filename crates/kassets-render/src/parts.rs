@@ -544,7 +544,7 @@ impl Scene {
                 }
             }
             let pieces = self.pieces.iter();
-            let pieces = pieces.filter(|piece| with_hidden || !piece.is_hidden);
+            let pieces = pieces.filter(|piece| !piece.is_gone && (with_hidden || !piece.is_hidden));
             let pieces = pieces.filter(|piece| {
                 let is_whole = || whole.get(&piece.key.part) == Some(&true);
                 keys.contains(&piece.key) || (self.is_between(piece) && is_whole())

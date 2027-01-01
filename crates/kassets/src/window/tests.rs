@@ -41,6 +41,7 @@ use kassets_render::{
 
 use super::bar;
 use super::controls::{CONTROLS, Mouse, With};
+use super::parts::Tree;
 use super::pose::{Act, Moment, Pose};
 use super::said::{Model, Page};
 use super::shared::{Draw, Shared, Shown};
@@ -206,7 +207,9 @@ static OPENED: LazyLock<Arc<Opened>> = LazyLock::new(|| {
 
 fn opened(reading: &Reading, folder: &Folder) -> Arc<Opened> {
     let facts = Facts::of(Path::new("model.glb"), reading, folder).unwrap();
-    Arc::new(Opened::of(Arc::new(Places::of(&reading.model)), &facts))
+    let tree = Tree::of(&"model".into(), &facts);
+    let places = Arc::new(Places::of(&reading.model));
+    Arc::new(Opened::of(places, &facts, &tree))
 }
 
 fn named(prepared: Prepared) -> Model {

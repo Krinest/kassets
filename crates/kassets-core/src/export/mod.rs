@@ -805,7 +805,7 @@ impl<'a> Making<'a> {
                 let name = format!("{} {}", self.textures[texture].name, &tint[1..]);
                 self.textures.push(Cow::Owned(Texture {
                     name: name.trim_start().to_owned(),
-                    source: TextureSource::Embedded(bytes),
+                    source: TextureSource::Embedded(bytes.into()),
                     found: None,
                 }));
                 Some(self.textures.len() - 1)
@@ -897,9 +897,10 @@ impl<'a> Making<'a> {
     fn bytes(&self, texture: usize) -> Result<(Cow<'_, [u8]>, bool), String> {
         let texture = &self.textures[texture];
         match &texture.source {
-            TextureSource::Embedded(bytes) => {
-                Ok((bytes.into(), has_extension(Path::new(&texture.name), "tga")))
-            }
+            TextureSource::Embedded(bytes) => Ok((
+                bytes.as_slice().into(),
+                has_extension(Path::new(&texture.name), "tga"),
+            )),
             TextureSource::File(path) => {
                 let bytes = read_at_most(path, self.limits.file);
                 let bytes = bytes.map_err(|error| error.to_string())?;

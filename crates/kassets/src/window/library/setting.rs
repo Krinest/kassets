@@ -312,6 +312,14 @@ impl Library {
         }
     }
 
+    /// A hand placed a piece beside models that move: their scripts run alone for it, by the turns of those
+    /// of the window.
+    pub(super) fn find_moves(&mut self, cx: &mut Context<Self>) {
+        let scripts = self.loader.scripts().clone();
+        self.view
+            .update(cx, |view, cx| view.find_moves(scripts, cx));
+    }
+
     /// The pieces of the model that is shown are asked for.
     pub(super) fn break_up(&mut self, asked: &BreakUp, cx: &mut Context<Self>) {
         let before = self.view.read(cx).shards();

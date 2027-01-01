@@ -25,7 +25,7 @@ pub type Pixel = fn(u32, u32) -> [u8; 4];
 /// The bytes of a picture of 64 pixels.
 fn png(pixel: Pixel) -> Vec<u8> {
     match texture(64, pixel).source {
-        TextureSource::Embedded(bytes) => bytes,
+        TextureSource::Embedded(bytes) => bytes.to_vec(),
         _ => unreachable!("it is made in memory"),
     }
 }

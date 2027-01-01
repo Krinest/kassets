@@ -986,7 +986,7 @@ fn choice(name: &str, item: &Item) -> Result<Given, &'static str> {
     value.ok_or("it is no number, no word, nor true or false, so it is kept and changes nothing")
 }
 
-fn choices(settings: &dyn TableLike, wrong: &mut Vec<Wrong>) -> Choices {
+pub(crate) fn choices(settings: &dyn TableLike, wrong: &mut Vec<Wrong>) -> Choices {
     let mut choices = Choices::default();
     for (name, value) in said_in(settings) {
         match value {
@@ -1069,7 +1069,7 @@ fn put_choices(document: &mut Table, choices: &Choices) {
     }
 }
 
-fn given(value: &Given) -> Value {
+pub(crate) fn given(value: &Given) -> Value {
     /// Every whole number is exact up to there.
     const LARGEST: f64 = (1_u64 << 53) as f64;
     match value {
@@ -1521,7 +1521,7 @@ fn share(share: Share) -> Value {
     share.exact().into()
 }
 
-fn put(table: &mut Table, key: &str, value: Option<Value>) {
+pub(crate) fn put(table: &mut Table, key: &str, value: Option<Value>) {
     match value {
         Some(value) => put_value(table, key, value),
         None => drop(table.remove(key)),

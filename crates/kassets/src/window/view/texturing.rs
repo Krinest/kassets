@@ -436,7 +436,7 @@ impl ModelView {
     /// What is worn at the place the line and the page are about: what is chosen in the stack.
     fn worn_there(&self) -> Option<Wearing> {
         let on = self.stacking.on();
-        self.trials.wearing(&self.parts.looked(), on)
+        self.trials.wearing(&self.parts.looked().pieces, on)
     }
 
     /// Tells what is worn there. None is what the model has, and nothing for a layer.
@@ -549,7 +549,7 @@ impl ModelView {
     /// Shows the page over the list of the parts. There has to be something to paint: what is chosen,
     /// or the whole model.
     pub(super) fn open_textures(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.texturing.is_open || self.parts.looked().is_empty() {
+        if self.texturing.is_open || self.parts.looked().pieces.is_empty() {
             return;
         }
         self.texturing.is_open = true;
@@ -812,10 +812,7 @@ impl ModelView {
     }
 
     /// Reads what the line and the page have to say.
-    pub(super) fn hold_texture(&mut self) {
-        let Some(wearing) = self.worn_there() else {
-            return;
-        };
+    pub(super) fn hold_texture(&mut self, wearing: Wearing) {
         if !self.trials.is_trying() {
             self.texturing.current = match &wearing.texture {
                 _ if wearing.kinds > 1 => None,

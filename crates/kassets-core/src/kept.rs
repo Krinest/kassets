@@ -421,7 +421,7 @@ pub(crate) fn slug(name: &str, by_default: &str) -> String {
 }
 
 /// Four characters at random. The standard library draws the keys of its tables from the system.
-fn drawn() -> String {
+pub(crate) fn drawn() -> String {
     let mut number = RandomState::new().hash_one(DRAWN);
     let count = DRAWN.len() as u64;
     let draw = |_| {
