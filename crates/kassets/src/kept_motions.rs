@@ -22,7 +22,7 @@ use kassets_core::content::{self, Number};
 use kassets_core::glam::{Quat, Vec3};
 use kassets_core::motions::{Motion, Noted, Track};
 use kassets_core::trust::{Answer, Runnable, Trust};
-use kassets_core::user_cache::Store;
+use kassets_core::user_cache::{self, Store};
 use kassets_core::variants::VARIANTS;
 use kassets_core::{Folder, Model};
 use kassets_script::motions::{MOST_MOMENTS, MOST_PLACES};
@@ -120,6 +120,12 @@ impl Kept {
         key
     }
 
+    /// What an entry of a movement is of: the script and the name of the movement. The last one noted stands for
+    /// the others, of other settings or of texts of before, in a cache that is full.
+    fn thing(script: &Path, (motion, _): Asking) -> u64 {
+        user_cache::number_of(&[script.as_os_str().as_bytes(), motion.name.as_bytes()])
+    }
+
     /// What was noted of a movement of `rest`, when all that it was made from is as it was, with the files
     /// that its runs read. `used` is what the script read in this command so far, since `began`: one that
     /// its runs did not read, as another file that a link now leads to, makes it another movement.
@@ -131,9 +137,11 @@ impl Kept {
         rest: &Made,
         (used, began): (&Files, SystemTime),
     ) -> Option<(Noted, Files)> {
-        let bytes = self
-            .store
-            .find(&self.key(folder, script, asking), |_| true)?;
+        let bytes = self.store.find(
+            Self::thing(script, asking),
+            &self.key(folder, script, asking),
+            |_| true,
+        )?;
         let mut left = Left(&bytes);
         let proof = left.proof(folder.root())?;
         let noted = left.noted(&rest.reading.model)?;
@@ -202,7 +210,8 @@ impl Kept {
             put(&mut bytes, real.as_os_str().as_bytes());
         }
         put_noted(&mut bytes, &rest.reading.model, noted);
-        self.store.keep(&self.key(folder, script, asking), &bytes);
+        let key = self.key(folder, script, asking);
+        self.store.keep(Self::thing(script, asking), &key, &bytes);
     }
 
     /// The number of a file that is as it was since before `began`, and as the runs that read it in this
@@ -649,8 +658,12 @@ mod tests {
         }
         put_noted(&mut bytes, &rest.reading.model, &noted);
         let kept = script.kept().unwrap();
-        let key = kept.key(script.folder(), script.path(), (motion, &Asked::default()));
-        assert!(kept.store.keep(&key, &bytes));
+        let asking = (motion, &Asked::default());
+        let key = kept.key(script.folder(), script.path(), asking);
+        assert!(
+            kept.store
+                .keep(Kept::thing(script.path(), asking), &key, &bytes)
+        );
     }
 
     /// How many entries the cache holds.

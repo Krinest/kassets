@@ -1555,7 +1555,7 @@ fn to_break<'a>(
             continue;
         }
         let changed = changed_in(looks, own, before.iter().copied(), &cut.model);
-        let made = match broken_as(made_of, whole, &id, changed, || is_folded) {
+        let made = match broken_as((ran.model, made_of), whole, &id, changed, || is_folded) {
             None => continue,
             Some(Ok(made)) => made,
             Some(Err(said)) => {
