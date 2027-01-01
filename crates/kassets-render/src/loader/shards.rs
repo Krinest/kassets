@@ -25,6 +25,9 @@ type Broken = Result<Arc<InPieces>, String>;
 /// The parts that are broken, each with its pieces as it wears them.
 type Dressed = Vec<(usize, Arc<InPieces>)>;
 
+/// Each break that is made, in their order, and the first part whose pieces would show more than the card is given.
+type AllBroken = (Vec<Broken>, Option<usize>);
+
 /// The pieces of a model, on their way or there. Each clone is about the same ones.
 #[derive(Clone, Default)]
 pub struct Shards(Arc<Inner>);
@@ -295,7 +298,7 @@ fn broken(
     made: &Mutex<Made>,
     go_on: &dyn Fn() -> bool,
     wake: &dyn Fn(),
-) -> Option<Result<(Vec<Broken>, Option<usize>), String>> {
+) -> Option<Result<AllBroken, String>> {
     let firsts = firsts(all);
     let mut togethers: HashMap<usize, Together> = HashMap::new();
     let mut made_all: Vec<Broken> = Vec::with_capacity(all.breaks.len());
