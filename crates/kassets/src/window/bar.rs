@@ -72,7 +72,10 @@ gpui_kit::assets::icon_assets!(
         Target,
         Axis3d,
         Repeat,
-        Puzzle
+        Puzzle,
+        CircleCheck,
+        Download,
+        Lock
     ]
 );
 
