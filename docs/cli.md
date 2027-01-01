@@ -1538,7 +1538,8 @@ error output only. A line for each piece of work, in its order, as `412.3 ms scr
   and those that were thrown away are counted, so the count is not the same on every machine. A movement whose values
   another one ran says `0 runs`, and one that was [taken from a command before](#what-the-next-command-takes) says
   `kept`;
-- `pieces` adds `11 of 12 kept` when so many of its parts had their pieces taken from a command before.
+- `pieces` adds `11 of 12 kept` when so many of its parts had their pieces taken from a command before, of those
+  that are worth keeping: as in [the plan](engine.md#the-plan), a part broken in a moment is not counted.
 
 Then `the rest`, which no kind took, and the whole with the five largest kinds. Work on several threads at once may
 add up to more than the whole, and the last line says so.

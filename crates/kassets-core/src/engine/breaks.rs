@@ -418,7 +418,7 @@ impl Together {
                 let (made, is_found) = own.drawn_with(&mut self.left, go_on, kept);
                 // One that is refused here is tried alone, and counted there.
                 if !made.as_ref().is_err_and(|why| why.over_budget) {
-                    times::pieces_of_part(is_found);
+                    said_of(own, is_found);
                 }
                 self.found += usize::from(is_found && made.is_ok());
                 match made {
@@ -446,7 +446,7 @@ impl Together {
                 let entry = entry.or_else(|| kept.and_then(|kept| kept.entry(own, go_on)));
                 let whole = &mut self.whole.clone();
                 let (made, is_found) = own.drawn_with(whole, go_on, kept.zip(entry));
-                times::pieces_of_part(is_found);
+                said_of(own, is_found);
                 match made {
                     Ok(_) => return Err(Unbroken::Together),
                     Err(_) if !go_on() => return Err(Unbroken::Stopped),
@@ -566,7 +566,7 @@ impl Together {
                 made, taken, found, ..
             }) if holds(&self.left, &taken) => {
                 self.left = less(&self.left, &taken);
-                times::pieces_of_part(found);
+                said_of(own, found);
                 self.found += usize::from(found && made.is_ok());
                 return match made {
                     Ok(made) => Ok(made),
@@ -603,6 +603,14 @@ impl Together {
         go_on: &dyn Fn() -> bool,
     ) -> Result<BrokenPart, Unbroken> {
         Ok(self.drawn_ahead(ahead, at, go_on)?.0)
+    }
+}
+
+/// Says that a part has its pieces, taken from the cache of the user or not, as the plan counts them: one that is
+/// broken in a moment is never kept, and not counted.
+fn said_of(own: &Break, is_found: bool) {
+    if KeptPieces::is_worth(own) {
+        times::pieces_of_part(is_found);
     }
 }
 
