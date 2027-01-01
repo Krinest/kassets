@@ -21,7 +21,7 @@ failed=0
 expect() { # <green|red> <scenario> [NAME=value]...
   local want=$1 scenario=$2 got=green job
   shift 2
-  local all=(BUILD_NEEDED=true ADAPTERS_NEEDED=true)
+  local all=(CORE_NEEDED=true SCRIPT_NEEDED=true PICTURES_NEEDED=true)
   for job in "${jobs[@]}"; do all+=("${job^^}=success"); done
   env "${all[@]}" "$@" bash -e "$tmp/verify.sh" >"$tmp/log" 2>&1 || got=red
   if [ "$got" = "$want" ]; then echo "ok   $scenario"; else echo "FAIL $scenario: $got"; cat "$tmp/log"; failed=1; fi
@@ -35,14 +35,13 @@ for job in "${jobs[@]}"; do
   done
 done
 
-# What a change does not build may be skipped, and only that.
-crates=(BUILD_NEEDED=false CORE=skipped SCRIPT=skipped BUILD=skipped WINDOW=skipped SCENES=skipped PICTURES=skipped)
-none=("${crates[@]}" ADAPTERS_NEEDED=false ADAPTERS=skipped)
-expect green 'a change of a document builds nothing' "${none[@]}"
-expect red 'what is not built cannot fail unseen' "${none[@]}" SCENES=failure
-expect red 'nothing is skipped when what to build is not known' "${none[@]}" BUILD_NEEDED=
-expect red 'the adapters are not skipped when it is not known' "${none[@]}" ADAPTERS_NEEDED=
-expect green 'a change of an adapter builds the adapters alone' "${crates[@]}"
-expect red 'an adapter that fails is seen' "${crates[@]}" ADAPTERS=failure
-expect red 'an adapter to build is not skipped' "${crates[@]}" ADAPTERS=skipped
+# What a pull request does not need may be skipped, and only that.
+pull=(CORE_NEEDED=false CORE=skipped SCRIPT_NEEDED=false SCRIPT=skipped PICTURES_NEEDED=false PICTURES=skipped)
+expect green 'a pull request skips what its changes cannot break' "${pull[@]}"
+expect red 'what is not needed cannot fail unseen' "${pull[@]}" CORE=failure
+expect red 'nothing is skipped when what is needed is not known' "${pull[@]}" SCRIPT_NEEDED=
+expect red 'a job that is needed is not skipped' "${pull[@]}" CORE_NEEDED=true
+for job in build window scenes; do
+  expect red "the job $job is needed by every run" "${pull[@]}" "${job^^}=skipped"
+done
 exit $failed

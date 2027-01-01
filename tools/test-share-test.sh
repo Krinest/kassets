@@ -17,6 +17,7 @@ shift 3
 for binary in "$FAKE"/binaries/*; do
   case "$1" in
     --list)
+      echo "     Running crates/${binary##*/}/src/lib.rs (target/debug/deps/${binary##*/})" >&2
       sed 's/$/: test/' "$binary"
       [ -z "${NO_LIST:-}" ] || { echo "the list is cut" >&2; exit 101; } ;;
     --exact)
@@ -62,6 +63,21 @@ check 'a share without a name is refused' refused 'is not a share' share ''
 NO_LIST=1 check 'a list that could not be read is refused' refused 'the list is cut' share 1-of-1
 LOSES=y check 'a test that does not run is refused' refused '8 tests ran in the share 1-of-1, not 9' share 1-of-1
 FAILS=y check 'a test that fails is red' refused 'a test failed' share 1-of-1
+
+# The share of a pull request, with a rule of its own.
+mkdir "$tmp/tools"
+cp "$here/test-share.sh" "$here/deal.sh" "$here/changed-tests.py" "$tmp/tools/"
+echo alone >"$tmp/tools/everywhere.txt"
+changed() { CHANGED=$1 "$tmp/tools/test-share.sh" changed cargo test --lib --; }
+the_changed_share_runs_what_is_chosen() {
+  changed 'window::b' >"$tmp/out" || return 1
+  [ "$(sed -n 's/^ran //p' "$tmp/out" | sort | paste -sd '|')" = 'alone alone|window window::b|window window::b::c' ] \
+    || { cat "$tmp/out"; return 1; }
+  grep -qx 'asked window::b: 2 tests' "$tmp/out"
+}
+check the_changed_share_runs_what_is_chosen the_changed_share_runs_what_is_chosen
+check 'a name of the share that finds nothing is refused' refused 'no test is named nothing' changed nothing
+check 'a file of the share is of its binary' eval "changed crates/render/src/lib.rs | grep -x 'ran render y' >/dev/null"
 
 # tools/deal.sh, with a list that is not the real one: the share of the longest has nothing else.
 cp "$here/deal.sh" "$tmp/deal.sh"

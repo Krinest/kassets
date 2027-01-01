@@ -16,9 +16,14 @@ strip = true
 # one of them panicked.
 [profile.dev.package."*"]
 debug = "line-tables-only"
+# The tests of the window draw on the processor: what it is made of is built once and kept, and runs all day.
+opt-level = 2
 
 # Its tests go through models of a million faces: they took longer to run than to build.
 [profile.dev.package.kassets-core]
+opt-level = 1
+
+[profile.dev.package.kassets-render]
 opt-level = 1
 
 # It builds Luau, which is slow to read a script without it.
