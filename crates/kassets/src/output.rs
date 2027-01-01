@@ -49,6 +49,9 @@ pub struct Error {
     /// What the error output says in place of the message, a line each. Empty when it says the message.
     #[serde(skip)]
     lines: Vec<String>,
+    /// What a tool said, word for word, under a message in plain words.
+    #[serde(skip)]
+    detail: Option<String>,
 }
 
 impl Error {
@@ -77,6 +80,10 @@ impl Error {
 
     pub fn message(&self) -> &str {
         &self.message
+    }
+
+    pub fn detail(&self) -> Option<&str> {
+        self.detail.as_deref()
     }
 
     pub fn file(&self) -> Option<&str> {
@@ -108,6 +115,10 @@ impl Error {
         };
         for line in lines {
             message_line("error", file.as_deref(), place, line);
+        }
+        if let Some(detail) = &self.detail {
+            // Under the message, as what it comes from.
+            let _ = writeln!(io::stderr(), "  {}", shown(detail));
         }
     }
 }
@@ -170,6 +181,12 @@ impl Failure {
         Self::new(code, kind.into(), None, lines.join("\n")).said_by(lines.to_vec())
     }
 
+    /// The same failure, with what a tool said of it under its message.
+    pub fn detailed(mut self, detail: impl Into<String>) -> Self {
+        self.error.detail = Some(detail.into());
+        self
+    }
+
     /// The same failure, said by these lines on the error output. JSON has its message all the same.
     pub fn said_by(mut self, lines: Vec<String>) -> Self {
         self.error.lines = lines;
@@ -184,6 +201,7 @@ impl Failure {
             line: None,
             message,
             lines: Vec::new(),
+            detail: None,
         };
         Self {
             code,

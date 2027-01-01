@@ -20,7 +20,7 @@ use gpui_kit::{App, AppContext, Context, SharedString, Window, WindowBounds, px,
 use kassets_core::looks::Pictures;
 use kassets_core::refusal;
 use kassets_core::scripts::is_helper;
-use kassets_core::state::{self, FolderState, Tab, WindowState};
+use kassets_core::state::{self, FolderState, Tab, VersionFound, WindowState};
 use kassets_core::trials::Trials;
 use kassets_core::unsaved::Unsaved;
 
@@ -43,6 +43,14 @@ const MOST_RECENT: usize = 20;
 
 /// The toast of a state that is not written.
 const NOT_WRITTEN: &str = "state-not-written";
+
+/// What the look of the day gives.
+pub(super) enum Day<R> {
+    /// This window looked.
+    Looked(R),
+    /// Another one did that day, and found this.
+    Known(Option<VersionFound>),
+}
 
 /// Reads and writes the files. None of it is done on the thread of the window while there is one.
 pub struct Keeper {
@@ -95,21 +103,29 @@ impl Keeper {
             .unwrap_or_default()
     }
 
-    /// Keeps `now` as the time the versions of Kassets were looked for, when `is_due` says so of the
-    /// time before, and says whether it did. `state.toml` is written whole: without the lock, what
-    /// the window keeps at the same moment could be lost.
-    pub(super) fn keep_version_looked_at(
+    /// Looks for the versions of Kassets with `look` when `is_due` says so of the time before, then
+    /// keeps `now` and what it found; otherwise gives what was found then. Each window is a process of
+    /// its own: the folder of the state is held meanwhile, so that another one waits and says what was
+    /// found, and the system lets it go with a process that dies. `state.toml` is written whole: without
+    /// the lock of the files, what the window keeps at the same moment could be lost.
+    pub(super) fn look_once_a_day<R>(
         &self,
         now: u64,
         is_due: impl FnOnce(Option<u64>) -> bool,
-    ) -> bool {
-        let _files = lock(&self.files);
-        let is_due = is_due(state::version_looked_at(&self.state));
-        // What fails is not said: nobody asked.
-        if is_due {
-            let _ = state::keep_version_looked_at(&self.state, now);
+        look: impl FnOnce() -> (R, Option<VersionFound>),
+    ) -> Day<R> {
+        let is_due = {
+            let _files = lock(&self.files);
+            let is_due = is_due(state::version_looked_at(&self.state));
+            if is_due {
+                let _ = state::keep_version_looked_at(&self.state, now);
+            }
+            is_due
+        };
+        if !is_due {
+            return Day::Known(None);
         }
-        is_due
+        Day::Looked(look().0)
     }
 
     /// The folder is the last one.

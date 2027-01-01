@@ -3,7 +3,7 @@
 //! once a day at most and in the background; what fails then is not said, as nobody asked.
 
 use std::collections::HashMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::Ordering;
 use std::sync::{Arc, mpsc};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
@@ -15,18 +15,21 @@ use gpui_design_system::{
     growing, icon, look, palette, presence, pressable, toast,
 };
 use gpui_kit::{
-    AnyElement, AppContext, Context, Div, ElementId, Entity, FocusHandle, Hsla, InteractiveElement,
-    IntoElement, ParentElement, Role, SharedString, StatefulInteractiveElement, Styled,
-    TestSupportExt, Window, div, px,
+    AnyElement, App, AppContext, Context, Div, ElementId, Entity, FocusHandle, Hsla,
+    InteractiveElement, IntoElement, ParentElement, Role, SharedString, StatefulInteractiveElement,
+    Styled, TestSupportExt, Window, div, px,
 };
 use kassets_core::settings::Channel;
 use kassets_core::solids::grouped;
+use kassets_core::state::VersionFound;
 
 use super::Library;
+use super::back::Day;
 use super::unsaved::name_of;
-use crate::output::shown;
+use crate::output::{Error, shown};
 use crate::update::{Action, Here, Update, Watch};
 use crate::window::said::sentence;
+use crate::window::variants::Of;
 
 /// Between two looks at start.
 const DAY: u64 = 24 * 60 * 60;
@@ -95,11 +98,27 @@ pub struct Newer {
 
 enum Stage {
     /// Nothing newer is known, and why when it is said.
-    Quiet(Option<String>),
+    Quiet(Option<Why>),
     Out(Update),
     Fetching(Update, Arc<Watch>),
     Installed(Update),
-    Failed(Update, String),
+    Failed(Update, Why),
+}
+
+/// What went wrong, in plain words, and what the tool said of it.
+#[derive(Clone)]
+struct Why {
+    said: String,
+    detail: Option<String>,
+}
+
+impl Why {
+    fn of(error: &Error) -> Self {
+        Self {
+            said: sentence(error.message()),
+            detail: error.detail().map(str::to_owned),
+        }
+    }
 }
 
 impl Newer {
@@ -177,7 +196,7 @@ impl Library {
         self.newer.channel = here.channel();
         self.newer.kept = self.newer.channel;
         self.newer.looks_at_start = here.looks_at_start();
-        self.newer.here = Some(here);
+        self.newer.here = Some(here.clone());
         // What was known of another build is of no use.
         self.newer.stage = Stage::Quiet(None);
         self.newer.aim += 1;
@@ -189,18 +208,54 @@ impl Library {
         if !self.newer.is_updated_here() || !self.newer.looks_at_start {
             return;
         }
-        let now = now();
+        let (now, channel, aim) = (now(), self.newer.channel, self.newer.aim);
+        self.newer.is_looking = true;
         cx.spawn(async move |library, cx| {
-            // Kept as it is asked: one that fails is not asked again before the next day.
-            let due = cx.background_spawn(async move {
-                keeper.keep_version_looked_at(now, |then| is_due(then, now))
+            let day = cx.background_spawn(async move {
+                let look = || {
+                    let found = here.look(channel);
+                    let kept = found.as_ref().ok().and_then(kept_of);
+                    (
+                        found.map_err(|failure| Why::of(&failure.into_error())),
+                        kept,
+                    )
+                };
+                keeper.look_once_a_day(now, |then| is_due(then, now), look)
             });
-            if due.await {
-                // The window may be closed.
-                let _ = library.update(cx, |library, cx| library.look_for_versions(false, cx));
-            }
+            let day = day.await;
+            // The window may be closed.
+            let _ = library.update(cx, |library, cx| {
+                let found = match day {
+                    Day::Looked(found) => Some(found),
+                    Day::Known(found) => found.and_then(|found| library.said_again(found)).map(Ok),
+                };
+                match found {
+                    Some(found) => library.versions_looked(aim, false, found, cx),
+                    None if library.newer.aim == aim => {
+                        library.newer.is_looking = false;
+                        cx.notify();
+                    }
+                    None => {}
+                }
+            });
         })
         .detach();
+    }
+
+    /// What another window found that day, when it is of this version and of this channel.
+    fn said_again(&self, found: VersionFound) -> Option<Update> {
+        let channel = self.newer.channel?;
+        let is_same = found.from == self.newer.version() && found.channel == channel.name();
+        is_same.then(|| Update {
+            from: found.from,
+            to: Some(found.to),
+            channel: channel.name(),
+            action: Action::Available,
+            older: found.older,
+            changes: found.changes,
+            more: usize::try_from(found.more).unwrap_or(usize::MAX),
+            size: found.size,
+        })
     }
 
     /// What `ka update --check` says, in the background. What fails is said only when it was asked.
@@ -215,7 +270,7 @@ impl Library {
         let channel = self.newer.channel;
         cx.spawn(async move |library, cx| {
             let found = cx.background_spawn(async move { here.look(channel) }).await;
-            let found = found.map_err(|failure| failure.into_error().message().to_owned());
+            let found = found.map_err(|failure| Why::of(&failure.into_error()));
             // The window may be closed.
             let _ = library.update(cx, |library, cx| {
                 library.versions_looked(aim, is_asked, found, cx);
@@ -228,7 +283,7 @@ impl Library {
         &mut self,
         aim: u64,
         is_asked: bool,
-        found: Result<Update, String>,
+        found: Result<Update, Why>,
         cx: &mut Context<Self>,
     ) {
         let newer = &mut self.newer;
@@ -247,7 +302,7 @@ impl Library {
                 Action::NoVersion => format!("No version in the {} channel yet.", found.channel),
                 _ => format!("The latest {}.", found.channel),
             })),
-            Err(why) if is_asked => Stage::Quiet(Some(sentence(&why))),
+            Err(why) if is_asked => Stage::Quiet(Some(why)),
             Err(_) => return,
         };
     }
@@ -281,13 +336,26 @@ impl Library {
             let done = done.map_err(|failure| {
                 let error = failure.into_error();
                 let is_stopped = error.kind() == Some("stopped");
-                (is_stopped, error.message().to_owned())
+                (is_stopped, Why::of(&error))
             });
             // The window may be closed.
             let _ = library.update(cx, |library, cx| library.version_installed(done, cx));
         })
         .detach();
-        // How far it is, while it is.
+        self.follow_fetching(cx);
+    }
+
+    /// A download of the test, which goes on as long as it is not stopped.
+    #[cfg(test)]
+    pub(super) fn fetch_as_told(&mut self, watch: Arc<Watch>, cx: &mut Context<Self>) {
+        if let Stage::Out(found) = &self.newer.stage {
+            self.newer.stage = Stage::Fetching(found.clone(), watch);
+            self.follow_fetching(cx);
+        }
+    }
+
+    /// How far it is, while it is.
+    fn follow_fetching(&self, cx: &mut Context<Self>) {
         cx.spawn(async move |library, cx| {
             loop {
                 cx.background_executor().timer(BEAT).await;
@@ -304,7 +372,7 @@ impl Library {
     }
 
     /// `done` fails with whether it was stopped: a failure that comes after a stop is said.
-    fn version_installed(&mut self, done: Result<Update, (bool, String)>, cx: &mut Context<Self>) {
+    fn version_installed(&mut self, done: Result<Update, (bool, Why)>, cx: &mut Context<Self>) {
         let Stage::Fetching(found, _) = &self.newer.stage else {
             return;
         };
@@ -363,11 +431,14 @@ impl Library {
             Ok(()) => self.newer.looks_at_start = looks,
             // What is out, being installed or installed stays.
             Err(failure) => {
-                let why = sentence(failure.into_error().message());
+                let why = Why::of(&failure.into_error());
                 if matches!(self.newer.stage, Stage::Quiet(_) | Stage::Out(_)) {
                     self.newer.stage = Stage::Quiet(Some(why));
                 } else {
-                    toast(Toast::failure("The setting is not kept").detail(why), cx);
+                    toast(
+                        Toast::failure("The setting is not kept").detail(why.said),
+                        cx,
+                    );
                 }
             }
         }
@@ -556,15 +627,17 @@ impl Library {
                     _ if !self.newer.is_updated_here() => {
                         "This build was not published, so it is not updated.".to_owned()
                     }
-                    Some(why) => why.clone(),
+                    Some(why) => why.said.clone(),
                     None if self.newer.looks_at_start => {
                         "Looked for at start, once a day at most.".to_owned()
                     }
                     None => "Not looked for: it is off below.".to_owned(),
                 };
+                let detail = why.as_ref().and_then(|why| why.detail.clone());
                 let card = card
                     .child(title("version-title", format!("Kassets {version}"), None))
-                    .child(line("version-sub", sub, colors.faint, 12.0, 0.0));
+                    .child(line("version-sub", sub, colors.faint, 12.0, 0.0))
+                    .children(detail.map(|detail| said_by_the_tool(detail, cx)));
                 if !self.newer.is_updated_here() {
                     return card;
                 }
@@ -686,7 +759,18 @@ impl Library {
                     Some(glyph.into_any_element()),
                 ))
                 .child(line("version-sub", have, colors.faint, 12.0, 0.0))
-                .child(line("version-why", sentence(why), colors.fail, 12.5, 8.0))
+                .child(line(
+                    "version-why",
+                    why.said.clone(),
+                    colors.fail,
+                    12.5,
+                    8.0,
+                ))
+                .children(
+                    why.detail
+                        .clone()
+                        .map(|detail| said_by_the_tool(detail, cx)),
+                )
                 .child(line("version-before", before, colors.mute, 12.5, 8.0))
                 .child(acts(retry.into_any_element(), None, cx))
             }
@@ -756,9 +840,9 @@ impl Library {
                 models.push(tried.to_owned());
             }
         }
-        let waiting: Vec<(SharedString, &'static str)> = models
+        let waiting: Vec<(SharedString, String)> = models
             .iter()
-            .filter_map(|model| Some((name_of(model), self.kept.unkept(model)?)))
+            .filter_map(|model| Some((name_of(model), self.waits_on(model, cx)?)))
             .collect();
         let opens = match (&name, waiting.is_empty()) {
             (Some(name), true) => format!("It opens again on {name}, with its tabs."),
@@ -796,7 +880,7 @@ impl Library {
                             .flex_none()
                             .text_size(px(12.0))
                             .text_color(colors.faint)
-                            .child(*words),
+                            .child(words.clone()),
                     )
                     .test_support()
             });
@@ -822,6 +906,24 @@ impl Library {
         div()
             .child(line("version-opens", opens, colors.mute, 12.5, 8.0))
             .children(list)
+    }
+
+    /// What waits on a model, as its tab says it. What is tried is counted: nothing of it is lost.
+    fn waits_on(&self, model: &Path, cx: &App) -> Option<String> {
+        let said = self.kept.unkept(model)?;
+        if said.len() < 100 {
+            return Some(said.to_owned());
+        }
+        let trials = &self.view.read(cx).trials;
+        let counted = self.file_of(model).and_then(|file| {
+            let of = Of::opened(&file);
+            let tried = trials.of(&of).filter(|_| trials.is_unkept(&of))?;
+            trials.counted(&of, tried)
+        });
+        Some(match counted {
+            Some(counted) => format!("{counted} tried"),
+            None => "Something tried".to_owned(),
+        })
     }
 
     /// The channel and the switch, folded at the foot. Not while it is fetched, nor where nothing is
@@ -971,6 +1073,25 @@ fn line(
         .text_color(ink)
         .child(words)
         .test_support()
+}
+
+/// Under a sentence in plain words, smaller: what the tool said.
+fn said_by_the_tool(detail: String, cx: &mut Context<Library>) -> impl IntoElement + use<> {
+    line("version-detail", detail, palette(cx).faint, 11.5, 3.0)
+}
+
+/// What is kept for another window to say it that day: what is out, not that nothing is.
+fn kept_of(found: &Update) -> Option<VersionFound> {
+    let is_out = found.action == Action::Available;
+    Some(VersionFound {
+        from: found.from.clone(),
+        channel: found.channel.to_owned(),
+        to: found.to.clone().filter(|_| is_out)?,
+        older: found.older,
+        changes: found.changes.clone(),
+        more: found.more as u64,
+        size: found.size,
+    })
 }
 
 /// The button of the card, and the command that does the same beside it.

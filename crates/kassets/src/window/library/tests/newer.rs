@@ -1,12 +1,19 @@
 //! The version at the end of the tabs, and a newer one: GitHub is a false `curl` that the test fills,
 //! and the program it installs is a file of the test.
 
+use std::fs::File;
+use std::os::unix::process::CommandExt;
+use std::process::Command;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, UNIX_EPOCH};
 
+use kassets_core::state::VersionFound;
+
+use super::settings::{STOOL, stool};
 use super::*;
 use crate::update::tests::Home;
 use crate::update::{Here, Watch};
-use crate::window::library::back::{Keeper, lock};
+use crate::window::library::back::{Day, Keeper, lock};
 use crate::window::said::sentence;
 
 /// What the window runs: a published build of the stable channel.
@@ -392,6 +399,11 @@ fn it_is_looked_for_once_a_day_and_not_when_it_is_turned_off(cx: &mut TestAppCon
 
 const DAY_AND_A_BIT: u64 = 25 * 60 * 60;
 
+/// Looks as the window does at start, when it was never done: `found` is what GitHub gives.
+fn looks_once(keeper: &Keeper, found: Option<VersionFound>) -> Day<()> {
+    keeper.look_once_a_day(42, |then| then.is_none(), || ((), found))
+}
+
 #[test]
 fn the_day_is_kept_under_the_lock_of_the_state() {
     let home = tempfile::tempdir().unwrap();
@@ -399,16 +411,216 @@ fn the_day_is_kept_under_the_lock_of_the_state() {
     let held = lock(&keeper.files);
     let asking = {
         let keeper = keeper.clone();
-        thread::spawn(move || keeper.keep_version_looked_at(42, |then| then.is_none()))
+        thread::spawn(move || looks_once(&keeper, None))
     };
     thread::sleep(Duration::from_millis(300));
     // What the window writes meanwhile is not written over.
     assert!(!asking.is_finished(), "it waits for the lock");
     drop(held);
-    assert!(asking.join().unwrap());
+    assert!(matches!(asking.join().unwrap(), Day::Looked(())));
     assert_eq!(state::version_looked_at(&state_in(&home)), Some(42));
-    assert!(!keeper.keep_version_looked_at(43, |then| then.is_none()));
+    assert!(matches!(looks_once(&keeper, None), Day::Known(None)));
     assert_eq!(state::version_looked_at(&state_in(&home)), Some(42));
+}
+
+#[test]
+fn two_windows_at_once_ask_once() {
+    let home = tempfile::tempdir().unwrap();
+    let asked = Arc::new(AtomicUsize::new(0));
+    let found = VersionFound {
+        from: RUNS.into(),
+        channel: "stable".into(),
+        to: "1.2.0".into(),
+        ..VersionFound::default()
+    };
+    // Each its own keeper, as each process has.
+    let windows: Vec<_> = (0..2)
+        .map(|_| {
+            let keeper = Keeper::new(state_in(&home));
+            let (asked, found) = (asked.clone(), found.clone());
+            thread::spawn(move || {
+                let day = keeper.look_once_a_day(
+                    42,
+                    |then| then.is_none(),
+                    || {
+                        asked.fetch_add(1, Ordering::SeqCst);
+                        // GitHub takes its time.
+                        thread::sleep(Duration::from_millis(300));
+                        ((), Some(found.clone()))
+                    },
+                );
+                match day {
+                    Day::Looked(()) => Some(found),
+                    Day::Known(known) => known,
+                }
+            })
+        })
+        .collect();
+    for window in windows {
+        assert_eq!(window.join().unwrap(), Some(found.clone()));
+    }
+    assert_eq!(asked.load(Ordering::SeqCst), 1);
+
+    // One that dies while it asks holds nothing back: here a process that holds the folder, as a
+    // window does while it asks.
+    let home = tempfile::tempdir().unwrap();
+    let folder = state_in(&home).parent().unwrap().to_owned();
+    fs::create_dir_all(&folder).unwrap();
+    let mut dying = Command::new("flock")
+        .arg("--close")
+        .arg(&folder)
+        .args(["sleep", "60"])
+        .process_group(0)
+        .spawn()
+        .unwrap();
+    let is_held = || File::open(&folder).unwrap().try_lock().is_err();
+    let start = Instant::now();
+    while !is_held() {
+        assert!(start.elapsed() < Duration::from_secs(10), "it holds it");
+        thread::sleep(Duration::from_millis(10));
+    }
+    let asking = thread::spawn(move || looks_once(&Keeper::new(state_in(&home)), None));
+    thread::sleep(Duration::from_millis(300));
+    assert!(!asking.is_finished(), "it waits for the other");
+    let group = format!("-{}", dying.id());
+    Command::new("kill")
+        .args(["-KILL", "--", &group])
+        .status()
+        .unwrap();
+    dying.wait().unwrap();
+    assert!(matches!(asking.join().unwrap(), Day::Looked(())));
+}
+
+#[gpui_kit::test]
+fn a_version_found_earlier_today_is_said_without_asking(cx: &mut TestAppContext) {
+    let mut bench = bench(cx);
+    bench.with_a_folder();
+    let mut github = Home::new("old");
+    github.publish("1.2.0");
+    bench.is_told_it_runs(github.here(RUNS), true);
+    assert_eq!(looked(&github), 1);
+    // Another window, later the same day.
+    bench.is_told_it_runs(github.here(RUNS), true);
+    assert_eq!(looked(&github), 1);
+    assert_eq!(bench.label("version"), "1.2.0 is out");
+    bench.click("version");
+    assert_eq!(bench.label("version-change-0"), "• feat: of 1.2.0");
+    bench.click("version-install");
+    assert_eq!(github.installed(), "1.2.0");
+    bench.press("escape");
+
+    // What was found for another version is not said of this one.
+    bench.is_told_it_runs(github.here("1.2.0"), true);
+    assert_eq!(looked(&github), 1);
+    assert_eq!(bench.label("version"), "1.2.0");
+    // The state as a Kassets before it writes it: the time alone. Nothing is asked, nothing is said.
+    let state = state_in(&bench.home);
+    state::keep_version_looked_at(&state, seconds_ago(60)).unwrap();
+    bench.is_told_it_runs(github.here(RUNS), true);
+    assert_eq!(looked(&github), 1);
+    assert_eq!(bench.label("version"), RUNS);
+}
+
+#[gpui_kit::test]
+fn an_older_version_is_not_announced(cx: &mut TestAppContext) {
+    let mut bench = bench(cx);
+    bench.with_a_folder();
+    let mut github = Home::new("old");
+    github.publish("1.2.0");
+    // A beta, on the stable channel.
+    fs::create_dir_all(github.settings().parent().unwrap()).unwrap();
+    fs::write(github.settings(), "channel = \"stable\"\n").unwrap();
+    bench.is_told_it_runs(github.here("1.3.0-beta.1"), true);
+    assert_eq!(looked(&github), 1);
+    assert_eq!(bench.label("version"), "1.3.0-beta.1");
+    assert!(!bench.sees("version-dot-new"));
+    // The card alone offers it, and asks.
+    bench.click("version");
+    assert_eq!(bench.label("version-title"), "Kassets 1.2.0 is out");
+    assert_eq!(
+        bench.label("version-older"),
+        "1.2.0 is older than 1.3.0-beta.1. Install it?"
+    );
+    assert_eq!(bench.label("version-install"), "Install 1.2.0");
+}
+
+#[gpui_kit::test]
+fn no_network_is_said_in_plain_words(cx: &mut TestAppContext) {
+    let mut bench = bench(cx);
+    bench.with_a_folder();
+    let mut github = Home::new("old");
+    github.publish("1.2.0");
+    bench.is_told_it_runs(github.here(RUNS), true);
+    bench.click("version");
+    fs::write(github.path("offline"), "").unwrap();
+    bench.click("version-install");
+    let plain = "The releases cannot be read: GitHub cannot be reached, there is no network.";
+    let curl = "curl: (6) Could not resolve host: api.github.com";
+    assert_eq!(bench.label("version-why"), plain);
+    assert_eq!(bench.label("version-detail"), curl);
+    // The command says the same sentence, and the words of curl under it.
+    let command = github.here(RUNS).install("1.2.0", None, &Watch::default());
+    let error = command.err().unwrap().into_error();
+    assert_eq!(sentence(error.message()), plain);
+    assert_eq!(error.detail(), Some(curl));
+    bench.press("escape");
+
+    // GitHub answers something else than the list of the versions.
+    let github = Home::new("old");
+    fs::write(github.path("releases-1.json"), "<html>").unwrap();
+    bench.is_told_it_runs(github.here(RUNS), false);
+    bench.click("version");
+    bench.click("version-look");
+    assert_eq!(
+        bench.label("version-sub"),
+        "The releases cannot be read: GitHub answered something else than the list of the versions."
+    );
+    assert_eq!(
+        bench.label("version-detail"),
+        "expected value at line 1 column 1"
+    );
+}
+
+#[gpui_kit::test]
+fn a_setting_that_is_tried_is_said_so_once_a_version_is_installed(cx: &mut TestAppContext) {
+    let (mut bench, _) = stool(STOOL, cx);
+    bench.drags("width", &[0.2, 0.4]);
+    let mut github = Home::new("old");
+    github.publish("1.2.0");
+    bench.is_told_it_runs(github.here(RUNS), true);
+    bench.click("version");
+    bench.click("version-install");
+    let opens = bench.label("version-opens");
+    assert!(opens.ends_with("Nothing of this is lost:"), "{opens}");
+    assert_eq!(bench.label("version-kept-0"), "a.kasset, 1 setting tried");
+}
+
+#[gpui_kit::test]
+fn a_download_does_not_draw_the_model_again(cx: &mut TestAppContext) {
+    let (mut bench, _) = stool(STOOL, cx);
+    let mut github = Home::new("old");
+    github.publish("1.2.0");
+    let size = github.here(RUNS).look(None).unwrap().size.unwrap();
+    bench.is_told_it_runs(github.here(RUNS), true);
+    assert_eq!(bench.label("version"), "1.2.0 is out");
+    bench.settle();
+    let draws = bench.draws();
+    let watch = Arc::new(Watch::default());
+    bench.library.update(&mut bench.cx, |library, cx| {
+        library.fetch_as_told(watch.clone(), cx);
+    });
+    let mut said = Vec::new();
+    for tenth in 1..=9 {
+        watch.fetched.store(size * tenth / 10, Ordering::Relaxed);
+        bench.pass(100);
+        said.push(bench.label("version"));
+    }
+    // The row follows it, step by step.
+    said.dedup();
+    assert_eq!(said.len(), 9, "{said:?}");
+    assert!(said[0].starts_with("Fetching 1.2.0, "), "{said:?}");
+    assert_eq!(bench.draws(), draws, "the same picture");
+    watch.stop.store(true, Ordering::Relaxed);
 }
 
 #[gpui_kit::test]
@@ -481,7 +693,7 @@ fn a_channel_that_is_chosen_is_looked_at_and_kept_once_installed(cx: &mut TestAp
     bench.is_told_it_runs(github.here("1.3.0-beta.1"), true);
     bench.click("version");
     bench.click("version-look");
-    assert_eq!(bench.label("version"), "1.2.0 is out");
+    assert_eq!(bench.label("version"), "1.3.0-beta.1");
     assert_eq!(
         bench.label("version-older"),
         "1.2.0 is older than 1.3.0-beta.1. Install it?"
