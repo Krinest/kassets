@@ -405,9 +405,9 @@ before and knows nothing of them: a cable that it hung on a lamp stays where it 
 - [`ka place`](cli.md#place) writes it, a piece or several at once with what stands on them, and so does [a hand on the
   picture](window.md#placing-the-pieces-by-hand). Whoever types it does too: each keeps what the
   others wrote. A piece that a gesture brings back where its script puts it, and as turned, loses its table, unless that
-  one says something else, as `settings`, `variant`, a key that is not known or a comment: it then stays, without a
-  place, and with `turn = 0` when it needs it to be read. Its `meant` goes in both cases: there, it meets what its script
-  makes it meet. The tables are
+  one says something else, as `settings`, `variant`, the path of a thing in `meant`, a key that is not known or a comment:
+  it then stays, without a place, and with `turn = 0` when it needs it to be read. A movement goes out of its `meant`: the
+  piece goes along it again. The tables are
   put in the order of their keys. Two branches that move two pieces merge without a conflict when each piece has a table, or
   when another table is between the two that are new; two new ones side by side conflict, and both are kept: the marks of
   Git go, and each has its own line `[[placed]]`, which the two sides may have had in common. Until then, the line of the
