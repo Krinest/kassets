@@ -1620,6 +1620,8 @@ it. The script is not touched, but for the line that asks for that text, the fir
 - **`Put down` lists the models of the folder**, those that were looked at last first: 60 at most. While it is open,
   a letter that is typed is for it, and not for the picture: R turns nothing. The one that is chosen
   is made away from the window, then follows the pointer as a piece that is dragged, until a click. Escape gives it up.
+  What is asked of it while it is made is done once it is there, in its order: a click puts it down where the pointer
+  was, and the keys that come after it are for the piece that it put down.
   Without a pointer, it comes in the middle of the picture. It then stays there, or where an arrow moves it, when the
   camera moves, until the pointer does. Enter puts it down where it is seen.
   The model is put down as it is written.

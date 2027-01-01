@@ -26,7 +26,7 @@ use kassets_script::Fixed;
 
 use super::super::{ModelView, moment};
 use super::beside::{Along, bounds_of};
-use super::{Stood, does, name_of, stood, turn_said, with_piece};
+use super::{Asked, Stood, does, name_of, stood, turn_said, with_piece};
 use crate::window::choice::How;
 use crate::window::controls::STILL;
 use crate::window::parts::last_step;
@@ -596,7 +596,7 @@ impl ModelView {
         line.is_some() && line != before && self.lead_piece(at, is_free)
     }
 
-    fn is_new_held(&self) -> bool {
+    pub(super) fn is_new_held(&self) -> bool {
         self.by_hand.held.as_ref().is_some_and(|held| held.is_new)
     }
 
@@ -892,13 +892,13 @@ impl ModelView {
         if !is_known || !(is_new || self.has_part_chosen()) {
             return false;
         }
-        let by = if held.alt { NUDGE } else { PUSH };
         if is_new {
-            if matches!(key, "left" | "right" | "up" | "down") {
-                self.push_new(self.way_of(key) * by, cx);
+            if !self.waits_for_new(Asked::Key(pressed.clone()), event.is_held, None, cx) {
+                self.move_new(pressed, cx);
             }
             return true;
         }
+        let by = if held.alt { NUDGE } else { PUSH };
         // A key that is held goes on: what was said at first is still so.
         if !event.is_held {
             self.by_hand.told.hush();
@@ -949,7 +949,8 @@ impl ModelView {
         };
         if !is_held {
             let keys = chosen.pieces.iter().map(|(_, key)| key.clone()).collect();
-            self.by_hand.waiting.push((keys, pressed.clone()));
+            let asked = Asked::Key(pressed.clone());
+            self.by_hand.waiting.push((Some(keys), asked));
             self.say_by_hand(COMING, None, cx);
         }
         true
@@ -957,17 +958,30 @@ impl ModelView {
 
     /// Once the pieces are there, a key that waited is done for the pieces that were chosen at the press, one at
     /// each image: each starts where the one before left them. It is dropped when they are not all there any more.
+    /// What was asked of one more that was being made is done once it follows the pointer.
     pub(super) fn settle_waiting(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.by_hand.waiting.is_empty() {
+        let Some((keys, _)) = self.by_hand.waiting.first() else {
             return;
-        }
+        };
+        let is_new = keys.is_none();
         if !self.is_placing() {
             return self.by_hand.waiting.clear();
         }
-        if self.are_pieces_coming() || self.is_piece_held() {
+        let is_ready = match is_new {
+            true => self.is_new_held(),
+            false => !(self.are_pieces_coming() || self.is_piece_held()),
+        };
+        if !is_ready {
             return;
         }
-        let (keys, keystroke) = self.by_hand.waiting.remove(0);
+        let (keys, asked) = self.by_hand.waiting.remove(0);
+        let Some(keys) = keys else {
+            self.do_for_new(asked, cx);
+            return cx.notify();
+        };
+        let Asked::Key(keystroke) = asked else {
+            return cx.notify();
+        };
         let chosen = self.chosen_to_place();
         let is_chosen =
             chosen.is_some_and(|chosen| chosen.pieces.iter().map(|(_, key)| key).eq(&keys));
@@ -980,6 +994,15 @@ impl ModelView {
             self.place_key(&event, window, cx);
         }
         cx.notify();
+    }
+
+    /// The key of an arrow, for one more piece that follows the pointer.
+    pub(super) fn move_new(&mut self, pressed: &Keystroke, cx: &mut Context<Self>) {
+        let key = pressed.key.as_str();
+        if matches!(key, "left" | "right" | "up" | "down") {
+            let by = if pressed.modifiers.alt { NUDGE } else { PUSH };
+            self.push_new(self.way_of(key) * by, cx);
+        }
     }
 
     /// An arrow moves one more piece before it is put down: it rests on what is under it, as under a pointer.
