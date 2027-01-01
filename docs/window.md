@@ -332,7 +332,8 @@ that becomes an icon; `Points` and `Pieces`, just before it, go into the menu at
 three dots. When it is narrower, `Place`, the sizes, `Inside`, the light and the middle go there too, and at last what
 keeps how the textures look for the project.
 The menu has them in the order of the bar, each with its key and a mark when it is on, and does what
-their buttons do. It is there only when something is in it, and Tab reaches it. `Pieces` is in its
+their buttons do. With a model it is always there, for its last line, [`Copy the command`](#the-command-of-the-picture);
+without one, only when something is in it. Tab reaches it. `Pieces` is in its
 [section of the panel](#what-a-model-breaks-into) too, and `Put down` in the panel with nothing chosen.
 
 The pictures are made in the background, those in sight first, and none while the model that is looked
@@ -1059,6 +1060,7 @@ of the tabs, which both keep those above for themselves: Shift ↑ ↓ in the li
 | [`Place`](#placing-the-pieces-by-hand): move the pieces of an assembly, or no longer. In its tab | The bar | G |
 | [Compare](#comparing-two-models) with another model, or stop | The bar | X |
 | [A picture of reference](#a-picture-of-reference) beside the model, or over it | Drop it on the view, or `Reference` in the bar | Ctrl V, Shift R |
+| [The command that draws the picture](#the-command-of-the-picture), for an agent | `Copy the command`, in the menu at the end of the bar | |
 
 A named view is the one of `ka render --view`, for the shape the picture has: it is framed again when
 the window changes size. Once the model is turned, moved or brought closer by hand, no view is chosen
@@ -1127,6 +1129,32 @@ only tried again.
 
 A line that something else writes is followed, over what was tried. One that is not understood is said, and
 changes nothing in what is seen.
+
+### The command of the picture
+
+`Copy the command`, the last line of the menu at the end of the bar, copies the [`ka render`](cli.md#render) line
+that draws what is seen. It is for an agent, who is shown that way where the person looks:
+
+```text
+ka render props/crate.glb --folder . --size 1840x1106 --camera '{"target":[0.0,0.42,0.1],"yaw":28.5,"pitch":12.25,"distance":2.1,"field_of_view":40.0}' --light 3,50 --trial
+```
+
+- **It is run in the opened folder**, which the model is given from. `--folder .` comes when the model is in a
+  folder under it: its textures, its project and its trial are found there, as in the window. A name is quoted for a
+  shell, whatever it holds.
+- **It says only what differs from what the command does by itself.** A model as it opens is
+  `ka render crate.glb --size 1840x1106`: the size is always that of the picture, in pixels of the screen.
+- **The camera is the one of the user.** A view of the bar is said by its name, and any other camera as `--camera`, each
+  number with as many digits as it needs for the same pixels, and no more. A model that [glides](#beside-the-list)
+  beside what covers the picture is drawn in the middle of it.
+- `--light` is the light that was turned, or `inside`. `--textures` is how textures look when it is only tried,
+  `--variant` the file of the variant that is worn, `--trial` what is tried and not kept, `--detail light` the
+  detail, and `--motion` with `--at` the moment that a movement stays on.
+- **The picture is the same**, on the same adapter. What the command cannot draw is said by the message that says it
+  is copied: places given by hand or a text of a script that are not saved, the piece that follows the pointer, a
+  setting or a movement that plays, the pieces, what is seen alone, the sizes, the model it is compared with and the
+  picture of reference.
+- The ground is that of the model at rest: not one that a setting that was played took lower.
 
 ## The panel
 

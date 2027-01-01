@@ -42,6 +42,11 @@ impl Pixels {
         }
     }
 
+    /// What is seen, when it is only tried.
+    pub fn tried(self) -> Option<Filter> {
+        self.is_tried.then_some(self.seen())
+    }
+
     /// The project says this now. What it said before was all that a try was against.
     fn follow(&mut self, project: Filter) {
         if self.project != project {

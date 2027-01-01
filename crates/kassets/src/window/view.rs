@@ -5,6 +5,7 @@ mod breaking;
 mod by_hand;
 mod changing;
 mod choosing;
+mod command;
 mod eyes;
 mod fixings;
 mod giving;
@@ -1602,6 +1603,7 @@ impl Render for ModelView {
             is_sizing: self.scaling.is_open(),
             sizing: self.size_row(window, cx),
             more: self.more_in_bar(),
+            copy: self.command_in_bar(cx),
         };
         let prepare = {
             let view = view.clone();

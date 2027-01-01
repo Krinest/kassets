@@ -60,17 +60,20 @@ fn what_the_bar_has_no_room_for_is_in_its_menu(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
-fn the_menu_of_the_bar_is_not_there_when_all_fits(cx: &mut TestAppContext) {
+fn the_menu_of_the_bar_has_only_the_command_when_all_fits(cx: &mut TestAppContext) {
     let (mut bench, _) = yard(ON, cx);
     for id in OFFERED {
         assert!(bench.sees(id), "{id}");
     }
-    assert!(!bench.sees("bar-more"));
-    // It comes with what has no room, and goes with it.
+    assert!(bench.in_menu().is_empty());
+    bench.click("bar-more");
+    assert!(bench.sees("bar-more-copy-command"));
+    bench.press("escape");
+    // What has no room comes into it, and goes with the room.
     bench.resize(540.0, 900.0);
     assert!(bench.sees("bar-more") && !bench.sees("points"));
     bench.resize(1500.0, 900.0);
-    assert!(!bench.sees("bar-more"));
+    assert!(bench.in_menu().is_empty() && bench.sees("points"));
 }
 
 #[gpui_kit::test]

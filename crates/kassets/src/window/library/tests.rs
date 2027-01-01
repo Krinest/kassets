@@ -15,6 +15,7 @@ mod checks;
 mod closing;
 mod closing_all;
 mod column;
+mod command;
 mod engine;
 mod exports;
 mod favourites;

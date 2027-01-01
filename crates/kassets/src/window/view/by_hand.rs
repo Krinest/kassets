@@ -1084,7 +1084,6 @@ impl ModelView {
     }
 
     /// Whether one more piece follows the pointer.
-    #[cfg(test)]
     pub fn has_new_piece(&self) -> bool {
         self.by_hand.held.as_ref().is_some_and(|held| held.is_new)
     }

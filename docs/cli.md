@@ -1147,6 +1147,10 @@ For what a picture shows to be what is seen in the window, three things have to 
 What is tried on the model is only there with `--trial`, what is tried on [one of its
 pieces](assemblies.md#other-settings-tried-on-one) too. A piece that is not there any more is a warning.
 
+The window writes the line itself: [`Copy the command`](window.md#the-command-of-the-picture), in the menu at the end
+of its bar, gives the one that draws what it shows, with its camera, its light and the size of its picture, to be run
+in the folder it has opened.
+
 ### The light of the inside
 
 The light of the studio comes from outside of the model, and a roof stops it: a closed room is nearly black.

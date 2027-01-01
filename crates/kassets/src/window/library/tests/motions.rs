@@ -89,7 +89,7 @@ fn opened(name: &str, text: &str, cx: &mut TestAppContext) -> (Bench, PathBuf) {
 }
 
 /// The door, once its movements are noted.
-fn door(cx: &mut TestAppContext) -> (Bench, PathBuf) {
+pub(super) fn door(cx: &mut TestAppContext) -> (Bench, PathBuf) {
     let (mut bench, folder) = opened("door.kasset", DOOR, cx);
     bench.noted();
     (bench, folder)

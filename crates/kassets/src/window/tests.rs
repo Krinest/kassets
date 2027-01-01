@@ -2,6 +2,7 @@
 //! ones: they are drawn by a device of their own, in textures of the format of the window's.
 
 mod changes;
+mod command;
 mod findings;
 mod glide;
 mod layers;
@@ -365,6 +366,25 @@ fn rendered(model: &Path, output: &Path, options: &[&str]) -> Picture {
     }
 }
 
+/// The words that a shell gives a command, for the quotes that [`crate::named::typed`] writes.
+pub fn words_of(line: &str) -> Vec<String> {
+    let (mut words, mut word) = (Vec::new(), None::<String>);
+    let mut letters = line.chars();
+    while let Some(letter) = letters.next() {
+        match letter {
+            ' ' => words.extend(word.take()),
+            '\'' => {
+                let quoted = letters.by_ref().take_while(|letter| *letter != '\'');
+                word.get_or_insert_default().extend(quoted);
+            }
+            '\\' => word.get_or_insert_default().extend(letters.next()),
+            letter => word.get_or_insert_default().push(letter),
+        }
+    }
+    words.extend(word);
+    words
+}
+
 /// The share of the pixels that are not the same, a rounding apart.
 pub fn difference(one: &Picture, other: &Picture) -> f32 {
     assert_eq!((one.width, one.height), (other.width, other.height));
@@ -651,7 +671,7 @@ fn changed(before: Seen, after: Seen) -> [bool; 4] {
 fn everything_the_mouse_does_has_a_key(cx: &mut TestAppContext) {
     let (view, mut cx) = open_unseen(cx);
     // Wide enough for all the buttons.
-    cx.simulate_resize(around(770.0, 150.0));
+    cx.simulate_resize(around(800.0, 150.0));
     // Nothing to wait for.
     cx.update(|_, cx| cx.set_reduce_motion(true));
     settle(&mut cx);
@@ -1195,7 +1215,7 @@ fn the_views_are_in_a_menu_when_there_is_no_room(cx: &mut TestAppContext) {
         assert!(bounds.right() <= px(330.0), "{id}: {bounds:?}");
     }
 
-    cx.simulate_resize(around(770.0, 200.0));
+    cx.simulate_resize(around(800.0, 200.0));
     settle(&mut cx);
     assert!(find("view-back", &mut cx).is_some());
 }

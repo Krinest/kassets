@@ -27,6 +27,13 @@ ka render bench.kasset --set width=0.6 --set back=false --output /tmp/bench-smal
 ka render bench.kasset --camera '{"target":[0.5,0.45,0],"yaw":30,"pitch":15,"distance":1.2,"field_of_view":30}' --output /tmp/bench-end.png --force
 ```
 
+## Where the person looks
+
+When the person says "look, there", ask them for the line of the window: `Copy the command`, in the menu at the end of
+the bar under the picture. It is the `ka render` line that draws what they see, with their camera, their light and what
+they try. Run it in the folder that the window has opened, with an `--output` of yours. The window says, as it copies
+it, what the line does not draw: ask for that too.
+
 ## What to look for
 
 In this order, and in words:

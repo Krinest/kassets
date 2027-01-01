@@ -107,6 +107,15 @@ impl ModelView {
         self.motions.goes.and(self.motions.chosen.as_deref())
     }
 
+    /// The movement whose moment the model stays on, and how many seconds from its start. None while one
+    /// plays, and at rest.
+    pub(super) fn resting_moment(&self) -> Option<(&str, f32)> {
+        match self.motions.goes? {
+            Goes::At(seconds) => Some((self.motions.chosen.as_deref()?, seconds)),
+            Goes::Played(_) => None,
+        }
+    }
+
     /// Whether a movement is played now, and not still: its light is that of a hand.
     pub(super) fn is_motion_played(&self) -> bool {
         matches!(self.motions.goes, Some(Goes::Played(Some(_))))

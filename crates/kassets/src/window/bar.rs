@@ -83,13 +83,15 @@ const NUMBERS: f32 = 740.0;
 /// and the way textures look that is not the one of the project. What gives way first is what keeps
 /// that way, then `Before` and the length of the name of the view, the names of the buttons, the views,
 /// the points and the pieces, the word that says how textures look, then `Place`, the sizes, the
-/// light and the middle, and at last what keeps how textures look. What has no button any more is in the menu at the end of the bar.
-const WHOLE: f32 = 1225.0;
-const KEEP: f32 = 1100.0;
-const NAMES: f32 = 950.0;
-const VIEWS: f32 = 770.0;
-const POINTS: f32 = 555.0;
-/// The menu is there from the points on: its room is taken before what gives way after them is chosen.
+/// light and the middle, and at last what keeps how textures look. What has no button any more is in the
+/// menu at the end of the bar.
+///
+/// The menu is always there with a model, for the command of its picture: its room is taken first.
+const WHOLE: f32 = 1225.0 + MORE;
+const KEEP: f32 = 1100.0 + MORE;
+const NAMES: f32 = 950.0 + MORE;
+const VIEWS: f32 = 770.0 + MORE;
+const POINTS: f32 = 555.0 + MORE;
 const WORD: f32 = 515.0 + MORE;
 const LEAST: f32 = 480.0 + MORE;
 const NARROWEST: f32 = 355.0;
@@ -270,6 +272,8 @@ pub struct Extras {
     pub reference: AnyElement,
     /// The menu at the end, for what has no room.
     pub more: AnyElement,
+    /// What copies the command of the picture, always in the menu. None without a model.
+    pub copy: Option<Offered>,
 }
 
 /// The icons of the kit, and those it does not have.
@@ -543,6 +547,7 @@ pub fn bar(
             InBar::Droppable(it) => dropped.push(it.offered),
         }
     }
+    dropped.extend(extras.copy);
     let line = line.when(!dropped.is_empty(), |line| line.child(extras.more));
     let named = (extras.keep, extras.asked);
     let fields = fields(view, (tab, pose), focus, named, folded.numbers, cx);

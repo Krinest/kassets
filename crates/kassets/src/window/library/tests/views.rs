@@ -303,11 +303,11 @@ fn a_long_name_pushes_nothing_out_of_the_bar(cx: &mut TestAppContext) {
     bench.rules_change();
     bench.press("i");
     let widths = [
-        330.0, 354.0, 355.0, 509.0, 510.0, 544.0, 545.0, 554.0, 555.0, 769.0, 770.0, 949.0, 950.0,
+        330.0, 354.0, 355.0, 509.0, 510.0, 544.0, 545.0, 584.0, 585.0, 799.0, 800.0, 979.0, 980.0,
     ];
     for width in widths
         .into_iter()
-        .chain([1099.0, 1100.0, 1224.0, 1225.0, 1280.0])
+        .chain([1129.0, 1130.0, 1254.0, 1255.0, 1310.0])
     {
         bench.cx.simulate_resize(size(px(width), px(600.0)));
         bench.settle();
@@ -316,9 +316,10 @@ fn a_long_name_pushes_nothing_out_of_the_bar(cx: &mut TestAppContext) {
             true => &[],
             false => &["sizes", "inside", "turn-light", "centre"],
         };
-        let points = (width >= 555.0).then_some(&"points");
-        let more = (width < 555.0).then_some(&"bar-more");
-        let views = match width < 770.0 {
+        let points = (width >= 585.0).then_some(&"points");
+        // It has the command of the picture, whatever room there is.
+        let more = ["bar-more"];
+        let views = match width < 800.0 {
             true => "view",
             false => "view-top",
         };
@@ -327,7 +328,7 @@ fn a_long_name_pushes_nothing_out_of_the_bar(cx: &mut TestAppContext) {
         let line = [views, "eye-level-split", "before"];
         let line = line.iter().chain(keep);
         let line = line.chain(&["pixels", "compare", "reference"]);
-        let line = line.chain(points).chain(ends).chain(more);
+        let line = line.chain(points).chain(ends).chain(&more);
         let mut end = px(0.0);
         for id in line {
             let bounds = bench.cx.update(|window, _| window.find(*id).bounds());
