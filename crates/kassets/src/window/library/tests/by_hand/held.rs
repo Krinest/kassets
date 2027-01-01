@@ -135,10 +135,11 @@ fn what_a_hand_took_away_is_still_said_after_the_run(cx: &mut TestAppContext) {
 /// The place that a text gives in a mirror goes the other way in the model.
 #[gpui_kit::test]
 fn a_strapped_piece_in_a_mirror_is_followed_before_the_next_run(cx: &mut TestAppContext) {
+    // Before the row of crates, where the camera sees the place it goes to.
     let mirrored = "table.insert(things, ka.part('mirrored', {
-crate:make():move(2, 0, -1.5):named('two'),
-ka.part('post', { ka.box(0.1, 0.4, 0.1):move(2.45, 0.2, -1.5) }),
-ka.point('strap'):move(2.4, 0.2, -1.5):holds('two', 'post'),
+crate:make():move(2, 0, 2.5):named('two'),
+ka.part('post', { ka.box(0.1, 0.4, 0.1):move(2.45, 0.2, 2.5) }),
+ka.point('strap'):move(2.4, 0.2, 2.5):holds('two', 'post'),
 }):mirror('x'))";
     let (mut bench, folder) = yard_that_holds(mirrored, cx);
     let line = "fixing-yard/mirrored/strap";
@@ -147,32 +148,11 @@ ka.point('strap'):move(2.4, 0.2, -1.5):holds('two', 'post'),
     assert!(holds.ends_with("post"), "{holds}");
 
     // Over the post and a little beyond it, by its lid.
-    let lid = Vec3::new(-2.0, 0.8, -1.5);
+    let lid = Vec3::new(-2.0, 0.8, 2.5);
     let ends = [lid, lid - Vec3::X].map(|place| in_window(&bench, place));
-    let eye = (bench.library).read_with(&bench.cx, |library, cx| {
-        let view = library.view.read(cx);
-        view.pose.seen(cx.background_executor().now()).0.eye()
-    });
-    eprintln!(
-        "mirror: eye {eye}, ends {ends:?}, chosen {:?}",
-        of_view(&bench, |view| view.parts.chosen().to_vec())
-    );
-    presses_at(&mut bench, ends[0]);
-    eprintln!(
-        "mirror: pressed, two at {}, chosen {:?}",
-        pivot(&bench, "two"),
-        of_view(&bench, |view| view.parts.chosen().to_vec())
-    );
-    goes_to(
-        &mut bench,
-        point((ends[0].x + ends[1].x) / 2.0, (ends[0].y + ends[1].y) / 2.0),
-    );
-    eprintln!("mirror: middle, two at {}", pivot(&bench, "two"));
-    goes_to(&mut bench, ends[1]);
-    eprintln!("mirror: end, two at {}", pivot(&bench, "two"));
-    lets_go(&mut bench, ends[1]);
+    drags(&mut bench, ends[0], ends[1]);
     let two = pivot(&bench, "two");
-    assert!(two.distance(Vec3::new(-3.0, 0.0, -1.5)) < 0.15, "{two}");
+    assert!(two.distance(Vec3::new(-3.0, 0.0, 2.5)) < 0.15, "{two}");
     let (met, far) = said_of(&mut bench, line);
     let [said] = &met[..] else { panic!("{met:?}") };
     let metres = said
@@ -193,12 +173,6 @@ fn a_fixing_that_a_hand_took_whole_has_no_mark(cx: &mut TestAppContext) {
     let foot = "table.insert(things, ka.point('foot'):move(-1, 0, 1):anchors('crate_2'))";
     let hook = "table.insert(things, ka.point('hook'):move(0.5, 0, 1):holds('crate_3', 'slab'))";
     let (mut bench, _) = yard_that_holds(&format!("{foot}\n{hook}"), cx);
-    eprintln!(
-        "listed {:?}, marks {}, chosen {:?}",
-        of_view(&bench, ModelView::fixings_listed),
-        of_view(&bench, |view| view.marks().points.len()),
-        of_view(&bench, |view| view.parts.chosen().to_vec()),
-    );
     let marks = |bench: &Bench| {
         of_view(bench, |view| {
             let points = view.marks().points.iter();
@@ -209,6 +183,8 @@ fn a_fixing_that_a_hand_took_whole_has_no_mark(cx: &mut TestAppContext) {
     // The point is still in the yard, and holds nothing.
     picks_all(&mut bench, &["yard/crate_2"]);
     bench.press("delete");
+    // Those of the whole model: the panel is of the crate that went.
+    picks_all(&mut bench, &[]);
     assert_eq!((marks(&bench), &*bench.label("fixings")), (1, "Fixings, 1"));
     bench.press("ctrl-z");
     assert_eq!((marks(&bench), &*bench.label("fixings")), (2, "Fixings, 2"));
