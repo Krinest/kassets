@@ -28,7 +28,8 @@ holds; the project, its models and the disk are false.
 
 - A click shows its model beside, with the `Export` of its script over it: the script's own list. Two clicks open it
   in a tab. The folder on the line shows the file in the folder of the desktop.
-- A record whose script is gone shows no model: what its record says, and the record in its folder.
+- A record whose script is gone shows no model: what its record says, and the record in its folder. `Take it away` removes the
+  record, never the exported file, and the message has `Undo`.
 
 **Told from `For the engine`**, under the title: `Exports` keeps up to date the files that were exported one by
 one, each where it was written; `For the engine` writes the one folder that an engine reads.
@@ -42,6 +43,5 @@ one, each where it was written; `For the engine` writes the one folder that an e
 
 ## Not sure
 
-- **A record whose script is gone** is only shown. Taking it away from here, with `Undo`, would be one click less.
 - **Which change made one late** is not said: the record keeps the files it read and one sum of them all, not a
   sum of each.

@@ -23,7 +23,7 @@ window: ways, states, theme. `index.html#state=kept&theme=light` opens a state d
   [updated under the window](../../window.md#updated-under-the-window). The card lists what is not kept and comes back
   with the window, the trials and the texts that are not saved, so that nobody waits to open it again.
 - A failure says why, that the version before is as it was, and `Try again`.
-- A Kassets from a package of the system says the version and what changed, and no button: it is updated there.
+- A Kassets from a package of the system says its version, and looks for no other: it is updated there.
 
 **The channel and the switch are at the foot of the same card**, folded: `Stable channel · looks once a day`. Each
 channel has its sentence. A channel that is chosen is kept in `settings.toml`, as `ka update --channel` keeps it, and
