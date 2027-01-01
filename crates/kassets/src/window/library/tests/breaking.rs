@@ -1018,7 +1018,7 @@ fn a_part_says_the_parts_its_pieces_rest_on(cx: &mut TestAppContext) {
     bench.breaks();
     bench.waits_for_rests();
     let said = bench.label("pieces-rest-0");
-    assert!(said.starts_with("wall, under it, "), "{said}");
+    assert!(said.starts_with("yard/wall, under it, "), "{said}");
     assert!(
         said.ends_with(" pieces") || said.ends_with(" piece"),
         "{said}"
@@ -1032,7 +1032,7 @@ fn a_part_says_the_parts_its_pieces_rest_on(cx: &mut TestAppContext) {
         "{parts:?}"
     );
     let said = bench.label("pieces-rest-0");
-    assert!(said.starts_with("coping, on it, "), "{said}");
+    assert!(said.starts_with("yard/coping, on it, "), "{said}");
     // One that cannot be broken says nothing of it.
     bench.chooses_row(STEPS);
     assert!(!bench.sees("pieces-rest-0"));
