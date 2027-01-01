@@ -547,7 +547,7 @@ fn holds(left: &Budget, taken: &Budget) -> bool {
 }
 
 /// The pieces that commands made before, kept in the cache folder of the user by all that they are made from:
-/// see `docs/pieces.md`. Nothing is read from the disk to prove an entry: its key is what the break reads, whole.
+/// see `docs/broken.md`. Nothing is read from the disk to prove an entry: its key is what the break reads, whole.
 pub struct KeptPieces {
     store: Store,
     /// What tells this build of Kassets from another.

@@ -35,7 +35,8 @@ view, or over it. A size that is wrong is corrected for one model or a whole fol
 
 What was tried is there again after a crash or a graphics card that is lost, and a full disk breaks no file.
 Large models hold the [limits](docs/hostile-files.md) that are written down. The files that an older version
-wrote are still read.
+wrote are still read. A command works on all the cores, and takes the movements and the pieces that
+[the one before](docs/cli.md#what-the-next-command-takes) made.
 
 `kassets` and `ka` are the same command.
 

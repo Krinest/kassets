@@ -133,81 +133,46 @@ time, between the two moments around it: a straight line, and a turn by the shor
 the model has them. It reads two parts out of hundreds sixty times a second without a thought.
 
 **It costs runs of the script**: three for each way between two moments, five at first. It is never done where nobody
-asks; a model that is read says only which movements it declares, checked as above. It can be stopped as any run,
-its runs on the way with it, and what it gives is kept by whoever asked for it, and by the commands for [the next
+asks; a model that is read says only which movements it declares, checked as above. It can be stopped as any run, with
+all its runs, and what it gives is kept by whoever asked for it, and by a command for [the next
 one](#what-the-next-command-takes).
 
-- **The runs go on the cores that are spare**, sixteen at most, one at a time in [the window](#a-moment-without-the-script).
-  No more go at once than 4 GiB over the heaviest run so far, the model at rest included, and four before a run said
-  what it holds: a run is weighed by the bytes of the meshes of its model, not by the values that Luau held for it.
-  The models that a build makes at once share the 4 GiB. What a way asks for is run together, then looked at in the
-  order above: what is noted, the moments, the refusal or the error and the value where it is, are the same to the
-  bit on one core or many, and whatever run ends first. A run after one that gives no moment is not begun, and one
-  past the one that ends the noting is thrown away unseen: a wave less one at worst. A script stuck in a line that
-  Luau cannot stop ([closed-scripts.md](closed-scripts.md#a-stop-that-is-not-seen)) is not said the same on every
-  number of cores: the runs of a wave that are left behind together keep the next ones from starting.
-- **A value is run once for a model**, as it is asked: another movement of the same setting reads what the first
-  one ran, its error too, but for a run that was not started or took too long, which is run again. The moments are
-  looked for along the way up the setting, whichever way a movement goes, so `close`, from 110 to 0, usually runs
-  nothing that `open` did not. A point that goes, as a latch, goes at other values the other way, and the ways may
-  then be cut otherwise. What is kept of a run is what the noting reads of it,
-  the places of the parts that move, and not its model.
-- **The 60 seconds are those of the runs added up**, those that another movement ran included: what the movement
-  costs, and not the time on the wall, so that a machine with more cores does not take what another refuses. A run
-  that shares its core, or its caches, is slower, so many cores at once may add up to more than one: near the limit,
-  a machine with more threads may refuse a movement that another notes.
+- **The runs go at once, on the cores that are spare**: sixteen at most, four until the first ones say how heavy their
+  model is, and fewer for a heavy model. [The window](#a-moment-without-the-script) runs one at a time. What is noted,
+  a refusal and an error are the same on one core as on many, whichever run ends first. Only a script stuck in a line
+  that Luau cannot stop, as [a stop that is not seen](closed-scripts.md#a-stop-that-is-not-seen), is said otherwise on
+  another number of cores. What the runs may hold is in [the limits](hostile-files.md).
+- **A value is run once for a model**: another movement of the same setting reads what the first one ran, its error
+  too. The moments are looked for going up the setting, whichever way the movement goes, so `close`, from 110 to 0,
+  usually runs nothing that `open` did not. A point that goes, as a latch, may go at another value the other way, and
+  the moments are then others.
+- **The 60 seconds are those of the runs added up**: what the movement costs, not the time on the wall, so that a
+  machine with more cores does not note what another refuses. Runs that share a machine are each slower, though: near
+  the limit, a machine with more cores may refuse a movement that another notes.
 
 ### What the next command takes
 
-**What a command noted whole is kept in the cache folder of the user**, `kassets/motions/` beside
-[the thumbnails](thumbnails.md#where-they-are-kept), with what it was made from. `ka validate`, `ka inspect --motions`,
-`ka export`, `ka render --motion` and the build then take it without running the script, once the disk says that all
-of it is as it was. The model at rest is run all the same: it takes a moment.
+**What a command noted is kept** in [the cache of the user](cli.md#what-the-next-command-takes). `ka validate`,
+`ka inspect --motions`, `ka export`, `ka render --motion` and the build then take it without running the script,
+once they know that nothing it was made from changed. The model at rest is run all the same: it takes a moment.
 
-- **It is found by what it was asked**: the script by its real path in its project, its movement as the script
-  declares it, the settings as they are given, the detail, the variant, what is tried on its pieces, whether each
-  value is on the grid of [a build](engine.md), and the build of Kassets, by its version and by the file of its
-  program. A build runs each value on that grid, so it notes a movement once more after `ka validate`, then takes it.
-- **It is taken only when it is proven, never guessed**: each file that its runs read, scripts, textures, variants
-  and the texts of the places given by hand, has the content it had, by its SHA-256; each one that they looked for and
-  did not find is still not there, with the same names beside it, which an error of the script says; what the
-  command read so far is among what they read, so a link that leads to another file is another movement; and the
-  model at rest has the parts that it moves, under the same paths. A movement is kept once for what it is asked: the
-  entry of another content of its files is replaced. An entry lists what the model at rest and the runs of its movement
-  read, nothing that other runs of the command did: an export that takes it records what one that notes it would.
-- **Nothing that an entry says leads it out of the project**: an entry that lists a path out of it is not read further,
-  and what is not a plain file, a pipe or a device, is never opened.
-- **What cannot be proven is not kept**: a script that places a file with `ka.file`, whose pictures are looked for by
-  their names in folders that no run lists, one that looks for a variant or a text of places that is not there, whose
-  error says what the others hold, and one that looks for more than a thousand files that are not there. Nor is a
-  script that looks for a file and finds a folder, or a link that leads out of the project, which may become a file
-  that is read; nor one that places a variant through a link, which is refused, but would be read once a file takes its
-  place. Nor is a movement that is refused, which a limit of time may say on one machine and not another, nor one of
-  texts that are typed and not saved.
-- **Nor is one whose files changed while it was noted.** Each file is stamped as it is read, by its place on the disk,
-  its size and the dates of its content and of its last change to the nanosecond, then stamped again before and after
-  its content is numbered: one stamp that differs keeps nothing, with no clock to believe. Its last change must also
-  come before the script first ran. What is left: a disk whose dates are coarse, as FAT, or that another machine dates,
-  as a network share, where a file written again to as many bytes within the same tick, in the same place, keeps its
-  stamp.
-- **Only what is worth it is kept**: nothing that is noted in less than 50 ms, nor a movement whose files would take
-  longer to number, at a gigabyte a second, than to note it again.
-- **A project that is not trusted gets nothing**: a script that is named runs as it would without a cache, and
-  nothing is read or written for it.
-- **The cache may be deleted at any time.** An entry that is cut, changed, of another version or too large is as if it
-  was not there, and is written again. An entry is written beside, then put in its place, so two commands at once
-  keep one or the other whole. A folder that cannot be written, or a disk that is full, keeps nothing, silently.
-- **64 MiB and 20,000 entries at most**, the last used kept first, as [the thumbnails](thumbnails.md#where-they-are-kept)
-  are: past either, the ones used the longest ago go, down to nine tenths. An entry is 16 MiB at most: a hinge takes about
-  a kilobyte, a crank of 200 moments some tens, and one that moves more than some four hundred thousand places is noted
-  each time. An entry of another user is not taken.
-- **What it costs**: one file to read for each movement, the content of each file that its runs read, once in a
-  command, and a list of the folder of each one that they did not find. On a network disk, a command that notes
-  nothing writes almost nothing: an entry that is taken is dated once a day.
-- **What is not proven**: a link in the project turned to another file, and read only by the runs of the movement,
-  away from the rest, which the command that takes the entry does not run. The text of an error that a script catches
-  may say what is not in its files: the variants of another model when it asks for one that is not its own, or where
-  the project begins.
+- **It is kept for what was asked**: the script, the movement, the settings, the detail, the variant, what is tried on
+  its pieces, and the version of Kassets. A build runs the values on a grid of [its own](engine.md), so after
+  `ka validate` it notes a movement once more, then takes it.
+- **It is taken only when it is proven, never guessed**: each file that the runs read, scripts, textures, variants and
+  texts of places given by hand, has the content it had; each file that they looked for and did not find is still not
+  there; and the model at rest has the parts that move, under the same paths. A movement whose files changed while it
+  was noted is not kept.
+- **What cannot be proven is not kept**: a script that places a file with `ka.file`, that looks for its pictures by
+  name in a folder that it does not list, or for a variant or a text of places that is not there, or for more than a
+  thousand files that are not there. Nor one that finds a folder where it looked for a file, or that follows a link out
+  of the project. Nor a movement that is refused, one of a text that is not saved, nor one that is noted in a moment:
+  in less than 50 ms, or in less time than its files take to read.
+- **A project that is not trusted gets nothing**: its scripts run as they would without a cache.
+- **What is not proven**: a link in the project turned to another file that only the runs of the movement read; the
+  text of an error that a script catches, which may say what is not in its files, as the variants of another model;
+  and, on a disk whose dates are coarse, as FAT, or on a network share, a file written again to as many bytes within
+  one tick of its clock.
 - [The window](#a-moment-without-the-script) notes as it did: it neither takes nor keeps.
 
 ## On the command line

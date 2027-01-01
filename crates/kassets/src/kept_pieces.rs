@@ -1,5 +1,5 @@
 //! The pieces that commands made, kept in the cache folder of the user so that the next one takes them
-//! without breaking the parts again: see `docs/pieces.md`.
+//! without breaking the parts again: see `docs/broken.md`.
 
 use std::sync::{Arc, OnceLock};
 

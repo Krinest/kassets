@@ -194,13 +194,14 @@ Another one stops the build: to find that one is too heavy takes as long as to b
 are in: they may stop at a model that is built. The first counts what comes before, and
 [says where it stopped](cli.md#inspect). The second draws nothing.
 
-**The parts are broken on the cores that are spare**, two threads at most in the window, the longest first, and then
-counted in their order, as if they were broken one after the other: the pieces, the part that goes past the limit and
-the sentences are the same, to the byte, on one core as on sixteen. Each may take all that is left, and all of them
-take the triangles and the memory from that one limit as they go, what is kept included: one that finds too little
-left is broken again when it is counted, and one whose faces alone are more than what is left is not begun. So when
-the first part is already too much, the others have made for nothing no more than the limit holds; the first, broken
-again, takes as much again for a moment, as a part that is tried alone does.
+**The parts are broken at once, on the cores that are spare**, two at a time in a build of the window, the longest
+first. They are then counted in their order, as if they were broken one after the other: the pieces, the part that
+goes past the limit and the sentences are the same, to the byte, on one core as on sixteen.
+
+All of them take the triangles and the memory from the one limit as they go, what they made so far included. One
+that finds too little left is broken again when it is counted, and one whose faces alone are more than what is left is
+not begun. So when the first part is already too much, the others have made no more than the limit holds; the first,
+broken again, takes as much again for a moment, as a part that is tried alone does.
 
 What a command before broke is [taken from the cache of the user](broken.md#what-the-next-command-takes), and takes from
 the limit what breaking it took: the file is the same, to the byte. Reading it takes some four times its file for a

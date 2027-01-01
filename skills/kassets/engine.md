@@ -15,6 +15,9 @@ ka export --all --engine              writes it, in kassets/build
 The last two run the scripts of the project: the person trusts it first, with `ka trust`. `ka export <script> --engine`
 needs no trust, and makes a build of that model alone: others leave it.
 
+**A second build is quicker**: it takes the movements and the pieces that the one before made, and the plan names them
+under `movements kept` and `pieces kept`. `KASSETS_TIMES=1` before a command says on the error output where its time went.
+
 **A part that is renamed says the name it had**, `ka.part("cover", { ... }, { id = "lid" })`: what the game attached to it
 goes by that. A volume with `{ role = "collision" }` gets a collider in Unity.
 
