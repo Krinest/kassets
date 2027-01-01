@@ -434,4 +434,11 @@ fn the_picture_waits_for_page_down_to_be_let_go(cx: &mut TestAppContext) {
     // A single press shows its picture at once.
     bench.press("up");
     assert_eq!(shown(&bench), first);
+
+    // A key let go out of hearing: a click does not wait for it.
+    holds_down(&mut bench, true);
+    assert_eq!(shown(&bench), first);
+    let held = line(&bench).unwrap();
+    bench.click(&held);
+    assert_ne!(shown(&bench), first);
 }

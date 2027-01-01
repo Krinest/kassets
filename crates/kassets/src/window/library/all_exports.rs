@@ -573,6 +573,8 @@ impl Library {
             .capture_key_down(cx.listener(|this, event: &KeyDownEvent, _, _| {
                 this.all_exports.is_held = event.is_held;
             }))
+            // A key let go while another window had the keyboard was not heard: a click does not wait for it.
+            .capture_any_mouse_down(cx.listener(|this, _, _, cx| this.show_held_export(cx)))
             .child(list)
     }
 
