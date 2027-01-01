@@ -467,6 +467,76 @@ fn one_occurrence_is_tried_with_other_settings_in_its_place(cx: &mut TestAppCont
     assert_eq!(content(&folder), before);
 }
 
+/// The text of the yard where the script calls the lamp `light`, and where the second one is placed on a line of
+/// its own, the seventh, by this call.
+fn light_yard(second: &str) -> String {
+    YARD.replace("local lamp = require", "local light = require")
+        .replace("local one = lamp:make(", "local one = light:make(")
+        .replace("one:named('lamp_2')", second)
+}
+
+/// That yard in its tab, with its second lamp chosen.
+fn yard_of_light(second: &str, cx: &mut TestAppContext) -> (Bench, PathBuf) {
+    yard_of(
+        &[("yard.kasset", &*light_yard(second)), ("lamp.kasset", LAMP)],
+        cx,
+    )
+}
+
+#[gpui_kit::test]
+fn the_line_to_copy_uses_the_name_that_the_script_gives_the_model(cx: &mut TestAppContext) {
+    let (mut bench, _) = yard_of_light("light:make({ high = s.high }):named('lamp_2')", cx);
+    bench.drags_the_piece(&[0.5]);
+    let high = high_of(&bench.on_lamp());
+    let line = format!("light:make({{ high = {high} }})");
+    assert_eq!(bench.label("placed-write"), line);
+    assert!(!bench.sees("placed-write-unnamed"));
+    bench.click("placed-copy");
+    assert_eq!(bench.line_copied(), Some(line));
+    let said = bench.toasts().pop().unwrap_or_default();
+    assert_eq!(said, "The line is copied | It goes in yard.kasset, line 7.");
+}
+
+#[gpui_kit::test]
+fn a_line_to_copy_of_a_model_without_a_name_says_so(cx: &mut TestAppContext) {
+    let second = "require('./lamp.kasset'):make({ high = s.high }):named('lamp_2')";
+    let (mut bench, _) = yard_of_light(second, cx);
+    bench.drags_the_piece(&[0.5]);
+    let high = high_of(&bench.on_lamp());
+    // The line has what can be told, and says what is to be written before it.
+    let line = format!(":make({{ high = {high} }})");
+    assert_eq!(bench.label("placed-write"), line);
+    let put = "Put the name that the script gives the model before it";
+    assert_eq!(bench.label("placed-write-unnamed"), put);
+    bench.click("placed-copy");
+    assert_eq!(bench.line_copied(), Some(line));
+    let said = bench.toasts().pop().unwrap_or_default();
+    let where_to = "It goes in yard.kasset, line 7.";
+    assert_eq!(said, format!("The line is copied | {put}. {where_to}"));
+}
+
+#[gpui_kit::test]
+fn a_long_line_to_copy_is_cut_at_its_end(cx: &mut TestAppContext) {
+    let name = "the_light_that_stands_by_the_gate_of_the_yard_over_the_crates";
+    let second = format!("{name}:make({{ high = s.high }}):named('lamp_2')");
+    // Its name is given on the first line, which keeps the lamp on the seventh.
+    let first = "local light = require('./lamp.kasset')";
+    let text = light_yard(&second).replace(first, &format!("{first} local {name} = light"));
+    let (mut bench, _) = yard_of(&[("yard.kasset", &*text), ("lamp.kasset", LAMP)], cx);
+    bench.drags_the_piece(&[0.5]);
+    let high = high_of(&bench.on_lamp());
+    let line = format!("{name}:make({{ high = {high} }})");
+    assert_eq!(bench.label("placed-write"), line);
+    // Cut in its middle, the kit drew what it kept of both ends, and the line read as a setting that does not
+    // exist. Cut at its end, it starts as it is written, and stops before the button that copies it.
+    assert!(!bench.sees("placed-write-call-shown"));
+    let [call, copy] = ["placed-write", "placed-copy"].map(|id| {
+        let id = SharedString::from(id);
+        bench.cx.update(|window, _| window.find(id).bounds())
+    });
+    assert!(call.right() <= copy.left(), "{call:?} {copy:?}");
+}
+
 #[gpui_kit::test]
 fn what_is_tried_on_a_piece_is_kept_without_the_script(cx: &mut TestAppContext) {
     let (mut bench, folder) = yard(cx);

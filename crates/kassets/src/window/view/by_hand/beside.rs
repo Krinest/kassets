@@ -171,7 +171,11 @@ impl ModelView {
                     self.say_these([None, stays], None, cx);
                 }
             }
-            Err(why) => self.say_by_hand(why, None, cx),
+            Err(why) => {
+                // Those that waited to go on from this one cannot either.
+                let given_up = self.waiting_given_up();
+                self.say_these([Some(why), given_up], None, cx);
+            }
         }
     }
 

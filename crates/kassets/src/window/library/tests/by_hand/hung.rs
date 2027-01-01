@@ -3,6 +3,7 @@
 
 use super::several::picks_all;
 use super::*;
+use crate::window::said::headed;
 
 /// A lamp on a cord from a bracket, 2 m over the slab, away from the crates and from the shed.
 const LAMP: &str = "\
@@ -82,7 +83,7 @@ fn a_lamp_on_its_hook_moved_aside_is_said_to_hang_no_more(cx: &mut TestAppContex
     assert!(fixing.starts_with(LEFT_OUT), "{fixing}");
     assert!(fixing.contains(THERE), "{fixing}");
     let line = bench.label("met");
-    assert!(line.starts_with(&**fixing), "{line}");
+    assert!(line.starts_with(&headed(fixing)), "{line}");
     assert!(!line.contains("more to know"), "{line}");
 }
 

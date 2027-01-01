@@ -41,7 +41,7 @@ use super::swept::{Swept, Ways, ways_of};
 use crate::script::Script;
 use crate::tries::{LONGEST, OfPlacedModels};
 use crate::window::parts::last_step;
-use crate::window::said::floating;
+use crate::window::said::{floating, headed};
 
 /// How long nothing changes before the pieces are looked at: a key that is held down goes on.
 const REST: Duration = Duration::from_millis(100);
@@ -737,7 +737,12 @@ impl ModelView {
             key.is_some_and(|key| chosen.contains(key))
         };
         let hangs = |it: &Finding| it.kind == FindingKind::TouchesNothing && is_chosen(it);
-        let all = self.met_now();
+        // What a hand left out is of the gesture that did it: once others are chosen, it is about something else.
+        let is_of_before = |it: &Finding| {
+            it.kind == FindingKind::FixingLeftOut && !chosen.is_empty() && !is_chosen(it)
+        };
+        let mut all = self.met_now();
+        all.retain(|it| !is_of_before(it));
         let worst = *all
             .iter()
             .min_by_key(|it| (!is_chosen(it), rank(it.kind)))?;
@@ -794,8 +799,13 @@ impl ModelView {
         let one = finding.object.as_deref().filter(|_| worst.is_of_several);
         let is_right = one.map(|key| format!("{} is right so", last_step(key)));
         let word = finding.meeting.map(|meeting| meeting.word);
+        // It begins with what is left out, and not with a piece.
+        let what = match finding.kind {
+            FindingKind::FixingLeftOut => headed(&finding.what),
+            _ => finding.what,
+        };
         Some(Line {
-            what: finding.what.into(),
+            what: what.into(),
             how: how.join(" ").into(),
             right: finding.object.zip(word),
             is_right: is_right.map_or("It is right so".into(), SharedString::from),
