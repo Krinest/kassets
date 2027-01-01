@@ -27,6 +27,7 @@ use kassets_core::same::Same;
 use kassets_core::scripts::{self, is_script};
 use kassets_core::sizes::Correction;
 use kassets_core::solids::{Detail, grouped};
+use kassets_core::times;
 use kassets_core::{Finding, FindingKind, Folder, Limits, Model, Reading, read_model, zones};
 use kassets_render::{memory, memory_in_picture};
 use kassets_script::motions::note;
@@ -640,7 +641,8 @@ pub(crate) fn read(
     real: &Path,
     limits: &Limits,
 ) -> Result<(Reading, Option<Correction>), Failure> {
-    let reading = read_model(folder, model, limits)?;
+    times::making(|| facts::relative(folder, real));
+    let reading = times::spent(times::READ, || read_model(folder, model, limits))?;
     Ok(reading.corrected(project::size_of(folder, real)))
 }
 
@@ -676,7 +678,8 @@ fn motions_of(
         let noted = rest.as_ref().map(|(asked, rest)| {
             let run = |asked: &kassets_script::Asked| script.run(asked).map(|(made, _)| made);
             let model = &rest.reading.model;
-            match note(motion, rest, asked, &Stop::default(), run) {
+            let noted = || note(motion, rest, asked, &Stop::default(), run);
+            match times::spent_with(times::MOTION, || motion.name.clone(), noted) {
                 Ok(noted) => {
                     said.extend(tries::out_of_motion(motion, rest, &noted));
                     said.extend(tries::far_pivot(motion, model, &noted));

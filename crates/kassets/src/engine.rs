@@ -19,6 +19,7 @@ use kassets_core::matters;
 use kassets_core::project::Modules;
 use kassets_core::scripts::is_script;
 use kassets_core::solids::grouped;
+use kassets_core::times;
 use kassets_core::trust::Trusted;
 use kassets_core::variants::{Variant, Variants};
 use kassets_core::{Finding, Folder, Limits, project, read_model};
@@ -115,7 +116,8 @@ pub fn run(models: &[PathBuf], folder: Option<&Path>, json: bool) -> Result<Code
     let (build, lost) = making.end()?;
     // Before the build of before is taken away.
     let parts = place.parts_of(&build);
-    let written = place.write(&build);
+    times::making(|| "the build".to_owned());
+    let written = times::spent(times::WRITTEN, || place.write(&build));
     let written = written.map_err(|error| refused(None, &error))?;
     Ok(said(&place, (&build, &written), (&parts, &lost), json))
 }
@@ -193,7 +195,7 @@ impl<'a> Making<'a> {
             line_of: &|part| line_of(&opened, part),
             go_on: &|| !script.is_stopped(),
         };
-        let piece = self.building.piece(&ran).map(Arc::new);
+        let piece = times::spent(times::PIECES, || self.building.piece(&ran)).map(Arc::new);
         let mut lost = Vec::new();
         for (is_there, what) in [
             (
@@ -319,7 +321,8 @@ impl<'a> Making<'a> {
         findings.retain(|it| self.said.insert(about(it)));
         say(model, &findings, &[]);
         let piece = done.piece.map_err(|error| refused(Some(model), &error))?;
-        let added = self.building.put(&piece);
+        times::making(|| model.display().to_string());
+        let added = times::spent(times::PIECES, || self.building.put(&piece));
         added.map_err(|error| refused(Some(model), &error))?;
         for what in &done.lost {
             // A script is run once more for each of its variants.
@@ -486,12 +489,13 @@ const STACK: usize = 8 << 20;
 /// Does each job on `most` threads at once, and gives what each gave, in their order.
 fn on_threads<J: Send, T: Send>(jobs: Vec<J>, most: usize, work: impl Fn(J) -> T + Sync) -> Vec<T> {
     let count = jobs.len();
+    let dealt = times::jobs(most.min(count));
     let jobs = Mutex::new(jobs.into_iter().enumerate());
     let done: Mutex<Vec<Option<T>>> = Mutex::new((0..count).map(|_| None).collect());
     let next = || jobs.lock().unwrap_or_else(PoisonError::into_inner).next();
     let run = || {
         while let Some((at, job)) = next() {
-            let one = work(job);
+            let one = times::job(dealt, at, || work(job));
             done.lock().unwrap_or_else(PoisonError::into_inner)[at] = Some(one);
         }
     };
@@ -669,7 +673,8 @@ impl Made {
         if self.plan.is_unasked() {
             return Err(Failure::usage(wanted::nothing_asked(root, &self.plan)));
         }
-        let written = self.place.write(&self.build);
+        times::making(|| "the build".to_owned());
+        let written = times::spent(times::WRITTEN, || self.place.write(&self.build));
         written.map_err(|error| refused(None, &error))
     }
 }

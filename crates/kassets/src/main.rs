@@ -23,6 +23,7 @@ mod render;
 mod script;
 mod search;
 mod size;
+mod times;
 mod tried;
 mod tries;
 mod trust;
@@ -156,6 +157,15 @@ fn main() -> ExitCode {
     if cli.version {
         return output::print(&format!("{}\n", own_version()), Code::Done).into();
     }
+    let timed = match &cli.command {
+        Some(
+            Command::Inspect(_)
+            | Command::Validate { .. }
+            | Command::Render(_)
+            | Command::Export(_),
+        ) if cli.folder.is_none() => times::start(),
+        _ => None,
+    };
     let done = match cli.command {
         Some(_) if cli.folder.is_some() => {
             Err(Failure::usage("a folder to open goes without a command"))
@@ -204,10 +214,15 @@ fn main() -> ExitCode {
         None if cli.json => Err(Failure::usage("`--json` goes with a command")),
         None => window::run(cli.folder.as_deref()),
     };
-    match done {
+    let code: ExitCode = match done {
         Ok(code) => code.into(),
         Err(failure) => failure.report(cli.json).into(),
+    };
+    // Last: what the command said of its models comes before.
+    if let Some(began) = timed {
+        times::say(began);
     }
+    code
 }
 
 /// What clap does not accept, or the help it was asked for.

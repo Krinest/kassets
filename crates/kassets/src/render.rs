@@ -17,6 +17,7 @@ use kassets_core::project;
 use kassets_core::report::in_two;
 use kassets_core::scripts::is_script;
 use kassets_core::solids::grouped;
+use kassets_core::times;
 use kassets_core::views::{Views, taken};
 use kassets_core::{Finding, FindingKind, Folder, Limits, Model, zones};
 use kassets_render::{
@@ -375,8 +376,10 @@ impl<'a> Laid<'a> {
         // Its signs are drawn as its export paints them.
         let shown = (opened.picture, &opened.signs);
         let folder = &opened.folder;
-        let mut prepared = with_signs_shown(&mut opened.reading.model, shown, limits, |model| {
-            Prepared::new(folder, model, limits)
+        let mut prepared = times::spent(times::PREPARED, || {
+            with_signs_shown(&mut opened.reading.model, shown, limits, |model| {
+                Prepared::new(folder, model, limits)
+            })
         });
         let bounds = bounds(&prepared, asked.model)?;
         let is_dressed = !opened.reading.model.dressed.is_empty();
@@ -389,13 +392,10 @@ impl<'a> Laid<'a> {
             Some((breaks, has_colours)) => {
                 let looks = changed.as_ref().map(|(looks, _)| looks);
                 let model = &opened.reading.model;
-                Some(break_up(
-                    &asked,
-                    &mut prepared,
-                    model,
-                    (breaks, has_colours),
-                    looks,
-                )?)
+                let broken = times::spent(times::PIECES, || {
+                    break_up(&asked, &mut prepared, model, (breaks, has_colours), looks)
+                });
+                Some(broken?)
             }
             None => None,
         };
@@ -599,32 +599,38 @@ pub fn run(options: &Options, json: bool) -> Result<Code, Failure> {
     request.textures = filter;
     request.grid = options.grid;
 
-    let (gpu, driver) = device(options.driver)?;
-    let mut renderer = Renderer::new(&gpu.device, &gpu.queue, COLOR_FORMAT).map_err(not_drawn)?;
-    let (scene, mut drawing_findings) = laid.send(&renderer, &limits)?;
+    let (gpu, driver) = times::spent(times::PICTURE, || device(options.driver))?;
+    let renderer = times::spent(times::PICTURE, || {
+        Renderer::new(&gpu.device, &gpu.queue, COLOR_FORMAT)
+    });
+    let mut renderer = renderer.map_err(not_drawn)?;
+    let (scene, mut drawing_findings) =
+        times::spent(times::PICTURE, || laid.send(&renderer, &limits))?;
     drawing_findings.extend(not_said);
     let theirs = match &other {
         Some((other, _)) => Some(other.send(&renderer, &limits)?),
         None => None,
     };
-    let picture = match other.as_ref().zip(theirs.as_ref()) {
-        Some(((_, way), (theirs, _))) => {
-            let cut = way.cut(aspect);
-            request.aside = cut.host;
-            let guest = Guest {
-                scene: theirs,
-                from: cut.line,
-                aside: cut.guest,
-            };
-            renderer.picture_with(&scene, &request, &guest)
+    let picture = times::spent(times::PICTURE, || {
+        match other.as_ref().zip(theirs.as_ref()) {
+            Some(((_, way), (theirs, _))) => {
+                let cut = way.cut(aspect);
+                request.aside = cut.host;
+                let guest = Guest {
+                    scene: theirs,
+                    from: cut.line,
+                    aside: cut.guest,
+                };
+                renderer.picture_with(&scene, &request, &guest)
+            }
+            None => renderer.picture(&scene, &request),
         }
-        None => renderer.picture(&scene, &request),
-    };
+    });
     let mut picture = picture.map_err(not_drawn)?;
     if let Some((photo, placed)) = &photo {
         picture = picture.with_reference(photo, placed);
     }
-    let png = picture.png().map_err(not_drawn)?;
+    let png = times::spent(times::WRITTEN, || picture.png()).map_err(not_drawn)?;
 
     laid.warn(&drawing_findings);
     let other = other.zip(theirs).map(|((other, way), (_, findings))| {
@@ -636,7 +642,7 @@ pub fn run(options: &Options, json: bool) -> Result<Code, Failure> {
         Destination::StandardOutput => return Ok(output::print_bytes(&png, Code::Done)),
         Destination::File(path) => path,
     };
-    write(&path, &png, options.force)?;
+    times::spent(times::WRITTEN, || write(&path, &png, options.force))?;
     let report = Report {
         file: path.to_string_lossy().into_owned(),
         width: picture.width,

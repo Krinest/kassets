@@ -59,6 +59,7 @@ pub mod state;
 mod stretch;
 pub mod tangents;
 mod textures;
+pub mod times;
 mod toml_text;
 pub mod trials;
 #[cfg(target_os = "linux")]

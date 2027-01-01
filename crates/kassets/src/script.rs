@@ -9,10 +9,11 @@ use std::slice;
 use std::time::{Duration, Instant};
 
 use kassets_core::changes::{Changes, Known, Places};
-use kassets_core::facts::{Facts, SourceFacts};
+use kassets_core::facts::{self, Facts, SourceFacts};
 use kassets_core::made_of::{MadeOf, ValueFrom};
 use kassets_core::report::{ScriptLine, Side};
 use kassets_core::solids::{Detail, grouped};
+use kassets_core::times;
 use kassets_core::trust::Runnable;
 use kassets_core::typed::Typed;
 use kassets_core::{Folder, Reading};
@@ -38,6 +39,9 @@ const MOST_WORDS: usize = 8;
 
 /// How many settings that a source was not given the text says.
 const MOST_NOT_GIVEN: usize = 8;
+
+/// How many settings of a run a line of `KASSETS_TIMES` says: a variant may give a hundred.
+const MOST_TIMED: usize = 4;
 
 pub struct Script {
     runnable: Runnable,
@@ -159,11 +163,14 @@ impl Script {
     /// Runs it, and gives its model with the files it used.
     pub fn run(&self, asked: &Asked) -> Result<(Made, Files), ScriptError> {
         let limits = Limits::default();
-        let (made, files) = self.in_turn(|stop| {
-            let mut files = Files::default();
-            let made = model(&self.runnable, asked, &limits, stop, &mut files);
-            (made, files)
-        });
+        let run = || {
+            self.in_turn(|stop| {
+                let mut files = Files::default();
+                let made = model(&self.runnable, asked, &limits, stop, &mut files);
+                (made, files)
+            })
+        };
+        let (made, files) = times::script(|| self.timed(asked), run);
         self.used.borrow_mut().also(&files);
         Ok((made?, files))
     }
@@ -172,8 +179,42 @@ impl Script {
     /// other settings. It is run to know it, when one is missing.
     pub fn known(&self, sleeping: &mut Sleeping, shown: &Places, changes: &Changes) -> Known {
         let limits = Limits::default();
+        let is_empty = changes.is_empty();
         let changes = slice::from_ref(changes);
-        self.in_turn(|stop| sleeping.known_for(&self.runnable, shown, changes, &limits, stop))
+        let mut known = || {
+            self.in_turn(|stop| sleeping.known_for(&self.runnable, shown, changes, &limits, stop))
+        };
+        // Nothing to run for: a line would only be noise.
+        if is_empty {
+            return known();
+        }
+        let what = || "what a variant takes away".to_owned();
+        times::spent_with(times::SCRIPT, what, known)
+    }
+
+    /// What a run makes, in few words: the script from the root of its project, and what it is asked.
+    fn timed(&self, asked: &Asked) -> String {
+        let said = |(name, value): (&str, &Given)| format!("{name} = {}", typed(value));
+        let variant = asked.placed_with.iter().map(|it| format!("variant {it}"));
+        let kept = asked.kept.iter().map(said);
+        let settings = asked.settings.iter();
+        let settings = settings.map(|(name, value)| said((name.as_str(), value)));
+        let as_typed = asked.typed.iter();
+        let as_typed = as_typed.map(|(name, value)| format!("{name} = {value}"));
+        let light = (asked.detail == Detail::Light).then(|| "detail = light".to_owned());
+        let tried = (!asked.placed.is_empty()).then(|| format!("{} tried", asked.placed.len()));
+        let all = variant.chain(kept).chain(settings).chain(as_typed);
+        let all: Vec<String> = all.chain(light).chain(tried).collect();
+        let name = facts::relative(self.folder(), self.path());
+        match all.len() {
+            0 => format!("{name} as written"),
+            count if count > MOST_TIMED => format!(
+                "{name} with {} and {} more",
+                all[..MOST_TIMED].join(", "),
+                count - MOST_TIMED
+            ),
+            _ => format!("{name} with {}", all.join(", ")),
+        }
     }
 
     /// The facts of a model it made, with the lines that led to the faces that are in one plane.

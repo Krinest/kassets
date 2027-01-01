@@ -9,6 +9,7 @@ use kassets_core::facts;
 use kassets_core::made_of::{MadeOf, Source};
 use kassets_core::motions::{Clip, Motion, Noted};
 use kassets_core::solids::grouped;
+use kassets_core::times;
 use kassets_core::trust::{Runnable, Trusted};
 use kassets_core::{Folder, refusal};
 use kassets_script::motions::{Unnoted, note};
@@ -97,7 +98,9 @@ pub fn noted_of(
     asked: &Asked,
     run: impl FnMut(&Asked) -> Result<Made, ScriptError>,
 ) -> Result<Noted, Unwritten> {
-    note(motion, rest, asked, &Stop::default(), run).map_err(|error| match error {
+    let noted = || note(motion, rest, asked, &Stop::default(), run);
+    let noted = times::spent_with(times::MOTION, || motion.name.clone(), noted);
+    noted.map_err(|error| match error {
         Unnoted::Stopped => Unwritten::Stopped,
         Unnoted::Run { with, error } => {
             let name = &motion.name;
