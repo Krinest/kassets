@@ -885,10 +885,13 @@ turn = 1.50e1
         assert_eq!(back(&wide, "high"), wide);
         // Nothing is left of it: the piece is where its script puts it.
         assert_eq!(back(&wide, "wide"), "version = 1\n");
-        // What else the table says stays, read.
+        // What is right so is of a place of its own, which it has no more.
         let meant = wide.replace("was = [2, 0, 0]\n", "meant = [\"air\"]\n");
-        let read = format!("{table}meant = [\"air\"]\nturn = 0\n");
-        assert_eq!(back(&meant, "wide"), read);
+        assert_eq!(back(&meant, "wide"), "version = 1\n");
+        // What else the table says stays, read.
+        let later = wide.replace("was = [2, 0, 0]\n", "later = true\n");
+        let read = format!("{table}later = true\nturn = 0\n");
+        assert_eq!(back(&later, "wide"), read);
         let at = format!("{wide}at = [1, 0, 0]\n");
         assert_eq!(
             back(&at, "wide"),

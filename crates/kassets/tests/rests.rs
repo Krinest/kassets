@@ -837,6 +837,8 @@ return ka.model({
 		return ka.part("door", {
 			ka.part("course", { block(-1.0, -0.6), block(-0.6, -0.4), block(0.4, 0.6), block(0.6, 1.0) }, { matter = blocks }),
 			ka.part("lintel", { ka.box(1.2, 0.25, 0.2):move(0, 0.375, 0):paint(stone) }, { matter = lumps }),
+			-- On one side alone: a model that is its own mirror is one output for both.
+			ka.part("step", { ka.box(0.3, 0.1, 0.3):move(1.5, 0.05, 0):paint(stone) }),
 		})
 	end,
 })
