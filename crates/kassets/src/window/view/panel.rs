@@ -1128,7 +1128,7 @@ impl ModelView {
         }
         let has_sources = !self.parts.tree().sources().is_empty();
         // Without sources, the models that place it are under its numbers.
-        if let Some(numbers) = self.numbers(cx) {
+        if let Some(numbers) = self.numbers(window, cx) {
             let under = if has_sources {
                 None
             } else {

@@ -20,7 +20,7 @@ use kassets_core::solids::grouped;
 
 use super::ModelView;
 use super::look_kept::Coloured;
-use super::sections::{Drawn, Section};
+use super::sections::{self, Drawn, Section};
 use crate::window::said::floating;
 use crate::window::trials::{
     Change, LayerValues, Shown, Spread, Values, hundredths, of_hundredths,
@@ -342,6 +342,7 @@ impl ModelView {
             .as_ref()
             .and_then(|key| materials.find(|it| it.key == *key));
         let reach_line = self.reach_line(&worn, reach.as_deref(), cx);
+        let reach_line = reach_line.map(|line| sections::holds("look-reach", line, window, cx));
         let said = match reached {
             _ if worn.len() < 2 => None,
             Some(material) => Some(format!(
@@ -519,72 +520,86 @@ impl ModelView {
             window,
             cx,
         );
+        let texture = self
+            .put_back_by_key("part-texture-line", Setting::Texture(Said::AsOpened), cx)
+            .flex()
+            .items_center()
+            .gap(space::SM)
+            .h(px(super::texturing::ROW))
+            .pr(space::SM)
+            .children(texture)
+            .child(texture_back);
+        let tint = self
+            .put_back_by_key("part-tint-line", Setting::Tint(as_opened), cx)
+            .flex()
+            .items_start()
+            .gap(space::SM)
+            .py(px(2.0))
+            .pr(space::SM)
+            // The name of the colour takes the ink that is around it.
+            .text_color(ink(values.tint.is_changed, cx))
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .child(self.tint_row(values.tint, cx)),
+            )
+            // Beside its first line, whatever is unfolded under it.
+            .child(tint_back.mt(px(3.0)));
+        let roughness = self
+            .put_back_by_key(
+                "part-roughness-line",
+                Setting::Roughness(Said::AsOpened),
+                cx,
+            )
+            .child(
+                share_row(
+                    "part-roughness",
+                    "Roughness",
+                    values.roughness,
+                    |share| LayerChange::Setting(Setting::Roughness(Said::To(share))),
+                    cx,
+                )
+                .child(roughness_back),
+            );
+        let metal = self
+            .put_back_by_key("part-metal-line", Setting::Metallic(Said::AsOpened), cx)
+            .child(
+                share_row(
+                    "part-metal",
+                    "Metal",
+                    values.metallic,
+                    |share| LayerChange::Setting(Setting::Metallic(Said::To(share))),
+                    cx,
+                )
+                .child(metal_back),
+            );
+        // Their stops are the kit's, or Kassets' own that only draw their ring: each line says where it is.
+        let lines = [
+            sections::holds("part-stack", stack, window, cx),
+            sections::holds(
+                "part-layer",
+                presence("part-layer-there", values.layer.is_some(), layer),
+                window,
+                cx,
+            ),
+            sections::holds("part-texture-line", texture, window, cx),
+            sections::holds(
+                "part-pattern",
+                presence("part-pattern-there", is_laid, pattern),
+                window,
+                cx,
+            ),
+            sections::holds("part-tint-line", tint, window, cx),
+            sections::holds("part-roughness-line", roughness, window, cx),
+            sections::holds("part-metal-line", metal, window, cx),
+        ];
         div()
             .relative()
             .flex_none()
             .flex()
             .flex_col()
-            .child(stack)
-            .child(presence("part-layer-there", values.layer.is_some(), layer))
-            .child(
-                self.put_back_by_key("part-texture-line", Setting::Texture(Said::AsOpened), cx)
-                    .flex()
-                    .items_center()
-                    .gap(space::SM)
-                    .h(px(super::texturing::ROW))
-                    .pr(space::SM)
-                    .children(texture)
-                    .child(texture_back),
-            )
-            .child(presence("part-pattern-there", is_laid, pattern))
-            .child(
-                self.put_back_by_key("part-tint-line", Setting::Tint(as_opened), cx)
-                    .flex()
-                    .items_start()
-                    .gap(space::SM)
-                    .py(px(2.0))
-                    .pr(space::SM)
-                    // The name of the colour takes the ink that is around it.
-                    .text_color(ink(values.tint.is_changed, cx))
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .child(self.tint_row(values.tint, cx)),
-                    )
-                    // Beside its first line, whatever is unfolded under it.
-                    .child(tint_back.mt(px(3.0))),
-            )
-            .child(
-                self.put_back_by_key(
-                    "part-roughness-line",
-                    Setting::Roughness(Said::AsOpened),
-                    cx,
-                )
-                .child(
-                    share_row(
-                        "part-roughness",
-                        "Roughness",
-                        values.roughness,
-                        |share| LayerChange::Setting(Setting::Roughness(Said::To(share))),
-                        cx,
-                    )
-                    .child(roughness_back),
-                ),
-            )
-            .child(
-                self.put_back_by_key("part-metal-line", Setting::Metallic(Said::AsOpened), cx)
-                    .child(
-                        share_row(
-                            "part-metal",
-                            "Metal",
-                            values.metallic,
-                            |share| LayerChange::Setting(Setting::Metallic(Said::To(share))),
-                            cx,
-                        )
-                        .child(metal_back),
-                    ),
-            )
+            .children(lines)
     }
 
     /// What only a layer has: its strength, and where it is on the shape.

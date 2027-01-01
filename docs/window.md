@@ -1153,7 +1153,8 @@ model that is shown, from a file or from a script, in the library and in a tab.
   [`Place`](#placing-the-pieces-by-hand) before them when it is placed by hand or in that mode.
   They scroll together under the name of what is
   chosen. The title of each stays in sight: at the foot of the panel while what it holds is further down, at
-  its top while that is scrolled through. A click on a title goes there, or folds it once it is there. One that
+  its top while that is scrolled through. Those at the foot leave 120 px under the one at the top, for what has the
+  keyboard: in a panel too low for all of them, the last ones go out of sight until it is scrolled to. A click on a title goes there, or folds it once it is there. One that
   a hand unfolds, by its title or by the keyboard, comes into sight: the panel glides until its title is at its place and
   as many of its first lines as fit are seen. One that unfolds by itself moves nothing. Each
   stays folded or unfolded as the hand left it, until another model is shown. The list keeps about a third of

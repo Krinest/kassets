@@ -4,12 +4,12 @@
 use gpui_design_system::{Segmented, Tooltip, Type, palette};
 use gpui_kit::{
     Context, Div, InteractiveElement, ParentElement, Role, SharedString,
-    StatefulInteractiveElement, Styled, TestSupportExt, div, px,
+    StatefulInteractiveElement, Styled, TestSupportExt, Window, div, px,
 };
 use kassets_core::limits::Kind;
 use kassets_core::solids::{Detail, grouped};
 
-use super::ModelView;
+use super::{ModelView, sections};
 use crate::output::bytes;
 
 const LINE: f32 = 18.0;
@@ -22,7 +22,7 @@ const OF_DETAIL: &str = "How finely round shapes are made. Light has fewer trian
 
 impl ModelView {
     /// None for a part.
-    pub(super) fn numbers(&self, cx: &mut Context<Self>) -> Option<Div> {
+    pub(super) fn numbers(&self, window: &mut Window, cx: &mut Context<Self>) -> Option<Div> {
         self.panel.said().of?;
         let shown = self.shown.as_ref()?;
         let facts = &shown.facts;
@@ -104,7 +104,9 @@ impl ModelView {
             .child(of_textures);
         let mut rows = rows.into_iter();
         let triangles = rows.next();
-        let detail = self.scripting.has_script().then(|| self.detail_row(cx));
+        let detail = self.scripting.has_script();
+        let detail =
+            detail.then(|| sections::holds("model-detail", self.detail_row(cx), window, cx));
         let numbers = div().flex_none().px(px(14.0)).pb(px(10.0));
         let numbers = numbers.children(triangles).children(detail);
         Some(numbers.children(rows).child(of_textures))

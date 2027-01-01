@@ -480,15 +480,6 @@ impl ModelView {
         let keyed = held.and_then(|rank| settings.chosen.get(rank));
         let keyed = keyed.map(|it| SharedString::from(it.setting.name.clone()));
         if keyed != self.deciding.keyed {
-            // A slider does not say where it is to what scrolls it: the line of one that the Tab key went to from
-            // another is brought in sight, and what is after it is then drawn for the next stop. Not one that a
-            // dialog gives the keyboard back to: nothing moves under the hand.
-            let went = keyed.is_some() && self.deciding.keyed.is_some();
-            let top = held.and_then(|rank| settings.top_of(rank));
-            if let Some(top) = top.filter(|_| went && window.last_input_was_keyboard()) {
-                self.sections
-                    .bring(Section::Settings, (top, top + LINE), cx);
-            }
             self.deciding.keyed = keyed;
             cx.emit(WantMotions);
         }
@@ -517,7 +508,8 @@ impl ModelView {
                         window,
                         cx,
                     );
-                    // The kit brings its control into sight, but under the titles held over it.
+                    // The kit brings its control into sight, but under the titles held over it: the line says where
+                    // it is, and the sections bring it between them, with what is after it drawn for the next stop.
                     let has_keys = handles.0.contains_focused(window, cx);
                     let row = div()
                         .track_focus(&handles.0)
