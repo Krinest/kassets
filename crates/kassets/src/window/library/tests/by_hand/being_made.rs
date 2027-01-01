@@ -1,0 +1,109 @@
+//! What is asked of one more piece while it is being made: it is done once the piece is there, in its order.
+
+use super::more::*;
+use super::*;
+
+/// The lid of the third crate, which nothing hides.
+const ON_IT: Vec3 = Vec3::new(0.5, 0.8, 1.0);
+
+/// Chooses a model in the list of the bar, and does not wait for it: nothing is read until the bench waits.
+fn asks_for(bench: &mut Bench, file: &str) {
+    bench.click("put-down-open");
+    bench.click(&format!("put-down-{file}"));
+    let said = told(bench);
+    assert!(said.contains("is being made"), "{said}");
+}
+
+/// Clicks there, without a drag.
+fn clicks_at(bench: &mut Bench, at: Point<Pixels>) {
+    presses_at(bench, at);
+    lets_go(bench, at);
+}
+
+/// Lets the piece be made, and what waited for it be done. The text of the places, if something was put down.
+fn made(bench: &mut Bench, folder: &Path) -> Option<String> {
+    bench.wait("the piece", |bench| {
+        of_view(bench, ModelView::has_new_piece) || unsaved(bench, folder).is_some()
+    });
+    bench.rests();
+    unsaved(bench, folder)
+}
+
+#[gpui_kit::test]
+fn a_click_while_the_piece_is_being_made_puts_it_down_there(cx: &mut TestAppContext) {
+    let (mut bench, folder) = placing(cx);
+    asks_for(&mut bench, "yard_crate.kasset");
+    let at = in_window(&bench, ON_IT);
+    clicks_at(&mut bench, at);
+    // The pointer is elsewhere once the piece is there: where the click was is what counts.
+    let elsewhere = in_window(&bench, Vec3::new(-3.0, 0.0, 2.4));
+    bench
+        .cx
+        .simulate_mouse_move(elsewhere, None, Modifiers::none());
+    bench.cx.run_until_parked();
+
+    let text = made(&mut bench, &folder).expect("it is put down");
+    assert!(!of_view(&bench, ModelView::has_new_piece));
+    let all = places(&text);
+    assert_eq!(all.len(), 1, "{text}");
+    assert_near(all[0].1, ON_IT);
+    // Once: nothing more is put down, and the click is one step.
+    bench.rests();
+    assert_eq!(crates_put_down(&bench).len(), 1);
+    bench.press("ctrl-z");
+    assert_eq!(unsaved(&bench, &folder), None);
+}
+
+#[gpui_kit::test]
+fn keys_while_the_piece_is_being_made_turn_and_move_it(cx: &mut TestAppContext) {
+    let (mut bench, folder) = placing(cx);
+    asks_for(&mut bench, "yard_crate.kasset");
+    let at = in_window(&bench, ON_IT);
+    clicks_at(&mut bench, at);
+    for key in ["r", "r", "right"] {
+        bench.tap(key);
+    }
+
+    let text = made(&mut bench, &folder).expect("it is put down");
+    let all = places(&text);
+    assert_eq!(all.len(), 1, "{text}");
+    let (_, at, turn) = all[0].clone();
+    assert_eq!(turn, 30.0, "{text}");
+    let at = Vec3::from_array(at.map(|it| it as f32));
+    let moved = (at - ON_IT).with_y(0.0).length();
+    assert!((moved - 0.1).abs() < 2e-3, "{moved} m: {text}");
+    assert!((at.y - ON_IT.y).abs() < 0.01, "{text}");
+}
+
+#[gpui_kit::test]
+fn a_click_in_the_panel_does_not_give_up_what_is_being_made(cx: &mut TestAppContext) {
+    let (mut bench, folder) = placing(cx);
+    if !bench.sees("parts-panel") {
+        bench.press("p");
+    }
+    asks_for(&mut bench, "yard_crate.kasset");
+    // On rows of the parts, which are chosen, and under them.
+    let list = bench.bounds("parts");
+    let x = list.left() + px(60.0);
+    for down in [14.0, 42.0, 70.0] {
+        clicks_at(&mut bench, point(x, list.top() + px(down)));
+    }
+    clicks_at(&mut bench, point(x, list.bottom() - px(6.0)));
+    let said = told(&bench);
+    assert!(said.contains("is being made"), "{said}");
+
+    assert_eq!(made(&mut bench, &folder), None);
+    assert!(
+        of_view(&bench, ModelView::has_new_piece),
+        "{}",
+        told(&bench)
+    );
+    let at = in_window(&bench, ON_IT);
+    bench.cx.simulate_mouse_move(at, None, Modifiers::none());
+    bench.cx.run_until_parked();
+    clicks_at(&mut bench, at);
+    let text = unsaved(&bench, &folder).expect("it is put down");
+    let all = places(&text);
+    assert_eq!(all.len(), 1, "{text}");
+    assert_near(all[0].1, ON_IT);
+}

@@ -1,6 +1,7 @@
 //! The mode `Place`: a hand on the pieces of an assembly, by the pointer and the keys. The scripts run for
 //! real, and no card is needed: where a piece is shown is asked of the scene.
 
+mod being_made;
 mod command;
 mod held;
 mod home;
