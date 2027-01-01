@@ -98,7 +98,10 @@ impl Break {
         let (kept, mut entry) = kept.unzip();
         let found = entry.as_mut().and_then(|entry| entry.found(budget));
         let kept = kept.zip(entry.as_ref().map(|entry| &entry.key[..]));
-        let is_found = found.is_some();
+        // Neither what is kept nor breaking it is a refusal of the pool.
+        let is_found = found
+            .as_ref()
+            .is_some_and(|it| !it.as_ref().is_err_and(|why| why.over_budget));
         let broken = match found {
             Some(found) => found,
             None => self.broken(budget, go_on, kept),
@@ -740,8 +743,21 @@ impl Entry {
     fn found(&mut self, budget: &mut Budget) -> Option<Result<BrokenPart, Refusal>> {
         let (_, taken, bound) = self.kept.as_ref()?;
         // With more looks than it had, one that ran out of them would not, and its volume would be another.
-        let is_found = budget.looks <= *bound && budget.take_again(taken);
-        let (kept, ..) = is_found.then(|| self.kept.take()).flatten()?;
+        if budget.looks > *bound {
+            return None;
+        }
+        if !budget.take_again(taken) {
+            // The others that are broken at once took it: breaking it would be refused for them too, or go on
+            // with what they give back meanwhile, and the pool is refused again once they end.
+            let is_pooled = holds(budget, taken);
+            return is_pooled.then(|| {
+                Err(Refusal {
+                    what: "the others that are made at once took what is left".to_owned(),
+                    over_budget: true,
+                })
+            });
+        }
+        let (kept, ..) = self.kept.take()?;
         Some(kept.map_err(|what| Refusal {
             what,
             over_budget: false,
@@ -2010,6 +2026,32 @@ mod tests {
     }
 
     #[test]
+    fn past_the_ninth_part_that_is_too_much_alone_none_is_begun() {
+        // Crates whose boards go through their battens, with too few looks to part them, then light ones.
+        let batten = block([0.1, 1.0, 1.0]);
+        let battens = [-0.3, 0.3].map(|x| batten.moved([x, 0.0, 0.0]).unwrap());
+        let shapes = [vec![block([1.0, 0.1, 1.0])], battens.to_vec()].concat();
+        let mut all: Vec<Break> = (0..20).map(|at| part_of(shapes.clone(), 0.3, at)).collect();
+        all.extend(vec![cube(0.5); 4]);
+        let whole = Budget {
+            looks: 10,
+            ..Budget::default()
+        };
+        let (one, _, alone) = counted_each(&whole, &all, 1);
+        let is_heavy =
+            |said: &String| said.starts_with("Err(Alone(") && said.contains("over_budget: true");
+        assert!(one[..8].iter().all(is_heavy), "{one:#?}");
+        assert!(one[8].starts_with("Err(Heavy("), "{one:#?}");
+        assert!(alone[9..].iter().all(|it| *it == 0), "{alone:?}");
+        for _ in 0..3 {
+            let (said, ahead, _) = counted_each(&whole, &all, 8);
+            assert!(said == one);
+            // The light ones come last, once the crates are all begun and most of them refused.
+            assert_eq!(ahead[20..], [0; 4], "{ahead:?}");
+        }
+    }
+
+    #[test]
     fn a_build_that_is_stopped_stops_the_parts_that_are_being_broken() {
         let all = vec![cube(0.2); 16];
         let calls = Cell::new(0_u32);
@@ -2107,6 +2149,37 @@ mod tests {
         for threads in [1, 4] {
             assert_eq!(counted_by(kept(), &all, threads), made, "{threads}");
             assert_eq!(breaks(&all), [0, 0], "{threads}");
+        }
+    }
+
+    #[test]
+    fn the_part_that_goes_past_the_limit_is_not_broken_again_the_next_time() {
+        let folder = tempfile::tempdir().unwrap();
+        let all: Vec<Break> = (1..=3).map(|at| wall(2.0, at)).collect();
+        let each: Vec<Budget> = all.iter().map(|own| enough_for(1, own)).collect();
+        // The third goes past it by half of itself.
+        let whole = Budget {
+            triangles: each[0].triangles + each[1].triangles + each[2].triangles / 2,
+            bytes: each[0].bytes + each[1].bytes + each[2].bytes / 2,
+            ..Budget::default()
+        };
+        let plain = counted(&whole, &all, 1).join("\n");
+        assert!(plain.contains("Err(Together)"), "{plain}");
+        let keeping = || Together {
+            kept: Some(kept_in(folder.path(), "one")),
+            ..Together::new(whole.clone())
+        };
+        let said = |threads| {
+            let said = counted_by(keeping(), &all, threads).join("\n");
+            said.replace("Some(KeptPieces)", "None")
+        };
+        breaks(&all);
+        assert_eq!(said(1), plain);
+        // With what is left, then alone, which is kept.
+        assert_eq!(breaks(&all), [1, 1, 2]);
+        for threads in [1, 4] {
+            assert_eq!(said(threads), plain, "{threads}");
+            assert_eq!(breaks(&all), [0, 0, 0], "{threads}");
         }
     }
 
