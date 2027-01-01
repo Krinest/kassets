@@ -660,7 +660,8 @@ fn an_occurrence_that_is_turned_or_mirrored_lights_its_own_parts(cx: &mut TestAp
     let line = |name: &str, point: &str| format!("fixing-drive/{name}/{point}");
     for (name, root) in roots {
         let [hinge, latch] = ["hinge_top", "latch"].map(|point| line(name, point));
-        let said = format!("{name}/hinge_top, hinge, {name}/post, {name}/leaf");
+        let said =
+            format!("{name}/hinge_top, hinge, {name}/post, 0.3 cm away, {name}/leaf, 0.3 cm away");
         assert_eq!(bench.label(&hinge), said);
         bench.goes_over(&hinge);
         assert_eq!(bench.fixing_lit(), (vec![root + POST, root + LEAF], 0));
@@ -676,7 +677,7 @@ fn an_occurrence_that_is_turned_or_mirrored_lights_its_own_parts(cx: &mut TestAp
         let ends = bench.carried(first);
         // A hair may decide one, which is then said after it.
         let said = format!(
-            "{name}/hinge_top, hinge, {name}/post, piece {}, {name}/leaf, piece {}",
+            "{name}/hinge_top, hinge, {name}/post, 0.3 cm away, piece {}, {name}/leaf, 0.3 cm away, piece {}",
             ends[0].0, ends[1].0
         );
         let label = bench.label(&hinge);
