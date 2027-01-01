@@ -775,7 +775,7 @@ struct Dealt {
     /// Those that the pool has not enough for while others run, and those it refused once: they are looked at
     /// again when one gives back what it took.
     later: Vec<usize>,
-    /// Those that the pool refused once.
+    /// Those that were begun again once: the pool refused them, or what they made was given back to it.
     again: Vec<bool>,
     /// The pool refused one: the limit is likely past, and the parts before it are of more use than those after.
     in_order: bool,
@@ -889,6 +889,8 @@ impl Dealing<'_, '_> {
                 if let Some(Done::Made { from_pool, .. }) = its {
                     self.pool.give(*from_pool);
                     *its = None;
+                    // Begun twice at most, as any other.
+                    state.again[after] = true;
                     state.next.push(after);
                     is_given = true;
                 }
