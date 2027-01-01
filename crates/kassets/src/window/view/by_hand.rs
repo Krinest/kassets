@@ -654,9 +654,9 @@ impl ModelView {
         self.settle_new(cx);
         let file = self.places_file();
         let has_draft = file.is_some_and(|file| self.draft_of(&file).is_some());
-        if !has_draft && self.by_hand.new.is_none() {
-            // The script runs with what the disk has.
-            self.by_hand.asks = None;
+        if !has_draft && self.by_hand.new.is_none() && self.by_hand.asks.take().is_some() {
+            // The script runs with what the disk has, as an undo left it: whoever runs it looks again.
+            cx.notify();
         }
         // The text that a gesture would start from, followed or not: that of another file is no step of it.
         let now = self.places_file();
