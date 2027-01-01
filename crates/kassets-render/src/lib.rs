@@ -93,7 +93,7 @@ pub use reference::{Beside, Reference};
 pub use renderer::{Companion, Guest, Progress, Renderer, Uploader};
 pub use request::{Background, Breaking, Growth, Light, Request};
 pub use scene::{Counted, Scene};
-pub use script::{Scripted, Scripts, ToWrite, Unread, Untrusted, With, sources_of};
+pub use script::{Noter, Running, Scripted, Scripts, ToWrite, Unread, Untrusted, With, sources_of};
 pub use shot::{LONGEST_SIDE, SIDE, Viewpoint};
 pub use signs::with_signs_shown;
 pub use thumbnails::{Thumbnail, Thumbnails};

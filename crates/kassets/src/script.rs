@@ -19,7 +19,7 @@ use kassets_core::trust::Runnable;
 use kassets_core::typed::Typed;
 use kassets_core::{Folder, Reading};
 use kassets_render::Scripts;
-use kassets_script::motions::{Runs, Unnoted, note_reading};
+use kassets_script::motions::{Runs, Unnoted};
 use kassets_script::{
     Asked, Chosen, Files, Given, Limits, Lines, Made, ScriptError, ScriptErrorKind, SettingKind,
     Sleeping, Stop, model, plain,
@@ -252,30 +252,18 @@ impl Script {
         asked: &Asked,
         runs: &mut Runs,
     ) -> Result<(Noted, bool), Unnoted> {
-        let (folder, path, kept) = (self.folder(), self.path(), self.kept());
+        let of = (self.folder(), self.path());
         // The run at rest set it at the latest: without one, nothing is taken nor kept.
         let began = self.began.get().copied().unwrap_or(UNIX_EPOCH);
         let used = self.used();
-        let found =
-            kept.and_then(|kept| kept.find(folder, path, (motion, asked), rest, (&used, began)));
-        if let Some((noted, files)) = found {
-            lock(&self.used).also(&files);
-            times::kept();
-            return Ok((noted, true));
-        }
+        let read = (&used, self.first_read(asked), began);
         let run = |asked: &Asked| self.run(asked);
-        let (noted, taken, work) = note_reading(motion, rest, asked, &Stop::default(), runs, run)?;
-        if let Some(kept) = kept {
-            // What the model at rest and the runs that the movement took read, those of another movement too,
-            // and nothing that other runs of the command did: an export from the entry lists what one without
-            // it would.
-            let mut read = self.first_read(asked).unwrap_or(used);
-            read.also(&taken);
-            // Its work, and not the time on the wall: a machine with more cores keeps what another keeps.
-            let noting = (&noted, &read, began, work);
-            kept.keep(folder, path, (motion, asked), rest, noting);
+        let (noted, taken) = Kept::note(self.kept(), of, (motion, asked), rest, read, runs, run)?;
+        let is_taken = taken.is_some();
+        if let Some(files) = taken {
+            lock(&self.used).also(&files);
         }
-        Ok((noted, false))
+        Ok((noted, is_taken))
     }
 
     /// The parts that some changes say, that the shown model does not have, and that come back with
