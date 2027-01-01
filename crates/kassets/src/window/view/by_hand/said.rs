@@ -559,8 +559,9 @@ impl ModelView {
             // Nothing of it is kept for the next look, which does not wait for it.
             let (undone, fixings) =
                 of_fixings((&*placer, &read), (&*pieces, &puts), &still_wanted)?;
-            without_held(&mut found, (&*read.model, &*read.script.made_of), &fixings);
+            // What a fixing says of a piece that a hand moved off it ends with where it is.
             found.extend(undone);
+            without_held(&mut found, (&*read.model, &*read.script.made_of), &fixings);
             let ways = ways_of(&found, (&*read.model, &puts), &moves.all(&[]));
             Some((found, ways, Arc::new(moves), fixings))
         });

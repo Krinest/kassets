@@ -20,6 +20,8 @@ const ASIDE: &str = "version = 1\n\n[[placed]]\nkey = \"yard/lamp_1\"\nat = [1.5
 const DOWN: &str = "version = 1\n\n[[placed]]\nkey = \"yard/lamp_1\"\nat = [1, 0, -1]\n";
 
 const LEFT_OUT: &str = "the fixing \"tie\" is left out, as a hand moved \"lamp_1\"";
+/// Where it hangs, at the end of that sentence.
+const THERE: &str = ". It touches nothing there: ";
 
 /// The yard with these lines more, whose script asks for these places when there are some, in the mode.
 fn yard_of_lamp(more: &str, places: Option<&str>, cx: &mut TestAppContext) -> (Bench, PathBuf) {
@@ -78,6 +80,7 @@ fn a_lamp_on_its_hook_moved_aside_is_said_to_hang_no_more(cx: &mut TestAppContex
         panic!("{met:?}")
     };
     assert!(fixing.starts_with(LEFT_OUT), "{fixing}");
+    assert!(fixing.contains(THERE), "{fixing}");
     let line = bench.label("met");
     assert!(line.starts_with(&**fixing), "{line}");
     assert!(!line.contains("more to know"), "{line}");
@@ -93,6 +96,7 @@ fn a_crate_that_was_strapped_and_is_put_on_the_ground_is_said_of_its_strap_only(
         panic!("{met:?}")
     };
     assert!(fixing.starts_with(LEFT_OUT), "{fixing}");
+    assert!(!fixing.contains("touches nothing"), "{fixing}");
 }
 
 #[gpui_kit::test]
@@ -103,6 +107,7 @@ fn one_in_the_air_whose_strap_is_taken_out_of_the_script_touches_nothing(cx: &mu
         panic!("{met:?}")
     };
     assert!(fixing.starts_with(LEFT_OUT), "{fixing}");
+    assert!(fixing.contains(THERE), "{fixing}");
 
     let (mut bench, _) = yard_of_lamp(&LAMP.replace(TIE, ""), Some(ASIDE), cx);
     let met = said(&mut bench);

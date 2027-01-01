@@ -575,6 +575,12 @@ impl Trial {
         self.text = Some(now.clone());
     }
 
+    /// The text that the steps lead to is written in other words, with the same places: a file that says nothing for
+    /// one that is not there. Unlike [`Self::follow_text`], no step is forgotten.
+    pub fn written_as(&mut self, now: &Arc<str>) {
+        self.text = Some(now.clone());
+    }
+
     /// Takes back the last gesture. False when there is none.
     pub fn undo(&mut self) -> bool {
         self.end();
@@ -911,5 +917,21 @@ mod tests {
             .iter()
             .map(|step| step.text.as_ref().unwrap().after);
         assert!(after.eq(0..MOST_STEPS));
+    }
+
+    #[test]
+    fn a_text_that_says_nothing_in_other_words_keeps_the_steps() {
+        let [none, nothing, moved]: [Arc<str>; 3] =
+            ["", "version = 1\n", "version = 1\n# moved\n"].map(Arc::from);
+        let mut trial = Trial::default();
+        trial.place(&none, &moved, false);
+        assert!(trial.undo());
+        assert_eq!(trial.text(), Some(&none));
+        // What the window writes where a file is there.
+        trial.written_as(&nothing);
+        assert_eq!(trial.text(), Some(&nothing));
+        // The next gesture starts from the same text, and what was taken back can still be done again.
+        assert!(trial.redo());
+        assert_eq!(trial.text(), Some(&moved));
     }
 }

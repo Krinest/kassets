@@ -1143,7 +1143,8 @@ impl<'a> OnModel<'a> {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum OncePut {
     Holds,
-    LeftOut(LeftOut),
+    /// With the pieces that a hand moved and that leave it out, when it is of them.
+    LeftOut(LeftOut, Vec<usize>),
     /// Its point is gone, or all that it held: the next run gives none.
     Gone,
 }
@@ -1186,7 +1187,12 @@ pub fn held_once_put(
     };
     let judged = there.iter().zip(judged);
     for (fixing, judged) in judged.filter(|(fixing, _)| !judge.is_refused(fixing)) {
-        let now = judged.left_out.map_or(OncePut::Holds, OncePut::LeftOut);
+        let now = judged.left_out.map_or(OncePut::Holds, |left_out| {
+            let far = too_far(fixing, &judged.far);
+            let by_hand = fixing.by_hand.iter();
+            let moved = by_hand.flat_map(|it| causes(model, it, fixing.point, &far));
+            OncePut::LeftOut(left_out, moved.collect())
+        });
         known.insert(fixing.point, now);
     }
     Some(known)
@@ -1236,8 +1242,9 @@ pub fn undone_once_put(
 }
 
 /// Takes out of what is found that a piece touches nothing, when a fixing that holds has it: a leaf is a little farther
-/// from its frame, on its hinge, than what touches. So it is of one that a hand moved off a fixing: that it does not
-/// hang there any more is what is said of it. `held` is what [`held_once_put`] gives.
+/// from its frame, on its hinge, than what touches. One that a hand moved off a fixing is said by the sentence of that
+/// fixing, when `found` has it: where it is ends it. Not one that stayed while a hand moved what it was fixed to, nor
+/// the piece that the point is in. `held` is what [`held_once_put`] gives.
 pub fn without_held(
     found: &mut Vec<Finding>,
     (model, made_of): (&Model, &MadeOf),
@@ -1281,17 +1288,43 @@ pub fn without_held(
         }
         held_up.extend(firm.into_iter().flatten().flatten());
     }
-    let is_moved_off = |fixing: &&Fixing| match held.get(&fixing.point) {
-        Some(OncePut::LeftOut(left_out)) => left_out.reason == Reason::MovedByHand,
-        _ => false,
-    };
-    let moved_off = made_of.fixings.iter().filter(is_moved_off);
-    let sides = moved_off.flat_map(|fixing| {
-        let ends = fixing.ends.all().iter().map(|end| end.part);
-        ends.chain([fixing.point]).filter_map(around)
-    });
-    held_up.extend(sides);
+    for fixing in &made_of.fixings {
+        let Some(OncePut::LeftOut(left_out, moved)) = held.get(&fixing.point) else {
+            continue;
+        };
+        if left_out.reason != Reason::MovedByHand {
+            continue;
+        }
+        let ends = fixing.ends.all().iter().filter_map(|end| around(end.part));
+        for piece in ends.filter(|piece| moved.contains(piece)) {
+            let hangs = found.iter().find(|&it| part_of(it) == Some(piece));
+            let Some(hangs) = hangs.and_then(where_it_hangs) else {
+                continue;
+            };
+            let sentence = format!("{HANGS}{hangs}");
+            let place = model.part_path(fixing.point);
+            let is_its =
+                |it: &&mut Finding| it.kind == FindingKind::FixingLeftOut && it.place == place;
+            if let Some(said) = found.iter_mut().find(is_its) {
+                said.what.push_str(&sentence);
+                held_up.insert(piece);
+            }
+        }
+    }
     found.retain(|finding| part_of(finding).is_none_or(|part| !held_up.contains(&part)));
+}
+
+/// What comes before where a piece that a hand moved off a fixing hangs, at the end of what is said of the fixing.
+pub const HANGS: &str = ". It touches nothing there: ";
+
+/// Where a piece that touches nothing is, in the words of what is found: `2 m over "yard/slab"`.
+fn where_it_hangs(finding: &Finding) -> Option<String> {
+    let name = finding.object.as_deref()?.rsplit('/').next()?;
+    let hangs = finding
+        .what
+        .strip_prefix(name)?
+        .strip_prefix(" touches nothing: ")?;
+    Some(hangs.to_owned())
 }
 
 /// With what is said of the models that are refused, first. An error is the sentence that says that none is looked at.
@@ -1318,9 +1351,7 @@ fn hold_nothing(
                 continue;
             };
             if left_out.reason == Reason::MovedByHand {
-                let far = fixing.ends.all().iter().zip(&judged.far);
-                let far = far.filter(|(_, far)| far.is_some_and(is_far));
-                let far: Vec<usize> = far.map(|(end, _)| end.part).collect();
+                let far = too_far(fixing, &judged.far);
                 let keys = given_back((model, made_of), fixing, &far);
                 let keys = keys.into_iter().map(|key| kept(key, &mut left));
                 finding.gives_back = keys.collect::<Result<_, _>>()?;
@@ -1338,6 +1369,13 @@ fn hold_nothing(
 /// Whether a part is too far from its end for a fixing to hold.
 fn is_far(far: f64) -> bool {
     far > REACH + ROUNDING
+}
+
+/// The parts of the ends of a fixing that are too far, by how far each is.
+fn too_far(fixing: &Fixing, far: &[Option<f64>]) -> Vec<usize> {
+    let far = fixing.ends.all().iter().zip(far);
+    let far = far.filter(|(_, far)| far.is_some_and(is_far));
+    far.map(|(end, _)| end.part).collect()
 }
 
 /// The pieces that a hand moved and that leave a fixing out: those around its point, or around one of the parts that

@@ -1546,7 +1546,10 @@ fn yard_keeping(places: &str, cx: &mut TestAppContext) -> (Bench, PathBuf) {
 fn one_kept_setting_is_given_back_alone_and_the_others_stay(cx: &mut TestAppContext) {
     let (mut bench, folder) = yard_keeping(KEPT, cx);
     assert_eq!(bench.highs(), [3.0, 4.0, 3.0]);
-    assert_eq!(bench.label("placed-high-back"), "As the script says");
+    assert_eq!(
+        bench.label("placed-high-back"),
+        "As the script says (Delete)"
+    );
     // What is tried over it goes first: it is then as kept.
     bench.drags_the_piece(&[0.6]);
     let back = "High as kept in yard.placed.toml (Delete)";
@@ -1591,7 +1594,10 @@ fn a_kept_setting_that_the_model_lost_is_seen_and_leaves(cx: &mut TestAppContext
     assert_eq!(bench.label("placed-wide"), wide);
     // After the settings that the lamp has.
     assert!(bench.top_of("placed-arm") < bench.top_of("placed-wide"));
-    assert_eq!(bench.label("placed-wide-back"), "As the script says");
+    assert_eq!(
+        bench.label("placed-wide-back"),
+        "As the script says (Delete)"
+    );
 
     bench.click("placed-wide-back");
     bench.rests();
@@ -1645,7 +1651,10 @@ fn a_kept_setting_says_where_it_is_kept_on_its_row(cx: &mut TestAppContext) {
     assert!(high.ends_with(", kept in yard.placed.toml"), "{high}");
     assert!(bench.sees("placed-high-kept"));
     assert_eq!(bench.label("placed-high-kept"), "kept in yard.placed.toml");
-    assert_eq!(bench.label("placed-high-back"), "As the script says");
+    assert_eq!(
+        bench.label("placed-high-back"),
+        "As the script says (Delete)"
+    );
     // The arm is as its script says: nothing gives it back.
     assert!(!bench.sees("placed-arm-back"));
 }

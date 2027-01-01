@@ -313,6 +313,7 @@ impl ModelView {
             (true, Some(top)) if is_under => sections.glide_to(top, cx),
             _ => {
                 sections.by_hand.insert((section, is_whole), !is_open);
+                sections.glide.take_if(|_| is_open);
                 // It comes in sight once what it holds is laid out, and is measured again for it.
                 sections.laid.borrow_mut().bodies.remove(&section);
                 sections.opening = (!is_open).then_some(section);
@@ -340,6 +341,7 @@ impl ModelView {
             sections.opening = None;
             sections.of = Some(of);
         }
+        sections.opening = Option::filter(sections.opening, |it| sections.is_open(*it, is_whole));
         sections.bring_in(cx);
         if let Some(glide) = &mut sections.glide {
             let now = moment(cx).now;

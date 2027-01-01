@@ -10,6 +10,7 @@ use std::slice;
 use kassets_core::categories::Categories;
 use kassets_core::changes::{Known, Places};
 use kassets_core::facts::{self, Facts, Memory};
+use kassets_core::fixings::HANGS;
 use kassets_core::folder::Models;
 use kassets_core::layout::Signs;
 use kassets_core::limits::{Kind, ModelLimits, ProjectLimits};
@@ -176,7 +177,9 @@ fn with_commands(mut found: Found, (model, given): (&str, &Path), folder: Option
     for finding in &mut found.findings {
         if !finding.gives_back.is_empty() {
             let command = giving_back(given, folder, &finding.gives_back);
-            finding.what.push_str(&format!(": {command}"));
+            // It gives the piece back: where the piece hangs comes after.
+            let at = finding.what.find(HANGS).unwrap_or(finding.what.len());
+            finding.what.insert_str(at, &format!(": {command}"));
         }
     }
     let script = typed_path(given);

@@ -9,7 +9,7 @@ use glam::{DVec3, Vec3};
 use sha2::{Digest, Sha256};
 
 use super::super::{Budget, Refusal, Solid, grouped};
-use super::once::{self, Shared, TooMuch};
+use super::once::{self, NotMeasured, Shared};
 use super::settled::{Asked, Loose, NoEnvelope, Settled, Touch, is_small, settled};
 use super::{Broken, Contact, Piece, Pieces, cells, fits, measure, no_envelope, stopped};
 use crate::model::{SHARP_DEGREES, Surface, edges};
@@ -100,9 +100,26 @@ impl From<Piece> for PartPiece {
 }
 
 impl BrokenPart {
-    /// Breaks the shapes of a part, each alone, as [`Solid::broken_while`] says, then settles their pieces. One
-    /// shape gives what it gives there. The cells of all of them have one limit, known before any is broken.
+    /// Breaks the shapes of a part, each alone, as [`Solid::broken_while`] says, then settles their pieces, and counts
+    /// once what the bits of each share, with the looks that are left. One shape gives what it gives there. The cells
+    /// of all of them have one limit, known before any is broken.
     pub(crate) fn of(
+        shapes: &[Solid],
+        pieces: Pieces,
+        seed: u64,
+        inside: u32,
+        budget: &mut Budget,
+        go_on: &dyn Fn() -> bool,
+    ) -> Result<Self, Refusal> {
+        let mut part = Self::parted(shapes, pieces, seed, inside, budget, go_on)?;
+        for piece in &mut part.pieces {
+            piece.count_once(&mut budget.looks, go_on)?;
+        }
+        Ok(part)
+    }
+
+    /// As [`Self::of`], with what the bits of a piece share counted as many times as they hold it.
+    fn parted(
         shapes: &[Solid],
         pieces: Pieces,
         seed: u64,
@@ -158,11 +175,7 @@ impl BrokenPart {
             of.dedup();
             said_in(&of, no_envelope(why).why)
         })?;
-        let mut part = Self::joined(all, settled);
-        for piece in &mut part.pieces {
-            piece.count_once();
-        }
-        Ok(part)
+        Ok(Self::joined(all, settled))
     }
 
     /// Whether a part of several shapes stays in one piece, where it is known without cutting any of them: each
@@ -183,8 +196,8 @@ impl BrokenPart {
         if large.nth(1).is_some() || !shapes.iter().all(|shape| shape.stays_whole(pieces)) {
             return false;
         }
-        // No face is made inside: its mark is of nothing.
-        let broken = Self::of(shapes, pieces, 0, 0, &mut Budget::default(), go_on);
+        // No face is made inside: its mark is of nothing. How many pieces there are does not ask for their volumes.
+        let broken = Self::parted(shapes, pieces, 0, 0, &mut Budget::default(), go_on);
         broken.is_ok_and(|broken| broken.pieces.len() == 1)
     }
 
@@ -372,23 +385,24 @@ impl PartPiece {
         self.bits.push(bit);
     }
 
-    /// What its bits of several shapes share is counted once, and its centre follows. One whose shapes only touch keeps
-    /// the sum of its bits, to the last bit.
-    fn count_once(&mut self) {
+    /// What its bits of several shapes share is counted once, with some of `looks`, and its centre follows. One whose
+    /// shapes only touch keeps the sum of its bits, to the last bit. It is never more than that sum, nor less than what
+    /// the bits of one of its shapes hold together, which share nothing.
+    fn count_once(&mut self, looks: &mut u64, go_on: &dyn Fn() -> bool) -> Result<(), Refusal> {
         let first = self.bits.first().map(|bit| bit.of);
         if self.bits.iter().all(|bit| Some(bit.of) == first) {
-            return;
+            return Ok(());
         }
-        match once::shared(&self.bits) {
+        let (sum, mut least) = (self.volume, 0.0_f64);
+        for bits in self.bits.chunk_by(|one, other| one.of == other.of) {
+            least = least.max(bits.iter().map(|bit| bit.volume).sum::<f64>());
+        }
+        match once::shared(&self.bits, looks, go_on) {
             Ok(None) => {}
-            Ok(Some(Shared { volume, moment })) => {
-                let whole = self.volume - volume;
-                let centre = DVec3::from_array(self.centre) * self.volume - moment;
-                self.centre = (centre / whole).to_array();
-                self.volume = whole;
-            }
-            // Too long to measure: it is no more than its envelope.
-            Err(TooMuch) => {
+            Ok(Some(found)) => self.take_off(found, sum, least),
+            Err(NotMeasured::Stopped) => return Err(stopped()),
+            // Too long to measure: it is no more than its envelope, which a bit may stand out of.
+            Err(NotMeasured::TooMuch) => {
                 let Surface {
                     positions,
                     triangles,
@@ -396,9 +410,25 @@ impl PartPiece {
                 } = &self.envelope;
                 let corners = |at: &[u32; 3]| at.map(|at| positions[at as usize].as_dvec3());
                 let envelope = measure(triangles.iter().map(corners)).volume;
-                self.volume = self.volume.min(envelope);
+                self.volume = sum.min(envelope).max(least);
             }
         }
+        Ok(())
+    }
+
+    /// Takes what its bits share off the `sum` of their volumes, down to `least` at the most, and its centre follows
+    /// when what is taken is more than nothing.
+    fn take_off(&mut self, Shared { volume, moment }: Shared, sum: f64, least: f64) {
+        // Columns wider than a thin shape, or a shape that is not closed, may find too much.
+        let shared = volume.min(sum - least).max(0.0);
+        let whole = sum - shared;
+        // What is kept of it is where all of it was.
+        let moment = moment * (shared / volume);
+        let centre = (DVec3::from_array(self.centre) * sum - moment) / whole;
+        if shared > 0.0 && whole > 0.0 && centre.is_finite() {
+            self.centre = centre.to_array();
+        }
+        self.volume = whole;
     }
 
     /// Its width, height and depth, along the axes of its part.
@@ -796,5 +826,155 @@ mod tests {
             16.0 * libm::sin(std::f64::consts::PI / 16.0) * (0.37 * 0.37 - 0.34 * 0.34) * 0.06;
         let found = sum_of(piece) - piece.volume;
         assert!((found - shared).abs() < shared / 25.0, "{found} {shared}");
+    }
+
+    /// The only piece of shapes in pieces that leave each whole, its volume and its centre.
+    fn one_piece(shapes: &[Solid]) -> (f64, DVec3) {
+        let part = whole(shapes);
+        let [piece] = &part.pieces[..] else {
+            panic!("{} pieces", part.pieces.len());
+        };
+        (piece.volume, DVec3::from_array(piece.centre))
+    }
+
+    #[test]
+    fn two_boxes_at_45_degrees_in_each_other() {
+        // Turned around X, the other is a square across it: what both hold is an octagon, a metre long along X.
+        let turned = cube().turned(Axis::X, 45.0).unwrap();
+        let (volume, centre) = one_piece(&[cube(), turned]);
+        let shared = 2.0 * (std::f64::consts::SQRT_2 - 1.0);
+        assert!((2.0 - shared - volume).abs() < 1e-4, "{volume}");
+        assert!(centre.length() < 1e-6, "{centre}");
+    }
+
+    #[test]
+    fn a_box_in_a_mirror() {
+        let mirrored = cube().moved([0.5, 0.0, 0.0]).unwrap().mirrored(Axis::X);
+        let [low, high] = ends(&mirrored);
+        let (volume, centre) = one_piece(&[cube(), mirrored]);
+        assert!((volume - 1.5).abs() < 1e-9, "{volume}");
+        let wanted = DVec3::new((low.x + high.x) / 4.0, 0.0, 0.0);
+        assert!(centre.distance(wanted) < 1e-9, "{centre} {wanted}");
+    }
+
+    #[test]
+    fn two_boxes_a_kilometre_away() {
+        let far = [1_000.0, 0.0, 1_000.0];
+        let shapes = [cube().moved(far), cube().moved([1_000.5, 0.0, 1_000.0])];
+        let shapes = shapes.map(|it| it.unwrap());
+        let (volume, centre) = one_piece(&shapes);
+        assert!((volume - 1.5).abs() < 1e-9, "{volume}");
+        let wanted = DVec3::new(1_000.25, 0.0, 1_000.0);
+        assert!(centre.distance(wanted) < 1e-6, "{centre}");
+    }
+
+    #[test]
+    fn the_crate_in_another_order() {
+        let boards =
+            (-2..=2).map(|j| block([0.96, 0.174, 0.8], [0.0, 0.5 + f64::from(j) * 0.186, 0.0]));
+        let battens =
+            (-1..=1).map(|i| block([0.09, 0.984, 0.844], [f64::from(i) * 0.413, 0.5, 0.0]));
+        let shapes: Vec<Solid> = boards.chain(battens).collect();
+        let volumes = |shapes: &[Solid]| {
+            let part = whole(shapes);
+            let mut all: Vec<f64> = part.pieces.iter().map(|piece| piece.volume).collect();
+            all.sort_by(f64::total_cmp);
+            all
+        };
+        let mut backwards = shapes.clone();
+        backwards.reverse();
+        let (one, other) = (volumes(&shapes), volumes(&backwards));
+        assert_eq!(one.len(), other.len());
+        for (one, other) in one.iter().zip(&other) {
+            assert!((one - other).abs() < 1e-12, "{one} {other}");
+        }
+    }
+
+    /// Two boxes half in each other, settled, with what their bits share not yet taken off.
+    fn half_in() -> PartPiece {
+        let shapes = [cube(), cube().moved([0.5, 0.0, 0.0]).unwrap()];
+        let budget = &mut Budget::default();
+        let part = BrokenPart::parted(&shapes, Pieces::from(5.0), 1, INSIDE, budget, &|| true);
+        let mut part = part.expect("pieces");
+        assert_eq!(part.pieces.len(), 1);
+        part.pieces.remove(0)
+    }
+
+    #[test]
+    fn too_much_to_measure() {
+        // Without a look left, it is its envelope, a box of 1.5 m3.
+        let mut piece = half_in();
+        let (before, looks) = (piece.centre, &mut 0);
+        piece.count_once(looks, &|| true).unwrap();
+        assert!((piece.volume - 1.5).abs() < 1e-9, "{}", piece.volume);
+        assert_eq!(piece.centre, before);
+        // With them, it takes some.
+        let mut piece = half_in();
+        let mut looks = Budget::default().looks;
+        let was = looks;
+        piece.count_once(&mut looks, &|| true).unwrap();
+        assert!((piece.volume - 1.5).abs() < 1e-9, "{}", piece.volume);
+        assert!(looks < was);
+    }
+
+    #[test]
+    fn too_much_is_never_less_than_its_largest_shape() {
+        // An envelope far too small, as one that a bit stands out of.
+        let mut piece = half_in();
+        piece.envelope = Surface::default();
+        piece.count_once(&mut 0, &|| true).unwrap();
+        assert!((piece.volume - 1.0).abs() < 1e-9, "{}", piece.volume);
+    }
+
+    #[test]
+    fn a_stop_while_it_is_measured() {
+        let (mut piece, mut looks) = (half_in(), Budget::default().looks);
+        let stopped = piece.count_once(&mut looks, &|| false);
+        assert_eq!(stopped.expect_err("stopped").what, "it was stopped");
+    }
+
+    #[test]
+    fn what_is_shared_is_never_more_than_the_others_hold() {
+        // What the columns found, far too much, and nowhere.
+        let mut piece = half_in();
+        let (sum, centre) = (piece.volume, piece.centre);
+        let found = || Shared {
+            volume: 10.0,
+            moment: DVec3::ZERO,
+        };
+        piece.take_off(found(), sum, 1.0);
+        assert_eq!(piece.volume, 1.0);
+        assert!(DVec3::from_array(piece.centre).is_finite());
+        // Nothing is left to take off.
+        let mut piece = half_in();
+        piece.take_off(found(), sum, sum);
+        assert_eq!((piece.volume, piece.centre), (sum, centre));
+    }
+
+    #[test]
+    fn three_hundred_parts_of_twenty_boxes() {
+        // Ten planks along X under ten along Z, half of their height in each other at each crossing.
+        let along_x =
+            (0..10).map(|at| block([2.0, 0.1, 0.1], [0.0, 0.0, 0.2 * f64::from(at) - 0.9]));
+        let along_z =
+            (0..10).map(|at| block([0.1, 0.1, 2.0], [0.2 * f64::from(at) - 0.9, 0.05, 0.0]));
+        let shapes: Vec<Solid> = along_x.chain(along_z).collect();
+        let budget = &mut Budget::default();
+        let part = BrokenPart::parted(&shapes, Pieces::from(5.0), 1, INSIDE, budget, &|| true);
+        let mut part = part.expect("pieces");
+        let (start, was) = (std::time::Instant::now(), budget.looks);
+        for piece in &mut part.pieces {
+            piece.count_once(&mut budget.looks, &|| true).unwrap();
+        }
+        let took = start.elapsed();
+        let whole: f64 = part.pieces.iter().map(|piece| piece.volume).sum();
+        // A hundred crossings of 0.5 l each, when all are in one piece.
+        assert!(whole > 0.4 - 0.05 - 1e-9 && whole < 0.4 + 1e-9, "{whole}");
+        eprintln!(
+            "{} pieces, {} looks, {took:?}: 300 such parts would take {:?}",
+            part.pieces.len(),
+            was - budget.looks,
+            took * 300
+        );
     }
 }

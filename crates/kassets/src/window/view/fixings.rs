@@ -1124,7 +1124,7 @@ fn still_so(
         }
         let becomes = match once_put {
             OncePut::Holds => Becomes::Holds,
-            OncePut::LeftOut(it) => Becomes::LeftOut(it.reason, sentence(&it.what).into()),
+            OncePut::LeftOut(it, _) => Becomes::LeftOut(it.reason, sentence(&it.what).into()),
             OncePut::Gone => Becomes::Gone,
         };
         Some((path(*point).to_owned(), becomes))

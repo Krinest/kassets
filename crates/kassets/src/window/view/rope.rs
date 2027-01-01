@@ -23,8 +23,11 @@ use super::sections::{Drawn, Section};
 
 /// The height of the line of a tie.
 const LINE: f32 = 26.0;
-/// The ties that are listed at the most: all of them are under `Fixings`, which only lays out those in sight.
+/// The ties that are listed at the most, those of all the ropes of the section together: all of them are under
+/// `Fixings`, which only lays out those in sight.
 const LISTED: usize = 40;
+/// The ropes that are said at the most, as a part of a yard may hold hundreds: the others are counted.
+const ROPES: usize = 20;
 
 /// What holds a rope.
 pub(super) struct Tied {
@@ -95,13 +98,20 @@ impl ModelView {
         let mut ties = 0;
         let mut body = div().flex().flex_col().pb(px(8.0));
         let mut there = Vec::new();
-        for (at, rope) in ropes.into_iter().enumerate() {
+        let more = ropes.len().saturating_sub(ROPES);
+        for (at, rope) in ropes.into_iter().take(ROPES).enumerate() {
             let name = is_named.then(|| under_root(&read, rope));
             let (block, listed) =
                 self.rope_block(&read, (at, rope, name), &mut ties, window, cx)?;
             body = body.child(block);
             there.extend(listed);
         }
+        let more = (more > 0).then(|| {
+            let ropes = if more == 1 { "rope" } else { "ropes" };
+            let what = format!("and {} more {ropes}", grouped(more as u64));
+            says("ropes-more", &what, cx)
+        });
+        body = body.children(more);
         // Nothing says that the pointer left one that is not there any more.
         self.fixings.over_tie.take_if(|path| !there.contains(path));
         self.fixings.is_rope_drawn = self.sections.is_open(Section::Rope, false);
@@ -145,8 +155,9 @@ impl ModelView {
         let (listed, free) = tied.map_or((&[][..], [false; 2]), |(tied, is_this)| {
             (&tied.ties[..], tied.free.map(|free| free && is_this))
         });
-        let more = listed.len().saturating_sub(LISTED);
-        let listed: Vec<Tie> = listed.iter().take(LISTED).cloned().collect();
+        let room = LISTED.saturating_sub(*ties);
+        let more = listed.len().saturating_sub(room);
+        let listed: Vec<Tie> = listed.iter().take(room).cloned().collect();
 
         let name = name.map(|name| pair(id("name"), "Rope", name.to_string(), cx));
         let hangs = (under > 0.0).then(|| {
@@ -158,9 +169,9 @@ impl ModelView {
             title.text_color(palette(cx).mute).child("Tied to")
         });
         let lines = listed.iter().enumerate().map(|(on, tie)| {
-            // Chosen as the line of its fixing under `Fixings` is.
+            // Chosen as the line of its fixing under `Fixings` is. A fixing between two ropes is in both blocks.
             let is_chosen = self.fixings.chosen() == Some(&tie.fixing);
-            let id = ElementId::Name(format!("rope-tie-{}~on", tie.fixing).into());
+            let id = ElementId::Name(format!("rope-{at}-tie-{}~on", tie.fixing).into());
             let chosen = fade(id, is_chosen, HOVER, window, cx);
             let was = self.is_undone_by_hand(&tie.fixing);
             tie_line(*ties + on, tie, (part, was), (is_chosen, chosen), cx)
