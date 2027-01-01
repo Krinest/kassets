@@ -294,3 +294,23 @@ fn r_while_the_pieces_are_made_ready_turns_once_they_are(cx: &mut TestAppContext
         turn_in(&text, "yard/crate_2") == Some(15.0)
     });
 }
+
+#[gpui_kit::test]
+fn undo_says_which_piece_it_gave_up(cx: &mut TestAppContext) {
+    let (mut bench, folder) = placing(cx);
+    // One step to take back, for the button to be there.
+    chooses(&mut bench, "yard_crate.kasset");
+    bench.press("enter");
+    assert!(unsaved(&bench, &folder).is_some());
+    if !bench.sees("parts-panel") {
+        bench.press("p");
+    }
+
+    chooses(&mut bench, "yard_crate.kasset");
+    assert!(of_view(&bench, ModelView::has_new_piece));
+    bench.click("part-undo");
+    // The piece that followed the pointer is given up, and not the step before it.
+    assert!(!of_view(&bench, ModelView::has_new_piece));
+    assert!(unsaved(&bench, &folder).is_some());
+    assert_eq!(bench.toasts(), ["yard_crate is taken back"]);
+}
