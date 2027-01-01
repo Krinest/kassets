@@ -91,7 +91,7 @@ impl Project {
 
     /// The files of the movements in the cache.
     fn kept(&self) -> Vec<PathBuf> {
-        let folder = self.home.path().join("kassets/motions/1");
+        let folder = self.home.path().join("kassets/motions/3");
         let entries = fs::read_dir(folder).into_iter().flatten().flatten();
         let mut kept: Vec<PathBuf> = entries.map(|it| it.path()).collect();
         kept.sort();
@@ -158,13 +158,27 @@ fn a_movement_that_did_not_change_is_not_noted_again() {
     );
 }
 
+/// A flap that reads nothing else, whose runs take less than the door's: the work of all of them, not the time on
+/// the wall, is what is weighed, and that of the door may pass the bar on a slow machine.
+const FLAP: &str = "\
+return ka.model({
+	version = 1,
+	settings = { ka.angle('open', 0, { min = 0, max = 90 }) },
+	motions = { ka.motion('open', 'open', 0, 90, { seconds = 1 }) },
+	make = function(s)
+		return ka.part('frame', { ka.part('flap', { ka.box(0.2, 0.2, 0.01) }):turn('x', s.open) })
+	end,
+})
+";
+
 #[test]
 fn a_movement_noted_in_a_moment_is_not_kept() {
     let project = Project::new();
-    let first = project.ka_keeping(&["validate", "door.kasset"], false);
+    project.put("flap.kasset", FLAP);
+    let first = project.ka_keeping(&["validate", "flap.kasset"], false);
     assert!(is_noted(&first));
     assert_eq!(project.kept(), [] as [PathBuf; 0]);
-    let again = project.ka_keeping(&["validate", "door.kasset"], false);
+    let again = project.ka_keeping(&["validate", "flap.kasset"], false);
     assert!(is_noted(&again));
     assert_eq!(text(&again.stdout), text(&first.stdout));
 }

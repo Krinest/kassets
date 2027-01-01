@@ -3,6 +3,7 @@
 
 use std::cell::Cell;
 use std::collections::HashMap;
+use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
@@ -27,7 +28,7 @@ use crate::solids::{
     grouped, pooled, seed_of,
 };
 use crate::threads::{self, Core, Panicked};
-use crate::user_cache::Store;
+use crate::user_cache::{self, Store};
 use crate::{Limits, Model, project, times};
 
 /// The mark of the faces inside. No cut has one so high, and those of the signs come after it.
@@ -50,6 +51,10 @@ pub struct Break {
     pub seed: u64,
     /// See [`Solid::broken_from`]. That of several shapes counts each of them.
     pub from: [u8; 32],
+    /// What it is a break of, for the cache of the user: the script of the model that holds the part, and its
+    /// identity there. The entry of a younger break of the same stands for that of an older one, as the pieces of a
+    /// part once its shape changed. Two settings of one model break the same.
+    pub of: u64,
 }
 
 impl Break {
@@ -137,7 +142,7 @@ impl Break {
             let made = (&less(&before, budget), before.looks);
             match &broken {
                 Ok(broken) => kept.keep(key, self, broken, made),
-                Err(why) if !why.over_budget => kept.keep_refused(key, why, made),
+                Err(why) if !why.over_budget => kept.keep_refused(key, self, why, made),
                 Err(_) => {}
             }
         }
@@ -413,7 +418,7 @@ impl Together {
                 let (made, is_found) = own.drawn_with(&mut self.left, go_on, kept);
                 // One that is refused here is tried alone, and counted there.
                 if !made.as_ref().is_err_and(|why| why.over_budget) {
-                    times::pieces_of_part(is_found);
+                    said_of(own, is_found);
                 }
                 self.found += usize::from(is_found && made.is_ok());
                 match made {
@@ -441,7 +446,7 @@ impl Together {
                 let entry = entry.or_else(|| kept.and_then(|kept| kept.entry(own, go_on)));
                 let whole = &mut self.whole.clone();
                 let (made, is_found) = own.drawn_with(whole, go_on, kept.zip(entry));
-                times::pieces_of_part(is_found);
+                said_of(own, is_found);
                 match made {
                     Ok(_) => return Err(Unbroken::Together),
                     Err(_) if !go_on() => return Err(Unbroken::Stopped),
@@ -561,7 +566,7 @@ impl Together {
                 made, taken, found, ..
             }) if holds(&self.left, &taken) => {
                 self.left = less(&self.left, &taken);
-                times::pieces_of_part(found);
+                said_of(own, found);
                 self.found += usize::from(found && made.is_ok());
                 return match made {
                     Ok(made) => Ok(made),
@@ -598,6 +603,14 @@ impl Together {
         go_on: &dyn Fn() -> bool,
     ) -> Result<BrokenPart, Unbroken> {
         Ok(self.drawn_ahead(ahead, at, go_on)?.0)
+    }
+}
+
+/// Says that a part has its pieces, taken from the cache of the user or not, as the plan counts them: one that is
+/// broken in a moment is never kept, and not counted.
+fn said_of(own: &Break, is_found: bool) {
+    if KeptPieces::is_worth(own) {
+        times::pieces_of_part(is_found);
     }
 }
 
@@ -718,7 +731,7 @@ impl KeptPieces {
             }
             is_room
         };
-        let bytes = self.store.find(&key, room);
+        let bytes = self.store.find(own.of, &key, room);
         // Reading a large entry takes a while: the break that follows hears the stop at once.
         let kept = bytes
             .filter(|_| go_on())
@@ -762,12 +775,12 @@ impl KeptPieces {
     fn keep(&self, key: &[u8], own: &Break, broken: &BrokenPart, made: (&Budget, u64)) {
         if let Some(mut bytes) = broken.kept(&own.shapes, made) {
             bytes.push(Self::PIECES);
-            self.store.keep(key, &bytes);
+            self.store.keep(own.of, key, &bytes);
         }
     }
 
     /// Keeps why breaking it made nothing, the same way.
-    fn keep_refused(&self, key: &[u8], why: &Refusal, (taken, bound): (&Budget, u64)) {
+    fn keep_refused(&self, key: &[u8], own: &Break, why: &Refusal, (taken, bound): (&Budget, u64)) {
         if why.what.is_empty() || why.what.len() > Self::MOST_WORDS {
             return;
         }
@@ -777,7 +790,7 @@ impl KeptPieces {
         }
         bytes.extend(why.what.as_bytes());
         bytes.push(Self::REFUSED);
-        self.store.keep(key, &bytes);
+        self.store.keep(own.of, key, &bytes);
     }
 }
 
@@ -1170,7 +1183,7 @@ impl Dealing<'_, '_> {
 /// How a part is broken, or why it is not. None when nothing asks for it. `id` is its identity in its output,
 /// `changed` what [`changed_in`] says, and `is_folded` whether the output is in a mirror that is itself.
 pub(super) fn broken_as(
-    made_of: &MadeOf,
+    (model, made_of): (&Model, &MadeOf),
     part: usize,
     id: &str,
     changed: Option<String>,
@@ -1193,8 +1206,11 @@ pub(super) fn broken_as(
     });
     let shapes: Vec<Solid> = shapes.collect();
     let seed = seed_of(matter.seed.unwrap_or_default(), id);
+    let script = made_of.script_around(model, part);
+    let script = script.map(|it| it.as_os_str().as_bytes());
     Some(Ok(Break {
         from: BrokenPart::made_from(&shapes, pieces, seed),
+        of: user_cache::number_of(&[script.unwrap_or_default(), id.as_bytes()]),
         breakable: Arc::clone(breakable),
         shapes,
         size: pieces.size,
@@ -1332,7 +1348,9 @@ impl Breaks {
                 continue;
             }
             let changed = changed_in(looks, at, materials, model);
-            let own = broken_as(made_of, at, id, changed, || mirrors.is_folded(root));
+            let own = broken_as((model, made_of), at, id, changed, || {
+                mirrors.is_folded(root)
+            });
             all.parts.push(own.map(|own| {
                 let own = own?;
                 let next = all.breaks.len();
@@ -1504,6 +1522,7 @@ mod tests {
                 inside: None,
             }),
             from: shape.broken_from(pieces, 1),
+            of: 0,
             shapes: vec![shape],
             size,
             into,
@@ -1835,6 +1854,7 @@ mod tests {
                 inside: None,
             }),
             from: BrokenPart::made_from(&shapes, pieces, seed),
+            of: 0,
             shapes,
             size,
             into: None,
@@ -2447,6 +2467,27 @@ mod tests {
     }
 
     #[test]
+    fn a_piece_whose_faces_hold_more_places_than_it_has_corners_is_taken() {
+        let folder = tempfile::tempdir().unwrap();
+        // A pole of 100 sides, long enough to be worth an entry: each piece has the 200 corners of both of its ends,
+        // and each face of its envelope its own copy of those that it has, with its normal.
+        let line = [0.0, 50.0].map(|end| [0.2, end, 0.0]);
+        let pole = turned(&line, Some(100.0), Detail::Light, &mut Budget::default()).unwrap();
+        let own = part_of(vec![pole], 0.5, 1);
+        assert!(KeptPieces::is_worth(&own));
+        let broken = own.pieces().unwrap();
+        let places = broken.pieces.iter().map(|it| it.envelope.positions.len());
+        assert!(places.max().unwrap() > crate::model::MOST_CORNERS);
+        breaks(std::slice::from_ref(&own));
+        let all = Budget::default().looks;
+        let (made, count) = said_with(&own, all, Some(kept_in(folder.path(), "one")));
+        assert!(made.starts_with("Ok("), "{made}");
+        assert_eq!(count, 1);
+        let kept = Some(kept_in(folder.path(), "one"));
+        assert_eq!(said_with(&own, all, kept), (made, 0));
+    }
+
+    #[test]
     fn a_damaged_entry_is_not_taken() {
         let folder = tempfile::tempdir().unwrap();
         let own = wall(2.0, 1);
@@ -2456,7 +2497,7 @@ mod tests {
         let (made, count) = said_with(&own, all, Some(Arc::clone(&kept)));
         assert_eq!(count, 1);
         let key = kept.key(&own);
-        let whole = kept.store.find(&key, |_| true).unwrap();
+        let whole = kept.store.find(own.of, &key, |_| true).unwrap();
         let cut = whole[..whole.len() - 1].to_vec();
         let longer = [&whole[..], &[0]].concat();
         let mut changed = whole.clone();
@@ -2464,7 +2505,7 @@ mod tests {
         changed[40] = 1;
         for (what, damaged) in [("cut", cut), ("longer", longer), ("changed", changed)] {
             // Under the number that says it is whole: it is what it says that is not taken.
-            assert!(kept.store.keep(&key, &damaged), "{what}");
+            assert!(kept.store.keep(own.of, &key, &damaged), "{what}");
             let said = said_with(&own, all, Some(Arc::clone(&kept)));
             assert_eq!(said, (made.clone(), 1), "{what}");
         }
