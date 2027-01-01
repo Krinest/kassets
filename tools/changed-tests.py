@@ -9,9 +9,11 @@ crates/kassets/src/main.rs), a tab, its name. What is asked is files that change
 names of tests or of their modules (as window::tests::glide), those of the line `Tests:`; the lines of
 tools/everywhere.txt are added, which hold a rule over the whole repository and no file chooses.
 
-A file of `src/` takes the tests of its module; with none, those of a module of its name anywhere in
-its crate, as window::tests::glide for src/window/glide.rs. A file of `tests/` takes its binary, or
-its module in the binary of its folder. Any other file, and one that took nothing, takes the tests of
+A file of `src/` takes the tests of its module; past MANY, as for src/main.rs and src/window.rs, whose
+modules are most of the program, only those written in the file itself. With none, it takes those of a
+module of its name anywhere in its crate, as window::tests::glide for src/window/glide.rs. A file of
+`tests/` takes its binary, or its module in the binary of its folder; one that the binaries share, as
+tests/common/mod.rs, takes those that declare it. Any other file, and one that took nothing, takes the tests of
 the files that name it, with its folder or with the folder of one of its folders. A name takes the
 tests whose name holds it, whole parts between `::`, in any binary.
 
@@ -29,6 +31,8 @@ EVERYWHERE = ROOT / "tools" / "everywhere.txt"
 FILE = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_~-]*([./][A-Za-z0-9_.~-]+)+")
 NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_]*(::[A-Za-z_][A-Za-z0-9_]*)*")
 ROOTS = ("src/main.rs", "src/lib.rs")
+# The tests of a module that one share runs in a quarter of an hour, with those of the modules below it.
+MANY = 200
 
 
 def fail(message):
@@ -67,6 +71,8 @@ def by_file(path, listing):
     crate, binaries, parts = found
     mine = [(binary, name) for binary, name in listing if binary in binaries]
     beside = [name for _, name in mine if name.split("::")[: len(parts)] == parts]
+    if len(beside) > MANY and path.startswith(f"{crate}/src/"):
+        return [name for name in beside if name.split("::")[len(parts) : -1] in ([], ["tests"])]
     if beside or not parts:
         return beside
     return [name for _, name in mine if holds(name, parts[-1:])]
@@ -79,6 +85,20 @@ def naming(path):
     keys = ["/".join(parts[-2:])] if len(parts) > 1 else [path]
     keys += ["/".join(parts[:end]) for end in range(3, len(parts))]
     return keys
+
+
+def sharing(path, listing, sources):
+    """The tests of the binaries that declare the module of this file, which is in `tests/` and in none."""
+    found = re.fullmatch(r"(crates/[^/]+/tests)/([^/]+)/.+\.rs", path)
+    if not found:
+        return []
+    declared = re.compile(rf"^(pub )?mod {re.escape(found[2])};", re.MULTILINE)
+    binaries = {
+        source
+        for source, text in sources.items()
+        if re.fullmatch(rf"{re.escape(found[1])}/[^/]+(/main)?\.rs", source) and declared.search(text)
+    }
+    return [name for binary, name in listing if binary in binaries]
 
 
 def by_naming(path, listing, sources):
@@ -105,7 +125,11 @@ def main(listed, asked):
     chosen = {}
     for what in [*rules, *asked]:
         if FILE.fullmatch(what):
-            took = by_file(what, listing) or by_naming(what, listing, sources)
+            took = (
+                by_file(what, listing)
+                or sharing(what, listing, sources)
+                or by_naming(what, listing, sources)
+            )
             if not took and what in rules:
                 fail(f"{what} of tools/everywhere.txt has no test")
         elif NAME.fullmatch(what):

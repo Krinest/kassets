@@ -39,7 +39,8 @@ there. CI builds and tests; the binary to try is downloaded from it.
   `Tests: <name> …` of the description, names of tests or of modules. Its summary says what each took.
 - A merge on `main` or `next/X.Y` runs everything, once: the tests and the scenes of the window in
   shares, `window (2-of-5)` and `scenes (3-of-9)` (how many in `tools/ci-plan.sh`, 16 jobs at the
-  most), the longest of `tools/slow.txt` dealt out first (`tools/deal.sh`). That run is never cut; a newer merge takes the place of one that waits.
+  most), the longest of `tools/slow.txt` dealt out first (`tools/deal.sh`). That run is never cut; a newer
+  merge takes the place of one that waits. Of merges that follow closely, the last one alone gives a beta.
 - `verify` is the check to read: green on a pull request when what it can break holds, on a base
   branch when all does, and only then is the beta published. **A red `main` stops the merges** until
   it is mended. Its summary gives the time of each job, the longest wait and the minutes added up.
