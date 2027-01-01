@@ -312,5 +312,5 @@ fn undo_says_which_piece_it_gave_up(cx: &mut TestAppContext) {
     // The piece that followed the pointer is given up, and not the step before it.
     assert!(!of_view(&bench, ModelView::has_new_piece));
     assert!(unsaved(&bench, &folder).is_some());
-    assert_eq!(bench.toasts(), ["yard_crate is taken back"]);
+    assert_eq!(told(&bench), "yard_crate is taken back");
 }
