@@ -85,6 +85,7 @@ impl Kept {
     }
 
     /// Those of `folder`, for the build of Kassets that `program` tells.
+    #[cfg(test)]
     pub fn new(folder: PathBuf, program: Vec<u8>) -> Self {
         Self {
             store: Arc::new(store(folder)),

@@ -200,13 +200,16 @@ fn a_file_that_comes_where_nothing_was_found_notes_it_again() {
     assert!(is_noted(&project.ka(&["validate", "door.kasset"])));
 }
 
+/// What is done to an entry, and what does it.
+type Damage = (&'static str, fn(&Path));
+
 #[test]
 fn a_cache_that_cannot_be_read_is_as_if_not_there() {
     let project = Project::new();
     let first = project.ka(&["validate", "door.kasset"]);
     assert!(is_noted(&first));
     let [entry] = project.kept().try_into().unwrap();
-    let damages: [(&str, fn(&Path)); 4] = [
+    let damages: [Damage; 4] = [
         ("cut", |entry| {
             let length = fs::metadata(entry).unwrap().len();
             File::options()
