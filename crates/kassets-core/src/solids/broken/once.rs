@@ -104,8 +104,8 @@ pub(super) fn shared(bits: &[Bit]) -> Result<Option<Shared>, TooMuch> {
         }
         crossed.sort_by(|one, other| one.0.cmp(&other.0).then(one.1.total_cmp(&other.1)));
         for column in crossed.chunk_by(|one, other| one.0 == other.0) {
-            let lengths = column.chunks_exact(2);
-            held.extend(lengths.map(|ends| (ends[0].0, ends[0].1, ends[1].1)));
+            let (lengths, _) = column.as_chunks::<2>();
+            held.extend(lengths.iter().map(|[into, out]| (into.0, into.1, out.1)));
         }
     }
     held.sort_by(|one, other| {
