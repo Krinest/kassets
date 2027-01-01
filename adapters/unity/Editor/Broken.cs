@@ -36,7 +36,7 @@ namespace Kassets
             var parts = new StringBuilder();
             foreach (var node in output.OfMatter)
                 parts.Append(node.Id).Append('\n').Append(output.PathOf(node)).Append('\n').Append(node.Matter).Append('\n').Append(node.MeshNode == null ? "" : string.Join("\n", node.Materials)).Append("\n\n");
-            return "kassets pieces 4\n" + output.PiecesContent + "\n" + Hash(Encoding.UTF8.GetBytes(parts.ToString())) + FixingsMadeOf(output) + RopesMadeOf(output);
+            return "kassets pieces 4\n" + output.PiecesContent + "\n" + Hash(Encoding.UTF8.GetBytes(parts.ToString())) + FixingsMadeOf(output) + RopesMadeOf(output) + RestsMadeOf(output);
         }
 
         bool ArePieces(string path, Output output) => Fingerprint.Get(AssetImporter.GetAtPath(path)?.userData, MadeOf) == PiecesMadeOf(output);
@@ -120,6 +120,7 @@ namespace Kassets
                     made.name = Path.GetFileNameWithoutExtension(path);
                     made.parts = output.Pieces == null ? new PartInPieces[0] : PartsOf(output, path);
                     made.fixings = FixingsOf(output);
+                    made.rests = RestsOf(output);
                     made.ropes = RopesOf(output);
                     made.ties = TiesOf(output);
                     made.matters = output.OfMatter.Select(n => new MatterOfPart { id = n.Id, path = output.PathOf(n), matter = n.Matter }).ToArray();
