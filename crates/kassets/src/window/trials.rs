@@ -1596,8 +1596,29 @@ impl Trials {
     /// that is not shown are not known: they are said without their number. None when there is
     /// nothing to count.
     pub fn counted(&self, of: &Of, tried: &Changes) -> Option<String> {
+        self.counted_all(&[(of, tried)])
+    }
+
+    /// The same for several of a model, its variants and itself: what is not kept on each, added up.
+    pub fn counted_all(&self, all: &[(&Of, &Changes)]) -> Option<String> {
+        let mut sum = Unkept::default();
+        let mut is_unknown = false;
+        for (of, tried) in all {
+            let (unkept, has_unknown) = self.unkept_on(of, tried);
+            is_unknown |= has_unknown;
+            sum.count += unkept.count;
+            sum.settings.extend(unkept.settings);
+            sum.pieces.extend(unkept.pieces);
+        }
+        let parts = is_unknown.then(|| "some parts".to_owned());
+        let all: Vec<String> = parts.into_iter().chain(sum.counted()).collect();
+        (!all.is_empty()).then(|| all.join(", "))
+    }
+
+    /// What is not kept on one of a model, and whether some of its parts cannot be counted.
+    fn unkept_on(&self, of: &Of, tried: &Changes) -> (Unkept, bool) {
         if self.worn().as_ref() == Some(of) {
-            return self.unkept().counted();
+            return (Unkept::clone(&self.unkept()), false);
         }
         let none = Changes::default();
         let kept = self.variants.kept(of).unwrap_or(&none);
@@ -1608,9 +1629,7 @@ impl Trials {
         };
         // Of no model that is shown: its rows are not known.
         Tree::default().say_tried(tried.placed(), &mut settings);
-        let parts = (!is_same).then(|| "some parts".to_owned());
-        let all: Vec<String> = parts.into_iter().chain(settings.counted()).collect();
-        (!all.is_empty()).then(|| all.join(", "))
+        (settings, !is_same)
     }
 
     /// The changes of what the model that is shown wears.

@@ -1055,20 +1055,24 @@ as in the library.
 ### A new version
 
 **The version of Kassets is at the end of the row of the tabs**, small and faint, in every tab: `1.7.2`. A newer one
-of [its channel](releases.md) makes it `1.8.0 is out`, with a dot, until it is installed. A click opens its card,
-which Escape closes; each of its buttons is a stop of the Tab key.
+of [its channel](releases.md) makes it `1.8.0 is out`, with a dot, until it is installed. An older one, that a
+channel chosen on a beta gives, is not announced: the card alone offers it. A click opens its card, which Escape
+closes; each of its buttons is a stop of the Tab key.
 
 - **What changed**, as [`ka update`](cli.md#update) says it: six lines at most, the newest first, then how many more
   and all the notes of the version. A channel that gives an older version says so, and asks.
 - **`Install 1.8.0` does what `ka update` does**, with the same code: the sum is checked, the new program started,
   and only then is the file replaced. How far it is, in the card and in the row, and `Stop fetching`, which leaves
-  everything as it was. A failure says why in the words of the command, that the version before is as it was, and
-  `Try again`.
+  everything as it was. A failure says why in the plain sentence of the command, `GitHub cannot be reached, there
+  is no network`, then smaller what `curl` said, that the version before is as it was, and `Try again`.
 - **Once it is there, `Open again for 1.8.0`**, as when it is [updated under the window](#updated-under-the-window):
-  where it opens again, and what is not kept and comes back with it.
+  where it opens again, and what is not kept and comes back with it, as `1 setting tried`.
 - **It is looked for as the window starts, once a day at most**, in the background: GitHub is asked which versions
-  exist, as `ka update --check` asks it, and nothing of the person or of the project is sent. A computer without a
-  network sees nothing of it; `Look now` says why.
+  exist, as `ka update --check` asks it, and nothing of the person or of the project is sent. The time is kept
+  as it asks, so a window that is closed meanwhile does not make the next one ask again that day; what was found
+  is kept beside it: a window that opens later that day says it without asking, and one that opens while another
+  asks waits for its answer. A computer without a network sees nothing of it; `Look now` says why, and keeps
+  what it finds of the channel in use the same way, or takes away what was found before when it finds nothing.
 - **At the foot of the card, folded: the channel and the switch.** Stable, beta or next, each with its sentence,
   looked at at once, and kept in `settings.toml` only once a version of it is installed, as `ka update --channel`
   keeps it: the card says so meanwhile, and a card closed without an install leaves `ka update` as it was. `Look

@@ -405,8 +405,11 @@ fn releases(curl: &Path) -> Result<Vec<Release>, Failure> {
             "https://api.github.com/repos/{REPOSITORY}/releases?per_page={PAGE}&page={page}"
         );
         let listed = fetch(curl, &url, MOST_LIST, None, None, doing)?;
-        let listed: Vec<Listed> = serde_json::from_slice(&listed)
-            .map_err(|error| not_given(format!("{doing}: {error}")))?;
+        let listed: Vec<Listed> = serde_json::from_slice(&listed).map_err(|error| {
+            let what =
+                format!("{doing}: GitHub answered something else than the list of the versions");
+            not_given(what).detailed(error.to_string())
+        })?;
         let last = listed.len() < PAGE;
         all.extend(listed);
         if last {
@@ -532,13 +535,23 @@ fn fetch(
     let said = String::from_utf8_lossy(&output.stderr);
     let said = said.lines().find(|line| !line.trim().is_empty());
     let said = said.unwrap_or("curl failed");
-    Err(not_given(match output.status.code() {
-        // No address, no connection, too slow, or cut.
-        Some(5 | 6 | 7 | 28 | 35 | 52 | 56) => {
-            format!("{doing}: GitHub cannot be reached ({said})")
-        }
-        _ => format!("{doing}: {said}"),
-    }))
+    // In plain words first: the words of curl are for whoever looks further.
+    let plainly = |why: &str| {
+        let what = format!("{doing}: {why}");
+        not_given(what).detailed(said)
+    };
+    Err(match output.status.code() {
+        // No proxy, no address.
+        Some(5 | 6) => plainly("GitHub cannot be reached, there is no network"),
+        // Nothing listens there: no network is not known.
+        Some(7) => plainly("GitHub cannot be reached"),
+        // Too slow, or cut.
+        Some(28 | 52 | 56) => plainly("GitHub cannot be reached, the network does not answer"),
+        Some(22) => plainly("GitHub answered with an error"),
+        // A certificate that is refused, or a handshake that fails.
+        Some(35 | 60) => plainly("the secure connection to GitHub could not be made"),
+        _ => plainly("GitHub could not be asked"),
+    })
 }
 
 /// How often a download that is watched is looked at.
