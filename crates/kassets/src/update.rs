@@ -536,16 +536,21 @@ fn fetch(
     let said = said.lines().find(|line| !line.trim().is_empty());
     let said = said.unwrap_or("curl failed");
     // In plain words first: the words of curl are for whoever looks further.
-    let unreached = |why: &str| {
-        let what = format!("{doing}: GitHub cannot be reached, {why}");
+    let plainly = |why: &str| {
+        let what = format!("{doing}: {why}");
         not_given(what).detailed(said)
     };
     Err(match output.status.code() {
-        // No proxy, no address, no connection.
-        Some(5..=7) => unreached("there is no network"),
+        // No proxy, no address.
+        Some(5 | 6) => plainly("GitHub cannot be reached, there is no network"),
+        // Nothing listens there: no network is not known.
+        Some(7) => plainly("GitHub cannot be reached"),
         // Too slow, or cut.
-        Some(28 | 35 | 52 | 56) => unreached("the network does not answer"),
-        _ => not_given(format!("{doing}: {said}")),
+        Some(28 | 52 | 56) => plainly("GitHub cannot be reached, the network does not answer"),
+        Some(22) => plainly("GitHub answered with an error"),
+        // A certificate that is refused, or a handshake that fails.
+        Some(35 | 60) => plainly("the secure connection to GitHub could not be made"),
+        _ => plainly("GitHub could not be asked"),
     })
 }
 

@@ -1,8 +1,8 @@
 #!/bin/sh
 # A false `curl` for the tests of `ka update` and of tools/install.sh: linked into a folder that
 # holds what GitHub gives (`releases-<page>.json`, `releases/<tag>/<file>`). The file `offline`
-# there means no network, and `refused` holds the headers of a refusal. What is asked is noted in
-# `asked`. Anything but https is refused.
+# there means no network, `fails` the code that curl ends with, and `refused` holds the headers of
+# a refusal. What is asked is noted in `asked`. Anything but https is refused.
 here=$(dirname "$0")
 printf '%s\n' "$*" >>"$here/asked"
 output='' headers='' url='' safe=''
@@ -29,6 +29,8 @@ fail() { # <code> <what>
 }
 
 [ ! -e "$here/offline" ] || fail 6 "Could not resolve host: api.github.com"
+# The code of curl that a test wants, as what it says of it.
+[ ! -e "$here/fails" ] || fail "$(cat "$here/fails")" "Something the test wants"
 if [ -e "$here/refused" ]; then
   head <"$here/refused"
   fail 22 "The requested URL returned error: 403"

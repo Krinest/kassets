@@ -1562,8 +1562,8 @@ the same code. It asks GitHub through `curl`, without an account and
 over https only; it sends no token, even when there is one. The proxy and the other settings of
 `curl` (`~/.curlrc`, `https_proxy`) hold. GitHub answers 60 questions an hour to one address: an
 update takes one, two past a hundred releases, and when they are used up it says how long to wait. Without a
-network, or when GitHub answers something else than the list of the versions, it says so in plain words, and
-what `curl` or the reading of the list said on the line under it.
+network, when the secure connection cannot be made, or when GitHub answers an error or something else than the list
+of the versions, it says so in plain words, and what `curl` or the reading of the list said on the line under it.
 
 The file that runs is replaced, by one rename, once the sum of the archive is right and the new
 binary started and said its version. `ka` stays a link to it. A build that was not published, or one
@@ -1635,7 +1635,8 @@ memory](hostile-files.md).
 ## Messages
 
 Errors go to the error output, one line: `error: file: place: message`. Several refusals of Kassets, as those of a
-build, are a line each; under `--json` they are one `message`, a line each. Under `--json`, warnings are
+build, are a line each; under `--json` they are one `message`, a line each. When a tool said something of it, as `curl`
+does, a line follows, indented, with its words; `--json` has them as `detail`. Under `--json`, warnings are
 also written there. In a text for a terminal, the control characters of a name are escaped. A closed
 pipe is not an error.
 
@@ -1714,6 +1715,7 @@ are there. Otherwise the document only holds `version` and `error`.
 | `place` | Where in the file, such as `meshes[2].primitives[0]`, or `null` |
 | `line` | The line of the script `file`, from 1. `null` for anything else, and when it is not known |
 | `message` | A sentence |
+| `detail` | What a tool said of it, word for word, under the sentence (`curl`, the reading of a list), or `null` |
 
 ### `new`
 

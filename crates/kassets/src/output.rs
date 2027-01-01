@@ -46,12 +46,11 @@ pub struct Error {
     /// Of a script.
     line: Option<u32>,
     message: String,
+    /// What a tool said, word for word, under a message in plain words.
+    detail: Option<String>,
     /// What the error output says in place of the message, a line each. Empty when it says the message.
     #[serde(skip)]
     lines: Vec<String>,
-    /// What a tool said, word for word, under a message in plain words.
-    #[serde(skip)]
-    detail: Option<String>,
 }
 
 impl Error {
