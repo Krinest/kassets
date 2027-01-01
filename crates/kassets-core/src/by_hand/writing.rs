@@ -200,9 +200,10 @@ fn table_of(tables: &[Table], key: &str) -> Option<usize> {
     found.or_else(|| tables.iter().position(|table| is_of(table, key)))
 }
 
-/// Whether a table says something else than a place: any other key, or a comment on it.
+/// Whether a table says something else than a place: any other key, or a comment on it. What it meets is of its
+/// place: back where its script puts it, it meets what the script makes it meet.
 fn says_more(table: &Table) -> bool {
-    let is_place = |name: &str| [KEY, AT, TURN, WAS, GONE].contains(&name);
+    let is_place = |name: &str| [KEY, AT, TURN, WAS, GONE, MEANT].contains(&name);
     let has_more = table.iter().any(|(name, _)| !is_place(name));
     let key = table.get(KEY).and_then(Item::as_value);
     let beside = [
@@ -267,7 +268,7 @@ fn change(table: &mut Table, gesture: &Gesture) {
             return;
         }
         Gesture::Returns { was } => {
-            for name in [GONE, AT] {
+            for name in [GONE, AT, MEANT] {
                 table.remove(name);
             }
             let is_turned = number(table.get(TURN).and_then(Item::as_value)) != Some(0.0);
@@ -1090,7 +1091,6 @@ turn = 1.50e1
         }
         // What a person wrote stays, whatever it is: a word that is not known here too.
         for (above, key, more) in [
-            ("", "", "meant = [\"yard/slab\"]\n"),
             ("", "", "onto = \"yard/fence\"\n"),
             ("# Sunk on purpose, ask before moving.\n", "", ""),
             ("", " # the red one", ""),
@@ -1112,6 +1112,23 @@ turn = 1.50e1
         // One without a table has nothing to lose.
         let returns = Gesture::Returns { was: None };
         assert_eq!(done(TEXT, "yard/crate_5", &returns), TEXT);
+    }
+
+    #[test]
+    fn a_piece_back_where_its_script_puts_it_has_no_table() {
+        let text =
+            |table: &str| format!("version = 1\n\n[[placed]]\nkey = \"yard/rider\"\n{table}");
+        let returns =
+            |table: &str| done(&text(table), "yard/rider", &Gesture::Returns { was: None });
+        // What it meets where it was put is not what it meets where its script puts it.
+        for meant in ["meant = [\"roll\"]\n", "meant = [\"yard/slab\", \"air\"]\n"] {
+            let moved = format!("at = [0, 0, 0.2]\n{meant}turn = 0\n");
+            assert_eq!(returns(&moved), "version = 1\n", "{moved}");
+            assert_eq!(returns(&format!("{meant}turn = 0\n")), "version = 1\n");
+        }
+        // What it is made with stays, without what it meets.
+        let made = "settings = { high = 4 }\n";
+        assert_eq!(returns(&format!("{made}meant = [\"roll\"]\n")), text(made));
     }
 
     #[test]

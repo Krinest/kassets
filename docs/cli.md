@@ -565,7 +565,8 @@ error: chair.kasset
 - A piece put by hand that goes through something is one, `goes_through`, with how deep, and so is one that is near
   nothing, `touches_nothing`, with how far the nearest is, and one that stands where a movement moves a part, `in_the_way`,
   with the moment: [what a piece meets](assemblies.md#what-a-piece-put-by-hand-meets). One that the script moves along a
-  movement, and that stays where the hand put it, is one too, `out_of_motion`, with the movement. A piece is only told of what
+  movement, and that stays where the hand put it, is one too, `out_of_motion`, with the movement, and so is one that stands on
+  a part that a movement takes away from under it, with the moment. A piece is only told of what
   its new place adds to what its script does. They are said of the script as it is written, on the line of the piece, unless
   its table says that it is `meant`. Each ends with the command that says it is right so:
   `. If it is right so: ka place yard.kasset yard/crate_7 --meant yard/shed`, with `--folder` when it was given, or when
@@ -848,7 +849,8 @@ of each. `ka variant` is the same command.
 written: the new part is one that it then has, and one that other settings bring back is not gone. The command line
 does not take it back, Git may.
 
-A variant is given by its name, or by its file, with or without `.toml`. When several have the name, of one model
+A variant is given by its name, or by its file, with or without `.toml`. Of one model, a name that no variant has is
+the one that is the same without its case and accents, when only one is. When several have the name, of one model
 or not, the command is wrong, and the message gives their files with their models. The project is the one of the
 current folder, or of `--folder`, [from it up](variants.md#the-root-of-the-project). No model is read
 but by `give`, and a variant whose model is gone can be changed too.
@@ -915,7 +917,8 @@ $ ka variants reset yard.kasset --json | jq -c '{error, action, variant, tried}'
   what is tried on it is kept over it. A model made by a script and a file are the same here. A texture from outside the
   project is copied in it, as the window copies it, and its folder is said: `copied: kassets/textures/wood/`.
 - **A name that another variant of the model has**, whatever the case and the accents, is a wrong command, as the
-  window asks before it writes over it: `--replace` writes over that one, as `Replace` does. When something is tried on
+  window asks before it writes over it: `--replace` writes over that one, as `Replace` does, and says what it said, a
+  line `it said: high = 1.8` for each thing. When something is tried on
   that one too, and not kept, `--replace` is a wrong command that gives the two commands that end it first, a line each:
   what is tried on it would stay, on what it said before.
 - **What is tried on [single pieces](assemblies.md#other-settings-tried-on-one) is of no variant**: `keep` leaves it
@@ -925,6 +928,8 @@ $ ka variants reset yard.kasset --json | jq -c '{error, action, variant, tried}'
   command touches them. `reset` gives up the pieces too.
 - **A variant that was changed by something else** since what is tried on it began is not written over, as in the
   window: `keep` with a name keeps it in a new one.
+- **A setting that the script does not have any more** is kept all the same, and said: `not a setting of the script:
+  arm = true`. The script is run once for it. A disk that refuses the variant is said with its folder.
 - **`reset` says each thing it gives up**, as `give` says it, before it is gone, in words that let it be done again:
   place by place and setting by setting, and each layer by its name, with what was changed of it, as
   `material `red`: layer `dirt`: strength 0.5, mask edges, tint #8a5a3c`. On a variant, what the variant says too is
@@ -934,6 +939,10 @@ $ ka variants reset yard.kasset --json | jq -c '{error, action, variant, tried}'
 - **A trial that is not understood is set aside** as soon as a command opens it, `--check` too, as the window does:
   the file is renamed beside the others, never removed. `--check` then says so as an error, code 3, rather than
   nothing tried; `keep`, and `reset` without it, say it in a warning.
+- **The trial of a variant that is not there any more**, once Git took its file away for instance, is the one of the
+  model when the model has none, [as it is kept](changes.md#where-a-trial-is-kept): a warning says it, with the two
+  commands that end it, `keep` and `reset` of the model. When the model has its own, it waits, and a warning says what
+  it holds. [`inspect --trial`](#inspect) says it in the same way.
 - `keep` with nothing tried is a wrong command, code 2. So is a model that is not there any more: `give` gives what
   is tried on it to another one.
 - **A window that holds the trial of the same model** is told at its next write that another one changed it, as
@@ -1050,7 +1059,7 @@ moves once, and a part of one that is named goes with it.
   is no such thing: what lies on a mat goes with the mat. No link is written: it is looked for at each command. When
   there is too much to look at, nothing goes with the piece, and it is said.
 - **A piece that goes back where its script puts it, and as turned, has no table any more**, as under a hand, unless [it says
-  something else](assemblies.md#places-given-by-hand).
+  something else](assemblies.md#places-given-by-hand). What it meant goes too: there, it meets what its script makes it meet.
 - **Only the tables of the pieces that the gesture places change.** The comments, the order and the way the other numbers
   are written stay. A new table goes before the first one whose key comes after its own.
 - **A script that asks for no places gets the line**, `placed = "./yard.placed.toml"`, after its `version`, when it writes
@@ -1073,6 +1082,7 @@ moves once, and a part of one that is named goes with it.
 - **What is meant is what the piece meets**, where it is once the gesture is done, as `ka validate` looks for it: at
   rest and on the way of each movement, with what its script does already, which `ka validate` does not say. A path that it
   does not meet is refused, code 2, with what it does meet, or that it meets nothing: `crate_7 neither goes through nor is in the way of "yard/fence": --meant takes "yard/shed" for it`.
+  So is a movement that it goes along: `rider goes along the movement "roll": --meant takes nothing for it`.
   Nothing of the gesture is written then. When some of what moves could not be looked at, a path of it that is not known
   to be met is written all the same, and it is said. A piece of the script that has no table gets one that moves nothing,
   `turn = 0`, beside its `meant`. From then on `ka validate` judges that piece, also once the word is taken back:
@@ -2010,6 +2020,8 @@ After `keep`, they are as after `rename`: `file` and `variant` are the variant t
 | `copied` | The folders of the textures from outside the project that were copied in it for the variant, said as `folder` is |
 | `still_tried` | What stays tried on [single pieces](#what-is-tried), each thing in words as `reset` says it. Empty when nothing does |
 | `left_out` | What the trial held and was not understood, each as its warning says it: the variant does not keep it |
+| `replaced` | What the variant that `--replace` wrote over said before, each thing in words as `reset` says it. Empty without it |
+| `not_in_script` | The settings that the variant keeps and its script does not have any more, in words: they change nothing |
 
 After `reset`, `variant` and `file` are not there, and these are:
 

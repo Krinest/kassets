@@ -911,3 +911,138 @@ fn keep_refused_says_why_in_json() {
     assert!(why.contains("nothing is tried on it"), "{why}");
     assert!(project.files().is_empty());
 }
+
+/// An agent writes a trial without `base`: it is one on the variant as it is, and is kept over it.
+#[test]
+fn a_trial_without_a_base_is_on_the_variant_as_it_is() {
+    let project = Project::new();
+    let red = project.keep("table.gltf", "Red");
+    let on_red = project.trials().open_on(&project.opened(), &red).unwrap();
+    on_red.file.give(tinted([7, 8, 9]));
+    on_red.file.write().unwrap();
+    let files = project.trial_files();
+    let [file] = &files[..] else {
+        panic!("one trial");
+    };
+    let text = fs::read_to_string(file).unwrap();
+    let without: Vec<&str> = text.lines().filter(|it| !it.starts_with("base")).collect();
+    assert_ne!(without.len(), text.lines().count(), "{text}");
+    fs::write(file, without.join("\n")).unwrap();
+
+    project.said(&["keep", "table.gltf", "--variant", "Red"]);
+    let variants = Variants::of(&project.opened()).unwrap();
+    assert_eq!(variants.open(&red.file).unwrap().changes, tinted([7, 8, 9]));
+    assert!(project.trial_files().is_empty());
+}
+
+/// A name is found as it is compared when a variant is made: without its accents and capitals.
+#[test]
+fn a_variant_is_found_by_its_name_without_accents() {
+    let project = Project::new();
+    project.keep("table.gltf", "Tall");
+    project.keep("table.gltf", "ÉTÉ 2");
+    let summer = project.keep("table.gltf", "Été");
+    let on_summer = project
+        .trials()
+        .open_on(&project.opened(), &summer)
+        .unwrap();
+    on_summer.file.give(tinted([7, 8, 9]));
+    on_summer.file.write().unwrap();
+
+    let told = project.told(&["reset", "table.gltf", "--variant", "ete", "--check"]);
+    assert_eq!(told["action"], "checked");
+    assert_eq!(told["variant"], format!("{}.toml", summer.file));
+    let why = project.refused(&["reset", "table.gltf", "--variant", "ete 3"], 2);
+    assert!(why.contains("no variant `ete 3`"), "{why}");
+}
+
+/// A setting that the script does not have any more is kept, and said at once: it changes nothing.
+#[test]
+fn keep_says_the_settings_that_are_gone() {
+    let project = Project::new();
+    project.with_yard();
+    let mut choices = Choices::default();
+    choices.put("high", Some(Given::Number(4.0)), &[]);
+    choices.put("arm", Some(Given::Switch(true)), &[]);
+    let mut changes = Changes::default();
+    changes.put_choices(choices);
+    project.tries("lamp.kasset", &changes);
+
+    let said = words(&project.said(&["keep", "lamp.kasset", "Tall"]));
+    assert_eq!(said[2..], ["not a setting of the script: arm = true"]);
+}
+
+/// `--replace` says what the variant said before, as `reset` says what it gives up.
+#[test]
+fn a_variant_that_is_replaced_is_said_as_it_was() {
+    let project = Project::new();
+    project.keep("table.gltf", "Red");
+    project.tries("table.gltf", &tinted([4, 5, 6]));
+    let said = words(&project.said(&["keep", "table.gltf", "red", "--replace"]));
+    assert_eq!(said[2..], ["it said: the model: tint #010203"]);
+
+    project.tries("table.gltf", &tinted([7, 8, 9]));
+    let told = project.told(&["keep", "table.gltf", "red", "--replace"]);
+    assert_eq!(told["replaced"], json!(["the model: tint #040506"]));
+    project.tries("table.gltf", &tinted([1, 2, 3]));
+    let told = project.told(&["keep", "table.gltf", "Blue"]);
+    assert_eq!(told["replaced"], json!([]));
+}
+
+/// A disk that refuses the variant is said with the folder it refuses.
+#[test]
+fn a_folder_that_cannot_be_written_is_named() {
+    let project = Project::new();
+    project.tries("table.gltf", &tinted([1, 2, 3]));
+    let folder = project.path("kassets/variants");
+    fs::set_permissions(&folder, fs::Permissions::from_mode(0o500)).unwrap();
+    let why = project.refused(&["keep", "table.gltf", "Red"], 3);
+    fs::set_permissions(&folder, fs::Permissions::from_mode(0o700)).unwrap();
+    assert!(why.contains("kassets/variants: the disk refuses"), "{why}");
+    assert_eq!(project.tried("table.gltf"), tinted([1, 2, 3]));
+}
+
+/// The file of a variant goes, by Git for instance: what was tried on it becomes what is tried on the model, and
+/// it is said, with how it ends. Once the model has its own, both are said.
+#[test]
+fn what_was_tried_on_a_variant_that_went_away_is_said() {
+    let project = Project::new();
+    let tall = project.keep("table.gltf", "Tall");
+    let on_tall = project.trials().open_on(&project.opened(), &tall).unwrap();
+    on_tall.file.give(tinted([7, 8, 9]));
+    on_tall.file.write().unwrap();
+    let file = project.path(&format!("kassets/variants/{}.toml", tall.file));
+    fs::remove_file(file).unwrap();
+
+    let output = project.run(&["reset", "table.gltf", "--check"]);
+    assert_eq!(output.status.code(), Some(0));
+    assert_eq!(
+        text(&output.stdout),
+        "to give up: the model: tint #070809\n"
+    );
+    let warned = text(&output.stderr);
+    assert!(
+        warned.contains(&format!("its variant {}.toml", tall.file)),
+        "{warned}"
+    );
+    assert!(warned.contains("ka variants reset table.gltf"), "{warned}");
+    let binary = Path::new(env!("CARGO_BIN_EXE_kassets"));
+    let mut inspect = command(binary, &project.path(""), &project.home);
+    let output = inspect
+        .args(["inspect", "table.gltf", "--trial"])
+        .output()
+        .unwrap();
+    assert_eq!(output.status.code(), Some(0), "{}", text(&output.stderr));
+    let warned = text(&output.stderr);
+    assert!(warned.contains("which is not there any more"), "{warned}");
+
+    // The model has its own: it is the one that is ended first, and the other is said with what it holds.
+    project.tries("table.gltf", &tinted([1, 2, 3]));
+    let output = project.run(&["reset", "table.gltf"]);
+    assert_eq!(text(&output.stdout), "given up: the model: tint #010203\n");
+    let warned = text(&output.stderr);
+    assert!(warned.contains("tint #070809"), "{warned}");
+    let output = project.run(&["reset", "table.gltf"]);
+    assert_eq!(text(&output.stdout), "given up: the model: tint #070809\n");
+    assert!(project.trial_files().is_empty());
+}

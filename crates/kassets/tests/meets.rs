@@ -887,8 +887,7 @@ fn a_piece_put_out_of_a_movement_is_said() {
     // One that is only turned still goes with its script.
     let turned = put("[0, 0, 0]").replace("at = [0, 0, 0]", "turn = 20");
     assert_eq!(said_of(&yard, GATE, &turned), none);
-    let what = "`meant` names \"push\", which crate_1 neither goes through nor is in the way of: it changes \
-                nothing";
+    let what = "`meant` names the movement \"push\", which crate_1 goes along: it changes nothing";
     let meant = format!("{turned}meant = [\"push\"]\n");
     assert_eq!(said_of(&yard, GATE, &meant), [["not_read", PLACE, what]]);
 }
@@ -1180,4 +1179,63 @@ fn a_piece_that_was_not_in_the_way_and_now_is_is_said() {
     let what = "crate_1 is in the way of \"yard/door\", from 1.4 s of slide";
     let expected = [["in_the_way", PLACE, what]];
     assert_eq!(said_of(LIFTED, LINTEL, &put("[2.6, 0, 3]")), expected);
+}
+
+/// A cart whose top is 0.4 m high, over the middle of the slab, that rolls 2 m along X. `things` are beside it, and
+/// `riding` in it.
+fn carted(things: &str, riding: &str) -> String {
+    format!(
+        "\
+local crate = require('./crate.kasset')
+return ka.model({{
+	version = 1,
+	placed = './yard.placed.toml',
+	settings = {{ ka.length('roll', 0, {{ min = 0, max = 2 }}) }},
+	motions = {{ ka.motion('roll', 'roll', 0, 2, {{ seconds = 2 }}) }},
+	make = function(s)
+		return ka.part('yard', {{
+			ka.part('slab', {{ ka.box(12, 0.1, 12):move(0, -0.05, 0) }}),
+			ka.part('cart', {{ ka.box(1.2, 0.1, 0.8):move(0, 0.35, 0), {riding} }}):move(s.roll, 0, 0),
+			{things}
+		}})
+	end,
+}})
+"
+    )
+}
+
+#[test]
+fn a_piece_that_stands_on_what_a_movement_takes_away_is_said() {
+    let yard = carted("crate:make():move(-5, 0, -5):named('crate_1'),", "");
+    let said = said_of(&yard, GATE, &put("[0, 0.4, 0]"));
+    let [[kind, place, what]] = &said[..] else {
+        panic!("{said:?}");
+    };
+    assert_eq!((kind.as_str(), place.as_str()), ("out_of_motion", PLACE));
+    let start = "crate_1 stands on \"yard/cart\", which the movement \"roll\" takes away from under it from ";
+    assert!(what.starts_with(start), "{what}");
+    assert!(
+        what.ends_with(" s: put it in the model of what carries it"),
+        "{what}"
+    );
+
+    // A person may want it.
+    let meant = format!("{}meant = [\"roll\"]\n", put("[0, 0.4, 0]"));
+    let none: [[&str; 3]; 0] = [];
+    assert_eq!(said_of(&yard, GATE, &meant), none);
+    // On the slab, nothing goes away from under it.
+    assert_eq!(said_of(&yard, GATE, &put("[3, 0, 3]")), none);
+}
+
+#[test]
+fn a_piece_that_rides_with_its_model_is_not_said() {
+    let none: [[&str; 3]; 0] = [];
+    // In the cart, a hand moved it, and the cart carries it.
+    let yard = carted("", "crate:make():move(0, 0.4, 0):named('crate_2')");
+    let moved = "[[placed]]\nkey = \"yard/cart/crate_2\"\nat = [0.2, 0.4, 0]\n";
+    assert_eq!(said_of(&yard, GATE, moved), none);
+    // The script itself leaves it on the cart, and the hand did not move it.
+    let yard = carted("crate:make():move(0, 0.4, 0):named('crate_1'),", "");
+    let kept = "[[placed]]\nkey = \"yard/crate_1\"\nturn = 0\n";
+    assert_eq!(said_of(&yard, GATE, kept), none);
 }
