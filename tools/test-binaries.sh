@@ -35,7 +35,7 @@ case "${1:-}" in
     # file of tests even when one fails. The list is read from its own descriptor: a test may read
     # what is given to it.
     while IFS=$'\t' read -r -u 3 package source binary; do
-      echo "     Running $source ($binary)" >&2
+      echo "     Running $package/$source ($binary)" >&2
       (cd "$root/$package" && CARGO_MANIFEST_DIR=$PWD "$root/$binary" "$@") || {
         status=$?
         echo "::error::$package/$source failed" >&2
