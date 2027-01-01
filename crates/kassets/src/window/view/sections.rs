@@ -431,6 +431,8 @@ impl ModelView {
                     .right_0()
                     .top(px(place))
                     .h(px(TITLE))
+                    // It is drawn over what is scrolled: a press on it is for it alone.
+                    .occlude()
                     .bg(colors.side)
                     .border_t_1()
                     .border_color(colors.line)
