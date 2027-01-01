@@ -108,33 +108,33 @@ fn a_click_in_the_panel_does_not_give_up_what_is_being_made(cx: &mut TestAppCont
     assert_near(all[0].1, ON_IT);
 }
 
-/// Chooses the model in the list, with the pointer elsewhere on the picture, then clicks on where its entry was,
-/// `after` a while or not. Where the piece is put down, and the step is taken back.
-fn puts_down_on_the_entry(bench: &mut Bench, folder: &Path, after: Option<u64>) -> [f64; 3] {
+/// Chooses the model in the list, with the pointer elsewhere on the picture, then clicks in the middle of the list,
+/// `after` a while or at once, when it is drawn as it closes. Where the piece is put down, and the step is taken back.
+fn puts_down_on_the_list(bench: &mut Bench, folder: &Path, after: Option<u64>) -> [f64; 3] {
     let elsewhere = in_window(bench, Vec3::new(-3.0, 0.0, 2.4));
     bench
         .cx
         .simulate_mouse_move(elsewhere, None, Modifiers::none());
     bench.cx.run_until_parked();
     bench.click("put-down-open");
-    let entry = bench.bounds("put-down-yard_crate.kasset");
-    // No time goes by: the list is drawn as it closes, under the pointer.
+    let list = bench.bounds("put-down-menu");
+    // Not `Bench::click`, which lets a second go by: the list would be gone.
     let id = SharedString::from("put-down-yard_crate.kasset");
     bench.cx.update(|window, cx| window.click(id, cx));
-    bench.cx.run_until_parked();
-    bench.cx.update(|window, cx| window.simulate_next_frame(cx));
-    bench.cx.run_until_parked();
-    // The list is still drawn, over the picture: that is what the click has to go through.
-    let at = entry.center();
-    assert!(bench.sees("put-down-yard_crate.kasset"), "the list is gone");
-    assert!(
-        of_view(bench, |view| view.picture().contains(&at)),
-        "{entry:?}"
-    );
-    if let Some(milliseconds) = after {
-        bench.pass(milliseconds);
+    match after {
+        Some(milliseconds) => bench.pass(milliseconds),
+        None => {
+            bench.pass(50);
+            // It is still there, leaving, over the picture: that is what the click has to go through.
+            assert!(bench.sees("put-down-menu"), "the list is gone");
+            let at = list.center();
+            assert!(
+                of_view(bench, |view| view.picture().contains(&at)),
+                "{list:?}"
+            );
+        }
     }
-    clicks_at(bench, entry.center());
+    clicks_at(bench, list.center());
 
     let text = made(bench, folder).expect("it is put down");
     let all = places(&text);
@@ -148,7 +148,7 @@ fn puts_down_on_the_entry(bench: &mut Bench, folder: &Path, after: Option<u64>) 
 fn a_click_at_once_after_the_list_puts_the_piece_down_there(cx: &mut TestAppContext) {
     let (mut bench, folder) = placing(cx);
     // Once the list is gone, the click is there for sure: that is where the piece goes.
-    let later = puts_down_on_the_entry(&mut bench, &folder, Some(2000));
-    let at_once = puts_down_on_the_entry(&mut bench, &folder, None);
+    let later = puts_down_on_the_list(&mut bench, &folder, Some(2000));
+    let at_once = puts_down_on_the_list(&mut bench, &folder, None);
     assert_eq!(at_once, later);
 }
