@@ -1625,7 +1625,8 @@ error output only. A line for each piece of work, in its order, as `412.3 ms scr
   and those that were thrown away are counted, so the count is not the same on every machine. A movement whose values
   another one ran says `0 runs`, and one that was [taken from a command before](#what-the-next-command-takes) says
   `kept`;
-- `pieces` adds `11 of 12 kept` when so many of its parts had their pieces taken from a command before.
+- `pieces` adds `11 of 12 kept` when so many of its parts had their pieces taken from a command before, of those
+  that are worth keeping: as in [the plan](engine.md#the-plan), a part broken in a moment is not counted.
 
 Then `the rest`, which no kind took, and the whole with the five largest kinds. Work on several threads at once may
 add up to more than the whole, and the last line says so.
@@ -1642,9 +1643,12 @@ add up to more than the whole, and the last line says so.
 
 - **What is taken is what would be made**, to the byte: an entry is taken only when all it was made from is as it was,
   with the same version of Kassets. What is made in a moment is not kept.
-- **It may be deleted at any time.** Past its size, what was used the longest ago goes, but nothing that was used in
-  the last ten minutes: what was made before a change makes room for what is made after it, the same day too, and a
-  project larger than the cache keeps what it made first, and makes the rest each time. An entry that is
+- **It may be deleted at any time.** Past its size, a command never takes away what it found or kept itself; room is
+  made first with the entries that a younger one of the same thing stands for, however recent, as the pieces of a part
+  before its shape changed or a movement before its script did, then with what was used the longest ago, but never
+  with what was used in the last five minutes. So a project whose parts change keeps the work of now, and one larger
+  than the cache keeps what it made first, asked in the same order, and makes the rest each time; two settings of one
+  model are of the same thing, and in a cache that is full the command after may make one of them again. An entry that is
   damaged is as if it was not there, two commands at once keep one entry or the other whole, and a disk that is full
   keeps nothing. `ka remove` takes it away.
 - **A project that is not trusted keeps no movement.** Its pieces are kept, as nothing of the project is read to find

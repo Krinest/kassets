@@ -567,6 +567,22 @@ impl MadeOf {
         Some((itself, placing))
     }
 
+    /// The real path of the script of the nearest source around a part, as [`Self::around`] finds it for all.
+    pub fn script_around(&self, model: &Model, part: usize) -> Option<&Path> {
+        let mut at = Some(part);
+        while let Some(now) = at {
+            let last = self
+                .parts
+                .get(now)
+                .and_then(|it| it.as_ref()?.last().copied());
+            if let Some(last) = last {
+                return self.sources.get(last).map(|it| &*it.script);
+            }
+            at = model.parts.get(now)?.parent;
+        }
+        None
+    }
+
     /// The nearest source around each part: the last one of its list, which gave it back.
     fn around(&self, model: &Model) -> Vec<Option<usize>> {
         let mut around: Vec<Option<usize>> = Vec::with_capacity(model.parts.len());

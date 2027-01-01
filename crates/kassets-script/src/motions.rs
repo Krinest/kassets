@@ -65,6 +65,9 @@ const MANY_MOMENTS: usize = 200;
 /// a movement long. The way the moments are cut takes up to twice what is needed by itself.
 const TIMES_FEWER: usize = 4;
 
+/// How many of the sets of files that runs read are compared with the one of a new run.
+const LOOKED: usize = 4;
+
 /// The sine of half the least turn that tells its axis: a degree or so.
 const LEAST_SINE: f64 = 0.01;
 
@@ -111,7 +114,10 @@ pub struct Runs {
     /// By setting, then by the bits of its value: what the noting reads of a run, and not its model, of
     /// which a thousand would not fit.
     seen: HashMap<String, HashMap<u64, Ran>>,
-    /// The places of parts that `seen` holds, and the files that its runs read.
+    /// The files that the runs of `seen` read, each set once: the runs of a movement almost always read the
+    /// same, and share it.
+    files: Vec<Arc<Files>>,
+    /// The places of parts that `seen` holds, and the files of `files`, counted as places of their weight.
     places: usize,
 }
 
@@ -129,8 +135,22 @@ impl Runs {
             heaviest: 0,
             is_weighed: false,
             seen: HashMap::new(),
+            files: Vec::new(),
             places: 0,
         }
+    }
+
+    /// The set of files known already that is the same as `files`, or `files`, counted: runs share it.
+    fn share(&mut self, files: Arc<Files>) -> Arc<Files> {
+        // The last ones first: a movement gives one set after the other. Past a few, one more set is held
+        // rather than so many compared for each run.
+        let mut known = self.files.iter().rev().take(LOOKED);
+        if let Some(known) = known.find(|it| ***it == *files) {
+            return known.clone();
+        }
+        self.places += files.weight().div_ceil(size_of::<(usize, Mat4)>());
+        self.files.push(files.clone());
+        files
     }
 
     /// How many go at once now: as many as what they may hold allows at the weight of the heaviest, and fewer
@@ -235,6 +255,7 @@ pub fn note_reading(
         stop,
         seen: runs.seen.remove(&motion.setting).unwrap_or_default(),
         read: Files::default(),
+        merged: Vec::new(),
         spent: Duration::ZERO,
         corners: &corners,
         worst: None,
@@ -295,7 +316,7 @@ pub fn note_reading(
                 runs.is_weighed = true;
             }
             runs.places += probe.as_ref().map_or(0, |seen| seen.moved.len());
-            runs.places += files.read().count() + files.missing.len();
+            let files = runs.share(files);
             noting.seen.insert(value.to_bits(), (probe, files));
         }
         if is_stopped {
@@ -316,6 +337,7 @@ pub fn note_reading(
     // Each movement may keep as much, but not all of them together.
     if runs.places > MOST_PLACES {
         runs.seen.clear();
+        runs.files.clear();
         runs.places = 0;
     }
     Ok((noted?, noting.read, noting.spent))
@@ -481,6 +503,8 @@ struct Noting<'a> {
     seen: HashMap<u64, Ran>,
     /// What the runs that it took read.
     read: Files,
+    /// The sets of files that are in `read` already: each is merged once.
+    merged: Vec<Arc<Files>>,
     /// The time of the runs it read, without what they wait for: the models that are looked at go first.
     /// Added up as they are read, whatever thread ran them and when: it is what the movement costs, the
     /// same with more cores.
@@ -589,7 +613,10 @@ impl Noting<'_> {
         let Some((probe, files)) = self.seen.get(&value.to_bits()) else {
             return Ok(None);
         };
-        self.read.also(files);
+        if !self.merged.iter().any(|it| Arc::ptr_eq(it, files)) {
+            self.read.also(files);
+            self.merged.push(files.clone());
+        }
         let seen = match probe {
             Ok(seen) => seen,
             Err(Fault::Run(error)) => {
@@ -1268,6 +1295,35 @@ mod tests {
         assert_eq!(ran.load(Ordering::Relaxed), first);
         assert!(open > Duration::ZERO);
         assert_eq!(close, open);
+    }
+
+    #[test]
+    fn the_runs_that_read_the_same_files_hold_them_once() {
+        let around = tempfile::tempdir().unwrap();
+        fs::write(around.path().join("hatch.kasset"), HATCH).unwrap();
+        let folder = Folder::open(around.path()).unwrap();
+        let script = Runnable::named(&folder, &folder.root().join("hatch.kasset")).unwrap();
+        let (asked, limits, stop) = (Asked::default(), Limits::default(), Stop::default());
+        let rest = model(&script, &asked, &limits, &stop, &mut Files::default()).unwrap();
+        let run = |asked: &Asked| -> Result<(Made, Files), ScriptError> {
+            let mut files = Files::default();
+            let made = model(&script, asked, &limits, &stop, &mut files)?;
+            Ok((made, files))
+        };
+        let runs = &mut Runs::new(1);
+        let (_, read, _) = note_reading(&rest.motions[0], &rest, &asked, &stop, runs, run).unwrap();
+        note_reading(&rest.motions[1], &rest, &asked, &stop, runs, run).unwrap();
+        let ran = || runs.seen.values().flat_map(|it| it.values());
+        let sets: Vec<&Arc<Files>> = ran().map(|(_, files)| files).collect();
+        assert!(sets.len() > 5, "{}", sets.len());
+        let distinct = sets.iter().filter(|it| !Arc::ptr_eq(**it, sets[0])).count();
+        assert_eq!(distinct, 0, "of {} runs", sets.len());
+        assert_eq!(read.scripts, sets[0].scripts);
+        // Counted once, as places of its weight.
+        let moved = ran().map(|(probe, _)| probe.as_ref().map_or(0, |seen| seen.moved.len()));
+        let weight = sets[0].weight().div_ceil(size_of::<(usize, Mat4)>());
+        assert!(weight > 1);
+        assert_eq!(runs.places, moved.sum::<usize>() + weight);
     }
 
     #[test]

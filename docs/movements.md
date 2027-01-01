@@ -162,9 +162,9 @@ once they know that nothing it was made from changed. The model at rest is run a
   after `ka validate` it notes a movement once more, then takes it.
 - **It is taken only when it is proven, never guessed**: each file that the runs read, scripts, textures, variants and
   texts of places given by hand, has the content it had, those of the runs that another movement made for it too;
-  each file that they looked for and did not find is still not there; each link of the project that they went through
-  to a file, or to a folder on its way, leads where it led; and the model at rest has the parts that move, under the
-  same paths. A movement whose files changed while it was noted is not kept.
+  each file that they looked for and did not find is still not there; each path by which they found a file still leads
+  to that file, through the links on its way as they are now, in the project or above it; and the model at rest has
+  the parts that move, under the same paths. A movement whose files changed while it was noted is not kept.
 - **What cannot be proven is not kept**: a script that places a file with `ka.file`, that looks for its pictures by
   name in a folder that it does not list, or for a variant or a text of places that is not there, or for more than a
   thousand files that are not there. Nor one that finds a folder where it looked for a file, or that follows a link out
@@ -173,8 +173,9 @@ once they know that nothing it was made from changed. The model at rest is run a
   its files take to read: the work, and not the time on the wall, so that a machine with more cores keeps what another
   keeps.
 - **A project that is not trusted gets nothing**: its scripts run as they would without a cache.
-- **What is not proven**: the text of an error that a script catches, which may say what is not in its files, as the
-  variants of another model; and, on a disk whose dates are coarse, as FAT, or on a network share, a file written
+- **What is not proven**: a link on the way to a picture that a variant wears, turned to another picture, which
+  changes nothing that is noted: a movement places parts, never a picture; the text of an error that a script
+  catches, which may say what is not in its files, as the variants of another model; and, on a disk whose dates are coarse, as FAT, or on a network share, a file written
   again to as many bytes within one tick of its clock.
 - [The window](#a-moment-without-the-script) notes as it did: it neither takes nor keeps.
 

@@ -353,6 +353,7 @@ mod tests {
         Break {
             breakable: painted(&shape, 0),
             from: shape.broken_from(0.5, seed),
+            of: 0,
             shapes: vec![shape],
             size: 0.5,
             into: None,

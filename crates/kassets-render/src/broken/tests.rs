@@ -589,6 +589,7 @@ fn to_break(size: f64) -> Break {
         into: None,
         seed: 1,
         from: [0; 32],
+        of: 0,
     }
 }
 

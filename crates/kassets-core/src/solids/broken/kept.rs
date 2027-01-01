@@ -467,9 +467,11 @@ impl Left<'_> {
         let positions = self.list(|left| Some(Vec3::from_array(left.small()?)))?;
         let normals = self.list(|left| Some(Vec3::from_array(left.small()?)))?;
         let triangles = self.list(|left| Some([left.word()?, left.word()?, left.word()?]))?;
-        // What an engine takes, as the breaking makes it.
-        let is_whole = positions.len() <= MOST_CORNERS
-            && triangles.len() <= 2 * MOST_CORNERS - 4
+        // What an engine takes, as the breaking makes it: each flat face has its own copy of its corners, with its
+        // normal, and it is the corners that are counted, each once.
+        let is_whole = triangles.len() <= 2 * MOST_CORNERS - 4
+            && positions.len() <= 3 * triangles.len()
+            && corners(&positions) <= MOST_CORNERS
             && (normals.is_empty() || normals.len() == positions.len())
             && !triangles.is_empty()
             && triangles
@@ -483,6 +485,17 @@ impl Left<'_> {
             ..Surface::default()
         })
     }
+}
+
+/// How many points are among these, each once.
+fn corners(positions: &[Vec3]) -> usize {
+    let mut corners: Vec<[u32; 3]> = positions
+        .iter()
+        .map(|it| it.to_array().map(f32::to_bits))
+        .collect();
+    corners.sort_unstable();
+    corners.dedup();
+    corners.len()
 }
 
 #[cfg(test)]

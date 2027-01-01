@@ -203,7 +203,7 @@ impl Scripts {
             }
         })?;
         if let Some(whole) = self.folder.whole(folder, &name) {
-            self.used.way(&self.folder, &whole);
+            self.used.way(&whole, &path);
         }
         self.value_of(lua, path)
     }

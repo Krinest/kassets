@@ -1,8 +1,8 @@
 //! The movements that a command noted, kept in the cache folder of the user so that the next one takes them
 //! without running the script: see `docs/movements.md`. An entry is found by its key, before anything is run,
 //! and taken only when its proof holds: each file that its runs read has the content it had, each one that
-//! they looked for is still not there, with the same names beside it, each link that they met on the way leads
-//! where it led, and the model at rest has the parts that it moves, under the same paths.
+//! they looked for is still not there, with the same names beside it, each path that they found a file by
+//! still leads to that file, and the model at rest has the parts that it moves, under the same paths.
 //!
 //! What is read there is hostile. The store bounds its bytes; each count, index and number is checked here
 //! before it is used, and nothing is made past what a noting may make.
@@ -22,7 +22,7 @@ use kassets_core::content::{self, Number};
 use kassets_core::glam::{Quat, Vec3};
 use kassets_core::motions::{Motion, Noted, Track};
 use kassets_core::trust::{Answer, Runnable, Trust};
-use kassets_core::user_cache::Store;
+use kassets_core::user_cache::{self, Store};
 use kassets_core::variants::VARIANTS;
 use kassets_core::{Folder, Model};
 use kassets_script::motions::{MOST_MOMENTS, MOST_PLACES};
@@ -31,7 +31,7 @@ use kassets_script::{Asked, Files, Made, Stamp};
 /// The folder of the movements in the cache of the user.
 const KIND: &str = "motions";
 /// Raised when what an entry holds changes its meaning.
-const VERSION: u32 = 2;
+const VERSION: u32 = 3;
 /// All the entries together: a hinge takes about a kilobyte, a crank some tens.
 const LIMIT: u64 = 64 << 20;
 /// So many files in one folder are counted in a moment.
@@ -120,6 +120,12 @@ impl Kept {
         key
     }
 
+    /// What an entry of a movement is of: the script and the name of the movement. The last one noted stands for
+    /// the others, of other settings or of texts of before, in a cache that is full.
+    fn thing(script: &Path, (motion, _): Asking) -> u64 {
+        user_cache::number_of(&[script.as_os_str().as_bytes(), motion.name.as_bytes()])
+    }
+
     /// What was noted of a movement of `rest`, when all that it was made from is as it was, with the files
     /// that its runs read. `used` is what the script read in this command so far, since `began`: one that
     /// its runs did not read, as another file that a link now leads to, makes it another movement.
@@ -131,17 +137,22 @@ impl Kept {
         rest: &Made,
         (used, began): (&Files, SystemTime),
     ) -> Option<(Noted, Files)> {
-        let bytes = self
-            .store
-            .find(&self.key(folder, script, asking), |_| true)?;
+        let bytes = self.store.find(
+            Self::thing(script, asking),
+            &self.key(folder, script, asking),
+            |_| true,
+        )?;
         let mut left = Left(&bytes);
         let proof = left.proof(folder.root())?;
         let noted = left.noted(&rest.reading.model)?;
-        // One that leads elsewhere reads another file by the same path.
-        let leads = |(link, to): &(PathBuf, PathBuf)| fs::read_link(link).is_ok_and(|it| it == *to);
+        // The system follows the links as they are now, wherever they are: a link turned, made or
+        // undone on the way reads another file by the same path.
+        let leads = |(whole, real): &(PathBuf, PathBuf)| {
+            fs::canonicalize(whole).is_ok_and(|it| it == *real)
+        };
         if !left.0.is_empty()
             || !is_within(used, &proof.files)
-            || !proof.files.links.iter().all(leads)
+            || !proof.files.ways.iter().all(leads)
         {
             return None;
         }
@@ -193,13 +204,14 @@ impl Kept {
             put(&mut bytes, file.as_os_str().as_bytes());
             put(&mut bytes, names_beside(folder, file).as_bytes());
         }
-        put_count(&mut bytes, used.links.len());
-        for (link, to) in &used.links {
-            put(&mut bytes, link.as_os_str().as_bytes());
-            put(&mut bytes, to.as_os_str().as_bytes());
+        put_count(&mut bytes, used.ways.len());
+        for (whole, real) in &used.ways {
+            put(&mut bytes, whole.as_os_str().as_bytes());
+            put(&mut bytes, real.as_os_str().as_bytes());
         }
         put_noted(&mut bytes, &rest.reading.model, noted);
-        self.store.keep(&self.key(folder, script, asking), &bytes);
+        let key = self.key(folder, script, asking);
+        self.store.keep(Self::thing(script, asking), &key, &bytes);
     }
 
     /// The number of a file that is as it was since before `began`, and as the runs that read it in this
@@ -268,7 +280,8 @@ pub fn program() -> Option<Vec<u8>> {
 /// Whether all that the runs of a script depend on is in what it read: `ka.file` looks for pictures by their
 /// names, and for the records of the exports, in folders that are not listed there; the text of a variant or
 /// of places that is missing is said with what the others beside it hold. A variant that is a link is
-/// refused, but numbered by what it leads to: put a file in its place, and it is read.
+/// refused, but numbered by what it leads to: put a file in its place, and it is read. Files found by more
+/// paths than there are files are not kept: an entry that is read holds no more.
 fn is_proven(folder: &Folder, used: &Files) -> bool {
     let variants = folder.root().join(VARIANTS);
     let is_said_of_others = |file: &PathBuf| is_by_hand(file) || file.starts_with(&variants);
@@ -278,6 +291,7 @@ fn is_proven(folder: &Folder, used: &Files) -> bool {
         && used.has_all_missing()
         && !used.missing.iter().any(is_said_of_others)
         && !used.variants.iter().any(is_link)
+        && used.ways.len() <= used.read().count()
 }
 
 /// Whether what the script read in this command is among what the runs of a movement read.
@@ -382,8 +396,8 @@ fn put_count(to: &mut Vec<u8>, count: usize) {
 }
 
 /// What the runs of a movement read, with the number of the content of each file in the order of
-/// [`Files::read`], what they did not find, with the number of the names beside each, and the links that
-/// they met.
+/// [`Files::read`], what they did not find, with the number of the names beside each, and the paths that
+/// they found a file by that are not its real one.
 pub(crate) struct Proof {
     files: Files,
     numbers: Vec<String>,
@@ -448,20 +462,20 @@ impl<'a> Left<'a> {
             .list(|left| Some((left.path(root)?, left.number()?)))?
             .into_iter()
             .unzip();
-        // Where a link leads is compared, never opened.
-        let links = self.list(|left| {
-            let link = left.path(root)?;
-            Some((link, PathBuf::from(OsStr::from_bytes(left.text()?))))
-        })?;
+        let ways = self.list(|left| Some((left.path(root)?, left.path(root)?)))?;
         let files = Files {
             scripts,
             textures,
             variants,
             placed,
             missing,
-            links,
+            ways,
             ..Files::default()
         };
+        // Each path is asked of the disk: no more of them than files, as an entry that is kept holds.
+        if files.ways.len() > files.read().count() {
+            return None;
+        }
         Some(Proof {
             files,
             numbers,
@@ -644,8 +658,12 @@ mod tests {
         }
         put_noted(&mut bytes, &rest.reading.model, &noted);
         let kept = script.kept().unwrap();
-        let key = kept.key(script.folder(), script.path(), (motion, &Asked::default()));
-        assert!(kept.store.keep(&key, &bytes));
+        let asking = (motion, &Asked::default());
+        let key = kept.key(script.folder(), script.path(), asking);
+        assert!(
+            kept.store
+                .keep(Kept::thing(script.path(), asking), &key, &bytes)
+        );
     }
 
     /// How many entries the cache holds.
@@ -861,6 +879,73 @@ mod tests {
             let (back, _, rest) = crank(root, cache.path(), b"one");
             assert!(found(&back, &motion, &rest).is_some(), "{link:?}");
         }
+    }
+
+    /// A crank whose runs alone read `knob`, which the model at rest, at 0, does not.
+    fn knobbed(knob: &str) -> String {
+        let through = format!("if s.turn > 0 then require('./{knob}') else 1");
+        CRANK.replace("s.turn)", &format!("s.turn * ({through}))"))
+    }
+
+    #[test]
+    fn a_link_above_the_project_turned_on_the_way_of_an_absolute_link_notes_it_again() {
+        let crank_text = knobbed("knob.luau");
+        let home = project_of(&[
+            ("crank.kasset", crank_text.as_str()),
+            ("one/knob.luau", "return 1.0"),
+            ("two/knob.luau", "return 0.5"),
+        ]);
+        let (root, cache) = (home.path(), tempfile::tempdir().unwrap());
+        // The project opened under a folder that is a link, as a shell that keeps its links writes it.
+        let above = tempfile::tempdir().unwrap();
+        let alias = above.path().join("alias");
+        symlink(root, &alias).unwrap();
+        let select = root.join("sel");
+        symlink("one", &select).unwrap();
+        symlink(alias.join("sel/knob.luau"), root.join("knob.luau")).unwrap();
+        let (script, motion, rest) = crank(root, cache.path(), b"one");
+        script
+            .note(&motion, &rest, &Asked::default(), &mut Runs::new(1))
+            .unwrap();
+        // The link that is read first is as it was: the one after it, met through the folder above, is not.
+        fs::remove_file(&select).unwrap();
+        symlink("two", &select).unwrap();
+        let (turned, _, rest) = crank(root, cache.path(), b"one");
+        assert!(found(&turned, &motion, &rest).is_none());
+        fs::remove_file(&select).unwrap();
+        symlink("one", &select).unwrap();
+        let (back, _, rest) = crank(root, cache.path(), b"one");
+        assert!(found(&back, &motion, &rest).is_some());
+    }
+
+    #[test]
+    fn a_folder_that_becomes_a_link_notes_it_again() {
+        let crank_text = knobbed("a/b/knob.luau");
+        let home = project_of(&[
+            ("crank.kasset", crank_text.as_str()),
+            ("x/knob.luau", "return 1.0"),
+            ("s/x/knob.luau", "return 0.5"),
+        ]);
+        let (root, cache) = (home.path(), tempfile::tempdir().unwrap());
+        // Each b climbs out of the folder it is in: following what it leads to leaves that folder.
+        for folder in ["a", "s/a"] {
+            fs::create_dir_all(root.join(folder)).unwrap();
+            symlink("../x", root.join(folder).join("b")).unwrap();
+        }
+        let (script, motion, rest) = crank(root, cache.path(), b"one");
+        script
+            .note(&motion, &rest, &Asked::default(), &mut Runs::new(1))
+            .unwrap();
+        // b, and where it leads, are as they were: the folder that holds it is not.
+        let (plain, linked) = (root.join("a"), root.join("a.plain"));
+        fs::rename(&plain, &linked).unwrap();
+        symlink("s/a", &plain).unwrap();
+        let (turned, _, rest) = crank(root, cache.path(), b"one");
+        assert!(found(&turned, &motion, &rest).is_none());
+        fs::remove_file(&plain).unwrap();
+        fs::rename(&linked, &plain).unwrap();
+        let (back, _, rest) = crank(root, cache.path(), b"one");
+        assert!(found(&back, &motion, &rest).is_some());
     }
 
     #[test]

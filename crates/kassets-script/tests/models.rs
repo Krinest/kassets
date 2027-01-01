@@ -912,12 +912,12 @@ fn the_same_script_gives_the_same_model_twice() {
         placed,
         project,
         missing,
-        links,
+        ways,
         stamps: _,
     } = first.2;
     assert_eq!((scripts.len(), textures.len()), (2, 12));
     assert_eq!((variants.len(), models.len(), missing.len()), (0, 0, 0));
-    assert!(links.is_empty());
+    assert!(ways.is_empty());
     assert_eq!(placed, Vec::<PathBuf>::new());
     assert_eq!(project, None);
 }

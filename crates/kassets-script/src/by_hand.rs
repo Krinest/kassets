@@ -304,7 +304,7 @@ impl ByHand {
             )));
         }
         if let Some(whole) = desk.folder.whole(&desk.from, written) {
-            desk.used.way(&desk.folder, &whole);
+            desk.used.way(&whole, &path);
         }
         desk.used.placed(&path);
         let bytes = desk.scripts.source(&path, MOST_BYTES);
