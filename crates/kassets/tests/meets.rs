@@ -1013,10 +1013,18 @@ fn place_says_that_the_copies_of_a_piece_do_not_go_along_a_movement() {
     assert!(!said.contains("has movements"), "{said}");
 }
 
-/// A gate whose leaf goes up by 2 m in 2 s, under a lintel 500 mm over it, and a door that slides by 2 m in
-/// 2 s, 3 m behind it.
+/// A lintel, in the place of the gate.
+const LINTEL: &str = "\
+return ka.model({ version = 1, make = function()
+	return ka.part('lintel', { ka.box(2.4, 0.6, 0.4):move(0, 0.3, 0) })
+end })
+";
+
+/// A gate whose leaf goes up by 2 m in 2 s, under a [lintel](LINTEL) 500 mm over it, and a door that slides by
+/// 2 m in 2 s, 3 m behind it.
 const LIFTED: &str = "\
 local crate = require('./crate.kasset')
+local lintel = require('./gate.kasset')
 return ka.model({
 	version = 1,
 	placed = './yard.placed.toml',
@@ -1032,7 +1040,7 @@ return ka.model({
 		return ka.part('yard', {
 			ka.part('slab', { ka.box(12, 0.1, 12):move(0, -0.05, 0) }),
 			ka.part('gate', { ka.part('leaf', { ka.box(2, 2, 0.05):move(0, 1, 0) }):move(0, s.lift, 0) }),
-			ka.part('lintel', { ka.box(2.4, 0.6, 0.4):move(0, 0.3, 0) }):move(0, 2.5, 0),
+			lintel:make():move(0, 2.5, 0),
 			ka.part('door', { ka.box(2, 2, 0.05):move(0, 1, 0) }):move(s.slide, 0, 3),
 			crate:make():move(-5, 0, -5):named('crate_1'),
 		})
@@ -1043,7 +1051,7 @@ return ka.model({
 /// What is said of the lintel put there.
 fn said_of_lintel(at: &str) -> Vec<[String; 3]> {
     let at = format!("at = {at}");
-    said_of(LIFTED, GATE, &tables(&[("lintel", at.as_str())]))
+    said_of(LIFTED, LINTEL, &tables(&[("lintel", at.as_str())]))
 }
 
 #[test]
@@ -1087,5 +1095,5 @@ fn a_piece_that_its_script_puts_in_the_way_is_said_in_the_way_of_another_movemen
 fn a_piece_that_was_not_in_the_way_and_now_is_is_said() {
     let what = "crate_1 is in the way of \"yard/door\", from 1.4 s of slide";
     let expected = [["in_the_way", PLACE, what]];
-    assert_eq!(said_of(LIFTED, GATE, &put("[2.6, 0, 3]")), expected);
+    assert_eq!(said_of(LIFTED, LINTEL, &put("[2.6, 0, 3]")), expected);
 }
