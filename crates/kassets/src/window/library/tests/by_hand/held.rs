@@ -155,13 +155,13 @@ ka.point('strap'):move(2.4, 0.2, -1.5):holds('two', 'post'),
     });
     eprintln!(
         "mirror: eye {eye}, ends {ends:?}, chosen {:?}",
-        bench.label("part-name")
+        of_view(&bench, |view| view.parts.chosen().to_vec())
     );
     presses_at(&mut bench, ends[0]);
     eprintln!(
         "mirror: pressed, two at {}, chosen {:?}",
         pivot(&bench, "two"),
-        bench.label("part-name")
+        of_view(&bench, |view| view.parts.chosen().to_vec())
     );
     goes_to(
         &mut bench,
@@ -197,7 +197,7 @@ fn a_fixing_that_a_hand_took_whole_has_no_mark(cx: &mut TestAppContext) {
         "listed {:?}, marks {}, chosen {:?}",
         of_view(&bench, ModelView::fixings_listed),
         of_view(&bench, |view| view.marks().points.len()),
-        bench.label("part-name"),
+        of_view(&bench, |view| view.parts.chosen().to_vec()),
     );
     let marks = |bench: &Bench| {
         of_view(bench, |view| {
