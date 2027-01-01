@@ -1496,16 +1496,16 @@ impl Shape {
             let nearest = |[low, high]: [f64; 2]| 0.0_f64.clamp(low + slack, high - slack);
             free.sort_unstable_by(|a, b| nearest(*a).abs().total_cmp(&nearest(*b).abs()));
             for way in free {
-                // Nothing crosses from one end to the other: all of it is inside, or none.
-                let middle = changed((way[0] + way[1]) / 2.0);
-                // But for what is told to cross only a little farther: a round piece that has a ring of its
-                // corners right in a face. The looser one, as `from` may leave it right against another face.
-                let against = (along, AGAINST, -AGAINST);
-                let looser = Nudge {
+                // Nothing crosses from one end to the other: all of it is inside, or none. The looser one, as
+                // `from` may leave it right against another face, or a hair in it.
+                let middle = Nudge {
                     size: looser,
-                    ..middle
+                    ..changed((way[0] + way[1]) / 2.0)
                 };
-                let is_across = !self.ways_through(&looser, other, against, work)?.is_empty();
+                // But for what is told to cross only a little farther: a round piece that has a ring of its
+                // corners right in a face.
+                let against = (along, AGAINST, -AGAINST);
+                let is_across = !self.ways_through(&middle, other, against, work)?.is_empty();
                 if !is_across && !self.is_inside(&middle, other, work)? {
                     let far = nearest(way);
                     most = far.abs();

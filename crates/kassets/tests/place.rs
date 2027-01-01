@@ -1255,10 +1255,16 @@ yard.placed.toml: {more} goes with them, to 4.2, 2.4, 1
     // With --alone, what stands on them stays.
     let gesture = ["yard/crate_2", "yard/crate_5", "--by", "0,0,1", "--alone"];
     let said = done(&project, &gesture);
-    let expected = "\
+    let hangs = "stood on them, and now hangs over nothing";
+    let expected = format!(
+        "\
 yard.placed.toml: yard/crate_2 moved 1000 mm
 yard.placed.toml: yard/crate_5 moved 1000 mm
-";
+yard.placed.toml: yard/crate_3 {hangs}
+yard.placed.toml: yard/crate_4 {hangs}
+yard.placed.toml: {more} {hangs}
+"
+    );
     assert_eq!(said, expected);
     assert_pivots(&project, &[("yard/crate_3", Some([4.0, 0.8, 1.0]))]);
 
