@@ -363,7 +363,8 @@ fn a_block_sunk_up_to_25_mm_rests_on_the_one_below() {
     let rests = rests_of(&yard.output("wall"));
     assert_eq!(rests.len(), 1);
     let area = up(&rests[0].1);
-    assert!(area > 0.125 && area < 0.2525, "{area}: {:#?}", rests[0].1);
+    // Sunk, pieces that lean go under each other at their joints: what they share is counted for each.
+    assert!(area > 0.125 && area < 0.275, "{area}: {:#?}", rests[0].1);
     yard.put("wall.kasset", &wall(2, -0.0009, BROKEN));
     yard.builds("wall.kasset");
     assert_eq!(rests_of(&yard.output("wall")).len(), 1);
