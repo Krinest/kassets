@@ -536,8 +536,9 @@ pub struct Slide {
     now: DVec3,
     /// The way on the ground out of the side that it was put against, when it was.
     against: Option<DVec3>,
-    /// The others whose shape took more than [`TOUCHES`] to stand the piece against: it stands against their
-    /// faces until it is let go, for its place not to flip between two from one move to the next.
+    /// The others whose shape took more than [`TOUCHES`] to stand the piece against, or to stop it on its way:
+    /// it stands against their faces, or stays, until it is let go, for its place not to flip between two from
+    /// one move to the next.
     cut: Vec<usize>,
     /// What the text said, and from a way in the model to the same one there.
     at: [f64; 3],
@@ -739,10 +740,14 @@ impl Slide {
             work: Work::of(TOUCHES),
             cut: std::mem::take(&mut self.cut),
         };
+        let was = self.now;
         (self.now, self.against) = match along.y > -LOW {
             true => (self.aside(line), None),
             false => self.land(line, &mut touches),
         };
+        if let Some((at, out)) = self.short_of_before(was, &mut touches) {
+            (self.now, self.against) = (at, Some(out));
+        }
         self.cut = touches.cut;
         let by = self.back * (self.now - self.foot);
         to_millimetre((DVec3::from_array(self.at) + by).to_array())
@@ -971,6 +976,48 @@ impl Slide {
             }
         }
         Ok(last)
+    }
+
+    /// Where the piece stops on its way from `was` to where it is now, against the first of those that it is
+    /// [seen through](Self::before) that it would go into: no line sees them, and a part of many drums is never
+    /// left by the line. And the way back. None when it touches none of them on its way. One that takes more than
+    /// [`TOUCHES`] to look at leaves it at `was`, which is free. One that is within its box there, as a stool under
+    /// a table, is left on any way.
+    fn short_of_before(&self, was: DVec3, touches: &mut Touches) -> Option<(DVec3, DVec3)> {
+        let way = (self.now - was).with_y(0.0);
+        let long = way.length();
+        if long < FLAT || self.before.is_empty() {
+            return None;
+        }
+        let back = -way / long;
+        let [min, max] = self.trees.around(&self.shape)?;
+        let by = was - self.foot;
+        let [min, max] = [min + by - DVec3::splat(LET), max + by + DVec3::splat(LET)];
+        let mut far: Option<f64> = None;
+        for &other in &self.before {
+            let [low, high] = self.others[other].bounds(&self.trees.meshes);
+            if low.as_dvec3().cmpge(min).all() && high.as_dvec3().cmple(max).all() {
+                continue;
+            }
+            if touches.cut.contains(&other) {
+                return Some((was, back));
+            }
+            let placed = &self.others[other];
+            match self.last_touch(self.now, back, placed, [0.0, long], &mut touches.work) {
+                Ok(Some(touch)) => far = Some(far.map_or(touch, |far| far.max(touch))),
+                Ok(None) => {}
+                Err(Cut) => {
+                    touches.cut.push(other);
+                    return Some((was, back));
+                }
+            }
+        }
+        // A little before it: from a place that touches it, the next move would go through.
+        let far = (far? + BEFORE).min(long);
+        Some((
+            self.fall(self.now + back * far + DVec3::Y * self.half).0,
+            back,
+        ))
     }
 
     /// Where a piece that rests at `at` against a side, whose way out is `out`, goes out of another side

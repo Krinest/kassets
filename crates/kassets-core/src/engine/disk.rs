@@ -148,9 +148,13 @@ impl Place {
 
     /// The description of an output of the last build, by the file that its index names.
     pub(super) fn description(&self, file: &str) -> Option<Value> {
+        serde_json::from_slice(&self.description_bytes(file)?).ok()
+    }
+
+    /// The same, as it is written.
+    pub(super) fn description_bytes(&self, file: &str) -> Option<Vec<u8>> {
         self.is_own(OUTPUTS).ok()?;
-        let bytes = own_bytes(&self.whole.join(own_name(file)?), MOST_TEXT as u64)?;
-        serde_json::from_slice(&bytes).ok()
+        own_bytes(&self.whole.join(own_name(file)?), MOST_TEXT as u64)
     }
 
     /// The parts of the pieces of an output in the last build, each with what it was made from. None without a

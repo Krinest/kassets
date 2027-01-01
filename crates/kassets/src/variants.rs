@@ -863,11 +863,20 @@ impl Project<'_> {
     }
 
     /// The variant that was asked for, of whatever model: by its name or by its file, with or without
-    /// `.toml`. Two that have the name are refused.
+    /// `.toml`, or by its name without accents and capitals once none is the very one. Two that have the
+    /// name are refused.
     fn find(&self, given: &str) -> Result<Variant, Failure> {
         let listed = self.variants.list();
         let mut listed = listed.map_err(|why| failed(Path::new(VARIANTS), &why, "unreadable"))?;
-        let found = matching(&listed.variants, given, |it| (&it.file, &it.name));
+        let mut found = matching(&listed.variants, given, |it| (&it.file, &it.name));
+        if found.is_empty() {
+            let name = folded(given.trim());
+            found = listed
+                .variants
+                .iter()
+                .filter(|it| folded(&it.name) == name)
+                .collect();
+        }
         match found[..] {
             [one] => {
                 let opened = self.variants.open(&one.file);

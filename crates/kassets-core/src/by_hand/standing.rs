@@ -55,6 +55,8 @@ pub struct Stands {
     /// In the order of the model.
     pub parts: Vec<Stand>,
     pub pieces: Arc<[Piece]>,
+    /// For each part, in the same order, whether it draws a rope.
+    pub ropes: Vec<bool>,
 }
 
 impl Stand {
@@ -358,6 +360,11 @@ impl Placer {
     pub fn before(&self, part: usize) -> Option<Before> {
         let given = self.stands.parts.get(part)?.given.as_deref()?;
         Some(given.before)
+    }
+
+    /// Whether a part draws a rope, which hangs.
+    pub fn is_rope(&self, part: usize) -> bool {
+        self.stands.ropes.get(part).copied().unwrap_or(false)
     }
 
     fn piece(&self, key: &str) -> Option<(usize, &Stand, &Given)> {
