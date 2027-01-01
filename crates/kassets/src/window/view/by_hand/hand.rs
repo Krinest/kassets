@@ -952,12 +952,25 @@ impl ModelView {
 
     /// Ctrl D: one more beside what is chosen, against it. Whether the key was one of the mode.
     fn repeat_once(&mut self, is_held: bool, cx: &mut Context<Self>) -> bool {
-        if !self.is_placing() || !self.has_part_chosen() {
+        if !self.is_placing() {
             return false;
         }
+        // A click chooses nothing while the pieces are made ready: the key is not lost without a word.
+        let is_coming = self.trees().is_none();
+        if !self.has_part_chosen() {
+            if is_coming && !is_held {
+                self.say_by_hand(COMING, None, cx);
+            }
+            return is_coming;
+        }
         let is_busy = is_held || self.is_piece_held() || self.by_hand.new.is_some();
-        if !is_busy && self.piece_to_move(cx).is_some() {
+        if is_busy {
+            return true;
+        }
+        if self.piece_to_move(cx).is_some() {
             self.repeat((1, 0.0), Along::X, cx);
+        } else if is_coming && self.chosen_to_place().is_none() {
+            self.say_by_hand(COMING, None, cx);
         }
         true
     }
