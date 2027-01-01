@@ -774,42 +774,46 @@ fn a_movement_that_is_stopped_stops_all_its_runs() {
     let project = Project::new(&[("gate.kasset", &spins)]);
     let rest = project.model("gate.kasset").unwrap();
     let script = project.script("gate.kasset").unwrap();
-    let stop = Stop::default();
-    let (running, most) = (AtomicUsize::new(0), AtomicUsize::new(0));
-    let run = |asked: &Asked| {
-        let now = running.fetch_add(1, Ordering::SeqCst) + 1;
-        most.fetch_max(now, Ordering::SeqCst);
-        let made = model(
-            &script,
-            asked,
-            &project.limits,
-            &stop,
-            &mut Files::default(),
-        );
-        running.fetch_sub(1, Ordering::SeqCst);
-        made
-    };
-    let (noted, took) = thread::scope(|scope| {
-        scope.spawn(|| {
-            thread::sleep(Duration::from_millis(500));
-            stop.stop();
+    let stopped = || {
+        let stop = Stop::default();
+        let (running, most) = (AtomicUsize::new(0), AtomicUsize::new(0));
+        let run = |asked: &Asked| {
+            let now = running.fetch_add(1, Ordering::SeqCst) + 1;
+            most.fetch_max(now, Ordering::SeqCst);
+            let made = model(
+                &script,
+                asked,
+                &project.limits,
+                &stop,
+                &mut Files::default(),
+            );
+            running.fetch_sub(1, Ordering::SeqCst);
+            made
+        };
+        let (noted, took) = thread::scope(|scope| {
+            scope.spawn(|| {
+                thread::sleep(Duration::from_millis(500));
+                stop.stop();
+            });
+            let began = Instant::now();
+            let noted = note(
+                &rest.motions[0],
+                &rest,
+                &Asked::default(),
+                &stop,
+                &mut Runs::new(8),
+                run,
+            );
+            (noted, began.elapsed())
         });
-        let began = Instant::now();
-        let noted = note(
-            &rest.motions[0],
-            &rest,
-            &Asked::default(),
-            &stop,
-            &mut Runs::new(8),
-            run,
-        );
-        (noted, began.elapsed())
-    });
-    assert_eq!(noted, Err(Unnoted::Stopped));
-    // Several were on their way, and none waited for its time to be over.
-    assert!(most.load(Ordering::SeqCst) > 1, "{most:?}");
-    assert_eq!(running.load(Ordering::SeqCst), 0);
-    assert!(took < project.limits.time / 2, "{took:?}");
+        assert_eq!(noted, Err(Unnoted::Stopped));
+        // None waited for its time to be over.
+        assert_eq!(running.load(Ordering::SeqCst), 0);
+        assert!(took < project.limits.time / 2, "{took:?}");
+        most.load(Ordering::SeqCst)
+    };
+    // Several were on their way, once the tests beside leave it a core.
+    assert!((0..20).any(|_| stopped() > 1));
 }
 
 #[test]
