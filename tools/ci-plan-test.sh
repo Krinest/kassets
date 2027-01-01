@@ -84,6 +84,11 @@ seven() {
   local path count
   [ "$(job_names)" = 'beta build core pictures quick scenes script verify window' ] || { echo "the jobs are $(job_names)"; return 1; }
   grep -qxF "    if: \${{ !cancelled() && needs.verify.result == 'success' && needs.verify.outputs.tip == 'true' }}" "$workflow" || return 1
+  # The jobs that a pull request may not need run on the word of the plan, and those in shares on its list.
+  for job in core script pictures; do
+    sed -n "/^  $job:\$/,/^    steps:\$/p" "$workflow" | grep -qE "^    if: .*needs\.quick\.outputs\.$job == 'true'" \
+      || { echo "$job does not wait for the word of the plan"; return 1; }
+  done
   for path in docs/design.md crates/kassets/src/main.rs crates/kassets-core/src/lib.rs something/new.txt; do
     change "$path"
     count=$((3 + $(jobs) + $(plan window scenes | grep -o '"[^"]*"' | wc -l)))
