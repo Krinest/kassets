@@ -725,6 +725,7 @@ impl Ran<'_> {
             let finding = found(FindingKind::WrongKind, said);
             reading.findings.push(finding.about(Some(part), None));
         }
+        let ropes = made_of.ropes.iter().map(Option::is_some).collect();
         Ok(Made {
             reading,
             settings: settings.collect(),
@@ -745,7 +746,11 @@ impl Ran<'_> {
             tried,
             placed,
             by_hand,
-            stands: Arc::new(Stands { parts, pieces }),
+            stands: Arc::new(Stands {
+                parts,
+                pieces,
+                ropes,
+            }),
             took,
         })
     }

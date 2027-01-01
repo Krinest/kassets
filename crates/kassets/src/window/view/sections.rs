@@ -62,6 +62,26 @@ pub fn keyed(element: Stateful<Div>, id: &str, window: &mut Window, cx: &mut App
         .children(stop(is_focused))
 }
 
+/// `element` in a line whose id is `id`, that says where it is while the keyboard is in it: the stops of the kit in it
+/// are brought between the titles as Kassets' own are, and draw their own ring.
+pub fn holds(
+    id: &str,
+    element: impl IntoElement,
+    window: &mut Window,
+    cx: &mut App,
+) -> Stateful<Div> {
+    let id = SharedString::from(format!("{id}-within"));
+    let focus = window.use_keyed_state(id.clone(), cx, |_, cx| cx.focus_handle());
+    let focus = focus.read(cx).clone();
+    let has_keys = focus.contains_focused(window, cx);
+    div()
+        .id(id)
+        .relative()
+        .track_focus(&focus)
+        .child(element)
+        .children(stop(has_keys))
+}
+
 /// The stop of the Tab key of what `id` is, kept as long as it is drawn: the kit makes one only of a button that is
 /// given its focus.
 pub fn stop_of(id: &str, window: &mut Window, cx: &mut App) -> FocusHandle {
@@ -196,6 +216,12 @@ impl Laid {
         let at = self.order.iter().position(|it| *it == section)?;
         Some(self.order.len() - at)
     }
+
+    /// Where the first of `under` titles held at the foot is, in the room: they leave room under the one held at the
+    /// top for what has the keyboard, and those that have none go out of sight.
+    fn lowest(&self, under: usize) -> f32 {
+        (self.room - under as f32 * TITLE).max(TITLE + NEAR_FOOT)
+    }
 }
 
 pub struct Sections {
@@ -277,17 +303,14 @@ impl Sections {
         Some((scrolled - top, scrolled - top + laid.room))
     }
 
-    /// Scrolls to a line of a section, by its top and its bottom from the top of what that holds, unless it is
-    /// in sight between the titles.
+    /// Scrolls to a line of a section, by its top and its bottom from the top of what that holds, as the keyboard
+    /// is followed.
     pub fn bring(&mut self, section: Section, (top, bottom): (f32, f32), cx: &App) {
-        let place = self.laid.borrow().top(section);
-        let (Some(place), Some((from, to))) = (place, self.seen(section)) else {
+        let Some(place) = self.laid.borrow().top(section) else {
             return;
         };
-        if top < from + TITLE || bottom > to - NEAR_FOOT {
-            let middle = place + TITLE + (top + bottom) / 2.0;
-            self.glide_to(middle - (to - from) / 2.0, cx);
-        }
+        let start = place + TITLE;
+        self.follow((start + top, start + bottom), cx);
     }
 
     /// Brings the stop that the keyboard went to into sight, by its top and its bottom in what is scrolled: a title
@@ -304,16 +327,19 @@ impl Sections {
             return;
         };
         let scrolled = -f32::from(self.scroll.offset().y);
-        let under = (laid.order.len() - 1 - at) as f32 * TITLE;
-        let foot = scrolled + laid.room - under;
-        let air = f32::from(space::LG);
+        let lowest = laid.lowest(laid.order.len() - 1 - at);
+        let foot = scrolled + lowest;
+        // Many titles leave little room between them: the air gives way before what is brought does.
+        let between = foot - scrolled - TITLE;
+        let air = f32::from(space::LG).min((between - (bottom - top)) / 2.0);
+        let air = air.max(0.0);
         let to = match top - start < 0.5 {
             // A title starts its section.
             true if scrolled <= start && start + TITLE <= foot => return,
             true => start,
-            false if bottom - top > foot - scrolled - TITLE - 2.0 * air => top - TITLE - air,
+            false if bottom - top > between => top - TITLE,
             false if top < scrolled + TITLE + air => top - TITLE - air,
-            false if bottom > foot - air => bottom - laid.room + under + air,
+            false if bottom > foot - air => bottom + air - lowest,
             false => return,
         };
         self.glide_to(to, cx);
@@ -327,10 +353,18 @@ impl Sections {
     /// Where the title of a section is drawn: where it is, held at the top, and at the foot under
     /// those that come before the ones after it.
     fn place(&self, at: usize, count: usize, top: f32) -> f32 {
-        let room = self.laid.borrow().room;
+        let laid = self.laid.borrow();
         let scrolled = -f32::from(self.scroll.offset().y);
-        let lowest = room - (count - at) as f32 * TITLE;
-        (top - scrolled).min(lowest).max(0.0)
+        let below = |at: usize| {
+            let top = laid.order.get(at).and_then(|it| laid.top(*it));
+            top.unwrap_or(at as f32 * TITLE) - scrolled
+        };
+        // The first that is held at the foot: those after it are held under it.
+        let first = (0..count).find(|it| below(*it) > laid.lowest(count - it));
+        let held = first.filter(|first| at >= *first);
+        let held = held.map(|first| laid.lowest(count - first) + (at - first) as f32 * TITLE);
+        let place = top - scrolled;
+        held.map_or(place, |held| place.min(held)).max(0.0)
     }
 
     /// Scrolls to a place over the panel's time.
@@ -366,11 +400,11 @@ impl Sections {
         };
         self.opening = None;
         let scrolled = -f32::from(self.scroll.offset().y);
-        let foot = (under - 1) as f32 * TITLE;
-        let seen = laid.room - foot - (top - scrolled + TITLE);
+        let lowest = laid.lowest(under - 1);
+        let seen = lowest - (top - scrolled + TITLE);
         let to = match top < scrolled {
             true => top,
-            false if seen < body.min(NEAR_FOOT) => (top + TITLE + body + foot - laid.room).min(top),
+            false if seen < body.min(NEAR_FOOT) => (top + TITLE + body - lowest).min(top),
             false => return,
         };
         // It may be unfolding still: the scroll goes as far as it will go once it is open.
@@ -390,9 +424,7 @@ impl ModelView {
         let top = laid.top(section);
         let below = top.map(|top| top - scrolled);
         // Its title is held at the foot: what it holds is not in sight.
-        let lowest = laid
-            .at_foot(section)
-            .map(|under| laid.room - under as f32 * TITLE);
+        let lowest = laid.at_foot(section).map(|under| laid.lowest(under));
         let is_under = below
             .zip(lowest)
             .is_some_and(|(below, lowest)| below > lowest);

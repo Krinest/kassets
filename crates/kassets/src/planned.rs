@@ -46,6 +46,8 @@ struct Report<'a> {
     pieces_gone: &'a [String],
     /// Of each output that changed, the parts that went, that came and that have other pieces.
     parts: &'a [PartsOf],
+    /// The identities of the outputs that changed by what rests in them alone.
+    rests_alone: &'a [String],
     /// The models and the variants that are not made.
     left: Vec<Left<'a>>,
     lost: &'a [String],
@@ -192,6 +194,7 @@ impl<'a> Report<'a> {
             damaged: &plan.damaged,
             pieces_gone: &plan.pieces_gone,
             parts: &plan.parts,
+            rests_alone: &plan.rests_alone,
             left: left.collect(),
             lost: &plan.lost,
             settle: match plan.is_unasked() {
@@ -262,6 +265,12 @@ fn text(root: &Path, plan: &Plan) -> String {
         said.push(of_shared(shared));
     }
     said.extend(plan.parts.iter().map(of_parts));
+    if !plan.rests_alone.is_empty() {
+        said.push(format!(
+            "only what rests in them changed: {}",
+            plan.rests_alone.join(", ")
+        ));
+    }
     if !plan.worn.is_empty() {
         said.push(format!(
             "changed in the materials and the pictures: {}",

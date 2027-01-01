@@ -13,9 +13,9 @@ use std::time::Instant;
 use gpui_design_system::motion::{PANEL, until_tick};
 use gpui_design_system::{Button, Icon, NumberChange, ProgressRing, Slider, fade, palette, space};
 use gpui_kit::{
-    AnyElement, Context, Div, ElementId, EventEmitter, FocusHandle, InteractiveElement,
-    IntoElement, KeyDownEvent, ParentElement, Role, SharedString, StatefulInteractiveElement,
-    Styled, Task, TestSupportExt, Window, div, px,
+    AnyElement, Context, Div, ElementId, EventEmitter, InteractiveElement, IntoElement,
+    KeyDownEvent, ParentElement, Role, SharedString, StatefulInteractiveElement, Styled, Task,
+    TestSupportExt, Window, div, px,
 };
 use kassets_core::Finding;
 use kassets_core::changes::Choices;
@@ -24,7 +24,7 @@ use kassets_render::{Noting, Wanted};
 use kassets_script::Given;
 
 use super::ModelView;
-use super::sections::{Drawn, Section};
+use super::sections::{self, Drawn, Section};
 use crate::tries;
 use crate::window::card::Posed;
 use crate::window::said;
@@ -62,8 +62,6 @@ pub struct Motions {
     by_hand: Option<(u64, Arc<Noted>, f32)>,
     /// What became of each movement at the last look: a change is drawn.
     seen: Vec<u8>,
-    /// Of their lines, by their names: Space on one plays it.
-    lines: HashMap<String, FocusHandle>,
     /// What `ka validate` says of each once it is noted, by its name, with the noting it is of. It is found away
     /// from the window, as it may walk the project, once for each noting.
     judged: HashMap<String, (Arc<Noted>, Arc<[Finding]>)>,
@@ -566,15 +564,9 @@ impl ModelView {
             false => colors.text,
         };
         let label = SharedString::from(format!("{words}, {length}"));
-        let lines = &mut self.motions.lines;
-        let focus = lines.entry(name.clone());
-        let focus = focus
-            .or_insert_with(|| cx.focus_handle().tab_stop(true))
-            .clone();
         let (chosen_by, played_by) = (name.clone(), name.clone());
         let line = div()
             .id(id("-line"))
-            .track_focus(&focus)
             .role(Role::Group)
             .aria_label(label)
             .flex()
@@ -614,8 +606,9 @@ impl ModelView {
                     })
                     .child(length)
                     .test_support(),
-            )
-            .test_support();
+            );
+        // Space on it plays it: it is brought into sight first, as the keyboard goes to it.
+        let line = sections::keyed(line, &format!("motion-{name}-line"), window, cx).test_support();
         let why = refused.as_ref().map(|why| {
             div()
                 .id(id("-why"))
@@ -649,7 +642,10 @@ impl ModelView {
             window,
             cx,
         );
-        let time = (there > 0.0).then(|| self.motion_time(motion, &words, there, cx));
+        let time = (there > 0.0).then(|| {
+            let time = self.motion_time(motion, &words, there, cx);
+            sections::holds(&format!("motion-{name}-time"), time, window, cx)
+        });
         div()
             .flex()
             .flex_col()
