@@ -508,16 +508,18 @@ fn a_version_found_earlier_today_is_said_without_asking(cx: &mut TestAppContext)
     bench.click("version-install");
     assert_eq!(github.installed(), "1.2.0");
     bench.press("escape");
+    // The install asks for the list again, as the command does.
+    let asked = looked(&github);
 
     // What was found for another version is not said of this one.
     bench.is_told_it_runs(github.here("1.2.0"), true);
-    assert_eq!(looked(&github), 1);
+    assert_eq!(looked(&github), asked);
     assert_eq!(bench.label("version"), "1.2.0");
     // The state as a Kassets before it writes it: the time alone. Nothing is asked, nothing is said.
     let state = state_in(&bench.home);
     state::keep_version_looked_at(&state, seconds_ago(60)).unwrap();
     bench.is_told_it_runs(github.here(RUNS), true);
-    assert_eq!(looked(&github), 1);
+    assert_eq!(looked(&github), asked);
     assert_eq!(bench.label("version"), RUNS);
 }
 
