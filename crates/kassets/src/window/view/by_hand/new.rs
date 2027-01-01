@@ -13,8 +13,8 @@ use gpui_design_system::popover::Toggle;
 use gpui_design_system::{Button, Icon, PointedList, PointedRow, Pointing, fade};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::{
-    AnyElement, App, Context, Div, EventEmitter, IntoElement, ParentElement, Pixels, Point,
-    SharedString, Styled, Window, div, px,
+    AnyElement, App, Context, Div, EventEmitter, IntoElement, Keystroke, ParentElement, Pixels,
+    Point, SharedString, Styled, Window, div, px,
 };
 use kassets_core::FindingKind;
 use kassets_core::by_hand::standing::{Placer, Puts};
@@ -99,6 +99,14 @@ impl ModelView {
     /// Whether the models that can be put down are asked for.
     pub fn is_putting_listed(&self) -> bool {
         self.by_hand.offered.listed.is_some()
+    }
+
+    /// Whether a key is typed in the list of `Put down`, which is for nothing else while it is open: a
+    /// short list has no field to take it.
+    pub(in crate::window::view) fn is_typed_in_put_list(&self, pressed: &Keystroke) -> bool {
+        let held = pressed.modifiers;
+        let is_plain = !(held.control || held.alt || held.platform || held.function);
+        self.is_putting_listed() && is_plain && pressed.key.chars().count() == 1
     }
 
     pub fn offer_to_put(&mut self, offers: Vec<Offer>) {

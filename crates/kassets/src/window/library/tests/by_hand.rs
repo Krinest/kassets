@@ -20,6 +20,7 @@ use kassets_core::glam::{Mat4, Vec3};
 
 use super::again::saved;
 use super::kept::copy_all;
+use super::line::kept;
 use super::scripts::trusted;
 use super::typing::kept_texts;
 use super::*;
@@ -373,6 +374,39 @@ fn one_gesture_is_one_step_of_the_history(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
+fn undo_takes_back_what_was_done_last_a_gesture_or_a_category(cx: &mut TestAppContext) {
+    let (mut bench, folder) = placing(cx);
+    drags_second(&mut bench, Vec3::new(-1.0, 0.0, 2.0));
+    let moved = unsaved(&bench, &folder);
+    assert!(moved.is_some());
+    let is_filed = |folder: &Path| kept(folder).is_some_and(|it| it.contains("Props"));
+    bench.press("c");
+    bench.write("Props");
+    bench.press("enter");
+    assert!(is_filed(&folder));
+
+    // The category came last: it goes first, and the gesture stays.
+    bench.press("ctrl-z");
+    assert!(!is_filed(&folder));
+    assert_eq!(unsaved(&bench, &folder), moved);
+    bench.press("ctrl-z");
+    assert_eq!(unsaved(&bench, &folder), None);
+    bench.press("ctrl-shift-z");
+    assert_eq!(unsaved(&bench, &folder), moved);
+
+    // A gesture after the category goes before it.
+    bench.press("c");
+    bench.write("Props");
+    bench.press("enter");
+    bench.press("r");
+    let turned = unsaved(&bench, &folder);
+    assert_ne!(turned, moved);
+    bench.press("ctrl-z");
+    assert_eq!(unsaved(&bench, &folder), moved);
+    assert!(is_filed(&folder));
+}
+
+#[gpui_kit::test]
 fn what_is_not_saved_is_there_after_a_crash(cx: &mut TestAppContext) {
     let (mut bench, folder) = placing(cx);
     drags_second(&mut bench, Vec3::new(-1.0, 0.0, 2.0));
@@ -424,6 +458,32 @@ fn out_of_the_mode_a_drag_turns_the_camera(cx: &mut TestAppContext) {
     drags(&mut bench, from, from + point(px(30.0), px(0.0)));
     assert_ne!(bench.looks(), looks);
     assert_eq!(unsaved(&bench, &folder), text);
+}
+
+#[gpui_kit::test]
+fn the_mode_is_there_again_when_one_comes_back_to_the_tab(cx: &mut TestAppContext) {
+    let (mut bench, folder) = placing(cx);
+    let is_placing = |bench: &Bench| of_view(bench, |view| view.is_ready_to_place());
+    let leaves_and_comes_back = |bench: &mut Bench| {
+        bench.press("ctrl-tab");
+        bench.rests();
+        assert!(!is_placing(bench), "the library has no mode");
+        bench.press("ctrl-tab");
+        bench.wait("the yard", |bench| bench.shown().as_deref() == Some("yard"));
+        bench.rests();
+    };
+    leaves_and_comes_back(&mut bench);
+    assert!(is_placing(&bench), "Place was left with the tab");
+    let looks = bench.looks();
+    drags_second(&mut bench, Vec3::new(-1.0, 0.0, 2.0));
+    assert_eq!(bench.looks(), looks, "the drag turned the camera");
+    assert!(unsaved(&bench, &folder).is_some());
+
+    // Left by hand, it stays left.
+    bench.press("g");
+    assert!(!is_placing(&bench));
+    leaves_and_comes_back(&mut bench);
+    assert!(!is_placing(&bench));
 }
 
 #[gpui_kit::test]

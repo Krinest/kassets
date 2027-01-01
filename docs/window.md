@@ -1490,7 +1490,8 @@ it. The script is not touched, but for the line that asks for that text, the fir
   pixels, however far the camera is. A line goes to the other piece, with how far it is.
 - With Ctrl, a click on a piece chooses it with the others, or no longer: by any of its parts, once the pieces are made
   ready. Beside the pieces, a drag with Ctrl turns the light, as out of the mode.
-- **`Put down` lists the models of the folder**, those that were looked at last first: 60 at most. The one that is chosen
+- **`Put down` lists the models of the folder**, those that were looked at last first: 60 at most. While it is open,
+  a letter that is typed is for it, and not for the picture: R turns nothing. The one that is chosen
   is made away from the window, then follows the pointer as a piece that is dragged, until a click. Escape gives it up.
   Without a pointer, it comes in the middle of the picture. It then stays there, or where an arrow moves it, when the
   camera moves, until the pointer does. Enter puts it down where it is seen.
@@ -1537,6 +1538,8 @@ it. The script is not touched, but for the line that asks for that text, the fir
   is held, a number that is stepped through, `Give up`. One that ends where it began is no step. When another tool
   writes the places while all of them are saved, the steps of before are forgotten.
 - A piece that is held as the tab or the window closes is let go where it is.
+- **The mode is of its tab**: shown again, a tab that was left in it has it again, unless its model places nothing
+  any more, is gone, or has another one beside it.
 - A piece that was taken away is grey in the list until the script runs again. `Placed by hand`, in the panel of the whole
   model, then has it, with `Put it back`.
 - A [movement](#the-movements) was noted with the pieces where the last run had them: they go back there while it is played.
@@ -1611,7 +1614,8 @@ turns around.
   is beside the list until that one goes away: nothing shakes at the limit.
 - A model that the picture cuts already is looked at from close, and stays. So does any model when
   nearly nothing is left of the picture.
-- `Centre` and the views put it in the middle of what is left, as in a picture of that size.
+- `Centre` and the views put it in the middle of what is left, as in a picture of that size. So does a view that
+  comes back with its tab or its folder, once the list is there.
 - A setting that makes it narrower, as a door that is open, leaves it where it is: nothing jumps when the hand lets
   go. One that makes it wider moves it further only if the list would cut it.
 - When the list goes away, the model comes back to where it was. Once it is turned, moved or brought
@@ -1871,7 +1875,8 @@ changed. All as opened is one step like another, and asks nothing.
 
 The keys are for the history while the panel is there, or in the tab of a model, once something was
 tried on it; else they are for what was [kept](#keeping-it-as-a-variant) and for
-[the categories](#the-categories). In a field they are for its text.
+[the categories](#the-categories). A category changed after the last step of the history is taken back
+first. In a field they are for its text.
 What a step changes is chosen, when the panel is there and the choice does not show all of it.
 
 **The arrow of a setting** is there once it is not as the model says, for what is chosen: with several

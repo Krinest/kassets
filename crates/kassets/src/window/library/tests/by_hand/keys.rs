@@ -88,6 +88,26 @@ fn a_piece_is_given_back_repeated_and_given_up_by_the_keyboard(cx: &mut TestAppC
 }
 
 #[gpui_kit::test]
+fn a_letter_typed_in_the_list_of_put_down_is_for_the_list(cx: &mut TestAppContext) {
+    let (mut bench, folder) = placing(cx);
+    chooses_the_last(&mut bench);
+    bench.press("escape");
+    tabs_to(&mut bench, "put-down-open");
+    bench.press("enter");
+    // The list of the yard is short: it has no field to type in.
+    assert!(bench.sees("put-down-menu"));
+    bench.press("r");
+    assert_eq!(unsaved(&bench, &folder), None, "R turned the piece");
+    bench.press("c");
+    assert!(!bench.sees("category-menu"), "C opened the categories");
+    assert!(bench.sees("put-down-menu"));
+    // Closed, they are for the view again.
+    bench.press("escape");
+    bench.press("r");
+    assert!(unsaved(&bench, &folder).is_some());
+}
+
+#[gpui_kit::test]
 fn a_new_piece_is_moved_by_the_arrows_and_put_down_there(cx: &mut TestAppContext) {
     let (mut bench, folder) = piles(cx);
     tabs_to(&mut bench, "put-down-open");
