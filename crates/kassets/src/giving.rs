@@ -20,6 +20,7 @@ use kassets_script::{Instead, Made, Setting, Sleeping, Unmet, Untried, nearest};
 use serde::Serialize;
 
 use crate::asked::{Asked, Making};
+use crate::ending;
 use crate::inspect;
 use crate::named::{ENDING, typed_path};
 use crate::output::{self, Code, Failure, shown};
@@ -193,12 +194,15 @@ impl Give {
         let given = given.map_err(refused)?;
         if given.holders.is_empty() && !given.stayed.is_empty() {
             let what = format!(
-                "something is tried on {} already: end it in the window, with `Keep` or by undoing it, \
-                 then give again",
+                "something is tried on {} already: keep it or give it up, then give again",
                 on(&given.stayed)
             );
             let to = project.by_folder(to);
-            return Err(Failure::usage_of(Path::new(&to), what));
+            let to = Path::new(&to);
+            let how = ending::commands(project, to, &given.stayed);
+            let lines: Vec<String> = [what].into_iter().chain(how).collect();
+            // The commands each on a line of the error output, where they are pasted from.
+            return Err(Failure::usage_of(to, lines.join(". ")).said_by(lines));
         }
         for (file, why) in given.unread.iter().filter(|(file, _)| is_trial(file)) {
             let file = file.to_string_lossy();
@@ -511,6 +515,12 @@ fn in_words(changes: &Changes, waits: &Waits) -> Vec<(String, Option<String>)> {
     all
 }
 
+/// Each thing that is tried, as `give` tells it.
+pub(crate) fn tried_in_words(changes: &Changes) -> Vec<String> {
+    let all = in_words(changes, &Waits::default()).into_iter();
+    all.map(|(what, _)| what).collect()
+}
+
 /// What some trials are on, in words.
 fn on(trials: &[Option<String>]) -> String {
     let all = trials.iter().map(|variant| match variant {
@@ -615,7 +625,7 @@ fn lost(project: &Project, trials: &Trials, variants: &[Summary], to: &Path) -> 
 }
 
 /// The real path of a model, there or not.
-fn real_of(model: &Path) -> Result<PathBuf, Failure> {
+pub(crate) fn real_of(model: &Path) -> Result<PathBuf, Failure> {
     let real = fs::canonicalize(model);
     real.or_else(|error| gone(model).ok_or(error))
         .map_err(|error| Failure::unreadable(model, error.to_string()))

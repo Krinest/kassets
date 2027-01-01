@@ -5,6 +5,7 @@ mod asked;
 mod categories;
 mod clips;
 mod desktop;
+mod ending;
 mod engine;
 mod export;
 mod giving;
@@ -106,7 +107,8 @@ enum Command {
     Views(views::Options),
     /// List the looks of the project, or rename and delete one: what a part looks like, to be put on others
     Looks(looks::Options),
-    /// List the variants of the models of the project, or rename, duplicate, delete and give them
+    /// List the variants of the models of the project, or rename, duplicate, delete and give them, or keep or
+    /// reset what is tried on a model
     #[command(visible_alias = "variant")]
     Variants(variants::Options),
     /// List the reference pictures of a model, each with where the model is looked at from, or change

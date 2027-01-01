@@ -32,6 +32,8 @@ ka variants duplicate <name or file> [<new name>]
 ka variants delete <name or file>
 ka variants give <model> [<other model>]
 ka variants give <model> [--object <gone> <new>] [--material <gone> <new>]
+ka variants keep <model> [<name>] [--variant <name or file>] [--replace]
+ka variants reset <model> [--variant <name or file>] [--check]
 ka references [<model>] [--folder <path>] [--json]
 ka references add <model> <picture> [--name <name>] [--view <name> | --camera <json or file>] [--over [--opacity <0 to 1>] [--move <right>,<down>] [--scale <n>]]
 ka references rename <name or file> <new name>
@@ -827,6 +829,9 @@ of each. `ka variant` is the same command.
 | `delete <name or file>` | Removes the file. The command line does not bring it back, Git may. When something was [tried](changes.md#where-a-trial-is-kept) on it and not kept, it is said, and stays for the day the file is back |
 | `give <model> [<other model>]` | The variants of a model that is [not there any more](variants.md#a-model-that-is-not-there-any-more) go to another one, all together. Without the other one, they go to the model of the project that has the same content, when there is only one: several are named, and nothing is given. [What is tried](#a-model-with-another-name) goes too, without a variant as well |
 | `give <model> --object <gone> <new>` | What was set on an object that the model [does not have any more](changes.md#a-part-that-is-gone) goes to one that it has, in every variant. `--material` does so for a material, and with both, for the material of that object alone |
+| `keep <model> <name>` | What is [tried](#what-is-tried) on the model and not kept goes in a new variant of that name, as `Keep` does in the window |
+| `keep <model> --variant <name or file>` | What is tried on that variant is written over it. With a name, it goes in a new variant, and the one it was tried on stays as it is, as `As new` does |
+| `reset <model>` | What is tried on the model is given up, and each thing is said, as `All as opened` does. With `--variant`, what is tried on that variant, as `All as kept` does |
 
 `give` writes the trials of the model too, and all the files or none. The parts are named as
 [`inspect`](#inspect) gives them, which also says those that are gone and what may be them. A script is run as it is
@@ -862,8 +867,9 @@ waits: object `lamp/shade`: tint #d8d2c4: it is not there with these settings
   another kind or out of its limits, a part that is not there, a piece that is not made by `:make` any more. It comes back
   with what it is for. A part that is not there with these settings may be there with others.
 - **A trial that the new path has already is never written over**: the command is wrong, and nothing is written. End
-  that one in the window, with `Keep` or by undoing it, then ask again. With variants to give, they go, and a warning
-  says which trial stays.
+  that one, in the window or with [`keep` or `reset`](#what-is-tried), then ask again: the message gives both commands,
+  a line each, as they are typed from the current folder. With variants to give, they go, and a warning says which
+  trial stays.
 - The new file is written before the old one goes. A machine that stops in between leaves both, and the same command,
   with the two paths, ends it.
 - **What waits is told once all is given**: the model is read, or its script is run once for each trial, 20 at most. A
@@ -877,6 +883,41 @@ waits: object `lamp/shade`: tint #d8d2c4: it is not there with these settings
   the new one comes first, with the command that gives them:
   `worn-2k4p is for lamp.kasset, which is not there: ka variants give lamp.kasset lamps.kasset`. One line says how to
   give those of another one: `ka variants give <the old name> lamps.kasset`. Nothing is written.
+
+### What is tried
+
+What is tried on a model in the window, or by an agent that writes it, waits in [its trial](changes.md#where-a-trial-is-kept)
+until it is kept or given up. These two commands end it without a window:
+
+```text
+$ ka variants reset seats/lamp.kasset --check
+to give up: high = 5
+to give up: material `red`: tint #8a5a3c
+$ ka variants keep seats/lamp.kasset Tall
+seats/lamp.kasset  Tall  tall-3k8d.toml
+written: kassets/variants/tall-3k8d.toml
+$ ka variants reset yard.kasset --json | jq -c '{error, action, variant, tried}'
+{"error":null,"action":"given_up","variant":null,"tried":["yard/lamp_2: high = 4"]}
+```
+
+- **The model is as it was opened again** once what is tried on it is kept, and the variant is as it was kept once
+  what is tried on it is kept over it. A model made by a script and a file are the same here.
+- **A name that another variant of the model has**, whatever the case and the accents, is a wrong command, as the
+  window asks before it writes over it: `--replace` writes over that one, as `Replace` does.
+- **What is tried on [single pieces](assemblies.md#other-settings-tried-on-one) is of no variant**: `keep` leaves it
+  tried where it was, and says it. With nothing else that is tried, `keep` is a wrong command, and
+  [`ka place --setting`](#place) keeps it beside its place. [Places given by hand](assemblies.md#places-given-by-hand)
+  are in the text of the places and in no trial: neither command touches them. `reset` gives up the pieces too.
+- **A variant that was changed by something else** since what is tried on it began is not written over, as in the
+  window: `keep` with a name keeps it in a new one.
+- **`reset` says each thing it gives up**, as `give` says it, before it is gone: on a variant, what the variant says
+  too is not said, and what it says and is not seen any more is said `without …`. `--check` says it, and gives up
+  nothing. Nothing tried is no error: it is said, and nothing is written.
+- `keep` with nothing tried is a wrong command, code 2. So is a model that is not there any more: `give` gives what
+  is tried on it to another one.
+- **A window that holds the trial of the same model** is told at its next write that another one changed it, as
+  [with two windows](window.md#what-is-tried-is-not-lost): it writes nothing of it until `Keep this one` or `Take the
+  other` is chosen. What a window wrote before the command is what the command ends.
 
 ## `references`
 
@@ -1902,6 +1943,16 @@ After a change, they are what they became, with:
 | `action` | `written`, `removed` or `unchanged` |
 | `file` | The file of the variant, said as `folder` is |
 | `variant` | The variant, as in `variants`: the copy after `duplicate`. After `delete`, what it was |
+
+After `keep`, they are as after `rename`: `file` and `variant` are the variant that was written. After `reset`, `variant`
+and `file` are not there, and these are:
+
+| Field | |
+|---|---|
+| `action` | `given_up`, `unchanged` when nothing is tried, or `checked` with `--check` |
+| `model` | The model, said as `folder` is |
+| `variant` | The file of the variant that it was tried on, as `--variant` takes it, or `null` for the model as opened |
+| `tried` | Each thing that was tried, and is not any more, as [`reset`](#what-is-tried) says it. Empty when nothing is |
 
 After `give`, `variant` and `file` are not there, and these are:
 

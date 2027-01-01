@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 use std::process::Output;
 
 use kassets_core::changes::{Changes, Said, Settings, Target, Tint};
-use kassets_core::trials::Trials;
+use kassets_core::trials::{TrialError, Trials};
 use kassets_core::variants::{Variant, Variants};
 use kassets_core::{Folder, state};
 use serde_json::{Value, json};
@@ -315,4 +315,195 @@ fn the_variants_of_a_model_that_is_gone_are_given() {
     );
     assert_eq!(told["variants"][0]["model"], "table.gltf");
     assert_eq!(told["variants"][0]["is_there"], true);
+}
+
+impl Project {
+    fn trials(&self) -> Trials {
+        let state = state::path(Some(self.home.path().as_os_str()), None);
+        Trials::beside(&state.unwrap())
+    }
+
+    /// Tries this on a model, as a window writes it.
+    fn tries(&self, model: &str, changes: &Changes) {
+        let opened = self.trials().open(&self.opened(), &self.path(model));
+        let file = opened.unwrap().file;
+        file.give(changes.clone());
+        file.write().unwrap();
+    }
+
+    fn tried(&self, model: &str) -> Changes {
+        let opened = self.trials().open(&self.opened(), &self.path(model));
+        opened.unwrap().changes
+    }
+}
+
+fn tinted(tint: [u8; 3]) -> Changes {
+    let mut changes = Changes::default();
+    let settings = Settings {
+        tint: Some(Said::To(Tint(tint))),
+        ..Settings::default()
+    };
+    changes.put(Target::Model, settings);
+    changes
+}
+
+#[test]
+fn what_is_tried_is_kept_under_a_name_by_a_command() {
+    let project = Project::new();
+    let why = project.refused(&["keep", "table.gltf", "Red"], 2);
+    assert!(why.contains("nothing is tried on it"), "{why}");
+    project.tries("table.gltf", &tinted([1, 2, 3]));
+    let why = project.refused(&["keep", "table.gltf"], 2);
+    assert!(why.contains("give the name"), "{why}");
+
+    let said = words(&project.said(&["keep", "table.gltf", "Red"]));
+    let variants = Variants::of(&project.opened()).unwrap();
+    let red = &variants.list().unwrap().variants[0];
+    let file = format!("{}.toml", red.file);
+    assert_eq!(
+        said,
+        [
+            format!("table.gltf Red {file}"),
+            format!("written: kassets/variants/{file}"),
+        ]
+    );
+    assert_eq!(variants.open(&red.file).unwrap().changes, tinted([1, 2, 3]));
+    // The model is as opened again, and nothing is tried any more.
+    assert!(project.tried("table.gltf").is_empty());
+    assert!(
+        project
+            .trials()
+            .list(&project.opened())
+            .unwrap()
+            .models
+            .is_empty()
+    );
+
+    // A name that the model has already, whatever its case, is written over when it is asked.
+    project.tries("table.gltf", &tinted([4, 5, 6]));
+    let why = project.refused(&["keep", "table.gltf", "red"], 2);
+    assert!(why.contains("--replace"), "{why}");
+    let told = project.told(&["keep", "table.gltf", "red", "--replace"]);
+    assert_eq!(
+        (&told["action"], &told["file"]),
+        (
+            &json!("written"),
+            &json!(format!("kassets/variants/{file}"))
+        )
+    );
+    assert_eq!(told["variant"]["name"], "Red");
+    assert_eq!(variants.open(&red.file).unwrap().changes, tinted([4, 5, 6]));
+    assert!(project.tried("table.gltf").is_empty());
+
+    // What is tried on a variant goes over it without a name, and in another one with a name.
+    let red = variants.open(&red.file).unwrap();
+    let on_red = project.trials().open_on(&project.opened(), &red).unwrap();
+    on_red.file.give(tinted([7, 8, 9]));
+    on_red.file.write().unwrap();
+    project.said(&["keep", "table.gltf", "--variant", "Red"]);
+    let red = variants.open(&red.file).unwrap();
+    assert_eq!(red.changes, tinted([7, 8, 9]));
+    let on_red = project.trials().open_on(&project.opened(), &red).unwrap();
+    assert_eq!(on_red.changes, red.changes);
+    let why = project.refused(&["keep", "table.gltf", "--variant", "Red"], 2);
+    assert!(
+        why.contains("nothing is tried on its variant `Red`"),
+        "{why}"
+    );
+    assert!(
+        project
+            .trials()
+            .list(&project.opened())
+            .unwrap()
+            .models
+            .is_empty()
+    );
+}
+
+#[test]
+fn what_is_tried_is_given_up_by_a_command_that_says_what_it_was() {
+    let project = Project::new();
+    assert_eq!(
+        project.said(&["reset", "table.gltf"]),
+        "nothing is tried on it\n"
+    );
+    project.tries("table.gltf", &tinted([1, 2, 3]));
+
+    // Said, and not done.
+    let said = project.said(&["reset", "table.gltf", "--check"]);
+    assert_eq!(said, "to give up: the model: tint #010203\n");
+    assert_eq!(project.tried("table.gltf"), tinted([1, 2, 3]));
+    let said = project.said(&["reset", "table.gltf"]);
+    assert_eq!(said, "given up: the model: tint #010203\n");
+    assert!(
+        project
+            .trials()
+            .list(&project.opened())
+            .unwrap()
+            .models
+            .is_empty()
+    );
+    let told = project.told(&["reset", "table.gltf"]);
+    assert_eq!(
+        (
+            &told["action"],
+            &told["model"],
+            &told["variant"],
+            &told["tried"]
+        ),
+        (
+            &json!("unchanged"),
+            &json!("table.gltf"),
+            &json!(null),
+            &json!([])
+        )
+    );
+
+    // On a variant, what it says itself is not given up.
+    let blue = project.keep("table.gltf", "Blue");
+    let mut changes = blue.changes.clone();
+    let hidden = Settings {
+        hidden: true,
+        ..Settings::default()
+    };
+    changes.put(Target::Object("thing".to_owned()), hidden);
+    let on_blue = project.trials().open_on(&project.opened(), &blue).unwrap();
+    on_blue.file.give(changes);
+    on_blue.file.write().unwrap();
+    let told = project.told(&["reset", "table.gltf", "--variant", "Blue"]);
+    assert_eq!(told["action"], "given_up");
+    assert_eq!(told["variant"], format!("{}.toml", blue.file));
+    assert_eq!(told["tried"], json!(["object `thing`: hidden"]));
+    assert!(
+        project
+            .trials()
+            .list(&project.opened())
+            .unwrap()
+            .models
+            .is_empty()
+    );
+}
+
+/// A window holds what is tried in its memory, and writes it a moment after each gesture.
+#[test]
+fn a_window_that_holds_the_trial_is_told_that_it_was_given_up() {
+    let project = Project::new();
+    let window = project
+        .trials()
+        .open(&project.opened(), &project.path("table.gltf"));
+    let window = window.unwrap().file;
+    window.give(tinted([1, 2, 3]));
+    window.write().unwrap();
+    // What the window wrote last is what is given up.
+    window.give(tinted([4, 5, 6]));
+    window.write().unwrap();
+    let said = project.said(&["reset", "table.gltf"]);
+    assert_eq!(said, "given up: the model: tint #040506\n");
+
+    // Its next write is refused, as when another window wrote, until the person chooses.
+    window.give(tinted([7, 8, 9]));
+    assert!(matches!(window.write(), Err(TrialError::Changed)));
+    assert!(project.tried("table.gltf").is_empty());
+    window.write_over().unwrap();
+    assert_eq!(project.tried("table.gltf"), tinted([7, 8, 9]));
 }

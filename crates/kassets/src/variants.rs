@@ -23,6 +23,7 @@ use kassets_render::thumbnails::Stamp;
 use serde::Serialize;
 
 use crate::categories::by_folder;
+use crate::ending::{self, Keep, Reset};
 use crate::giving::{self, Give};
 use crate::inspect::table;
 use crate::named::{
@@ -65,6 +66,10 @@ enum Change {
     /// Give the variants of a model that is gone to another model, or what was set on a part that is gone
     /// to one that is there
     Give(Give),
+    /// Keep what is tried on a model under a name, as `Keep` does in the window
+    Keep(Keep),
+    /// Give up what is tried on a model, and say what it was, as `All as opened` does in the window
+    Reset(Reset),
 }
 
 /// Where the trials of the user are. None without a home.
@@ -713,6 +718,8 @@ pub fn run(options: &Options, json: bool) -> Result<Code, Failure> {
         Change::Duplicate { variant, name } => project.duplicate(variant, name.as_deref())?,
         Change::Delete { variant } => project.delete(variant)?,
         Change::Give(asked) => return giving::run(asked, &project, json),
+        Change::Keep(asked) => ending::keep(asked, &project)?,
+        Change::Reset(asked) => return ending::reset(asked, &project, json),
     };
     let listing = project.list()?;
     warn(&listing);

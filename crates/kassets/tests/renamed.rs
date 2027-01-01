@@ -359,7 +359,7 @@ fn a_trial_that_is_there_already_is_not_written_over() {
     project.tries("lamp.kasset", &settings(&[("high", Given::Number(5.0))]));
     let why = project.refused(&[OLD_LAMP, "lamp.kasset"], 2);
     assert!(why.contains("something is tried on it already"), "{why}");
-    assert!(why.contains("`Keep`"), "{why}");
+    assert!(why.contains("ka variants keep"), "{why}");
 }
 
 /// The files of the variants name the new model already, as once the page about moving a project is followed.
@@ -669,5 +669,37 @@ fn the_new_name_alone_says_first_the_model_that_was_likely_renamed() {
     assert!(
         !why.contains("a5.luau") && !why.contains("give a1"),
         "{why}"
+    );
+}
+
+/// The commands are whole, as a shell takes them, with the path of the model that has a trial already.
+#[test]
+fn give_says_the_command_that_ends_a_trial() {
+    let project = Project::new();
+    let new = "it's lamp.kasset";
+    fs::write(project.path(new), LAMP).unwrap();
+    project.tries(OLD_LAMP, &settings(&[("high", Given::Number(4.0))]));
+    project.tries(new, &settings(&[("high", Given::Number(5.0))]));
+    let why = project.refused(&[OLD_LAMP, new], 2);
+    let keep = r"ka variants keep 'it'\''s lamp.kasset' <name>";
+    let reset = r"ka variants reset 'it'\''s lamp.kasset";
+    assert!(why.lines().any(|it| it.ends_with(keep)), "{why}");
+    assert!(why.lines().any(|it| it.ends_with(reset)), "{why}");
+
+    // The first one, with a name, keeps it: the trial can then be given.
+    let binary = Path::new(env!("CARGO_BIN_EXE_kassets"));
+    let mut command = command(binary, &project.path(""), &project.home);
+    let kept = command.args(["variants", "keep", new, "Tall"]).output();
+    let kept = kept.expect("kassets starts");
+    assert_eq!(kept.status.code(), Some(0), "{}", text(&kept.stderr));
+    let variants = Variants::of(&project.opened()).unwrap();
+    let tall = &variants.list().unwrap().variants[0];
+    let tall = variants.open(&tall.file).unwrap();
+    assert_eq!(tall.changes, settings(&[("high", Given::Number(5.0))]));
+    let said = project.said(&[OLD_LAMP, new]);
+    assert!(said.contains(&"given: high = 4".to_owned()), "{said:?}");
+    assert_eq!(
+        project.tried(new),
+        settings(&[("high", Given::Number(4.0))])
     );
 }
