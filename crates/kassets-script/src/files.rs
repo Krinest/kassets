@@ -5,8 +5,6 @@ use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
-use kassets_core::Folder;
-
 /// A script may look for names without end.
 const MOST_MISSING: usize = 1_000;
 
@@ -32,9 +30,10 @@ pub struct Files {
     pub project: Option<PathBuf>,
     /// Scripts, textures, variants and files that were not found: the script may be right once they come.
     pub missing: Vec<PathBuf>,
-    /// The links of the project met on the way to the scripts, textures, variants and placed texts that were
-    /// found, with where each led: the same path reads another file once one leads elsewhere.
-    pub links: Vec<(PathBuf, PathBuf)>,
+    /// The scripts, textures and placed texts that were found by a path that is not their real one: the path
+    /// as it was written, whole, with the real path that was read. The same path reads another file once a
+    /// link on its way, in the project or above it, leads elsewhere.
+    pub ways: Vec<(PathBuf, PathBuf)>,
     /// How the scripts, textures, variants and placed texts were on the disk as they were read: None for
     /// one that a run saw otherwise than another, or that was not a plain file.
     pub stamps: Vec<(PathBuf, Option<Stamp>)>,
@@ -96,6 +95,33 @@ impl Files {
         stamps.find_map(|(it, stamp)| (it == file).then_some(*stamp))
     }
 
+    /// About what it holds in memory, in bytes.
+    pub fn weight(&self) -> usize {
+        let path = |it: &PathBuf| size_of::<PathBuf>() + it.as_os_str().len();
+        let lists = [
+            &self.scripts,
+            &self.textures,
+            &self.variants,
+            &self.models,
+            &self.placed,
+            &self.missing,
+        ];
+        let lists: usize = lists
+            .into_iter()
+            .flatten()
+            .chain(&self.project)
+            .map(path)
+            .sum();
+        let ways: usize = self
+            .ways
+            .iter()
+            .map(|(whole, real)| path(whole) + path(real))
+            .sum();
+        let stamp = size_of::<Option<Stamp>>();
+        let stamps: usize = self.stamps.iter().map(|(it, _)| path(it) + stamp).sum();
+        size_of::<Self>() + lists + ways + stamps
+    }
+
     /// Whether all that was not found is listed: past so many, no more is.
     pub fn has_all_missing(&self) -> bool {
         self.missing.len() < MOST_MISSING
@@ -126,8 +152,8 @@ impl Files {
                 add(&mut self.missing, file);
             }
         }
-        for link in &other.links {
-            add_link(&mut self.links, link.clone());
+        for way in &other.ways {
+            add_way(&mut self.ways, way);
         }
         for (file, stamp) in &other.stamps {
             put_stamp(&mut self.stamps, file, *stamp);
@@ -175,12 +201,11 @@ impl Used {
         put_stamp(&mut files.stamps, path, stamp);
     }
 
-    /// Before what was found by `whole`, the path that was written, is read.
-    pub fn way(&self, folder: &Folder, whole: &Path) {
-        let links = folder.links_to(whole);
-        let mut files = self.lock();
-        for link in links {
-            add_link(&mut files.links, link);
+    /// The real path that was found by `whole`, the path that was written, before it is read.
+    pub fn way(&self, whole: &Path, real: &Path) {
+        // Following the real path is following the written one.
+        if whole != real {
+            add_way(&mut self.lock().ways, &(whole.to_owned(), real.to_owned()));
         }
     }
 
@@ -211,9 +236,9 @@ fn add(files: &mut Vec<PathBuf>, path: &Path) {
     }
 }
 
-fn add_link(links: &mut Vec<(PathBuf, PathBuf)>, link: (PathBuf, PathBuf)) {
-    if !links.contains(&link) {
-        links.push(link);
+fn add_way(ways: &mut Vec<(PathBuf, PathBuf)>, way: &(PathBuf, PathBuf)) {
+    if !ways.contains(way) {
+        ways.push(way.clone());
     }
 }
 

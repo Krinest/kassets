@@ -286,7 +286,6 @@ impl Shelf {
         let is_name = Path::new(file).file_name() == Some(file.as_ref()) && !file.starts_with('.');
         let whole = self.folder.root().join(VARIANTS);
         let whole = whole.join(format!("{file}.toml"));
-        self.used.way(&self.folder, &whole);
         let stamp = Stamp::of(&whole);
         let variant = match variants.open(file) {
             Ok(variant) => variant,
