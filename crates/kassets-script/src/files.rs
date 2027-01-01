@@ -87,7 +87,7 @@ impl Files {
     /// How a file was when the runs read it. None for one that they did not read; Some(None) for one that
     /// they saw otherwise from a run to another, or that was not a plain file.
     pub fn stamp_of(&self, file: &Path) -> Option<Option<Stamp>> {
-        let stamps = self.stamps.iter();
+        let mut stamps = self.stamps.iter();
         stamps.find_map(|(it, stamp)| (it == file).then_some(*stamp))
     }
 
