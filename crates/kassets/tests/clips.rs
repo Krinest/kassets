@@ -19,7 +19,7 @@ use kassets_core::motions::{Clip, Noted};
 use kassets_core::trust::Runnable;
 use kassets_core::variants::Variants;
 use kassets_render::{COLOR_FORMAT, Driver, Gpu, Prepared, Renderer};
-use kassets_script::motions::note;
+use kassets_script::motions::{Runs, note};
 use kassets_script::{Asked, Files, Limits, Made, Stop, model};
 use serde_json::{Value, json};
 use tempfile::TempDir;
@@ -683,7 +683,15 @@ fn the_clip_read_again_is_what_is_noted() {
             &mut Files::default(),
         )
     };
-    let noted: Noted = note(&motion, &rest, &Asked::default(), &Stop::default(), run).unwrap();
+    let noted: Noted = note(
+        &motion,
+        &rest,
+        &Asked::default(),
+        &Stop::default(),
+        &mut Runs::new(1),
+        run,
+    )
+    .unwrap();
     let path = workshop.at("machine.glb");
     let clip = Clip {
         name: motion.name.clone(),
@@ -741,7 +749,15 @@ fn a_moment_is_the_same_in_the_window_on_the_command_line_and_in_the_file() {
         )
     };
     let motion = rest.motions[0].clone();
-    let noted = note(&motion, &rest, &Asked::default(), &Stop::default(), run).unwrap();
+    let noted = note(
+        &motion,
+        &rest,
+        &Asked::default(),
+        &Stop::default(),
+        &mut Runs::new(1),
+        run,
+    )
+    .unwrap();
     // 0.7 s of 2: between the keys at 0.5 and 1 s.
     let seconds = 0.7_f32;
     assert!(!noted.times.contains(&seconds), "{:?}", noted.times);
