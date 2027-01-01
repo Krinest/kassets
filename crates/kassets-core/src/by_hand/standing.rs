@@ -362,6 +362,11 @@ impl Placer {
         Some(given.before)
     }
 
+    /// Whether a part draws a rope, which hangs.
+    pub fn is_rope(&self, part: usize) -> bool {
+        self.stands.ropes.get(part).copied().unwrap_or(false)
+    }
+
     fn piece(&self, key: &str) -> Option<(usize, &Stand, &Given)> {
         let mut at = None;
         for step in key.split('/') {
