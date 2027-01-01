@@ -382,7 +382,8 @@ fn clips_of(
             what,
         ));
     }
-    Clips::of(&rest, run_with, run).map_err(|why| not_noted(asked, &why))
+    let clips = Clips::of(&rest, run_with, script.runs_at_once(), run);
+    clips.map_err(|why| not_noted(asked, &why))
 }
 
 /// A movement that is refused is an error of the model, with its sentence.

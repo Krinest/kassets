@@ -4,7 +4,6 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
-use std::thread;
 use std::time::SystemTime;
 
 use kassets_core::changes::{Known, Places};
@@ -19,6 +18,7 @@ use kassets_core::matters;
 use kassets_core::project::Modules;
 use kassets_core::scripts::is_script;
 use kassets_core::solids::grouped;
+use kassets_core::threads::{cores, on_threads};
 use kassets_core::times;
 use kassets_core::trust::Trusted;
 use kassets_core::variants::{Variant, Variants};
@@ -109,7 +109,7 @@ pub fn run(models: &[PathBuf], folder: Option<&Path>, json: bool) -> Result<Code
     let place = Place::of(project).map_err(|error| refused(None, &error))?;
     // A script may take long: a folder that the build cannot take is said first.
     place.may_take().map_err(|error| refused(None, &error))?;
-    let mut making = Making::new(project, &place)?;
+    let mut making = Making::new(project, &place, runs_at_once())?;
     for script in &scripts {
         making.add(script, None)?;
     }
@@ -137,7 +137,8 @@ struct Making<'a> {
 }
 
 impl<'a> Making<'a> {
-    fn new(project: &'a Folder, place: &Place) -> Result<Self, Failure> {
+    /// `runs` of a movement go at once, in each model that is made at once.
+    fn new(project: &'a Folder, place: &Place, runs: usize) -> Result<Self, Failure> {
         let modules = project::modules(project).map_err(|error| {
             let what = format!("{}: {error}", project::FILE);
             refused(None, &EngineError::Folder(what))
@@ -145,7 +146,9 @@ impl<'a> Making<'a> {
         Ok(Self {
             modules,
             project,
-            building: Building::new(place.root(), move |source| noted_alone(project, source)),
+            building: Building::new(place.root(), move |source| {
+                noted_alone(project, source, runs)
+            }),
             lost: Vec::new(),
             said: BTreeSet::new(),
             gone: Mutex::default(),
@@ -475,7 +478,7 @@ const MOST_AT_ONCE: usize = 4;
 /// The threads that make the pieces of a build at once. A window keeps the others for what is seen, and
 /// keeps what was made besides.
 fn threads(is_window: bool) -> usize {
-    let all = thread::available_parallelism().map_or(1, usize::from);
+    let all = cores();
     let most = match is_window {
         true => MOST_AT_ONCE / 2,
         false => MOST_AT_ONCE,
@@ -483,41 +486,14 @@ fn threads(is_window: bool) -> usize {
     all.min(most)
 }
 
-/// The stack of each, as that of a main thread, where a command runs the same scripts.
-const STACK: usize = 8 << 20;
+/// The runs of a movement that go at once at most, each on a core. Each holds its model until it is judged,
+/// and less than a build, which holds it while it is cut: sixteen of the yard above hold less than 3 GB.
+const MOST_RUNS_AT_ONCE: usize = 16;
 
-/// Does each job on `most` threads at once, and gives what each gave, in their order.
-fn on_threads<J: Send, T: Send>(jobs: Vec<J>, most: usize, work: impl Fn(J) -> T + Sync) -> Vec<T> {
-    let count = jobs.len();
-    let dealt = times::jobs(most.min(count));
-    let jobs = Mutex::new(jobs.into_iter().enumerate());
-    let done: Mutex<Vec<Option<T>>> = Mutex::new((0..count).map(|_| None).collect());
-    let next = || jobs.lock().unwrap_or_else(PoisonError::into_inner).next();
-    let run = || {
-        while let Some((at, job)) = next() {
-            let one = times::job(dealt, at, || work(job));
-            done.lock().unwrap_or_else(PoisonError::into_inner)[at] = Some(one);
-        }
-    };
-    thread::scope(|scope| {
-        for _ in 1..most.min(count) {
-            // Each on a core of its own: the parts that a model breaks take those that are left.
-            let Some(core) = kassets_core::threads::spare() else {
-                break;
-            };
-            let builder = thread::Builder::new()
-                .name("model for an engine".into())
-                .stack_size(STACK);
-            // Those that do not begin leave their jobs to the others.
-            let _ = builder.spawn_scoped(scope, move || {
-                run();
-                drop(core);
-            });
-        }
-        run();
-    });
-    let done = done.into_inner().unwrap_or_else(PoisonError::into_inner);
-    done.into_iter().flatten().collect()
+/// The runs of a movement that go at once, as many as there are cores to spare: where movements are noted at
+/// once already, they share them, and none waits for one.
+pub fn runs_at_once() -> usize {
+    cores().min(MOST_RUNS_AT_ONCE)
 }
 
 /// Says what a build wrote.
@@ -593,7 +569,12 @@ impl Made {
         let choices = choices.map_err(|error| wanted::not_planned(project.root(), &error))?;
         let place = Place::of(project).map_err(|error| refused(None, &error))?;
         place.may_take().map_err(|error| refused(None, &error))?;
-        let mut making = Making::new(project, &place)?;
+        // A window keeps the cores for what is seen.
+        let runs = match how.memory {
+            Some(_) => 1,
+            None => runs_at_once(),
+        };
+        let mut making = Making::new(project, &place, runs)?;
         let asked: Vec<_> = choices.asked().collect();
         if !asked.is_empty() {
             let trusted = trust::of_folder(project, how.for_this_run).map_err(|why| {

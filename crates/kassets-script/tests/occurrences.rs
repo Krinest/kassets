@@ -8,7 +8,7 @@ use std::collections::BTreeMap;
 use kassets_core::Model;
 use kassets_core::changes::{Choices, Given, PieceTried, Trial, TriedVariant};
 use kassets_core::made_of::{MadeWith, Source, ValueFrom};
-use kassets_script::motions::note;
+use kassets_script::motions::{Runs, note};
 use kassets_script::{
     Again, Asked, Instead, Made, ScriptError, ScriptErrorKind, Stop, Untried, choose_placed,
     put_placed,
@@ -582,7 +582,14 @@ fn a_movement_of_the_assembly_takes_along_what_is_tried() {
     ]);
     let rest = right(project.model_with("yard.kasset", &asked).0);
     let run = |asked: &Asked| project.model_with("yard.kasset", asked).0;
-    let noted = note(&rest.motions[0], &rest, &asked, &Stop::default(), run);
+    let noted = note(
+        &rest.motions[0],
+        &rest,
+        &asked,
+        &Stop::default(),
+        &mut Runs::new(1),
+        run,
+    );
     let noted = noted.unwrap_or_else(|error| panic!("{error}"));
     let model = &rest.reading.model;
     let moving: Vec<String> = noted

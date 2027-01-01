@@ -343,7 +343,7 @@ pub struct Exported {
 pub fn write(
     scripts: &Scripts,
     order: &Order,
-    go_on: &dyn Fn() -> bool,
+    go_on: &(dyn Fn() -> bool + Sync),
 ) -> Option<Result<Exported, String>> {
     let none = Choices::default();
     let (folder, script, variant, settings, detail) = match order {
@@ -418,7 +418,8 @@ pub fn write(
                     Err(not_run(ScriptErrorKind::Stopped, what.to_owned()))
                 }
             };
-            match Clips::of(&made.made, &asked, run) {
+            // A window keeps the cores for what is seen.
+            match Clips::of(&made.made, &asked, 1, run) {
                 Ok(clips) => clips,
                 Err(Unwritten::Stopped) => return Ok(None),
                 Err(Unwritten::Refused(why)) => return Err(sentence(&why)),

@@ -1,11 +1,11 @@
 //! A script, as the commands run it: the one that was named, or one of a project whose scripts may
 //! run. What is wrong with it is said by its line.
 
-use std::cell::{Cell, RefCell};
 use std::collections::{BTreeMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::slice;
+use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
 use kassets_core::changes::{Changes, Known, Places};
@@ -25,6 +25,7 @@ use kassets_script::{
 use serde::Serialize;
 use serde_json::Value;
 
+use crate::engine;
 use crate::inspect::open;
 use crate::output::{Code, Failure, shown};
 
@@ -52,10 +53,10 @@ pub struct Script {
     beside: Option<(Scripts, Stop)>,
     /// What stops it when it runs alone.
     alone: Stop,
-    /// What it used, over all its runs.
-    used: RefCell<Files>,
+    /// What it used, over all its runs: they may go on several threads at once.
+    used: Mutex<Files>,
     /// How long it waited for its turns.
-    waited: Cell<Duration>,
+    waited: Mutex<Duration>,
 }
 
 impl Script {
@@ -74,8 +75,8 @@ impl Script {
             given: given.to_owned(),
             beside: None,
             alone: Stop::default(),
-            used: RefCell::default(),
-            waited: Cell::default(),
+            used: Mutex::default(),
+            waited: Mutex::default(),
         }
     }
 
@@ -112,7 +113,8 @@ impl Script {
 
     /// Counts what another one used as used by this one.
     pub fn also_used(&self, other: &Self) {
-        self.used.borrow_mut().also(&other.used.borrow());
+        let other = other.used();
+        lock(&self.used).also(&other);
     }
 
     /// Whether it is not to run any more.
@@ -123,12 +125,21 @@ impl Script {
 
     /// What it used, over all its runs, those that failed too.
     pub fn used(&self) -> Files {
-        self.used.borrow().clone()
+        lock(&self.used).clone()
+    }
+
+    /// How many runs of a movement of it go at once: one beside a window, which keeps the cores for what
+    /// is seen.
+    pub fn runs_at_once(&self) -> usize {
+        match self.beside {
+            Some(_) => 1,
+            None => engine::runs_at_once(),
+        }
     }
 
     /// How long it waited for the scripts of the window, and what it had to begin again for them.
     pub fn waited(&self) -> Duration {
-        self.waited.get()
+        *lock(&self.waited)
     }
 
     fn in_turn<T>(&self, mut work: impl FnMut(&Stop) -> T) -> T {
@@ -141,7 +152,7 @@ impl Script {
             began = Instant::now();
             work(stop)
         });
-        self.waited.set(self.waited.get() + (began - start));
+        *lock(&self.waited) += began - start;
         // With a stop that is asked already, it ends at once and says so.
         done.unwrap_or_else(|| work(stop))
     }
@@ -171,7 +182,7 @@ impl Script {
             })
         };
         let (made, files) = times::script(|| self.timed(asked), run);
-        self.used.borrow_mut().also(&files);
+        lock(&self.used).also(&files);
         Ok((made?, files))
     }
 
@@ -300,6 +311,10 @@ impl Script {
         }
         real
     }
+}
+
+fn lock<T>(it: &Mutex<T>) -> MutexGuard<'_, T> {
+    it.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
 /// A setting as `inspect` writes it in JSON: described in `docs/cli.md`.

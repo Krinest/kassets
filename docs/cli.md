@@ -1531,7 +1531,7 @@ An error of a script has its line after the file, as editors take it: `error: ch
 
 With `KASSETS_TIMES` set, `inspect`, `validate`, `render` and `export` end by saying where their time went, on the
 error output only: a line for each piece of work in its order, `412.3 ms script     lamp.kasset with high = 4`,
-its kind being `read`, `script`, `motion` (with its runs), `meets`, `distances`, `planes`, `checks`, `pieces`,
+its kind being `read`, `script`, `motion` (with its runs and their time added up, `24 runs, 430 ms of work`, as they go on several cores at once), `meets`, `distances`, `planes`, `checks`, `pieces`,
 `prepared`, `picture` or `written`. A model made twice has two lines. Then `the rest`, which no kind took, and the
 whole with the five largest kinds. Work on several threads at once may add up to more than the whole, and it says so.
 

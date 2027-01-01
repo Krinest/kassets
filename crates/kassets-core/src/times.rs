@@ -64,6 +64,8 @@ struct Open {
     inside: Duration,
     /// The runs of a script that it counts: those of a movement.
     runs: usize,
+    /// Their time added up, which threads make more than its own.
+    work: Duration,
 }
 
 /// Notes the work from now on.
@@ -117,6 +119,7 @@ pub fn spent_with<T>(
         began: Instant::now(),
         inside: Duration::ZERO,
         runs: 0,
+        work: Duration::ZERO,
     };
     OPEN.with_borrow_mut(|all| all.push(open));
     let done = work();
@@ -124,17 +127,47 @@ pub fn spent_with<T>(
     done
 }
 
-/// A run of a script for the model `of`. Inside a movement, it is one more of its runs, and the model
-/// stays the one at rest.
+/// A run of the movement that is noted, on whichever thread: it says no line of its own, and the
+/// movement says it with the others, by [`ran`].
+pub fn run_of_motion<T>(work: impl FnOnce() -> T) -> T {
+    if !is_on() {
+        return work();
+    }
+    let open = Open {
+        kind: MOTION,
+        more: String::new(),
+        of: String::new(),
+        order: (0, 0, 0),
+        began: Instant::now(),
+        inside: Duration::ZERO,
+        runs: 0,
+        work: Duration::ZERO,
+    };
+    OPEN.with_borrow_mut(|all| all.push(open));
+    let done = work();
+    // Its time is in the movement, which waited for it or did it.
+    OPEN.with_borrow_mut(Vec::pop);
+    done
+}
+
+/// Says how many runs the movement that is noted on this thread had, and their time added up.
+pub fn ran(runs: usize, work: Duration) {
+    if !is_on() {
+        return;
+    }
+    OPEN.with_borrow_mut(|all| {
+        if let Some(last) = all.last_mut().filter(|last| last.kind == MOTION) {
+            last.runs = runs;
+            last.work = work;
+        }
+    });
+}
+
+/// A run of a script for the model `of`. Inside a movement, it is one of its runs, which the movement
+/// counts, and the model stays the one at rest.
 pub fn script<T>(of: impl FnOnce() -> String, work: impl FnOnce() -> T) -> T {
-    let in_motion = is_on()
-        && OPEN.with_borrow_mut(|all| match all.last_mut() {
-            Some(last) if last.kind == MOTION => {
-                last.runs += 1;
-                true
-            }
-            _ => false,
-        });
+    let in_motion =
+        is_on() && OPEN.with_borrow(|all| all.last().is_some_and(|last| last.kind == MOTION));
     if in_motion {
         return work();
     }
@@ -152,10 +185,17 @@ fn close() {
             outer.inside += took;
         }
     });
-    let more = match (done.runs, done.kind) {
-        (1, _) => format!("{}, 1 run", done.more),
-        (0, kind) if kind != MOTION => done.more,
-        (runs, _) => format!("{}, {runs} runs", done.more),
+    let more = match (done.kind, done.runs) {
+        // Its own time is that on the wall: its runs may go on several threads at once.
+        (MOTION, runs) => {
+            let runs = match runs {
+                1 => "1 run".to_owned(),
+                runs => format!("{runs} runs"),
+            };
+            let work = done.work.as_secs_f64() * 1000.0;
+            format!("{}, {runs}, {work:.0} ms of work", done.more)
+        }
+        _ => done.more,
     };
     OF.set(done.of.clone());
     let spent = Spent {

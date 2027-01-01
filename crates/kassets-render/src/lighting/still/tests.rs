@@ -11,7 +11,7 @@ use kassets_core::glam::{Mat4, Vec3};
 use kassets_core::motions::{Noted, Track};
 use kassets_core::trust::Runnable;
 use kassets_core::{Folder, Limits, Role};
-use kassets_script::motions::note;
+use kassets_script::motions::{Runs, note};
 use kassets_script::{Asked, Made, Stop};
 use tempfile::TempDir;
 
@@ -105,8 +105,16 @@ impl Yard {
         };
         let asked = Asked::default();
         let made = run(&asked).unwrap_or_else(|error| panic!("{error}"));
+        let mut runs = Runs::new(1);
         let motions = [0, 1].map(|at| {
-            let noted = note(&made.motions[at], &made, &asked, &Stop::default(), run);
+            let noted = note(
+                &made.motions[at],
+                &made,
+                &asked,
+                &Stop::default(),
+                &mut runs,
+                run,
+            );
             Arc::new(noted.unwrap_or_else(|error| panic!("{error}")))
         });
         let prepared = Prepared::new(&folder, &made.reading.model, &Limits::default());

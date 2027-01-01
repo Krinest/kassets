@@ -2,6 +2,7 @@
 //! of a model that is placed, noted from its script alone: see `docs/movements.md`.
 
 use std::path::Path;
+use std::sync::{Mutex, PoisonError};
 
 use kassets_core::engine::{Moves, Moving};
 use kassets_core::exports::{ExportError, Exports, Inputs, Origin};
@@ -12,7 +13,7 @@ use kassets_core::solids::grouped;
 use kassets_core::times;
 use kassets_core::trust::{Runnable, Trusted};
 use kassets_core::{Folder, refusal};
-use kassets_script::motions::{Unnoted, note};
+use kassets_script::motions::{Runs, Unnoted, note};
 use kassets_script::{Asked, Files, Made, ScriptError, Stop};
 
 use crate::script::Script;
@@ -31,23 +32,28 @@ pub struct Clips {
 
 impl Clips {
     /// The movements of `rest`, the model as `asked`. `run` gives the model at each value of their
-    /// settings, and the files it read. One that is refused is an error: no clip is left out in
-    /// silence.
+    /// settings, and the files it read, `threads` at once. One that is refused is an error: no clip is
+    /// left out in silence.
     pub fn of(
         rest: &Made,
         asked: &Asked,
-        mut run: impl FnMut(&Asked) -> Result<(Made, Files), ScriptError>,
+        threads: usize,
+        run: impl Fn(&Asked) -> Result<(Made, Files), ScriptError> + Sync,
     ) -> Result<Self, Unwritten> {
-        let mut files = Files::default();
+        let files = Mutex::new(Files::default());
         let mut noted = Vec::with_capacity(rest.motions.len());
+        let mut runs = Runs::new(threads);
         for motion in &rest.motions {
             let run = |asked: &Asked| {
                 let (made, read) = run(asked)?;
+                let mut files = files.lock().unwrap_or_else(PoisonError::into_inner);
                 files.also(&read);
                 Ok(made)
             };
-            noted.push((motion.name.clone(), noted_of(motion, rest, asked, run)?));
+            let one = noted_of(motion, rest, asked, &mut runs, run)?;
+            noted.push((motion.name.clone(), one));
         }
+        let files = files.into_inner().unwrap_or_else(PoisonError::into_inner);
         Ok(Self { noted, files })
     }
 
@@ -91,14 +97,15 @@ pub enum Unwritten {
     Stopped,
 }
 
-/// A movement noted from `rest`, the model as `asked`.
+/// A movement noted from `rest`, the model as `asked`, with what the other ones of it ran: see [`Runs`].
 pub fn noted_of(
     motion: &Motion,
     rest: &Made,
     asked: &Asked,
-    run: impl FnMut(&Asked) -> Result<Made, ScriptError>,
+    runs: &mut Runs,
+    run: impl Fn(&Asked) -> Result<Made, ScriptError> + Sync,
 ) -> Result<Noted, Unwritten> {
-    let noted = || note(motion, rest, asked, &Stop::default(), run);
+    let noted = || note(motion, rest, asked, &Stop::default(), runs, run);
     let noted = times::spent_with(times::MOTION, || motion.name.clone(), noted);
     noted.map_err(|error| match error {
         Unnoted::Stopped => Unwritten::Stopped,
@@ -119,14 +126,18 @@ pub struct Alone {
     pub is_mirrored: bool,
 }
 
-/// The movements of a model, noted from its script alone for a build. None for a model that stays in a
-/// script, which gives back another one.
-pub fn noted_alone(project: &Folder, source: &Source) -> Result<Option<Moves>, String> {
+/// The movements of a model, noted from its script alone for a build, `runs` of each at once. None for a
+/// model that stays in a script, which gives back another one.
+pub fn noted_alone(
+    project: &Folder,
+    source: &Source,
+    runs: usize,
+) -> Result<Option<Moves>, String> {
     let Some(script) = script_alone(project, source)? else {
         return Ok(None);
     };
     let script = Script::of(script, &source.script);
-    let noted = moves_of(&script, project, source, true, || false)?;
+    let noted = moves_of(&script, project, source, true, runs, || false)?;
     Ok(noted.map(|noted| noted.moves))
 }
 
@@ -144,14 +155,15 @@ pub fn script_alone(project: &Folder, source: &Source) -> Result<Option<Runnable
     Ok(Some(script))
 }
 
-/// The movements of a model whose script this is, noted with the settings that it was made with. A build
-/// for an engine has their values `on_grid`, and a model that is judged as it is placed does not. `is_over`
-/// is asked before each movement: None once it says so.
+/// The movements of a model whose script this is, noted with the settings that it was made with, `runs` of
+/// each at once. A build for an engine has their values `on_grid`, and a model that is judged as it is
+/// placed does not. `is_over` is asked before each movement: None once it says so.
 pub fn moves_of(
     script: &Script,
     project: &Folder,
     source: &Source,
     on_grid: bool,
+    runs: usize,
     is_over: impl Fn() -> bool,
 ) -> Result<Option<Alone>, String> {
     let made_with = &source.made_with;
@@ -166,11 +178,13 @@ pub fn moves_of(
     let run = |asked: &Asked| script.run(asked).map(|(made, _)| made);
     let rest = run(&asked).map_err(|error| error.to_string())?;
     let mut movements = Vec::with_capacity(rest.motions.len());
+    let mut runs = Runs::new(runs);
     for motion in &rest.motions {
         if is_over() {
             return Ok(None);
         }
-        let noted = noted_of(motion, &rest, &asked, run).map_err(|why| match why {
+        let noted = noted_of(motion, &rest, &asked, &mut runs, run);
+        let noted = noted.map_err(|why| match why {
             Unwritten::Refused(what) => of_source(project, source, &what),
             Unwritten::Stopped => of_source(project, source, "it was stopped"),
         })?;
@@ -301,14 +315,14 @@ mod tests {
         let source = sources.iter().find(|it| it.motions > 0).unwrap();
         let project = script.folder();
 
-        let all = noted_alone(project, source).unwrap().unwrap();
+        let all = noted_alone(project, source, 1).unwrap().unwrap();
         assert_eq!(all.movements.len(), 2);
         let runnable = script_alone(project, source).unwrap().unwrap();
         let alone = script.another(runnable, &source.script);
         // It is over when the second one is asked for.
         let asked = Cell::new(0);
         let is_over = || asked.replace(asked.get() + 1) == 1;
-        let noted = moves_of(&alone, project, source, false, is_over).unwrap();
+        let noted = moves_of(&alone, project, source, false, 1, is_over).unwrap();
         assert!(noted.is_none());
         assert_eq!(asked.get(), 2);
     }

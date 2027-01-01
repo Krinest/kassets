@@ -25,6 +25,7 @@ use kassets_render::{
     Light, Prepared, Renderer, Request, SIDE, Scene, Shattered, Unshattered, View, Viewpoint,
     Wardrobe, with_signs_shown,
 };
+use kassets_script::motions::Runs;
 use kassets_script::{or_which, plain};
 use serde::{Deserialize, Serialize};
 
@@ -742,7 +743,8 @@ fn pose(
         .run(run_with)
         .map_err(|error| script.failure(error))?;
     let run = |asked: &kassets_script::Asked| script.run(asked).map(|(made, _)| made);
-    let noted = clips::noted_of(motion, &rest, run_with, run);
+    let mut runs = Runs::new(script.runs_at_once());
+    let noted = clips::noted_of(motion, &rest, run_with, &mut runs, run);
     let noted = noted.map_err(|why| export::not_noted(asked, &why))?;
     let places: Vec<_> = noted.at(at).collect();
     let moment = Moment {

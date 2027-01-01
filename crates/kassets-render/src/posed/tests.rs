@@ -10,7 +10,7 @@ use kassets_core::changes::{
 };
 use kassets_core::trust::Runnable;
 use kassets_core::{Folder, Limits, Model};
-use kassets_script::motions::note;
+use kassets_script::motions::{Runs, note};
 use kassets_script::{Asked, Made, Stop};
 use tempfile::TempDir;
 
@@ -116,7 +116,14 @@ impl Gate {
             kassets_script::model(&self.runnable, asked, &limits, &Stop::default(), &mut files)
         };
         let motion = &rest.motions[0];
-        let noted = note(motion, rest, &Self::asked(open), &Stop::default(), run);
+        let noted = note(
+            motion,
+            rest,
+            &Self::asked(open),
+            &Stop::default(),
+            &mut Runs::new(1),
+            run,
+        );
         Arc::new(noted.unwrap_or_else(|error| panic!("{error}")))
     }
 

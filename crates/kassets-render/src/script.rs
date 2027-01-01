@@ -24,7 +24,7 @@ use kassets_core::solids::Detail;
 use kassets_core::trust::{Answer, Question, Runnable, Trust, TrustError, Trusted};
 use kassets_core::typed::Typed;
 use kassets_core::{Folder, Limits, Model, ReadError, Reading, Sources, read_with_sources};
-use kassets_script::motions::{Unnoted, note};
+use kassets_script::motions::{Runs, Unnoted, note};
 use kassets_script::{
     Again, Asked, Chosen, Files, Inscribed, Inside, Instead, Lines, Made, PlacesText, PutByHand,
     Remembered, ScriptError, ScriptErrorKind, Sleeping, Stop, Took, Unmet, Untried, inscribe,
@@ -460,15 +460,16 @@ impl Scripts {
     }
 
     /// Notes the places of the parts along a movement of the model of a script, with the settings of
-    /// `with`: see [`note`]. `rest` is the model as it is shown, from which each of its movements goes:
-    /// the first of them makes it, and the others find it there. Its runs wait for the models that are
-    /// looked at, and it is given up as soon as `go_on` says no.
+    /// `with`: see [`note`]. `rest` is the model as it is shown, from which each of its movements goes,
+    /// and what their runs gave: the first of them makes it, and the others find it there. Its runs
+    /// wait for the models that are looked at, one at a time, and it is given up as soon as `go_on`
+    /// says no.
     pub(crate) fn note(
         &self,
         (folder, path, with): (&Folder, &Path, &With),
         motion: &Motion,
-        rest: &mut Option<Made>,
-        go_on: &dyn Fn() -> bool,
+        rest: &mut Option<(Made, Runs)>,
+        go_on: &(dyn Fn() -> bool + Sync),
     ) -> Result<Noted, Unnoted> {
         let script = self.runnable(folder, path);
         let script = script.map_err(|error| Unnoted::Refused(error.to_string()))?;
@@ -500,12 +501,17 @@ impl Scripts {
         };
         let made = match rest.take() {
             Some(made) => made,
-            None => run(&asked).map_err(|error| match error.kind {
-                ScriptErrorKind::Stopped => Unnoted::Stopped,
-                _ => Unnoted::Refused(error.to_string()),
-            })?,
+            None => {
+                let made = run(&asked).map_err(|error| match error.kind {
+                    ScriptErrorKind::Stopped => Unnoted::Stopped,
+                    _ => Unnoted::Refused(error.to_string()),
+                })?;
+                // The window keeps the other cores for what is seen.
+                (made, Runs::new(1))
+            }
         };
-        note(motion, rest.insert(made), &asked, &Stop::default(), run)
+        let (made, runs) = rest.insert(made);
+        note(motion, made, &asked, &Stop::default(), runs, run)
     }
 
     /// Puts the settings that are tried in the text of a script, which stands for what its file holds:

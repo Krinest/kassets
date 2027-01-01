@@ -4,7 +4,7 @@ mod common;
 
 use kassets_core::matters::{Matter, MatterFacts, NotBroken};
 use kassets_core::solids::{Form, Pieces};
-use kassets_script::motions::{Unnoted, note};
+use kassets_script::motions::{Runs, Unnoted, note};
 use kassets_script::{Asked, Made, ScriptErrorKind, Stop};
 
 use common::{Project, assert_error, error_of};
@@ -287,6 +287,7 @@ return ka.model({
             &rest,
             &Asked::default(),
             &Stop::default(),
+            &mut Runs::new(1),
             run,
         )
     };

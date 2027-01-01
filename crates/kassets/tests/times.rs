@@ -112,7 +112,8 @@ fn a_command_says_where_its_time_went() {
     let motion = said.iter().find(|it| it.kind == "motion");
     let motion = motion.unwrap_or_else(|| panic!("{said:?}"));
     assert!(motion.what.starts_with("door.kasset as written: open, "));
-    assert!(motion.what.ends_with(" runs"), "{motion:?}");
+    assert!(motion.what.contains(" runs, "), "{motion:?}");
+    assert!(motion.what.ends_with(" ms of work"), "{motion:?}");
     assert!(has(&said, "checks", "door.kasset as written"), "{said:?}");
     assert!(has(&said, "planes", "door.kasset as written"), "{said:?}");
     assert_eq!(said.last().map(|it| it.kind.as_str()), Some("the rest"));
