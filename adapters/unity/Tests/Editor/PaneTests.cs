@@ -345,6 +345,21 @@ namespace Kassets.Tests
             }
         }
 
+        // A game that lets nothing fall: blows at one place cut into crumbs, which are not cut again.
+        [UnityTest]
+        public IEnumerator blows_at_one_place_end_in_crumbs()
+        {
+            foreach (var step in Compiled()) yield return step;
+            var blow = new Vector2(0.5f, 0.6f);
+            foreach (var at in new[] { blow, new Vector2(0.02f, 0.02f) })
+            {
+                var pane = Break(Plain, blow, 1);
+                for (ulong n = 2; n < 42; n++) BreakAgain(pane, at, n);
+                var standing = Shards(pane).Count(s => !s.gone);
+                Assert.That(standing, Is.LessThan(5000), $"{standing} shards at {at}");
+            }
+        }
+
         [UnityTest]
         public IEnumerator the_same_blow_gives_the_same_shards()
         {
