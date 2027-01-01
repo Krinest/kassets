@@ -307,6 +307,9 @@ pub struct ForWindow {
     trust: Option<Trust>,
     /// The store, and this build.
     kept: Option<(Arc<Store>, Arc<[u8]>)>,
+    /// The numbers of the files for the movements of one model at rest, by when its run began: as a command has
+    /// them for one, and nothing of a model that was read before.
+    numbers: Mutex<Option<(SystemTime, Arc<Numbers>)>>,
     keeps_all: bool,
 }
 
@@ -316,6 +319,7 @@ impl ForWindow {
         Self {
             trust: trust_of_user(),
             kept: of_user().map(|(store, program, _)| (store, program)),
+            numbers: Mutex::default(),
             keeps_all: keeps_all(),
         }
     }
@@ -326,21 +330,27 @@ impl ForWindow {
         Self {
             trust,
             kept: Some((Arc::new(store(folder)), program.into())),
+            numbers: Mutex::default(),
             keeps_all: true,
         }
     }
 
     /// None for texts that were typed and not saved, which no command runs, and in a project that is not
-    /// trusted.
-    fn kept(&self, script: &Runnable) -> Option<Kept> {
+    /// trusted. `began` is when the run of its model at rest did.
+    fn kept(&self, script: &Runnable, began: SystemTime) -> Option<Kept> {
         if !script.typed().is_empty() || !is_trusted(self.trust.as_ref(), script) {
             return None;
         }
         let (store, program) = self.kept.clone()?;
+        let mut numbers = lock(&self.numbers);
+        let (_, numbers) = match numbers.take_if(|(of, _)| *of == began) {
+            Some(same) => numbers.insert(same),
+            None => numbers.insert((began, Arc::default())),
+        };
         Some(Kept {
             store,
             program,
-            numbers: Arc::default(),
+            numbers: numbers.clone(),
             keeps_all: self.keeps_all,
         })
     }
@@ -354,7 +364,7 @@ impl Noter for ForWindow {
         runs: &mut Runs,
         run: &Running<'_>,
     ) -> Result<Noted, Unnoted> {
-        let kept = self.kept(script);
+        let kept = self.kept(script, began);
         let of = (script.folder(), script.path());
         // What the run at rest read, as a command that notes this movement alone.
         let read = (read, Some(read.clone()), began);
@@ -835,6 +845,8 @@ mod tests {
         window: ForWindow,
         runs: Arc<AtomicUsize>,
         forgets: Option<(Trust, PathBuf)>,
+        /// A file that somebody writes again at the same moment, with this text.
+        writes: Option<(PathBuf, String)>,
     }
 
     impl Noter for Counted {
@@ -847,6 +859,9 @@ mod tests {
         ) -> Result<Noted, Unnoted> {
             if let Some((trust, root)) = &self.forgets {
                 trust.remove(root).unwrap();
+            }
+            if let Some((file, text)) = &self.writes {
+                fs::write(file, text).unwrap();
             }
             let counted = |asked: &Asked| {
                 self.runs.fetch_add(1, Ordering::Relaxed);
@@ -862,6 +877,7 @@ mod tests {
             window: ForWindow::new(trust_in(state), cache.to_owned(), b"one".to_vec()),
             runs: runs.clone(),
             forgets: None,
+            writes: None,
         }
     }
 
@@ -983,6 +999,29 @@ mod tests {
         let runs = Arc::default();
         in_window(home.path(), state.path(), forgotten(cache.path(), &runs));
         assert!(runs.load(Ordering::Relaxed) > 0, "it was taken");
+    }
+
+    /// The model at rest is the one of a text that is not there any more.
+    #[test]
+    fn a_script_changed_once_its_model_is_shown_is_neither_taken_nor_kept() {
+        let home = project();
+        let state = trusting(home.path());
+        let cache = tempfile::tempdir().unwrap();
+        let (script, motion, rest) = crank(home.path(), cache.path(), b"one");
+        let noted = script.note(&motion, &rest, &Asked::default(), &mut Runs::new(1));
+        noted.unwrap();
+        assert_eq!(entries(cache.path()), 1);
+        let runs = Arc::default();
+        let changed = Counted {
+            writes: Some((
+                home.path().join("crank.kasset"),
+                format!("{CRANK}\n-- Once more.\n"),
+            )),
+            ..window(state.path(), cache.path(), &runs)
+        };
+        in_window(home.path(), state.path(), changed);
+        assert!(runs.load(Ordering::Relaxed) > 0, "it was taken");
+        assert_eq!(entries(cache.path()), 1, "it was kept");
     }
 
     #[test]
