@@ -2,7 +2,7 @@
 //! each stop shows that it has it, as the kit shows its own.
 
 use gpui_design_system::seen::seen;
-use gpui_kit::test::TestQueryExt;
+use gpui_kit::test::{ElementSnapshot, TestQueryExt};
 use gpui_kit::{Bounds, ElementId};
 use kassets_core::changes::Given;
 
@@ -247,7 +247,9 @@ fn each_movement_that_tab_reaches_is_seen_with_its_ring(cx: &mut TestAppContext)
     let line = "motion-widen-line";
     assert!(shows_focus(&mut bench, line), "Shift Tab is not on {line}");
     is_in_sight(&mut bench, line);
-    bench.press("space");
+    // It plays for a second.
+    bench.tap("space");
+    bench.pass(16);
     assert_eq!(moved_by(&bench).as_deref(), Some("widen"));
     is_in_sight(&mut bench, line);
 }
@@ -286,15 +288,28 @@ fn with_the_keys(bench: &mut Bench) -> Option<(String, Bounds<Pixels>)> {
     let panel = ElementId::from("sections-around");
     bench.cx.update(|window, _| {
         let elements = window.elements().into_iter();
-        let within = elements.filter(|it| it.path().contains(&panel));
-        let has_keys = within.filter(|it| it.try_focused() == Ok(Some(true)));
-        let inmost = has_keys.max_by_key(|it| it.path().len())?;
-        let id = match inmost.path().last()? {
-            ElementId::Name(name) => name.to_string(),
-            other => format!("{other:?}"),
-        };
-        Some((id, inmost.bounds()))
+        let within: Vec<ElementSnapshot> =
+            elements.filter(|it| it.path().contains(&panel)).collect();
+        let has_keys = within
+            .iter()
+            .filter(|it| it.try_focused() == Ok(Some(true)));
+        if let Some(inmost) = has_keys.max_by_key(|it| it.path().len()) {
+            return Some((id_of(inmost)?, inmost.bounds()));
+        }
+        // A stop of Kassets' own is seen to have it by its ring alone.
+        within.iter().find_map(|it| {
+            let id = id_of(it)?;
+            let stop = id.strip_suffix("-focus-ring")?;
+            Some((stop.to_owned(), it.bounds()))
+        })
     })
+}
+
+fn id_of(element: &ElementSnapshot) -> Option<String> {
+    match element.path().last()? {
+        ElementId::Name(name) => Some(name.to_string()),
+        _ => None,
+    }
 }
 
 /// A title is at its place; anything else is in the panel, under no title.
