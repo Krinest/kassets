@@ -470,6 +470,9 @@ fn image(desk: &Desk, from: &Path, written: &str) -> std::result::Result<Image, 
     let file = desk.folder.find(from, written).map_err(|refused| {
         unreadable(why_not(&desk.folder, &desk.used, from, written, &refused))
     })?;
+    if let Some(whole) = desk.folder.whole(from, written) {
+        desk.used.way(&whole, &file);
+    }
     desk.used.texture(&file);
     let opened = File::open(&file).map_err(|error| unreadable(error.to_string()))?;
     let header = pictures::header_in(BufReader::new(opened), false).map_err(unreadable)?;
@@ -1241,6 +1244,9 @@ fn texture(desk: &Desk, written: &str, what: &str) -> std::result::Result<PathBu
     }
     match desk.folder.find(&desk.from, written) {
         Ok(file) => {
+            if let Some(whole) = desk.folder.whole(&desk.from, written) {
+                desk.used.way(&whole, &file);
+            }
             desk.used.texture(&file);
             Ok(file)
         }
@@ -1272,13 +1278,19 @@ pub fn why_not(
     {
         return format!("{why}: open a folder that holds both, with --folder on the command line");
     }
-    if !matches!(refused, FolderError::NotFound) {
-        return why;
-    }
     let Some(whole) = folder.whole(from, written) else {
         return why;
     };
-    used.missing(&whole);
+    match refused {
+        FolderError::NotFound => used.missing(&whole),
+        // A link that leads out, or a folder, may become a file that is read: as one that is not
+        // found, which a movement that is kept has to prove.
+        FolderError::Outside | FolderError::NotAFile => {
+            used.missing(&whole);
+            return why;
+        }
+        _ => return why,
+    }
     let names = folder.names_beside(&whole);
     let name = whole.file_name().and_then(|name| name.to_str());
     let near = name.and_then(|name| nearest(name, names.iter().map(String::as_str)));

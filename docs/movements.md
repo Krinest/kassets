@@ -133,8 +133,51 @@ time, between the two moments around it: a straight line, and a turn by the shor
 the model has them. It reads two parts out of hundreds sixty times a second without a thought.
 
 **It costs runs of the script**: three for each way between two moments, five at first. It is never done where nobody
-asks; a model that is read says only which movements it declares, checked as above. It can be stopped as any run,
-and what it gives is kept by whoever asked for it.
+asks; a model that is read says only which movements it declares, checked as above. It can be stopped as any run, with
+all its runs, and what it gives is kept by whoever asked for it, and by a command for [the next
+one](#what-the-next-command-takes).
+
+- **The runs go at once, on the cores that are spare**: sixteen at most, four until the first ones say how heavy their
+  model is, and fewer for a heavy model. [The window](#a-moment-without-the-script) runs one at a time. What is noted,
+  a refusal and an error are the same on one core as on many, whichever run ends first. Only a script stuck in a line
+  that Luau cannot stop, as [a stop that is not seen](closed-scripts.md#a-stop-that-is-not-seen), is said otherwise on
+  another number of cores. What the runs may hold is in [the limits](hostile-files.md).
+- **A value is run once for a model**: another movement of the same setting reads what the first one ran, its error
+  too. The moments are looked for going up the setting, whichever way the movement goes, so `close`, from 110 to 0,
+  usually runs nothing that `open` did not. A point that goes, as a latch, may go at another value the other way, and
+  the moments are then others.
+- **The 60 seconds are those of the runs added up**: what the movement costs, not the time on the wall, so that a
+  machine with more cores does not note what another refuses. Runs that share a machine are each slower, though: near
+  the limit, a machine with more cores may refuse a movement that another notes.
+
+### What the next command takes
+
+**What a command noted is kept** in [the cache of the user](cli.md#what-the-next-command-takes). `ka validate`,
+`ka inspect --motions`, `ka export`, `ka render --motion` and the build then take it without running the script,
+once they know that nothing it was made from changed. The model at rest is run all the same: it takes a moment.
+
+- **It is kept for what was asked**: the script, the movement, the settings, the detail, the variant, what is tried on
+  its pieces, the version of Kassets, and the path of the project: a folder that is renamed or copied notes its
+  movements again, and finds them once it is back. A build runs the values on a grid of [its own](engine.md), so
+  after `ka validate` it notes a movement once more, then takes it.
+- **It is taken only when it is proven, never guessed**: each file that the runs read, scripts, textures, variants and
+  texts of places given by hand, has the content it had, those of the runs that another movement made for it too;
+  each file that they looked for and did not find is still not there; each path by which they found a file still leads
+  to that file, through the links on its way as they are now, in the project or above it; and the model at rest has
+  the parts that move, under the same paths. A movement whose files changed while it was noted is not kept.
+- **What cannot be proven is not kept**: a script that places a file with `ka.file`, that looks for its pictures by
+  name in a folder that it does not list, or for a variant or a text of places that is not there, or for more than a
+  thousand files that are not there. Nor one that finds a folder where it looked for a file, or that follows a link out
+  of the project. Nor a movement that is refused, one of a text that is not saved, nor one that is noted in a moment:
+  in less than 50 ms of work, its runs added up with those that another movement made for it, or in less time than
+  its files take to read: the work, and not the time on the wall, so that a machine with more cores keeps what another
+  keeps.
+- **A project that is not trusted gets nothing**: its scripts run as they would without a cache.
+- **What is not proven**: a link on the way to a picture that a variant wears, turned to another picture, which
+  changes nothing that is noted: a movement places parts, never a picture; the text of an error that a script
+  catches, which may say what is not in its files, as the variants of another model; and, on a disk whose dates are coarse, as FAT, or on a network share, a file written
+  again to as many bytes within one tick of its clock.
+- [The window](#a-moment-without-the-script) notes as it did: it neither takes nor keeps.
 
 ## On the command line
 

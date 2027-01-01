@@ -22,7 +22,7 @@ use crate::model::{Bounds, Found, Map, Material, Model, TextureSource, Transpare
 use crate::motions::Place;
 use crate::report::{Finding, ReadError, ReadErrorKind};
 use crate::solids::{Detail, grouped};
-use crate::{Reading, checks, project};
+use crate::{Reading, checks, project, times};
 
 /// The bytes the paths of the parts, their labels, the names of their materials and the texts of
 /// their sources may take together. A path holds every name above its part, so a small hostile file
@@ -351,8 +351,10 @@ impl Facts {
         )?;
         let findings = reading.findings.clone();
         // Nobody gives it up.
-        let _ = Checking::from_nothing(|checking| {
-            facts.check(&reading.model, findings, folder, checking)
+        let _ = times::spent(times::CHECKS, || {
+            Checking::from_nothing(|checking| {
+                facts.check(&reading.model, findings, folder, checking)
+            })
         });
         Ok(facts)
     }

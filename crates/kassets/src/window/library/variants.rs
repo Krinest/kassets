@@ -20,7 +20,7 @@ use gpui_design_system::{
 use gpui_kit::{
     AnyElement, App, AppContext, Context, Div, ElementId, Entity, InteractiveElement, IntoElement,
     ParentElement, RenderImage, Role, SharedString, StatefulInteractiveElement, Styled, Task,
-    Window, div, px,
+    TestSupportExt, Window, div, px,
 };
 use kassets_core::Folder;
 use kassets_core::changes::{Changes, Looks};
@@ -1200,12 +1200,10 @@ impl Library {
                     true => format!("Variant: {name}, changed"),
                     false => format!("Variant: {name}"),
                 };
+                // The list gives its trigger a focus that the Tab key passes by.
+                let focus = toggle.focus().clone().tab_stop(true);
                 let pill = div()
-                    .id("variant-pill")
-                    .role(Role::Button)
-                    .aria_label(said)
-                    .aria_expanded(open)
-                    .track_focus(toggle.focus())
+                    .id("variant-pill-look")
                     .flex_none()
                     .max_w(px(LONGEST))
                     .h(sizes.pill)
@@ -1216,12 +1214,7 @@ impl Library {
                     .ui_text()
                     .text_size(px(11.5))
                     .text_color(colors.text)
-                    .cursor_pointer()
-                    .on_click(move |_, window, cx| {
-                        // It is what is drawn: it is there.
-                        let _ = listed.update(cx, |library, cx| library.draw_variants(cx));
-                        toggle.call(window, cx);
-                    });
+                    .cursor_pointer();
                 let pill = pressable(pill, move |pill, hover, pressed| {
                     let on = lit.max(hover).max(pressed);
                     let name = CutText::new("variant-name", name);
@@ -1233,7 +1226,24 @@ impl Library {
                         .child(div().min_w_0().opacity(read).child(name))
                         .child(icon(Icon::Chevron).size(px(10.0)).text_color(colors.mute))
                 });
-                pill.into_any_element()
+                // The focus is given around what is drawn, after `test_support`: the kit wraps what
+                // it draws in its own, which would tell a test nothing of a focus given before.
+                div()
+                    .id("variant-pill")
+                    .role(Role::Button)
+                    .aria_label(said)
+                    .aria_expanded(open)
+                    .flex_none()
+                    .flex()
+                    .on_click(move |_, window, cx| {
+                        // It is what is drawn: it is there.
+                        let _ = listed.update(cx, |library, cx| library.draw_variants(cx));
+                        toggle.call(window, cx);
+                    })
+                    .child(pill)
+                    .test_support()
+                    .track_focus(&focus)
+                    .into_any_element()
             },
         )
         .current(Some(at))

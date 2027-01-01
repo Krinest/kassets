@@ -84,6 +84,12 @@ kassets/build: 1 new, 1 changed, 2 the same, 1 not asked for any more
   gone; wall_front is new`. What an engine gave a part, and what a game noted of its pieces, go by its `id`, and are lost
   with it: a part that is renamed keeps them with [`id`](assemblies.md#the-identity). One that is moved or painted again is
   the same, and is not said. The build says it too, as a warning when something is lost.
+- **What was made again for each output, and what was taken, is said**: the scripts of what is made all run, in the
+  plan as in the build, but the movements and the pieces that [a command before](cli.md#what-the-next-command-takes)
+  made are taken. Under the table, `movements noted` and `movements kept` name the outputs whose movements were noted
+  and those whose movements were taken; `pieces broken` and `pieces kept` do the same of their parts that are worth
+  keeping: a part that is broken in a moment is never kept, is broken again at each build, and is not said. One output
+  may be on two lines, some of its parts broken and others taken. `--json` counts them, in `ran`.
 - **The files of pieces that go while their outputs stay are said**, as when the project turns `destruction` off: what an
   engine has of them is not taken away in silence. The outputs that have pieces are said too. The plan makes them, as the
   build does: only then are they known to be the same, or refused. A window keeps those of what did not change.

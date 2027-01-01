@@ -20,6 +20,7 @@ mod losing;
 mod luau;
 mod made_of;
 mod marking;
+mod more;
 mod motions;
 mod numbers;
 mod panel;
@@ -102,6 +103,7 @@ pub use made_of::{OpenSource, UsedBy};
 #[cfg(test)]
 pub use marking::{ARROW, Drawn, DrawnPoint, Face};
 use marking::{Marking, Marks};
+use more::BarMenu;
 use motions::Motions;
 pub use motions::{NoteMotions, WantMotions};
 use panel::Panel;
@@ -272,6 +274,8 @@ pub struct ModelView {
     pub placing: Placing,
     /// The references of the project, and the name that is asked for a new one.
     referring: Referring,
+    /// What the bar has no room for.
+    bar_menu: BarMenu,
     /// The last click, until the card is asked what is under it.
     click: Option<Click>,
     /// The one that was asked about: the camera of the user, then what the picture was drawn with.
@@ -388,6 +392,7 @@ impl ModelView {
             guesting: Guesting::default(),
             placing: Placing::default(),
             referring: Referring::new(window, cx),
+            bar_menu: BarMenu::new(window, cx),
             click: None,
             asked: None,
             outlined: (Vec::new(), 0.0),
@@ -1589,6 +1594,7 @@ impl Render for ModelView {
             guest: self.guest_row(window, cx).into_any_element(),
             is_sizing: self.scaling.is_open(),
             sizing: self.size_row(window, cx),
+            more: self.more_in_bar(),
         };
         let prepare = {
             let view = view.clone();
@@ -1783,6 +1789,16 @@ impl Render for ModelView {
             }))
             .children(panel)
             .children(drop_place);
+        let (under, in_menu) = bar(
+            &view,
+            (self.tab, &self.pose),
+            &self.fields,
+            (self.shown.is_some(), extras),
+            self.folded(),
+            window,
+            cx,
+        );
+        self.keep_more(in_menu, window, cx);
         div()
             .size_full()
             .flex()
@@ -1795,15 +1811,7 @@ impl Render for ModelView {
                 view.turn_free(window.mouse_position(), window.modifiers().alt, cx);
             }))
             .child(picture)
-            .child(bar(
-                &view,
-                (self.tab, &self.pose),
-                &self.fields,
-                (self.shown.is_some(), extras),
-                self.folded(),
-                window,
-                cx,
-            ))
+            .child(under)
     }
 }
 

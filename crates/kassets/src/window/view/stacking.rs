@@ -608,6 +608,8 @@ fn ringed(
         .child(row)
         .children((ring > 0.0).then(|| {
             let frame = div().absolute().inset_0().rounded(radius::ROW);
-            frame.border_2().border_color(colors.text.opacity(ring))
+            frame
+                .border_1()
+                .border_color(colors.ring_ink().opacity(ring))
         }))
 }

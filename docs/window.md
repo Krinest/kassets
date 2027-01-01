@@ -14,15 +14,15 @@ no script made are apart, in [`Files`](#the-files). In a folder without a script
 | The one beside, in the grid | Click | ← → |
 | Several: all those on the way | Shift and click | Shift and the same keys |
 | One more, or one less | Ctrl and click | |
-| All those of the list | | Ctrl A |
+| All those of the list | `Choose all`, in the menu of one: the right button | Ctrl A |
 | [`Size…`](#several-at-once) | The right button | The menu key, or Shift F10 |
 | Back to one | Click | Escape |
-| Open it in its own tab | Double click | Enter |
+| Open it in its own tab | Double click, or `Open in a tab` in its menu | Enter |
 | From the list to the grid, and back | The button beside the search | G |
 | A wider or a narrower list | Drag the line, two clicks for its usual width | On the line: ← →, Shift ← →, Home, End |
 
 The list has the keyboard when a folder opens, and Tab goes from it to the picture, its bar, then the
-line. Shift Tab goes to the search, then to the column of the categories.
+line. Shift Tab goes to `New script`, the search, then to the column of the categories.
 
 The one before stays, and can be turned, until the next one is ready. It is dimmed, and the name of
 the next one is said, only when that takes more than 120 ms. With a key held down, the models that are
@@ -324,8 +324,12 @@ the width it was given. The chosen model stays in sight. The picture keeps
 at least 330 px: when it has no room for them its views fold into a menu, and the numbers of the eye
 level go to the next line. Before that, the button of the eye level shows an eye
 instead of the name of a view, `Sizes` a ruler and `Inside` a lamp. `Smooth` or `Sharp` is the last word
-that becomes an icon; `Points` and `Pieces`, just before it, have no button any more, and Shift P and Shift B are left. In the narrowest
-picture the sizes, the light and the middle have no button either: S, L, Shift I, 0 and the mouse are left.
+that becomes an icon; `Points` and `Pieces`, just before it, go into the menu at the end of the bar, the
+three dots. When it is narrower, `Place`, the sizes, `Inside`, the light and the middle go there too, and at last what
+keeps how the textures look for the project.
+The menu has them in the order of the bar, each with its key and a mark when it is on, and does what
+their buttons do. It is there only when something is in it, and Tab reaches it. `Pieces` is in its
+[section of the panel](#what-a-model-breaks-into) too, and `Put down` in the panel with nothing chosen.
 
 The pictures are made in the background, those in sight first, and none while the model that is looked
 at is read: see [`thumbnails.md`](thumbnails.md). A faint box holds the place of one that is not made
@@ -596,14 +600,16 @@ They are drawn in place of the model: with its cracks, then away from each other
 
 | | Mouse | Keys |
 |---|---|---|
-| See them, or the model again | `Pieces`, in the bar | Shift B |
-| Draw them apart, and back together | `Apart` | ← →, with the keyboard in the slider |
+| See them, or the model again | `Show the pieces`, or `Show the model`, first in the section; `Pieces`, in the bar or its menu | Shift B |
+| Draw them apart, and back together: it moves the pieces that are there away from each other, and makes none | `Apart` | ← →, with the keyboard in the slider |
 | See what is inside, or tell each from its neighbours | `Show`: `Materials` or `Colours` | |
 | Choose a part of the list | Its line | |
 | Choose a piece, with its part | Click on it in the picture | ↑ ↓, with the keyboard in the line of the piece |
 | Let go of the piece | The cross of its line | Escape |
 
 - **`Apart` and `Show` are there while the pieces are.** How far apart they were is kept for when they come back.
+- **The first button of the section is there for the whole model and for a part**, whatever the width of the picture:
+  it does what Shift B does. When no part that is seen can be broken, it waits, and its tip says why.
 - **Everything goes away from the foot of the model**, what is not broken too: nothing goes through anything. When the
   hand is off, the camera steps back if they left the picture. It goes back to where it was once they are together or
   let go of, out of [what is seen alone](#seen-alone) and in a tab that was left too, unless it was moved since. The
@@ -1036,9 +1042,9 @@ of the tabs, which both keep those above for themselves: Shift ↑ ↓ in the li
 | Turn | Drag | ← → ↑ ↓: the camera goes where the arrow points |
 | Move | Drag with the right or the middle button, or with Shift | Shift ← → ↑ ↓ |
 | Closer, further | Wheel, toward the pointer | + − |
-| Turn the light | Drag with Ctrl | L, Shift L |
+| Turn the light | Its button in the bar, with Shift the other way; drag with Ctrl | L, Shift L |
 | [`Inside`](#the-light-of-the-inside): light what is under a roof, or no longer | The bar | Shift I |
-| Centre: the whole model, from the same side | Double click beside the model | 0 |
+| Centre: the whole model, from the same side | Double click beside the model, or the bar | 0 |
 | Three quarters, front, right, back, left, top | The bar | 1 to 6 |
 | Eye level, or back to where the camera was | The bar | E |
 | The [views](#a-view-under-a-name) that are kept | The arrow beside the eye level | Shift E |
@@ -2359,6 +2365,14 @@ The digits of a French keyboard work without Shift, but for 6, whose key is the 
 
 The keys of the view work from its panel too, but in a field. When the line or the button that has the keyboard goes, the
 picture takes it.
+
+Tab goes to each button that opens a list or a popover. Enter or Space opens it, the arrows go in it, and Escape closes
+it and gives the keyboard back to the button.
+
+In the panel, Tab goes to each title before what it holds, and to all that the mouse changes: a switch, a number, the
+button that goes to a line of the script, the buttons of its foot. What has the keyboard has the ring that the kit
+draws around its own, and the panel glides to it, under the title held at its top and over those held at its foot. It
+does not move for the pointer.
 
 ## The times
 

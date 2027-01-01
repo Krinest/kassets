@@ -23,12 +23,13 @@ use kassets_core::motions::{Motion, Noted};
 use kassets_core::project::{self, Modules};
 use kassets_core::scripts::asking::not_asked;
 use kassets_core::solids::grouped;
+use kassets_core::times;
 use kassets_core::{Finding, FindingKind, Limits, Model};
 use kassets_render::{memory, memory_in_picture};
-use kassets_script::motions::{self, Unnoted, note};
+use kassets_script::motions::{self, Runs, Unnoted};
 use kassets_script::{
     Asked, Chosen, Given, Made, ScriptError, ScriptErrorKind, Setting, SettingKind, Shared,
-    Sleeping, Stop,
+    Sleeping,
 };
 use serde::Serialize;
 use serde_json::Value;
@@ -105,7 +106,8 @@ pub fn check(
     let (made, _) = made.map_err(|error| script.failure(error))?;
     let mut shared = made.picture.map(|wanted| {
         let run = |asked: &Asked| script.run(asked).map(|(made, _)| made);
-        Shared::of(wanted, &made.sharing, Asked::default().detail, run)
+        let shared = || Shared::of(wanted, &made.sharing, Asked::default().detail, run);
+        times::spent(times::PREPARED, shared)
     });
     let picture = shared.as_mut().and_then(|it| it.picture_of(&made.settings));
     let on_card = on_card(script, &made, picture);
@@ -560,7 +562,8 @@ fn noted_in(script: &Script, source: &Source, longest: Duration) -> (OfPlaced, D
     };
     let start = Instant::now();
     let is_over = || start.elapsed().saturating_sub(alone.waited()) >= longest;
-    let noted = moves_of(&alone, script.folder(), source, false, is_over);
+    let runs = Runs::new(alone.runs_at_once());
+    let noted = times::aside(|| moves_of(&alone, script.folder(), source, false, runs, is_over));
     // A file that is asked for on the way alone changes what is said too.
     script.also_used(&alone);
     let noted = match noted {
@@ -586,10 +589,12 @@ fn is_same_model(one: &Source, other: &Source) -> bool {
 fn of_motions(script: &Script, made: &Made) -> (Vec<Finding>, Vec<Moving>) {
     let mut found = Vec::new();
     let mut movements = Vec::new();
+    let mut runs = Runs::new(script.runs_at_once());
     for motion in &made.motions {
-        let run = |asked: &Asked| script.run(asked).map(|(made, _)| made);
-        let (kind, what) = match note(motion, made, &Asked::default(), &Stop::default(), run) {
-            Ok(noted) => {
+        let noted = || script.noting(motion, made, &Asked::default(), &mut runs);
+        let noted = times::spent_with(times::MOTION, || motion.name.clone(), noted);
+        let (kind, what) = match noted {
+            Ok((noted, is_kept)) => {
                 let model = &made.reading.model;
                 found.extend(moves_nothing(motion, model, &noted));
                 found.extend(far_pivot(motion, model, &noted));
@@ -598,6 +603,7 @@ fn of_motions(script: &Script, made: &Made) -> (Vec<Finding>, Vec<Moving>) {
                     name: motion.name.clone(),
                     seconds: motion.seconds,
                     noted,
+                    is_kept,
                 });
                 continue;
             }
@@ -866,6 +872,7 @@ mod tests {
 
     use kassets_core::{Folder, project};
     use kassets_render::Scripts;
+    use kassets_script::Stop;
 
     use super::*;
 

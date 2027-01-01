@@ -3,16 +3,19 @@
 //! top while that is scrolled through. A click on a title goes there, or folds what is under it. One that a hand
 //! unfolds comes into sight.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::rc::Rc;
 
 use gpui_design_system::motion::{HOVER, Motion, PANEL};
-use gpui_design_system::{FollowFocus, Icon, ScrollArea, fade, hoverable, icon, palette, presence};
+use gpui_design_system::{
+    FollowFocus, Icon, ScrollArea, fade, hoverable, icon, palette, presence, space,
+};
 use gpui_kit::{
-    AnyElement, App, Bounds, Context, Div, ElementId, FocusHandle, FontWeight, InteractiveElement,
-    ParentElement, Pixels, Role, ScrollHandle, SharedString, Stateful, StatefulInteractiveElement,
-    Styled, TestSupportExt, Transformation, Window, canvas, div, point, px, radians,
+    AnyElement, App, Bounds, ClickEvent, Context, Div, ElementId, FocusHandle, FontWeight,
+    InteractiveElement, IntoElement, ParentElement, Pixels, Role, ScrollHandle, SharedString,
+    Stateful, StatefulInteractiveElement, Styled, TestSupportExt, Transformation, Window, canvas,
+    div, point, px, radians,
 };
 
 use super::{ModelView, moment, setting};
@@ -21,6 +24,59 @@ use super::{ModelView, moment, setting};
 pub const TITLE: f32 = 36.0;
 /// A title that unfolds this near the foot is brought up, with what it holds.
 const NEAR_FOOT: f32 = 120.0;
+
+thread_local! {
+    /// Where the stop that has the keyboard is, once it is laid out, when it is one of Kassets' own: the kit's
+    /// `FollowFocus` follows only its own stops, and knows nothing of the titles held over them.
+    static AT: Cell<Option<Bounds<Pixels>>> = const { Cell::new(None) };
+}
+
+/// Says where the element it is a child of is, while `focused`, to the sections around it: drawn as nothing.
+pub fn stop(focused: bool) -> Option<AnyElement> {
+    focused.then(|| {
+        canvas(move |bounds, _, _| AT.set(Some(bounds)), |_, (), _, _| {})
+            .absolute()
+            .inset_0()
+            .into_any_element()
+    })
+}
+
+/// `element`, whose id is `id`, as a stop of the Tab key of Kassets' own: while the keyboard is on it, a ring stands in
+/// it as the kit draws one in a row of its lists, and the sections bring it into sight between their titles.
+pub fn keyed(element: Stateful<Div>, id: &str, window: &mut Window, cx: &mut App) -> Stateful<Div> {
+    let focus = stop_of(id, window, cx);
+    let is_focused = focus.is_focused(window);
+    let ring_id = SharedString::from(format!("{id}-focus-ring"));
+    // A focus the pointer gave shows none.
+    let has_keys = is_focused && window.last_input_was_keyboard();
+    let ring = fade(ring_id.clone(), has_keys, HOVER, window, cx);
+    let ink = palette(cx).ring_ink().opacity(ring);
+    let ring = (ring > 0.0).then(|| {
+        let ring = div().id(ring_id).absolute().inset_0().rounded(px(8.0));
+        ring.border_1().border_color(ink).test_support()
+    });
+    element
+        .relative()
+        .track_focus(&focus)
+        .children(ring)
+        .children(stop(is_focused))
+}
+
+/// The stop of the Tab key of what `id` is, kept as long as it is drawn: the kit makes one only of a button that is
+/// given its focus.
+pub fn stop_of(id: &str, window: &mut Window, cx: &mut App) -> FocusHandle {
+    let key = SharedString::from(format!("{id}-focus"));
+    let focus = window.use_keyed_state(key, cx, |_, cx| cx.focus_handle());
+    focus.read(cx).clone().tab_stop(true)
+}
+
+/// What had the keyboard at the last image, and where the stop of Kassets' own that it went to is, to be brought into
+/// sight.
+#[derive(Default)]
+struct Followed {
+    focus: Option<FocusHandle>,
+    to: Option<(f32, f32)>,
+}
 
 /// What there is to say of what is chosen.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -157,6 +213,7 @@ pub struct Sections {
     opening: Option<Section>,
     /// What they were of: the scroll starts at the top for something else.
     of: Option<(bool, Vec<usize>)>,
+    followed: Rc<RefCell<Followed>>,
 }
 
 impl Sections {
@@ -170,6 +227,7 @@ impl Sections {
             glide: None,
             opening: None,
             of: None,
+            followed: Rc::default(),
         }
     }
 
@@ -230,6 +288,35 @@ impl Sections {
             let middle = place + TITLE + (top + bottom) / 2.0;
             self.glide_to(middle - (to - from) / 2.0, cx);
         }
+    }
+
+    /// Brings the stop that the keyboard went to into sight, by its top and its bottom in what is scrolled: a title
+    /// at its place, anything else under the title held at the top and over those held at the foot after its section.
+    /// One that is in sight does not move.
+    fn follow(&mut self, (top, bottom): (f32, f32), cx: &App) {
+        let laid = self.laid.borrow().clone();
+        let tops: Vec<Option<f32>> = laid.order.iter().map(|it| laid.top(*it)).collect();
+        // The section it is in: the last one that starts over it.
+        let within = tops
+            .iter()
+            .rposition(|it| it.is_some_and(|it| it <= top + 0.5));
+        let Some((at, start)) = within.and_then(|at| Some((at, tops[at]?))) else {
+            return;
+        };
+        let scrolled = -f32::from(self.scroll.offset().y);
+        let under = (laid.order.len() - 1 - at) as f32 * TITLE;
+        let foot = scrolled + laid.room - under;
+        let air = f32::from(space::LG);
+        let to = match top - start < 0.5 {
+            // A title starts its section.
+            true if scrolled <= start && start + TITLE <= foot => return,
+            true => start,
+            false if bottom - top > foot - scrolled - TITLE - 2.0 * air => top - TITLE - air,
+            false if top < scrolled + TITLE + air => top - TITLE - air,
+            false if bottom > foot - air => bottom - laid.room + under + air,
+            false => return,
+        };
+        self.glide_to(to, cx);
     }
 
     /// How high all of them are, as they were last laid out.
@@ -343,6 +430,10 @@ impl ModelView {
         }
         sections.opening = Option::filter(sections.opening, |it| sections.is_open(*it, is_whole));
         sections.bring_in(cx);
+        let followed = sections.followed.borrow_mut().to.take();
+        if let Some(stop) = followed {
+            sections.follow(stop, cx);
+        }
         if let Some(glide) = &mut sections.glide {
             let now = moment(cx).now;
             let to = glide.value(now);
@@ -404,6 +495,26 @@ impl ModelView {
             let body = div().relative().child(body).child(measure_body);
             let id = SharedString::from(format!("section-{key}"));
             let body = presence(SharedString::from(format!("{key}-body")), is_open, body);
+            let said = label.clone().unwrap_or_else(|| section.title().into());
+            // The place of its title, which is drawn over, is its stop: the Tab key goes in the order things are
+            // drawn, and the titles are drawn after all that they hold. Enter and Space press it; the pointer has the
+            // title.
+            let place = div()
+                .id(SharedString::from(format!("{key}-stop")))
+                .role(Role::Button)
+                .aria_label(said)
+                .aria_expanded(is_open)
+                .flex_none()
+                .h(px(TITLE))
+                .on_any_mouse_down(|_, window, _| window.prevent_default())
+                .on_click(cx.listener(move |view, event: &ClickEvent, _, cx| {
+                    if event.mouse_position().is_none() {
+                        view.turn_section(section, is_whole, cx);
+                    }
+                }))
+                .test_support()
+                .track_focus(&focus)
+                .children(stop(focus.is_focused(window)));
             column = column.child(
                 div()
                     .id(id)
@@ -411,8 +522,7 @@ impl ModelView {
                     .flex()
                     .flex_col()
                     .child(measure)
-                    // The place of its title, which is drawn over.
-                    .child(div().flex_none().h(px(TITLE)))
+                    .child(place)
                     .child(body)
                     .test_support(),
             );
@@ -469,7 +579,34 @@ impl ModelView {
         .absolute()
         .size_full();
         let room = px(laid.borrow().room.max(TITLE));
-        let column = div().relative().child(measure_all).child(column);
+        // What the stops of Kassets' own say of themselves is read once all of them are laid out.
+        let forget = canvas(|_, _, _| AT.set(None), |_, (), _, _| {});
+        let (followed, origin_of) = (self.sections.followed.clone(), laid.clone());
+        let follow = canvas(
+            move |_, window: &mut Window, cx: &mut App| {
+                let at = AT.take();
+                let focus = window.focused(cx);
+                let mut followed = followed.borrow_mut();
+                // Once each time the keyboard moves: what has it may move by itself, or under a hand.
+                if followed.focus == focus {
+                    return;
+                }
+                followed.focus = focus;
+                let Some(at) = at.filter(|_| window.last_input_was_keyboard()) else {
+                    return;
+                };
+                let top = f32::from(at.top()) - origin_of.borrow().origin;
+                followed.to = Some((top, top + f32::from(at.size.height)));
+                window.request_animation_frame();
+            },
+            |_, (), _, _| {},
+        );
+        let column = div()
+            .relative()
+            .child(measure_all)
+            .child(forget.absolute().size_full())
+            .child(column)
+            .child(follow.absolute().size_full());
         let scroll = &self.sections.scroll;
         let area = ScrollArea::new("sections", scroll, room).fading(colors.side);
         let area = FollowFocus::new("sections", scroll, area.child(column));
@@ -532,17 +669,19 @@ impl ModelView {
                     .opacity(there)
                     .child(note)
             }));
+        // Its stop is at its place, in what is scrolled: the title says when the keyboard is there.
         let has_keys = focus.is_focused(window) && window.last_input_was_keyboard();
         let ring = fade(part("ring"), has_keys, HOVER, window, cx);
+        let ink = colors.ring_ink().opacity(ring);
+        let ring_id = ElementId::Name(format!("{key}-focus-ring").into());
         let line = hoverable(line, move |line, hover| {
             line.bg(colors.hover.opacity(hover))
                 .children((ring > 0.0).then(|| {
-                    let frame = div().absolute().inset_0().rounded(px(7.0));
-                    frame.border_2().border_color(colors.text.opacity(ring))
+                    let frame = div().id(ring_id).absolute().inset_0().rounded(px(8.0));
+                    frame.border_1().border_color(ink).test_support()
                 }))
         });
-        // The focus is given around what is drawn, after `test_support`: the kit wraps what it draws in its own, which
-        // would tell a test nothing of a focus given before.
+        let focus = focus.clone();
         let button = div()
             .id(key)
             .role(Role::Button)
@@ -551,12 +690,13 @@ impl ModelView {
             .flex_1()
             .min_w_0()
             .cursor_pointer()
-            .on_click(cx.listener(move |view, _, _, cx| {
+            .on_click(cx.listener(move |view, _, window, cx| {
+                // The Tab key goes on from it, as from a button that is pressed.
+                focus.focus(window, cx);
                 view.turn_section(section, is_whole, cx);
             }))
             .child(line)
-            .test_support()
-            .track_focus(focus);
+            .test_support();
         div()
             .flex()
             .items_center()

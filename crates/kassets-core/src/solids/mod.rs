@@ -23,10 +23,11 @@ mod sign;
 mod skin;
 
 use std::borrow::Cow;
+use std::cell::RefCell;
 use std::collections::HashMap;
 use std::fmt;
 use std::hash::{Hash, Hasher};
-use std::sync::{Arc, Weak};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
 
 use glam::{DVec2, DVec3, Vec2, Vec3};
 use laid::Laid;
@@ -34,9 +35,9 @@ use mesh::{Cut, ON};
 
 use crate::model::Surface;
 use crate::shape::Groups;
-pub(crate) use broken::seed_of;
 pub use broken::several::{Bit, BrokenPart, Inside, PartPiece};
 pub use broken::{Broken, Contact, Form, Piece, Pieces};
+pub(crate) use broken::{MOST_CELLS, Sources, seed_of};
 pub use forms::{Bar, Open, Outline, cuboid, extruded, flipped_skin, ring, skin, swept, turned};
 pub use place::{Axis, Place};
 pub use rope::{Asked as RopeAsked, Rope, rope};
@@ -142,11 +143,29 @@ impl Budget {
             let what = format!("it would make {asked} triangles, and {left} may still be made");
             return Err(over(what));
         }
-        let Some(bytes) = self.bytes.checked_sub(bytes) else {
+        let Some(bytes_left) = self.bytes.checked_sub(bytes) else {
             return Err(over("it needs more memory than what is left".to_owned()));
         };
+        let is_pooled = POOL.with_borrow_mut(|pool| {
+            pool.as_mut().is_none_or(|(pool, from)| {
+                let is_taken = pool.take(triangles, bytes);
+                match is_taken {
+                    true => {
+                        from.taken[0] += triangles;
+                        from.taken[1] += bytes;
+                    }
+                    false => from.is_short = true,
+                }
+                is_taken
+            })
+        });
+        if !is_pooled {
+            return Err(over(
+                "the others that are made at once took what is left".to_owned(),
+            ));
+        }
         self.triangles -= triangles;
-        self.bytes = bytes;
+        self.bytes = bytes_left;
         Ok(())
     }
 
@@ -165,6 +184,90 @@ impl Budget {
         let faces = faces as u64;
         self.take(faces, faces.saturating_mul(FACE))
     }
+
+    /// Takes what something took when it was made before, for one that is not made again: from the pool too,
+    /// as making it would. False, and nothing taken, when it is not left: making it would be refused.
+    pub(crate) fn take_again(&mut self, taken: &Budget) -> bool {
+        if taken.looks > self.looks || self.take(taken.triangles, taken.bytes).is_err() {
+            return false;
+        }
+        self.looks -= taken.looks;
+        true
+    }
+}
+
+/// What several budgets spent at once on several threads may take together, of the triangles and of the bytes: see
+/// [`pooled`].
+#[derive(Debug)]
+pub struct Pool(Mutex<[u64; 2]>);
+
+impl Pool {
+    pub fn new(budget: &Budget) -> Self {
+        Self(Mutex::new([budget.triangles, budget.bytes]))
+    }
+
+    fn lock(&self) -> MutexGuard<'_, [u64; 2]> {
+        self.0.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// The triangles that are left.
+    pub fn triangles(&self) -> u64 {
+        self.lock()[0]
+    }
+
+    /// Gives back what [`pooled`] said was taken.
+    pub fn give(&self, [triangles, bytes]: [u64; 2]) {
+        let mut left = self.lock();
+        left[0] += triangles;
+        left[1] += bytes;
+    }
+
+    /// Takes both or nothing.
+    fn take(&self, triangles: u64, bytes: u64) -> bool {
+        let mut left = self.lock();
+        let is_left = triangles <= left[0] && bytes <= left[1];
+        if is_left {
+            left[0] -= triangles;
+            left[1] -= bytes;
+        }
+        is_left
+    }
+}
+
+/// What a work took from a pool: see [`pooled`].
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct FromPool {
+    /// The triangles and the bytes.
+    pub taken: [u64; 2],
+    /// The pool had not enough, once at least: a refusal may then come of what the others took, and not of the
+    /// budget alone.
+    pub is_short: bool,
+}
+
+thread_local! {
+    /// The pool that what a budget gives on this thread is taken from too, while [`pooled`] runs, and what was.
+    static POOL: RefCell<Option<(Arc<Pool>, FromPool)>> = const { RefCell::new(None) };
+}
+
+/// Does `work` with what any budget gives on this thread taken from `pool` too, and gives what was taken from it:
+/// a budget refuses, as past its end, once the pool has not enough. A budget goes down through every shape that
+/// is made: the pool goes along with it without a change to each of them.
+pub fn pooled<T>(pool: &Arc<Pool>, work: impl FnOnce() -> T) -> (T, FromPool) {
+    /// What this thread had before, put back after a panic too.
+    struct Before(Option<(Arc<Pool>, FromPool)>);
+    impl Drop for Before {
+        fn drop(&mut self) {
+            POOL.set(self.0.take());
+        }
+    }
+    let before = Before(POOL.replace(Some((Arc::clone(pool), FromPool::default()))));
+    let done = work();
+    let from = POOL.with_borrow(|pool| {
+        pool.as_ref()
+            .map_or_else(FromPool::default, |(_, from)| *from)
+    });
+    drop(before);
+    (done, from)
 }
 
 /// A shape. It is a value: what is done to it gives another one, and copying it costs nothing.

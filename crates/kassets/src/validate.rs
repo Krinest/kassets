@@ -18,6 +18,7 @@ use kassets_core::project::{self, Modules, ProjectError};
 use kassets_core::scripts::is_script;
 use kassets_core::sizes::Sizes;
 use kassets_core::solids::grouped;
+use kassets_core::times;
 use kassets_core::{Finding, FindingKind, Folder, Limits, Sources, read_with_sources};
 use kassets_render::memory;
 use serde::Serialize;
@@ -467,7 +468,9 @@ pub fn check(
 ) -> Result<Found, Failure> {
     // Before the model is read: a variant that is not understood is said all the same.
     let of_model = of_folder.open(file);
-    let reading = read_with_sources(folder, file, &Limits::default(), sources)?;
+    times::making(|| facts::relative(folder, file));
+    let reading = || read_with_sources(folder, file, &Limits::default(), sources);
+    let reading = times::spent(times::READ, reading)?;
     let size = sizes.and_then(|sizes| sizes.of(&folder.locate(file).ok()?));
     let (reading, _) = reading.corrected(Ok(size));
     let mut facts = Facts::of(file, &reading, folder)?;

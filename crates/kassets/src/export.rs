@@ -14,6 +14,7 @@ use kassets_core::glb::{self, WriteError};
 use kassets_core::motions::Clip;
 use kassets_core::scripts::{SCRIPT, is_script};
 use kassets_core::solids::grouped;
+use kassets_core::times;
 use kassets_core::trust::Trusted;
 use kassets_core::{Finding, Folder, Limits, changes::Places, fbx, is_fbx, is_model, zones};
 use kassets_script::Shown;
@@ -170,22 +171,24 @@ fn one(options: &Options, model: &Path, json: bool) -> Result<Code, Failure> {
     let mut lost = made.lost.clone();
     let mut parts_gone = Vec::new();
     let (file, record, is_unchanged) = if let (Some(None), Some(to)) = (&to, &options.to) {
-        let written = if is_fbx(to) {
-            fbx::write_beside(
-                &made.seen.model,
-                to,
-                false,
-                volumes,
-                &made.beside,
-                &made.clips,
-            )
-        } else {
-            let options = glb::Options {
-                volumes,
-                ..glb::Options::default()
-            };
-            glb::write_beside(&made.seen.model, to, &options, &made.beside, &made.clips)
-        };
+        let written = times::spent(times::WRITTEN, || {
+            if is_fbx(to) {
+                fbx::write_beside(
+                    &made.seen.model,
+                    to,
+                    false,
+                    volumes,
+                    &made.beside,
+                    &made.clips,
+                )
+            } else {
+                let options = glb::Options {
+                    volumes,
+                    ..glb::Options::default()
+                };
+                glb::write_beside(&made.seen.model, to, &options, &made.beside, &made.clips)
+            }
+        });
         let written = written.map_err(|error| refused(to, &ExportError::Model(error)))?;
         lost.extend(written.lost);
         let to = std::path::absolute(to).unwrap_or_else(|_| to.clone());
@@ -202,7 +205,8 @@ fn one(options: &Options, model: &Path, json: bool) -> Result<Code, Failure> {
         };
         let target = exports.target(&made.origin, &file, is_named);
         let (at, before) = target.map_err(|error| refused(Path::new(&file), &error))?;
-        let written = exports.write_moving(&made.origin, &at, before.as_ref(), made.to_write());
+        let written = || exports.write_moving(&made.origin, &at, before.as_ref(), made.to_write());
+        let written = times::spent(times::WRITTEN, written);
         let written = written.map_err(|error| refused(Path::new(&file), &error))?;
         let Written {
             export,
@@ -327,7 +331,7 @@ impl Made {
 
         let findings = Facts::of(asked.model, &opened.reading, &opened.folder)?.findings;
         let (seen, beside) = match runs {
-            Some(runs) => in_picture(asked, opened, runs)?,
+            Some(runs) => times::spent(times::PREPARED, || in_picture(asked, opened, runs))?,
             None => {
                 let mut seen = seen(asked, opened)?;
                 if !opened.numbers.is_empty() {
@@ -363,8 +367,9 @@ fn clips_of(
     script: &Script,
     (opened, run_with): (&Opened, &kassets_script::Asked),
 ) -> Result<Clips, Failure> {
-    let run = |asked: &kassets_script::Asked| script.run(asked);
-    let (rest, _) = run(run_with).map_err(|error| script.failure(error))?;
+    let (rest, _) = script
+        .run(run_with)
+        .map_err(|error| script.failure(error))?;
     // The clips are of the parts of this run, by their rank.
     let (now, before) = (&rest.reading.model.parts, &opened.reading.model.parts);
     let mut both = now.iter().zip(before);
@@ -378,7 +383,8 @@ fn clips_of(
             what,
         ));
     }
-    Clips::of(&rest, run_with, run).map_err(|why| not_noted(asked, &why))
+    let clips = Clips::of_script(script, &rest, run_with);
+    clips.map_err(|why| not_noted(asked, &why))
 }
 
 /// A movement that is refused is an error of the model, with its sentence.
@@ -700,7 +706,8 @@ fn all(options: &Options, json: bool) -> Result<Code, Failure> {
     };
     let exports = Exports::of(&folder).map_err(of_records)?;
     let listed = exports.list().map_err(of_records)?;
-    let checked = exports.check(&listed);
+    times::making(|| "the exports".to_owned());
+    let checked = times::spent(times::READ, || exports.check(&listed));
     let both = || listed.exports.iter().zip(&checked);
     let entries = both().map(|(it, checked)| Entry::of(exports.root(), it, checked));
     let mut entries: Vec<Entry> = entries.collect();
@@ -795,7 +802,8 @@ fn write_again(
         let opened = asked.open_script(&script)?;
         let made = Made::of(exports, &asked, (&script, &opened))?;
         let written =
-            exports.write_moving(&made.origin, &entry.file, Some(export), made.to_write());
+            || exports.write_moving(&made.origin, &entry.file, Some(export), made.to_write());
+        let written = times::spent(times::WRITTEN, written);
         let written = written.map_err(|error| refused(Path::new(&entry.file), &error))?;
         let mut lost = made.lost;
         lost.extend(written.lost);

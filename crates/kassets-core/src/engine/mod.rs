@@ -32,12 +32,13 @@ pub(crate) use self::disk::is_build;
 pub use self::disk::{BUILD, Place, Written};
 
 use self::breaks::{
-    Together, Unbroken, broken_as, changed_in, hardly_breaks, in_several, is_gone, is_symmetric,
-    may_be_its_own_mirror, too_much,
+    KeptPieces, Together, Unbroken, broken_as, changed_in, hardly_breaks, in_several, is_gone,
+    is_symmetric, may_be_its_own_mirror, too_much,
 };
 use self::cut::{Cut, cut, is_occurrence, with_textures};
 use self::held::Held;
 use self::pieces::{Breaking, Pieces};
+use self::plan::Work;
 use self::same::{Worn, number_of};
 use self::text::{Field, Holds, Number, document, line, numbers};
 use self::tied::Tied;
@@ -136,6 +137,10 @@ pub struct Ran<'a> {
     pub line_of: &'a dyn Fn(usize) -> Option<(PathBuf, u32)>,
     /// Asked while its parts are broken, which may take long: false stops it, and stays false from then on.
     pub go_on: &'a dyn Fn() -> bool,
+    /// The threads that break its parts at once, at most: a window keeps the others for what is seen.
+    pub threads: usize,
+    /// Where the pieces that commands made before are taken from, and those that it makes kept.
+    pub kept: Option<Arc<KeptPieces>>,
 }
 
 /// The movements of a model, noted on this model alone.
@@ -150,6 +155,8 @@ pub struct Moving {
     pub name: String,
     pub seconds: f64,
     pub noted: Noted,
+    /// Whether it was taken from a command before: nothing ran for it.
+    pub is_kept: bool,
 }
 
 /// Runs a source alone, and notes its movements. None when it cannot be run alone.
@@ -184,6 +191,7 @@ pub struct Output {
     pub places: Vec<(String, String)>,
     /// What tells it from what it was, as the index says it.
     pub content: String,
+    pub work: Work,
 }
 
 impl Output {
@@ -238,6 +246,7 @@ struct Made {
     from: String,
     /// What it does not say as its model does, a sentence each, once it is in the build.
     lost: Vec<String>,
+    work: Work,
 }
 
 impl Made {
@@ -599,7 +608,8 @@ impl<'a> Building<'a> {
         let id = if is_folded { key.clone() } else { asked_as };
         let identities = &cutting.identities;
         let moves = (source, key.as_str(), is_mirrored);
-        let (clips, movements) = self.movements(ran, at, moves, &cut, &mut shown, identities)?;
+        let (clips, movements, mut work) =
+            self.movements(ran, at, moves, &cut, &mut shown, identities)?;
 
         let has_model = !clips.is_empty() || shapes(&shown.model).next().is_some();
         let file = has_model.then(|| model_file(&id));
@@ -683,6 +693,7 @@ impl<'a> Building<'a> {
             &breaking,
             (&mut shown, &mut not_broken),
             (from.as_str(), of.as_str()),
+            &mut work,
         )?;
         if let Some(bytes) = &pieces {
             let mut number = content::Number::default();
@@ -760,6 +771,7 @@ impl<'a> Building<'a> {
             is_folded,
             from,
             lost,
+            work,
         };
         let made = Arc::new(made);
         self.events.push(Event::Made(id.clone(), Arc::clone(&made)));
@@ -952,30 +964,35 @@ impl<'a> Building<'a> {
     /// Breaks the parts of an output. Gives the file of their pieces, or None when there are none. One that is
     /// refused is said, is added to those that are not broken, and leaves no other out. What all of them take
     /// has a limit, and the one that goes past it with the others stops the build: nothing says which of them
-    /// to leave out.
+    /// to leave out. `work` gets those that were broken, and those whose pieces were taken.
     fn pieces(
         &mut self,
         ran: &Ran,
         breaking: &[Breaking],
         (shown, refused): (&mut Shown, &mut Vec<String>),
         (from, of): (&str, &str),
+        work: &mut Work,
     ) -> Result<Option<Vec<u8>>, EngineError> {
-        let (mut pieces, mut together) = (Pieces::default(), Together::default());
-        let mut done = 0;
+        let mut pieces = Pieces::default();
+        let mut together = Together::keeping(ran.kept.clone());
+        let all = breaking.iter().map(|part| &part.made).collect();
+        let mut ahead = together.ahead(all, ran.go_on, ran.threads);
+        // Those that gave pieces, and those of them whose pieces are worth keeping.
+        let (mut done, mut worth) = (0, 0);
         // By what is said of those that are in several, or that hardly break: the first of them, and how many.
         let mut several_ones: BTreeMap<String, (String, usize)> = BTreeMap::new();
         // Those that the output has inside alone: no variant changes them.
         let mut alone: BTreeMap<Option<usize>, pieces::Worn> = BTreeMap::new();
-        for part in breaking {
+        for (at, part) in breaking.iter().enumerate() {
             // First: what is only inside one that is refused is not in the build.
-            let (broken, drawn) = match together.drawn(&part.made, ran.go_on) {
+            let (broken, drawn) = match together.drawn_ahead(&mut ahead, at, ran.go_on) {
                 Ok(made) => made,
                 Err(Unbroken::Stopped) => return Err(EngineError::Stopped),
                 Err(Unbroken::Heavy(why)) => {
                     let path = quoted(&part.path);
                     return Err(EngineError::Model(format!("{of}{path}: {why}")));
                 }
-                Err(Unbroken::Together(_)) => {
+                Err(Unbroken::Together) => {
                     let (path, why) = (quoted(&part.path), too_much(done, breaking.len()));
                     return Err(EngineError::Model(format!(
                         "{of}its parts are broken into too many pieces, all together: {why}, and {path} goes past them. A larger size makes fewer pieces, and a part that is a model of its own is counted alone"
@@ -988,6 +1005,7 @@ impl<'a> Building<'a> {
                 }
             };
             done += 1;
+            worth += usize::from(KeptPieces::is_worth(&part.made));
             let several = in_several(&broken).map(|it| format!("is {it}"));
             for said in several.into_iter().chain(hardly_breaks(&broken)) {
                 let first = several_ones.entry(said);
@@ -1026,6 +1044,9 @@ impl<'a> Building<'a> {
             .extend(several_ones.map(|(several, (path, count))| {
                 in_places(format!("the part {path} {several}"), count)
             }));
+        work.pieces_kept = together.found();
+        // One that is broken in a moment is never kept: broken again at each build, it is not said.
+        work.broken = worth.saturating_sub(work.pieces_kept);
         Ok((!pieces.is_empty()).then(|| pieces.bytes()))
     }
 
@@ -1146,7 +1167,8 @@ impl<'a> Building<'a> {
         })
     }
 
-    /// The movements that a model declares, as the clips of its FBX and as its description says them.
+    /// The movements that a model declares, as the clips of its FBX and as its description says them, with how
+    /// many of them were noted and taken.
     fn movements(
         &mut self,
         ran: &Ran,
@@ -1155,8 +1177,8 @@ impl<'a> Building<'a> {
         cut: &Cut,
         shown: &mut Shown,
         identities: &[String],
-    ) -> Result<(Vec<Clip>, Vec<String>), EngineError> {
-        let nothing = (Vec::new(), Vec::new());
+    ) -> Result<(Vec<Clip>, Vec<String>, Work), EngineError> {
+        let nothing = (Vec::new(), Vec::new(), Work::default());
         if source.motions == 0 {
             return Ok(nothing);
         }
@@ -1189,7 +1211,7 @@ impl<'a> Building<'a> {
         let became: Vec<Option<usize>> = (cut.own.iter().enumerate())
             .map(|(rank, own)| own.filter(|_| rank > 0).and_then(|own| shown.became[own]))
             .collect();
-        let (mut clips, mut lines) = nothing;
+        let (mut clips, mut lines, mut work) = nothing;
         for moving in &moves.movements {
             let name = quoted(&moving.name);
             let mut noted = moving.noted.of_parts(&became);
@@ -1233,8 +1255,12 @@ impl<'a> Building<'a> {
                 name: moving.name.clone(),
                 noted,
             });
+            match moving.is_kept {
+                true => work.movements_kept += 1,
+                false => work.noted += 1,
+            }
         }
-        Ok((clips, lines))
+        Ok((clips, lines, work))
     }
 
     fn source_line<'s>(&self, source: &'s Source) -> text::SourceLine<'s> {
@@ -1325,6 +1351,7 @@ impl<'a> Building<'a> {
                 is_whole,
                 places: made.nodes,
                 content,
+                work: made.work,
                 id,
             };
             output_lines.push(line(&text::OutputLine {
@@ -1528,7 +1555,7 @@ fn to_break<'a>(
             continue;
         }
         let changed = changed_in(looks, own, before.iter().copied(), &cut.model);
-        let made = match broken_as(made_of, whole, &id, changed, || is_folded) {
+        let made = match broken_as((ran.model, made_of), whole, &id, changed, || is_folded) {
             None => continue,
             Some(Ok(made)) => made,
             Some(Err(said)) => {

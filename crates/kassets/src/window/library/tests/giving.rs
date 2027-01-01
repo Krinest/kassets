@@ -42,7 +42,7 @@ impl Bench {
     }
 
     /// Two variants of the chair, the last one worn and changed since: all of them on its seat.
-    fn keeps_two(&mut self) {
+    pub(super) fn keeps_two(&mut self) {
         self.press("p");
         self.tries(SEAT, 0.5);
         self.keeps("part-keep", "Blue");
@@ -55,7 +55,7 @@ impl Bench {
     }
 
     /// The file is moved in the folder. Its picture stays, and says that it is gone.
-    fn moves_the_file(&mut self, from: &Path, to: &Path) {
+    pub(super) fn moves_the_file(&mut self, from: &Path, to: &Path) {
         fs::create_dir_all(to.parent().unwrap()).unwrap();
         fs::rename(from, to).unwrap();
         self.changed(&Changes {

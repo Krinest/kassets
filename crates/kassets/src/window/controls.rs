@@ -164,15 +164,21 @@ pub static CONTROLS: [Control; 9] = [
 impl Control {
     /// Its name and its keys, for a button.
     pub fn tooltip(&self) -> String {
-        let keys = self
-            .keys
-            .iter()
-            .map(|(key, _)| match key.strip_prefix("shift-") {
-                Some(key) => format!("Shift {}", key.to_uppercase()),
-                None => key.to_uppercase(),
-            });
-        let keys: Vec<String> = keys.collect();
+        let keys: Vec<String> = self.keys.iter().map(|(key, _)| written(key)).collect();
         format!("{} ({})", self.name, keys.join(", "))
+    }
+
+    /// The key that does what its button does, for a line of a menu.
+    pub fn key(&self) -> String {
+        written(self.keys[0].0)
+    }
+}
+
+/// A key as a person reads it: `Shift L`.
+fn written(key: &str) -> String {
+    match key.strip_prefix("shift-") {
+        Some(key) => format!("Shift {}", key.to_uppercase()),
+        None => key.to_uppercase(),
     }
 }
 

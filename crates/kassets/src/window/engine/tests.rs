@@ -1,6 +1,6 @@
 //! What is said of a plan. No script runs: the plans are written here, of a yard and of a depot.
 
-use kassets_core::engine::plan::{Left, Needer, Shared, Stopped};
+use kassets_core::engine::plan::{Left, Needer, Shared, Stopped, Work};
 
 use super::*;
 
@@ -33,6 +33,7 @@ fn output(id: &str, name: &str, source: &str, why: &[&str], state: State) -> Pla
         has_choice: true,
         state,
         pieces: None,
+        work: Work::default(),
     }
 }
 

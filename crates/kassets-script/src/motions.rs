@@ -2,20 +2,25 @@
 //! setting, and what changes from one to the other may only be places. How, and why so, is in
 //! `docs/movements.md`.
 
-use std::collections::{BTreeMap, BTreeSet, HashSet};
+use std::borrow::{Borrow, Cow};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::f64::consts::{E, FRAC_1_SQRT_2};
 use std::fmt;
-use std::time::Duration;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::time::{Duration, Instant};
 
 use kassets_core::Model;
 use kassets_core::glam::{Mat4, Vec3};
 use kassets_core::model::{Dressed, Mesh, Surface};
 use kassets_core::motions::{Motion, Noted, ONE_PLACE, Place, Track};
 use kassets_core::solids::grouped;
+use kassets_core::threads::{Core, on_cores, spare_up_to};
+use kassets_core::times;
 
 use crate::settings::Given;
 use crate::words::plain;
-use crate::{Asked, Made, ScriptError, ScriptErrorKind, Stop};
+use crate::{Asked, Files, Made, ScriptError, ScriptErrorKind, Stop};
 
 /// How far, in metres, a corner of a part may be from where the script puts it, between two moments
 /// that are noted: as far as a round shape is from its true curve in the light detail.
@@ -30,6 +35,12 @@ pub const MOST_PLACES: usize = 4 << 20;
 
 /// How long all the runs of one movement may take.
 pub const LONGEST: Duration = Duration::from_secs(60);
+
+/// What the runs of the movements that go at once may hold together, as [`held`] counts it: 4 GiB.
+const MOST_HELD: u64 = 4 << 30;
+
+/// The runs that go at once before one of them said what it holds: the model at rest may be lighter.
+const FIRST_AT_ONCE: usize = 4;
 
 /// The moments at first, evenly apart, after the start.
 const FIRST: usize = 4;
@@ -53,6 +64,9 @@ const MANY_MOMENTS: usize = 200;
 /// How many times fewer moments there have to be without the circle of a pivot for it to be what makes
 /// a movement long. The way the moments are cut takes up to twice what is needed by itself.
 const TIMES_FEWER: usize = 4;
+
+/// How many of the sets of files that runs read are compared with the one of a new run.
+const LOOKED: usize = 4;
 
 /// The sine of half the least turn that tells its axis: a degree or so.
 const LEAST_SINE: f64 = 0.01;
@@ -86,38 +100,334 @@ impl fmt::Display for Unnoted {
 
 impl std::error::Error for Unnoted {}
 
+/// What the runs of the movements of one model gave, by the values of their settings: a value that was
+/// run for one movement is not run again for another. One is for one model at rest, as it is asked.
+pub struct Runs {
+    /// How many go at once at most.
+    threads: usize,
+    /// What those that go at once may hold together, in bytes.
+    held: u64,
+    /// The most that one run held, of those that said it, the model at rest included.
+    heaviest: u64,
+    /// Whether a run said what it holds.
+    is_weighed: bool,
+    /// By setting, then by the bits of its value: what the noting reads of a run, and not its model, of
+    /// which a thousand would not fit.
+    seen: HashMap<String, HashMap<u64, Ran>>,
+    /// The files that the runs of `seen` read, each set once: the runs of a movement almost always read the
+    /// same, and share it.
+    files: Vec<Arc<Files>>,
+    /// The places of parts that `seen` holds, and the files of `files`, counted as places of their weight.
+    places: usize,
+}
+
+impl Runs {
+    /// `threads` at once at most, one at least.
+    pub fn new(threads: usize) -> Self {
+        Self::shared(threads, 1)
+    }
+
+    /// The same for one of `among` models that are made at once: each has its share of what they may hold.
+    pub fn shared(threads: usize, among: usize) -> Self {
+        Self {
+            threads: threads.max(1),
+            held: MOST_HELD / among.max(1) as u64,
+            heaviest: 0,
+            is_weighed: false,
+            seen: HashMap::new(),
+            files: Vec::new(),
+            places: 0,
+        }
+    }
+
+    /// The set of files known already that is the same as `files`, or `files`, counted: runs share it.
+    fn share(&mut self, files: Arc<Files>) -> Arc<Files> {
+        // The last ones first: a movement gives one set after the other. Past a few, one more set is held
+        // rather than so many compared for each run.
+        let mut known = self.files.iter().rev().take(LOOKED);
+        if let Some(known) = known.find(|it| ***it == *files) {
+            return known.clone();
+        }
+        self.places += files.weight().div_ceil(size_of::<(usize, Mat4)>());
+        self.files.push(files.clone());
+        files
+    }
+
+    /// How many go at once now: as many as what they may hold allows at the weight of the heaviest, and fewer
+    /// before a run said what it holds. What is noted is the same with any number.
+    fn at_once(&self) -> usize {
+        let most = match self.is_weighed {
+            true => self.threads,
+            false => self.threads.min(FIRST_AT_ONCE),
+        };
+        let fit = self.held / self.heaviest.max(1);
+        most.min(usize::try_from(fit).unwrap_or(usize::MAX)).max(1)
+    }
+}
+
+/// What a run gave, as the noting reads it.
+type Probe = Result<Seen, Fault>;
+
+/// What a run gave, with the files that it read: a movement that takes what it gave was made from them too.
+type Ran = (Probe, Arc<Files>);
+
+/// A run that gives a model whose parts may have other places.
+struct Seen {
+    /// What it took, as [`Made::took`] says it.
+    took: Duration,
+    /// The points that only hold and that it has not.
+    gone: Vec<usize>,
+    /// The parts that are not where the model at rest has them, and where they are, relative to the
+    /// part that holds them, in their order.
+    moved: Vec<(usize, Mat4)>,
+    /// Whether it puts each piece that a hand put somewhere elsewhere than at rest.
+    placed: Vec<bool>,
+}
+
+/// Why a run gives no moment, without the movement, which its sentence names.
+enum Fault {
+    Run(ScriptError),
+    /// The path of the rope that it pulls.
+    Rope(String),
+    /// What it does, in a few words.
+    Refused(String),
+}
+
 /// Notes the places of the parts along a movement of `rest`, the model as `asked`: `run` gives the
-/// model with other settings. The other settings stay as they are asked.
+/// model with other settings, on as many threads at once as `runs` says. The other settings stay as
+/// they are asked.
+///
+/// The moments are those that runs one after the other would find, and so are the error, the value
+/// where it is and a limit that is reached, whatever the threads: the runs go in waves, as many as there
+/// are cores to spare and as what they hold allows, and what a wave gave is judged in that order before
+/// the next one is asked for. A run after one of its wave that gives no moment is not begun; one that
+/// the order would not have reached, past a limit, is thrown away unseen: a wave less one at worst, with
+/// the runs on the way of a latch that goes, which the wave before may not have known.
 pub fn note(
     motion: &Motion,
     rest: &Made,
     asked: &Asked,
     stop: &Stop,
-    run: impl FnMut(&Asked) -> Result<Made, ScriptError>,
+    runs: &mut Runs,
+    run: impl Fn(&Asked) -> Result<Made, ScriptError> + Sync,
 ) -> Result<Noted, Unnoted> {
+    let run = |asked: &Asked| run(asked).map(|made| (made, Files::default()));
+    let (noted, _, _) = note_reading(motion, rest, asked, stop, runs, run)?;
+    Ok(noted)
+}
+
+/// The same, where `run` gives the files that it read too, with the files of the runs that the movement took,
+/// those that another movement ran included, and no other, and their work added up: what it would read, and
+/// cost, alone.
+pub fn note_reading(
+    motion: &Motion,
+    rest: &Made,
+    asked: &Asked,
+    stop: &Stop,
+    runs: &mut Runs,
+    run: impl Fn(&Asked) -> Result<(Made, Files), ScriptError> + Sync,
+) -> Result<(Noted, Files, Duration), Unnoted> {
     let mut asked = asked.clone();
     // What is typed comes over all the rest.
     asked.typed.remove(&motion.setting);
     let model = &rest.reading.model;
+    let corners = corners(model);
+    let placed = placed(rest);
+    runs.heaviest = runs.heaviest.max(held(rest));
+    // A movement and its way back run the same values: those of the one that goes up the setting.
+    let (low, high) = (motion.from.min(motion.to), motion.from.max(motion.to));
+    let up = Motion {
+        from: low,
+        to: high,
+        ..motion.clone()
+    };
+    // From the start of the movement, which is the top of the setting for one that goes down: the tasks
+    // are taken from the end.
+    let firsts = (0..=FIRST).map(|at| at as f64 / FIRST as f64);
+    let firsts: Vec<f64> = match motion.from < motion.to {
+        true => firsts.rev().collect(),
+        false => firsts.collect(),
+    };
     let mut noting = Noting {
         motion,
+        up: &up,
         rest,
-        asked,
         stop,
-        run,
+        seen: runs.seen.remove(&motion.setting).unwrap_or_default(),
+        read: Files::default(),
+        merged: Vec::new(),
         spent: Duration::ZERO,
-        corners: corners(model),
+        corners: &corners,
         worst: None,
         gone: BTreeSet::new(),
         kept: 0,
-        placed: placed(rest),
+        placed: placed.clone(),
+        moments: Vec::new(),
+        tasks: firsts.into_iter().map(Task::First).collect(),
     };
-    let mut moments = vec![noting.moment(0.0)?];
-    for at in 1..=FIRST {
-        let next = noting.moment(at as f64 / FIRST as f64)?;
-        noting.between(&mut moments, next)?;
+    let (mut count, mut work) = (0, Duration::ZERO);
+    let noted = loop {
+        match noting.go() {
+            Ok(true) => break noting.noted(&noting.moments),
+            Ok(false) => {}
+            Err(error) => break Err(error),
+        }
+        // The wave is as large as the cores it has.
+        let cores = spare_up_to(runs.at_once() - 1);
+        let wave = noting.ahead(1 + cores.len());
+        let runs_of = |value: f64| {
+            let began = Instant::now();
+            let gave = times::run_of_motion(|| {
+                if stop.is_asked() {
+                    return None;
+                }
+                let mut asked = asked.clone();
+                asked
+                    .settings
+                    .insert(motion.setting.clone(), Given::Number(value));
+                match run(&asked) {
+                    Err(error) if error.kind == ScriptErrorKind::Stopped => None,
+                    Err(error) => Some((Err(Fault::Run(error)), None, Arc::default())),
+                    // Let go of at once: the others of the wave may be as large.
+                    Ok((made, files)) => {
+                        let probe = probe(rest, &placed, &made);
+                        Some((probe, Some(held(&made)), Arc::new(files)))
+                    }
+                }
+            });
+            (gave, began.elapsed())
+        };
+        let is_fault = |(gave, _): &(Option<(Probe, _, _)>, _)| {
+            gave.as_ref().is_some_and(|(probe, _, _)| probe.is_err())
+        };
+        let done = until_fault(wave, cores, runs_of, is_fault);
+        count += done.len();
+        work += done.iter().map(|(_, (_, took))| *took).sum::<Duration>();
+        let mut is_stopped = false;
+        for (value, (gave, _)) in done {
+            // What was stopped gives nothing to keep: the stop is for all the runs of the movement.
+            let Some((probe, held, files)) = gave else {
+                is_stopped = true;
+                continue;
+            };
+            // A run that gave no model did not say what one holds.
+            if let Some(held) = held {
+                runs.heaviest = runs.heaviest.max(held);
+                runs.is_weighed = true;
+            }
+            runs.places += probe.as_ref().map_or(0, |seen| seen.moved.len());
+            let files = runs.share(files);
+            noting.seen.insert(value.to_bits(), (probe, files));
+        }
+        if is_stopped {
+            break Err(Unnoted::Stopped);
+        }
+    };
+    // A run that was not started, or took too long, says what happened to it, not what the value gives: another
+    // movement runs it again.
+    noting.seen.retain(|_, (probe, _)| match probe {
+        Err(Fault::Run(error)) => !matches!(
+            error.kind,
+            ScriptErrorKind::NotRun | ScriptErrorKind::TooLong
+        ),
+        _ => true,
+    });
+    runs.seen.insert(motion.setting.clone(), noting.seen);
+    times::ran(count, work);
+    // Each movement may keep as much, but not all of them together.
+    if runs.places > MOST_PLACES {
+        runs.seen.clear();
+        runs.files.clear();
+        runs.places = 0;
     }
-    noting.noted(&moments)
+    Ok((noted?, noting.read, noting.spent))
+}
+
+/// Does each of `wave` on this thread and on `cores`, and gives what each gave, in their order. The first that
+/// `is_fault` says gives no moment ends what the movement reads of the wave: none after it in that order is begun.
+fn until_fault<T: Send>(
+    wave: Vec<f64>,
+    cores: Vec<Core>,
+    run: impl Fn(f64) -> T + Sync,
+    is_fault: impl Fn(&T) -> bool + Sync,
+) -> Vec<(f64, T)> {
+    let fault = AtomicUsize::new(usize::MAX);
+    let wave: Vec<(usize, f64)> = wave.into_iter().enumerate().collect();
+    let done = on_cores(wave, cores, |(at, value)| {
+        if at > fault.load(Ordering::Relaxed) {
+            return None;
+        }
+        let gave = run(value);
+        if is_fault(&gave) {
+            fault.fetch_min(at, Ordering::Relaxed);
+        }
+        Some((value, gave))
+    });
+    done.into_iter().flatten().collect()
+}
+
+/// What a run holds until it is judged, as far as it is bounded: the meshes of its model, what its shapes took of
+/// their budget, and all that Luau may hold for it.
+fn held(made: &Made) -> u64 {
+    let surfaces = made
+        .reading
+        .model
+        .meshes
+        .iter()
+        .flat_map(|mesh| &mesh.surfaces);
+    let bytes = surfaces.map(|it| {
+        let sets: usize = it
+            .uv_sets
+            .iter()
+            .map(|set| size_of_val(set.as_slice()))
+            .sum();
+        size_of_val(it.positions.as_slice())
+            + size_of_val(it.normals.as_slice())
+            + size_of_val(it.tangents.as_slice())
+            + size_of_val(it.colours.as_slice())
+            + size_of_val(it.triangles.as_slice())
+            + sets
+    });
+    bytes.sum::<usize>() as u64 + made.took.held
+}
+
+/// What the noting reads of a run, given the model at rest and the pieces that a hand put somewhere in it.
+fn probe(rest: &Made, placed: &[Placed], made: &Made) -> Probe {
+    let took = made.took.script + made.took.shapes;
+    let alike = alike(rest, made);
+    if let Some(path) = pulled_rope(rest, made, &alike) {
+        return Err(Fault::Rope(path));
+    }
+    if let Some(what) = differs(rest, made, &alike) {
+        return Err(Fault::Refused(what));
+    }
+    let (rest_model, model) = (&rest.reading.model, &made.reading.model);
+    let [were, are] = &alike;
+    let is_there = |part: &usize| were.binary_search_by_key(part, |(it, _)| *it).is_ok();
+    let gone = (0..rest_model.parts.len()).filter(|part| !is_there(part));
+    let mut moved = Vec::new();
+    for ((part, path), (now, _)) in were.iter().zip(are) {
+        let (part, now) = (*part, &model.parts[*now]);
+        if now.local != rest_model.parts[part].local {
+            if Place::of(&now.local).is_none() {
+                let what = format!("gives {path} a place that no move, turn and size give");
+                return Err(Fault::Refused(what));
+            }
+            moved.push((part, now.local));
+        }
+    }
+    let placed = placed.iter().map(|piece| {
+        // Once a latch has gone, the piece has another rank in the run.
+        let at = were.binary_search_by_key(&piece.part, |(it, _)| *it);
+        let now = at.ok().and_then(|at| given(made, are[at].0));
+        now.is_some_and(|now| !now.abs_diff_eq(piece.given, ONE_PLACE))
+    });
+    Ok(Seen {
+        took,
+        gone: gone.collect(),
+        moved,
+        placed: placed.collect(),
+    })
 }
 
 /// The pieces that a hand put somewhere, and where the script puts them. One that is only turned goes on with it.
@@ -181,16 +491,26 @@ fn short(motion: &Motion, value: f64) -> String {
     plain(rounded + 0.0)
 }
 
-struct Noting<'a, F> {
+/// The runs of a movement judged in the order of one after the other, from what they gave: it waits where
+/// a run is not known yet.
+struct Noting<'a> {
     motion: &'a Motion,
+    /// The same movement, going up its setting, whose values are run.
+    up: &'a Motion,
     rest: &'a Made,
-    asked: Asked,
     stop: &'a Stop,
-    run: F,
-    /// The time of its runs, without what they wait for: the models that are looked at go first.
+    /// What the runs gave, by the bits of the value.
+    seen: HashMap<u64, Ran>,
+    /// What the runs that it took read.
+    read: Files,
+    /// The sets of files that are in `read` already: each is merged once.
+    merged: Vec<Arc<Files>>,
+    /// The time of the runs it read, without what they wait for: the models that are looked at go first.
+    /// Added up as they are read, whatever thread ran them and when: it is what the movement costs, the
+    /// same with more cores.
     spent: Duration,
     /// What shows where each part is, in its own space.
-    corners: Vec<Vec<Vec3>>,
+    corners: &'a [Vec<Vec3>],
     /// The part that last left its way, and the value of the setting there.
     worst: Option<(usize, f64)>,
     /// The points that only hold and that a run has not: nothing is noted of them.
@@ -198,9 +518,24 @@ struct Noting<'a, F> {
     /// The places that the runs gave, of parts that are not where they are at rest.
     kept: usize,
     placed: Vec<Placed>,
+    /// The moments that are noted, in their order.
+    moments: Vec<Moment>,
+    /// What is left to do, the next last.
+    tasks: Vec<Task>,
+}
+
+/// What is left to do of a movement.
+#[derive(Clone)]
+enum Task {
+    /// One of the moments at first, at this share of the way up the setting.
+    First(f64),
+    /// What is between the last moment that is noted and `next`, then `next`, with the looks between them
+    /// that are known.
+    Between { next: Moment, looks: Vec<Moment> },
 }
 
 /// A piece that a hand put somewhere.
+#[derive(Clone)]
 struct Placed {
     part: usize,
     /// Where the script puts it, in the model at rest.
@@ -210,16 +545,19 @@ struct Placed {
 }
 
 /// The model at one value of the setting.
+#[derive(Clone)]
 struct Moment {
     /// Of the movement, from 0 to 1.
     share: f64,
+    /// Of the way up the setting, from 0 to 1: the share of a movement that goes up.
+    along: f64,
     value: f64,
     /// The parts that are not where the model at rest has them, and where they are, relative to the
     /// part that holds them.
     moved: Vec<(usize, Mat4)>,
 }
 
-impl<F: FnMut(&Asked) -> Result<Made, ScriptError>> Noting<'_, F> {
+impl Noting<'_> {
     /// `open = 45`.
     fn with(&self, value: f64) -> String {
         format!("{} = {}", self.motion.setting, short(self.motion, value))
@@ -230,7 +568,37 @@ impl<F: FnMut(&Asked) -> Result<Made, ScriptError>> Noting<'_, F> {
         Unnoted::Refused(format!("the movement {name} {what} at {with}"))
     }
 
-    fn moment(&mut self, share: f64) -> Result<Moment, Unnoted> {
+    fn is_up(&self) -> bool {
+        self.motion.from < self.motion.to
+    }
+
+    /// Goes on in the order of the runs one after the other, as long as what they gave is known: false
+    /// when it waits for one.
+    fn go(&mut self) -> Result<bool, Unnoted> {
+        while let Some(task) = self.tasks.pop() {
+            let goes_on = match task {
+                Task::First(along) => match self.moment(along)? {
+                    None => {
+                        self.tasks.push(Task::First(along));
+                        false
+                    }
+                    Some(moment) if self.moments.is_empty() => {
+                        self.moments.push(moment);
+                        true
+                    }
+                    Some(next) => self.between(next, Vec::new())?,
+                },
+                Task::Between { next, looks } => self.between(next, looks)?,
+            };
+            if !goes_on {
+                return Ok(false);
+            }
+        }
+        Ok(true)
+    }
+
+    /// The moment at `along` of the way up the setting. None when it was not run yet.
+    fn moment(&mut self, along: f64) -> Result<Option<Moment>, Unnoted> {
         if self.stop.is_asked() {
             return Err(Unnoted::Stopped);
         }
@@ -241,49 +609,35 @@ impl<F: FnMut(&Asked) -> Result<Made, ScriptError>> Noting<'_, F> {
                 self.motion.setting
             )));
         }
-        let value = self.motion.value_at(share);
-        let mut asked = self.asked.clone();
-        let setting = self.motion.setting.clone();
-        asked.settings.insert(setting, Given::Number(value));
-        let with = self.with(value);
-        let made = (self.run)(&asked).map_err(|error| match error.kind {
-            ScriptErrorKind::Stopped => Unnoted::Stopped,
-            _ => Unnoted::Run { with, error },
-        })?;
-        self.spent += made.took.script + made.took.shapes;
-        let alike = alike(self.rest, &made);
-        if let Some(path) = pulled_rope(self.rest, &made, &alike) {
-            let (name, with) = (&self.motion.name, self.with(value));
-            return Err(Unnoted::Refused(format!(
-                "the movement {name} pulls the rope {path} at {with}: a movement that changes a rope is not noted yet. Hold the rope to parts that it does not move"
-            )));
+        let value = self.up.value_at(along);
+        let Some((probe, files)) = self.seen.get(&value.to_bits()) else {
+            return Ok(None);
+        };
+        if !self.merged.iter().any(|it| Arc::ptr_eq(it, files)) {
+            self.read.also(files);
+            self.merged.push(files.clone());
         }
-        if let Some(what) = differs(self.rest, &made, &alike) {
-            return Err(self.refused(&what, value));
-        }
-        let (rest, model) = (&self.rest.reading.model, &made.reading.model);
-        let [were, are] = &alike;
-        let is_there = |part: &usize| were.binary_search_by_key(part, |(it, _)| *it).is_ok();
-        let gone = (0..rest.parts.len()).filter(|part| !is_there(part));
-        self.gone.extend(gone);
-        let mut moved = Vec::new();
-        for ((part, path), (now, _)) in were.iter().zip(are) {
-            let (part, now) = (*part, &model.parts[*now]);
-            if now.local != rest.parts[part].local {
-                if Place::of(&now.local).is_none() {
-                    let what = format!("gives {path} a place that no move, turn and size give");
-                    return Err(self.refused(&what, value));
-                }
-                moved.push((part, now.local));
+        let seen = match probe {
+            Ok(seen) => seen,
+            Err(Fault::Run(error)) => {
+                let (with, error) = (self.with(value), error.clone());
+                return Err(Unnoted::Run { with, error });
             }
+            Err(Fault::Rope(path)) => {
+                let (name, with) = (&self.motion.name, self.with(value));
+                return Err(Unnoted::Refused(format!(
+                    "the movement {name} pulls the rope {path} at {with}: a movement that changes a rope is not noted yet. Hold the rope to parts that it does not move"
+                )));
+            }
+            Err(Fault::Refused(what)) => return Err(self.refused(what, value)),
+        };
+        let moment = self.moment_of(along, value, seen);
+        self.spent += seen.took;
+        self.gone.extend(seen.gone.iter().copied());
+        for (piece, is_moved) in self.placed.iter_mut().zip(&seen.placed) {
+            piece.is_moved |= *is_moved;
         }
-        for piece in &mut self.placed {
-            // Once a latch has gone, the piece has another rank in the run.
-            let at = were.binary_search_by_key(&piece.part, |(it, _)| *it);
-            let now = at.ok().and_then(|at| given(&made, are[at].0));
-            piece.is_moved |= now.is_some_and(|now| !now.abs_diff_eq(piece.given, ONE_PLACE));
-        }
-        self.kept += moved.len();
+        self.kept += seen.moved.len();
         if self.kept > MOST_PLACES {
             let what = format!(
                 "moves too many parts to be noted: more than {} places",
@@ -291,20 +645,44 @@ impl<F: FnMut(&Asked) -> Result<Made, ScriptError>> Noting<'_, F> {
             );
             return Err(self.refused(&what, value));
         }
-        Ok(Moment {
-            share,
-            value,
-            moved,
-        })
+        Ok(Some(moment))
     }
 
-    /// Notes what is between the last moment that is noted and `next`, then `next`.
-    fn between(&mut self, noted: &mut Vec<Moment>, mut next: Moment) -> Result<(), Unnoted> {
-        let last = noted.last().map_or(0.0, |it| it.share);
-        if noted.len() >= MOST_MOMENTS || next.share - last < CLOSEST {
+    fn moment_of(&self, along: f64, value: f64, seen: &Seen) -> Moment {
+        let share = match self.is_up() {
+            true => along,
+            false => 1.0 - along,
+        };
+        Moment {
+            share,
+            along,
+            value,
+            moved: seen.moved.clone(),
+        }
+    }
+
+    /// Where the way between two moments is looked at, along the way up the setting whichever way the
+    /// movement goes, so that its way back runs nothing again, and in the order of the movement.
+    fn looks(&self, one: &Moment, other: &Moment) -> [f64; 3] {
+        let (low, high) = match one.along < other.along {
+            true => (one.along, other.along),
+            false => (other.along, one.along),
+        };
+        let mut looks = LOOKS.map(|share| low + (high - low) * share);
+        if !self.is_up() {
+            looks.reverse();
+        }
+        looks
+    }
+
+    /// Notes what is between the last moment that is noted and `next`, then `next`, with the `looks`
+    /// between them that are known: false when it waits for a run.
+    fn between(&mut self, mut next: Moment, mut looks: Vec<Moment>) -> Result<bool, Unnoted> {
+        let last = self.moments.last().map_or(0.0, |it| it.share);
+        if self.moments.len() >= MOST_MOMENTS || next.share - last < CLOSEST {
             let (part, value) = self.worst.unwrap_or((0, next.value));
             let path = self.rest.reading.model.part_path(part);
-            let what = if noted.len() >= MOST_MOMENTS {
+            let what = if self.moments.len() >= MOST_MOMENTS {
                 format!(
                     "moves {path} too fast to be noted: more than {} moments",
                     grouped(MOST_MOMENTS as u64)
@@ -314,29 +692,163 @@ impl<F: FnMut(&Asked) -> Result<Made, ScriptError>> Noting<'_, F> {
             };
             return Err(self.refused(&what, value));
         }
-        let mut looks = Vec::with_capacity(LOOKS.len());
-        for share in LOOKS {
-            looks.push(self.moment(last + (next.share - last) * share)?);
-        }
-        // A point that goes may have moved before: it does not jump back.
-        let all = noted.last_mut().into_iter().chain([&mut next]);
-        for moment in all.chain(&mut looks) {
-            moment.moved.retain(|(part, _)| !self.gone.contains(part));
-        }
-        let start = noted
+        let start = self
+            .moments
             .last()
             .ok_or_else(|| Unnoted::Refused("no start".into()))?;
-        let model = &self.rest.reading.model;
-        match fits(model, &self.corners, &BTreeMap::new(), start, &next, &looks) {
-            None => noted.push(next),
-            Some(worst) => {
-                self.worst = Some(worst);
-                for moment in looks.into_iter().chain([next]) {
-                    self.between(noted, moment)?;
+        let all = self.looks(start, &next);
+        while let Some(along) = all.get(looks.len()) {
+            match self.moment(*along)? {
+                Some(look) => looks.push(look),
+                None => {
+                    self.tasks.push(Task::Between { next, looks });
+                    return Ok(false);
                 }
             }
         }
-        Ok(())
+        // A point that goes may have moved before: it does not jump back.
+        let all = self.moments.last_mut().into_iter().chain([&mut next]);
+        for moment in all.chain(&mut looks) {
+            moment.moved.retain(|(part, _)| !self.gone.contains(part));
+        }
+        let start = self
+            .moments
+            .last()
+            .ok_or_else(|| Unnoted::Refused("no start".into()))?;
+        let model = &self.rest.reading.model;
+        match fits(model, self.corners, &BTreeMap::new(), start, &next, &looks) {
+            None => self.moments.push(next),
+            Some(worst) => {
+                self.worst = Some(worst);
+                // The ways between them in their order: the last one is done first.
+                self.tasks.push(Task::Between {
+                    next,
+                    looks: Vec::new(),
+                });
+                for look in looks.into_iter().rev() {
+                    self.tasks.push(Task::Between {
+                        next: look,
+                        looks: Vec::new(),
+                    });
+                }
+            }
+        }
+        Ok(true)
+    }
+
+    /// The values to run now: the one that it waits for, then those that it would ask for after it as far
+    /// as what is known tells, `most` at most. Nothing of it changes, and what it reads is not copied.
+    fn ahead(&self, most: usize) -> Vec<f64> {
+        if most == 1 {
+            return self.waited().into_iter().collect();
+        }
+        let mut wanted = Vec::new();
+        // The tasks are read from the end; the ways that it cuts are its own, the next last.
+        let (mut stacked, mut cut) = (self.tasks.iter().rev(), Vec::new());
+        let mut last = self.moments.last().map(Cow::Borrowed);
+        let mut gone = self.gone.clone();
+        while wanted.len() < most {
+            let (mut next, mut looks): (Cow<Moment>, Vec<Cow<Moment>>) = match cut.pop() {
+                Some(next) => (Cow::Owned(next), Vec::new()),
+                None => match stacked.next() {
+                    None => break,
+                    Some(Task::Between { next, looks }) => (
+                        Cow::Borrowed(next),
+                        looks.iter().map(Cow::Borrowed).collect(),
+                    ),
+                    Some(Task::First(along)) => match self.peek(*along, &mut wanted, &mut gone) {
+                        // Past an error, nothing is run.
+                        Err(()) => break,
+                        Ok(None) => {
+                            last = None;
+                            continue;
+                        }
+                        Ok(Some(moment)) if last.is_none() => {
+                            last = Some(Cow::Owned(moment));
+                            continue;
+                        }
+                        Ok(Some(next)) => (Cow::Owned(next), Vec::new()),
+                    },
+                },
+            };
+            // A way whose start is not known yet is not looked at: its end is the start of the next one.
+            let Some(mut start) = last.take() else {
+                last = Some(next);
+                continue;
+            };
+            let all = self.looks(&start, &next);
+            let mut is_known = true;
+            for along in &all[looks.len()..] {
+                match self.peek(*along, &mut wanted, &mut gone) {
+                    Err(()) => {
+                        wanted.truncate(most);
+                        return wanted;
+                    }
+                    Ok(None) => is_known = false,
+                    Ok(Some(look)) => looks.push(Cow::Owned(look)),
+                }
+            }
+            if !is_known {
+                last = Some(next);
+                continue;
+            }
+            for moment in [&mut start, &mut next].into_iter().chain(&mut looks) {
+                if moment.moved.iter().any(|(part, _)| gone.contains(part)) {
+                    moment
+                        .to_mut()
+                        .moved
+                        .retain(|(part, _)| !gone.contains(part));
+                }
+            }
+            let model = &self.rest.reading.model;
+            match fits(model, self.corners, &BTreeMap::new(), &start, &next, &looks) {
+                None => last = Some(next),
+                Some(_) => {
+                    last = Some(start);
+                    cut.push(next.into_owned());
+                    cut.extend(looks.into_iter().rev().map(Cow::into_owned));
+                }
+            }
+        }
+        // The looks of one way are asked for together.
+        wanted.truncate(most);
+        wanted
+    }
+
+    /// The value that [`Self::go`] waits for, that of the task where it stopped: nothing else is looked at.
+    fn waited(&self) -> Option<f64> {
+        let along = match self.tasks.last()? {
+            Task::First(along) => *along,
+            Task::Between { next, looks } => {
+                let start = self.moments.last()?;
+                *self.looks(start, next).get(looks.len())?
+            }
+        };
+        Some(self.up.value_at(along))
+    }
+
+    /// The moment at `along` as far as what is known tells: None when it was not run yet, and it is
+    /// wanted; an error when it gives none.
+    fn peek(
+        &self,
+        along: f64,
+        wanted: &mut Vec<f64>,
+        gone: &mut BTreeSet<usize>,
+    ) -> Result<Option<Moment>, ()> {
+        let value = self.up.value_at(along);
+        match self.seen.get(&value.to_bits()).map(|(probe, _)| probe) {
+            None => {
+                if !wanted.contains(&value) {
+                    wanted.push(value);
+                }
+                Ok(None)
+            }
+            Some(Err(_)) => Err(()),
+            Some(Ok(seen)) => {
+                gone.extend(seen.gone.iter().copied());
+                Ok(Some(self.moment_of(along, value, seen)))
+            }
+        }
     }
 
     /// The moments, and the places of the parts that move.
@@ -420,7 +932,7 @@ fn fits(
     axes: &BTreeMap<usize, Vec3>,
     start: &Moment,
     end: &Moment,
-    looks: &[Moment],
+    looks: &[impl Borrow<Moment>],
 ) -> Option<(usize, f64)> {
     let parts = &model.parts;
     let (from, to) = (locals(model, start), locals(model, end));
@@ -444,6 +956,7 @@ fn fits(
         ways.push(Some((first, last)));
     }
     for look in looks {
+        let look = Borrow::<Moment>::borrow(look);
         let share = ((look.share - start.share) / (end.share - start.share)) as f32;
         let truth = locals(model, look);
         let mut seen: Vec<Mat4> = Vec::with_capacity(parts.len());
@@ -515,6 +1028,7 @@ pub fn far_pivot(model: &Model, noted: &Noted) -> Option<FarPivot> {
     let moments = noted.values.iter().enumerate().map(|(at, value)| Moment {
         // The setting goes evenly: its value says how far a moment is.
         share: *value,
+        along: *value,
         value: *value,
         moved: (noted.tracks.iter())
             .map(|track| (track.part, track.place(at, 0.0).matrix()))
@@ -727,6 +1241,7 @@ fn same_shape((one, other): (&Surface, &Surface)) -> bool {
 #[cfg(test)]
 mod tests {
     use std::fs;
+    use std::sync::Mutex;
 
     use kassets_core::Folder;
     use kassets_core::trust::Runnable;
@@ -743,6 +1258,125 @@ mod tests {
         for i = 1, 10 do table.insert(all, lamp:move(i * 2, 0, 4):named('lamp_' .. i)) end
         return ka.part('yard', all)
     end })";
+
+    /// A hatch and its way back, which runs nothing that the first one did not.
+    const HATCH: &str = "return ka.model({ version = 1,
+        settings = { ka.angle('open', 0, { min = 0, max = 90 }) },
+        motions = {
+            ka.motion('open', 'open', 0, 90, { seconds = 1 }),
+            ka.motion('close', 'open', 90, 0, { seconds = 1 }),
+        },
+        make = function(s)
+            local lid = ka.part('lid', { ka.box(1, 0.04, 1):move(0, 0, 0.5) }):turn('x', -s.open)
+            return ka.part('hatch', { ka.part('frame', { ka.box(1.1, 0.3, 0.05) }), lid })
+        end })";
+
+    #[test]
+    fn a_movement_costs_the_work_of_the_runs_that_it_took() {
+        let around = tempfile::tempdir().unwrap();
+        fs::write(around.path().join("hatch.kasset"), HATCH).unwrap();
+        let folder = Folder::open(around.path()).unwrap();
+        let script = Runnable::named(&folder, &folder.root().join("hatch.kasset")).unwrap();
+        let (asked, limits, stop) = (Asked::default(), Limits::default(), Stop::default());
+        let rest = model(&script, &asked, &limits, &stop, &mut Files::default()).unwrap();
+        let ran = AtomicUsize::new(0);
+        let run = |asked: &Asked| -> Result<(Made, Files), ScriptError> {
+            ran.fetch_add(1, Ordering::Relaxed);
+            let mut files = Files::default();
+            let made = model(&script, asked, &limits, &stop, &mut files)?;
+            Ok((made, files))
+        };
+        let runs = &mut Runs::new(1);
+        let (_, _, open) = note_reading(&rest.motions[0], &rest, &asked, &stop, runs, run).unwrap();
+        let first = ran.load(Ordering::Relaxed);
+        let (_, _, close) =
+            note_reading(&rest.motions[1], &rest, &asked, &stop, runs, run).unwrap();
+        // The way back ran nothing, and would cost as much alone.
+        assert_eq!(ran.load(Ordering::Relaxed), first);
+        assert!(open > Duration::ZERO);
+        assert_eq!(close, open);
+    }
+
+    #[test]
+    fn the_runs_that_read_the_same_files_hold_them_once() {
+        let around = tempfile::tempdir().unwrap();
+        fs::write(around.path().join("hatch.kasset"), HATCH).unwrap();
+        let folder = Folder::open(around.path()).unwrap();
+        let script = Runnable::named(&folder, &folder.root().join("hatch.kasset")).unwrap();
+        let (asked, limits, stop) = (Asked::default(), Limits::default(), Stop::default());
+        let rest = model(&script, &asked, &limits, &stop, &mut Files::default()).unwrap();
+        let run = |asked: &Asked| -> Result<(Made, Files), ScriptError> {
+            let mut files = Files::default();
+            let made = model(&script, asked, &limits, &stop, &mut files)?;
+            Ok((made, files))
+        };
+        let runs = &mut Runs::new(1);
+        let (_, read, _) = note_reading(&rest.motions[0], &rest, &asked, &stop, runs, run).unwrap();
+        note_reading(&rest.motions[1], &rest, &asked, &stop, runs, run).unwrap();
+        let ran = || runs.seen.values().flat_map(|it| it.values());
+        let sets: Vec<&Arc<Files>> = ran().map(|(_, files)| files).collect();
+        assert!(sets.len() > 5, "{}", sets.len());
+        let distinct = sets.iter().filter(|it| !Arc::ptr_eq(**it, sets[0])).count();
+        assert_eq!(distinct, 0, "of {} runs", sets.len());
+        assert_eq!(read.scripts, sets[0].scripts);
+        // Counted once, as places of its weight.
+        let moved = ran().map(|(probe, _)| probe.as_ref().map_or(0, |seen| seen.moved.len()));
+        let weight = sets[0].weight().div_ceil(size_of::<(usize, Mat4)>());
+        assert!(weight > 1);
+        assert_eq!(runs.places, moved.sum::<usize>() + weight);
+    }
+
+    #[test]
+    fn as_many_runs_go_at_once_as_what_they_hold_allows() {
+        let mut runs = Runs::new(16);
+        // Before a run said what it holds.
+        assert_eq!(runs.at_once(), 4);
+        runs.is_weighed = true;
+        assert_eq!(runs.at_once(), 16);
+        runs.heaviest = 1 << 30;
+        assert_eq!(runs.at_once(), 4);
+        runs.heaviest = 8 << 30;
+        assert_eq!(runs.at_once(), 1);
+        // Four models that are made at once share it.
+        let mut shared = Runs::shared(16, 4);
+        shared.is_weighed = true;
+        shared.heaviest = 512 << 20;
+        assert_eq!(shared.at_once(), 2);
+    }
+
+    #[test]
+    fn a_run_is_weighed_by_its_values_and_its_shapes_beside_its_meshes() {
+        let around = tempfile::tempdir().unwrap();
+        fs::write(around.path().join("yard.kasset"), YARD).unwrap();
+        let folder = Folder::open(around.path()).unwrap();
+        let script = Runnable::named(&folder, &folder.root().join("yard.kasset")).unwrap();
+        let (asked, limits, stop) = (Asked::default(), Limits::default(), Stop::default());
+        let made = model(&script, &asked, &limits, &stop, &mut Files::default()).unwrap();
+        // Luau may hold all of its limit, and the shapes took something of theirs.
+        assert!(made.took.held > limits.memory as u64, "{}", made.took.held);
+        // Light runs go some fifteen at once, not as many as their meshes alone would let.
+        let mut runs = Runs::new(16);
+        runs.is_weighed = true;
+        runs.heaviest = held(&made);
+        assert_eq!(runs.at_once(), 15);
+    }
+
+    #[test]
+    fn a_run_after_one_of_its_wave_that_gives_no_moment_is_not_begun() {
+        for fault in [0.0, 1.0, 2.0] {
+            let begun = Mutex::new(Vec::new());
+            let run = |value: f64| {
+                begun.lock().unwrap().push(value);
+                value
+            };
+            let wave = vec![0.0, 1.0, 2.0, 3.0];
+            // With no core, this thread takes them in their order.
+            let done = until_fault(wave.clone(), Vec::new(), run, |value| *value == fault);
+            let wanted: Vec<f64> = wave.into_iter().filter(|value| *value <= fault).collect();
+            assert_eq!(*begun.lock().unwrap(), wanted);
+            assert_eq!(done.len(), wanted.len());
+        }
+    }
 
     #[test]
     fn a_shape_is_compared_once_however_many_pieces_have_it() {

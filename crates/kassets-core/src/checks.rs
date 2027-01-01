@@ -15,6 +15,7 @@ use crate::project::FILE;
 use crate::report::{Conflict, Finding, FindingKind, Findings, MOST_NAMES, quoted};
 use crate::solids::grouped;
 use crate::stretch::{self, Worn};
+use crate::times;
 
 /// A model whose longest side is under this, in metres, was most likely exported in a wrong unit.
 pub(crate) const SMALLEST: f64 = 0.01;
@@ -65,7 +66,9 @@ pub(crate) fn of(
     without_uvs(model, &mut findings);
     inside_out(model, parts, checking, &mut findings)?;
     checking.go_on()?;
-    in_conflict(model, parts, checking, &mut findings)?;
+    times::spent(times::PLANES, || {
+        in_conflict(model, parts, checking, &mut findings)
+    })?;
     checking.go_on()?;
     pictures(model, parts, (folder, checking), &mut findings)?;
     cut_without_holes(model, folder, &mut findings);

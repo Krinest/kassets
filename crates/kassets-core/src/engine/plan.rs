@@ -89,6 +89,21 @@ pub struct Planned {
     pub state: State,
     /// The file of its pieces, from the folder of the build. None when it has none.
     pub pieces: Option<String>,
+    pub work: Work,
+}
+
+/// What was done for an output in this command, and what was taken from a command before in its place. Its
+/// script runs whatever was taken.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize)]
+pub struct Work {
+    /// Its movements that were noted.
+    pub noted: usize,
+    /// Those that were taken.
+    pub movements_kept: usize,
+    /// Its parts that were broken.
+    pub broken: usize,
+    /// Those whose pieces were taken.
+    pub pieces_kept: usize,
 }
 
 /// A model or a variant that is not made: on demand and nothing places it, or never.
@@ -536,6 +551,7 @@ impl Plan {
                 needed_by: by.map(|it| it.id.clone()).collect(),
                 state,
                 pieces: output.pieces.clone(),
+                work: output.work,
             });
         }
         plan.left = choices.left(place.root(), &met, &held);

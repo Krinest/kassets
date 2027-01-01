@@ -726,9 +726,31 @@ fn a_path_out_of_the_project_is_refused() {
             .iter()
             .map(|it| it.file_name().unwrap())
             .collect();
-        let wanted: &[&str] = if name == "near" { &["aok.png"] } else { &[] };
+        // And a link that leads out may be put back by a file.
+        let wanted: &[&str] = match name {
+            "near" => &["aok.png"],
+            "link" => &["linked.png"],
+            "through" => &["secret.png"],
+            "asks_link" => &["linked.luau"],
+            _ => &[],
+        };
         assert_eq!(missing, wanted, "{name}");
     }
+}
+
+/// A folder where a script is asked for may become the script: as one that is not found.
+#[test]
+fn a_folder_in_the_place_of_a_file_is_noted_as_not_there() {
+    let project = Project::new(&[(
+        "door.kasset",
+        "local found = pcall(require, './swing')
+        return ka.model({ version = 1, make = function()
+            return ka.part('a', { ka.box(1, 1, 1) }) end })",
+    )]);
+    fs::create_dir(project.around.path().join("project/swing.luau")).unwrap();
+    let (made, files) = project.model_with("door.kasset", &Asked::default());
+    made.unwrap();
+    assert_eq!(files.missing, [project.folder().root().join("swing.luau")]);
 }
 
 #[test]
@@ -831,9 +853,12 @@ fn the_same_script_gives_the_same_model_twice() {
         placed,
         project,
         missing,
+        ways,
+        stamps: _,
     } = first.2;
     assert_eq!((scripts.len(), textures.len()), (2, 12));
     assert_eq!((variants.len(), models.len(), missing.len()), (0, 0, 0));
+    assert!(ways.is_empty());
     assert_eq!(placed, Vec::<PathBuf>::new());
     assert_eq!(project, None);
 }

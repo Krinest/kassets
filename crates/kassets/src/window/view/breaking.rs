@@ -19,8 +19,8 @@ use gpui_design_system::{
 };
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::{
-    AnyElement, Bounds, ClipboardItem, ContentMask, Context, Div, EventEmitter, FontWeight, Hsla,
-    InteractiveElement, IntoElement, KeyDownEvent, Keystroke, Modifiers, ParentElement,
+    AnyElement, App, Bounds, ClipboardItem, ContentMask, Context, Div, EventEmitter, FontWeight,
+    Hsla, InteractiveElement, IntoElement, KeyDownEvent, Keystroke, Modifiers, ParentElement,
     PathBuilder, Pixels, Role, SharedString, StatefulInteractiveElement, Styled, TestSupportExt,
     Transformation, Window, div, point, px, radians, rgb, white,
 };
@@ -36,10 +36,11 @@ use kassets_render::{
 };
 
 use super::changing::control_line;
-use super::sections::{Drawn, Section};
+use super::sections::{self, Drawn, Section};
 use super::{Model, ModelView, moment};
 use crate::output::shown;
 use crate::unbroken::which;
+use crate::window::bar::{Droppable, Offered, Room};
 use crate::window::card::As;
 use crate::window::choice::How;
 use crate::window::said::sentence;
@@ -60,6 +61,8 @@ const TOGETHER: f32 = 0.001;
 const TO_WRITE: &str = "[modules]\ndestruction = true\n";
 /// With Shift: alone, it shows the model as it was opened.
 const KEY: &str = "b";
+/// What `Apart` does.
+const APART: &str = "Moves the pieces that are there away from each other";
 /// The lines of the piece that is chosen, of those that touch it, and of its envelope, in pixels of the
 /// interface, with how much of each is there.
 const LINES: [(f32, f32); 3] = [(3.0, 1.0), (1.2, 0.75), (1.2, 1.0)];
@@ -1134,12 +1137,20 @@ impl ModelView {
         (breaking.asked(self.now), breaking.is_moving(self.now))
     }
 
+    /// Why the button of the section does nothing now.
+    fn pieces_why_not(&self) -> Option<&'static str> {
+        // Once they are asked for, the model is always seen again.
+        let changed = self.breaking.changed.as_ref();
+        let is_none = changed.is_some_and(|changed| changed.seen == 0);
+        (is_none && !self.breaking.is_on).then_some("None of the parts that are seen can be broken")
+    }
+
     /// `Pieces`, in the bar, for a model that may be broken.
     pub(super) fn pieces_button(
         &self,
         window: &mut Window,
         cx: &mut Context<Self>,
-    ) -> Option<AnyElement> {
+    ) -> Option<Droppable> {
         let is_there = self.can_break();
         let there = fade("pieces-there", is_there, HOVER, window, cx);
         if there <= 0.0 {
@@ -1151,8 +1162,48 @@ impl ModelView {
             .tooltip("What it breaks into (Shift B)")
             .disabled(!is_there)
             .on_click(cx.listener(|view, _, _, cx| view.turn_pieces(cx)));
-        let button = div().flex_none().opacity(there).child(button);
-        Some(button.into_any_element())
+        let view = cx.weak_entity();
+        let offered = Offered {
+            id: "see-pieces",
+            word: "Pieces",
+            key: "Shift B".into(),
+            is_on: Some(self.breaking.is_on),
+            // It is going away.
+            why_not: (!is_there).then_some("Nothing of it can be broken".into()),
+            act: Rc::new(move |_: &mut Window, cx: &mut App| {
+                // The view may be closed.
+                let _ = view.update(cx, |view, cx| view.turn_pieces(cx));
+            }),
+        };
+        Some(Droppable {
+            offered,
+            button: div()
+                .flex_none()
+                .opacity(there)
+                .child(button)
+                .into_any_element(),
+            room: Room::Points,
+        })
+    }
+
+    /// What shows the pieces, or the model again, first in the section: whatever the width of the picture,
+    /// as the bar may have no room for its button.
+    fn pieces_turn(&self, cx: &mut Context<Self>) -> Div {
+        let word = match self.breaking.is_on {
+            true => "Show the model",
+            false => "Show the pieces",
+        };
+        let why_not = self.pieces_why_not();
+        let tip = match why_not {
+            Some(why) => why.to_owned(),
+            None => format!("{word} (Shift B)"),
+        };
+        let button = Button::secondary("pieces-turn", word)
+            .full_width()
+            .tooltip(tip)
+            .disabled(why_not.is_some())
+            .on_click(cx.listener(|view, _, _, cx| view.turn_pieces(cx)));
+        div().px(px(SIDE)).pt(px(4.0)).pb(px(6.0)).child(button)
     }
 
     /// `Pieces`, for the whole model or for the part that is chosen. None where nothing asks for it.
@@ -1165,8 +1216,14 @@ impl ModelView {
         let read = self.made_to_break()?.clone();
         let (note, body) = match read.modules() {
             Ok(modules) => match modules.destruction {
-                Some(true) if is_whole => self.all_pieces(window, cx),
-                Some(true) => self.pieces_of_part(&read, cx)?,
+                Some(true) => {
+                    let (note, body) = match is_whole {
+                        true => self.all_pieces(window, cx),
+                        false => self.pieces_of_part(&read, window, cx)?,
+                    };
+                    let turn = self.pieces_turn(cx);
+                    (note, div().flex().flex_col().child(turn).child(body))
+                }
                 None if is_whole => (None, to_write(cx)),
                 Some(false) | None => return None,
             },
@@ -1219,11 +1276,16 @@ impl ModelView {
         .on_choose(move |at, _, cx| {
             let _ = told.update(cx, |view, cx| view.colour_pieces(at == 1, cx));
         });
-        let lines = div()
-            .flex()
-            .flex_col()
-            .child(control_line("Apart", breaking.is_on, slider, cx))
-            .child(control_line("Show", breaking.is_on, shows, cx));
+        // Its word could be read as making the pieces.
+        let apart = control_line("Apart", breaking.is_on, slider, cx)
+            .id("pieces-apart-line")
+            .tooltip(|_, cx| Tooltip::view(APART.into(), cx));
+        let lines = div().flex().flex_col().child(apart).child(control_line(
+            "Show",
+            breaking.is_on,
+            shows,
+            cx,
+        ));
         presence("pieces-controls-there", breaking.is_on, lines)
     }
 
@@ -1257,8 +1319,8 @@ impl ModelView {
         };
         let wrong_ones = self.wrong_lines(cx);
         let has_whole = self.breaking.has_whole;
-        let broken = self.lines_of("pieces", &lines.broken, cx);
-        let whole = self.lines_of("pieces-whole", &lines.whole, cx);
+        let broken = self.lines_of("pieces", &lines.broken, window, cx);
+        let whole = self.lines_of("pieces-whole", &lines.whole, window, cx);
         let fold = (!lines.whole.is_empty()).then(|| {
             let count: usize = lines.whole.iter().map(|line| line.times).sum();
             let turned = fade("pieces-whole-turned", has_whole, PANEL, window, cx);
@@ -1275,7 +1337,6 @@ impl ModelView {
                 .role(Role::Button)
                 .aria_label(format!("Not to be broken, {}", grouped(count as u64)))
                 .aria_expanded(has_whole)
-                .tab_index(0)
                 .flex()
                 .items_center()
                 .gap(px(5.0))
@@ -1284,7 +1345,6 @@ impl ModelView {
                 .text_size(px(12.5))
                 .text_color(colors.mute)
                 .cursor_pointer()
-                .focus_visible(|line| line.bg(colors.hover))
                 .on_click(cx.listener(|view, _, _, cx| {
                     view.breaking.has_whole = !view.breaking.has_whole;
                     cx.notify();
@@ -1297,6 +1357,7 @@ impl ModelView {
                         .text_size(px(11.5))
                         .child(grouped(count as u64)),
                 );
+            let fold = sections::keyed(fold, "pieces-whole-fold", window, cx);
             hoverable(fold, move |line, hover| {
                 line.bg(colors.hover.opacity(hover))
             })
@@ -1450,7 +1511,13 @@ impl ModelView {
         }
     }
 
-    fn lines_of(&self, key: &'static str, lines: &[Line], cx: &mut Context<Self>) -> Div {
+    fn lines_of(
+        &self,
+        key: &'static str,
+        lines: &[Line],
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Div {
         let rest = lines.len().saturating_sub(MOST_LINES);
         let rest = (rest > 0).then(|| {
             let rest = format!("And {} more", grouped(rest as u64));
@@ -1462,7 +1529,7 @@ impl ModelView {
         });
         let there = lines.iter().take(MOST_LINES).enumerate();
         let there: Vec<AnyElement> = there
-            .map(|(at, line)| self.answer_line(key, at, line, cx))
+            .map(|(at, line)| self.answer_line(key, at, line, window, cx))
             .collect();
         div().flex().flex_col().children(there).children(rest)
     }
@@ -1472,6 +1539,7 @@ impl ModelView {
         key: &'static str,
         at: usize,
         line: &Line,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let colors = palette(cx);
@@ -1530,7 +1598,6 @@ impl ModelView {
             .id(id.clone())
             .role(Role::Button)
             .aria_label(all.join(", "))
-            .tab_index(0)
             .flex()
             .items_center()
             .gap(px(8.0))
@@ -1539,7 +1606,6 @@ impl ModelView {
             .text_size(px(12.5))
             .text_color(colors.text)
             .cursor_pointer()
-            .focus_visible(|line| line.bg(colors.hover))
             .on_click(cx.listener(move |view, _, _, cx| {
                 if let Some(row) = row {
                     view.choose_part(row, How::Alone, cx);
@@ -1557,6 +1623,7 @@ impl ModelView {
             Some(whole) => own.tooltip(move |_, cx| Tooltip::view(whole.clone(), cx)),
             None => own,
         };
+        let own = sections::keyed(own, &id, window, cx);
         let own = hoverable(own, move |line, hover| line.bg(colors.hover.opacity(hover)));
         own.into_any_element()
     }
@@ -1565,6 +1632,7 @@ impl ModelView {
     fn pieces_of_part(
         &self,
         read: &Loaded,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Option<(Option<SharedString>, Div)> {
         let part = self.part_chosen()?;
@@ -1606,7 +1674,7 @@ impl ModelView {
         let one = presence(
             "piece-line-there",
             count.is_some() && self.breaking.is_on,
-            self.one_piece(count.map_or(0, |count| count.pieces), cx),
+            self.one_piece(count.map_or(0, |count| count.pieces), window, cx),
         );
         let note = count.map(|Counted { pieces, mean, .. }| {
             let count = grouped(*pieces as u64);
@@ -1636,7 +1704,7 @@ impl ModelView {
 
     /// The piece that is chosen among so many, and what is known of it. The keyboard goes from one to the
     /// next on its line, as in the list of the parts.
-    fn one_piece(&self, count: usize, cx: &mut Context<Self>) -> Div {
+    fn one_piece(&self, count: usize, window: &mut Window, cx: &mut Context<Self>) -> Div {
         let colors = palette(cx);
         let has_piece = self.breaking.has_piece;
         let name = match self.breaking.chosen() {
@@ -1654,14 +1722,12 @@ impl ModelView {
             .id("piece")
             .role(Role::Group)
             .aria_label(name.clone())
-            .tab_index(0)
             .flex()
             .items_center()
             .h(px(LINE))
             .px(px(SIDE))
             .text_size(px(12.5))
             .text_color(if has_piece { colors.text } else { colors.faint })
-            .focus_visible(|line| line.bg(colors.hover))
             .on_key_down(cx.listener(move |view, event: &KeyDownEvent, _, cx| {
                 let pressed = &event.keystroke;
                 let is_next = match pressed.key.as_str() {
@@ -1681,8 +1747,8 @@ impl ModelView {
                     .when(has_piece, |name| name.font_weight(FontWeight::SEMIBOLD))
                     .child(name),
             )
-            .children(drop)
-            .test_support();
+            .children(drop);
+        let line = sections::keyed(line, "piece", window, cx).test_support();
         // It is still read while its lines go away.
         let said = self.breaking.piece.as_ref().map(|piece| {
             let [width, height, depth] = piece.size.to_array();

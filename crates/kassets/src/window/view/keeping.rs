@@ -16,8 +16,8 @@ use gpui_kit::{
 };
 use kassets_core::variants::{LONGEST_NAME, folded, name_of};
 
-use super::ModelView;
 use super::history::FOOT;
+use super::{ModelView, sections};
 use crate::output::shown;
 use crate::window::parts::Unkept;
 use crate::window::said::floating;
@@ -227,16 +227,20 @@ impl ModelView {
             None => "Keep under a name (Ctrl S)".to_owned(),
         };
         let as_new = (new > 0.0).then(|| {
+            let stop = sections::stop_of("part-as-new", window, cx).tab_stop(is_unkept);
             let button = Button::secondary("part-as-new", "As new")
                 .tooltip("Keep under another name (Ctrl Shift S)")
                 .disabled(!is_unkept)
+                .track_focus(&stop)
                 .on_click(cx.listener(|view, _, window, cx| view.ask_to_keep(true, window, cx)));
             div().opacity(new).child(button)
         });
         let keep = (there > 0.0).then(|| {
+            let stop = sections::stop_of("part-keep", window, cx).tab_stop(can_keep);
             let button = Button::primary("part-keep", "Keep")
                 .tooltip(what)
                 .disabled(!can_keep)
+                .track_focus(&stop)
                 .on_click(cx.listener(|view, _, window, cx| view.ask_to_keep(false, window, cx)));
             div().opacity(there).child(button)
         });

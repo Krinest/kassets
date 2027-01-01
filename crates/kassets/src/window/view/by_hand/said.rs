@@ -189,6 +189,7 @@ impl OfMoves {
             name: motion.name,
             seconds: motion.seconds,
             noted: Noted::clone(&noted),
+            is_kept: false,
         });
         let mut own = Moves {
             rest: read.model.parts.clone(),

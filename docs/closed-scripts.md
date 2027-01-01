@@ -21,7 +21,7 @@ gives. The commands run it through that check: [`ka inspect`, `render` and `vali
 | One script | 1 MiB. The reader of Luau takes some hundred times that, by estimate, which is not counted |
 | Scripts asked for | 100 |
 | What is looked for in a text | The length of the one by that of the other: 268,435,456 |
-| Threads left behind | 2: see [below](#a-stop-that-is-not-seen) |
+| Threads left behind | 2, or as many runs of a movement as went at once, 16 at most: see [below](#a-stop-that-is-not-seen) |
 
 ## The doors
 
@@ -103,8 +103,9 @@ What lies between two of these is not interrupted:
 
 So a script has a thread of its own, and whoever runs it is always answered. Two seconds after a stop
 that is not seen, the thread is left to itself: it ends with its work, or with the program. While two of
-them have not ended, no other script is started, and the error says so. To end one at once would take a
-process of its own.
+them have not ended, no other script is started, and the error says so. The runs of [a movement](movements.md#how-the-places-are-noted)
+that go at once have all started before one of them is left, so as many may be left together. To end one at once
+would take a process of its own.
 
 The scripts and Kassets share one memory. A fault in the machine of Luau, which is written in C++,
 would be a fault in Kassets: the [fuzzing](hostile-files.md#fuzzing) looks for one.

@@ -194,4 +194,20 @@ Another one stops the build: to find that one is too heavy takes as long as to b
 are in: they may stop at a model that is built. The first counts what comes before, and
 [says where it stopped](cli.md#inspect). The second draws nothing.
 
+**The parts are broken at once, on the cores that are spare**, two at a time in a build of the window, the longest
+first. They are then counted in their order, as if they were broken one after the other: the pieces, the part that
+goes past the limit and the sentences are the same, to the byte, on one core as on sixteen.
+
+All of them take the triangles and the memory from the one limit as they go, what they made so far included. One
+that finds too little left waits for another to give back what it took, and is begun once more. Those that come before
+it are then broken first, and what was made for those after it is given back. So what is made for nothing is never more
+than the limit holds at one time. While the parts are counted, what was made for those that come after is held beside:
+twice the limit at most, as when a part is tried alone.
+
+What a command before broke is [taken from the cache of the user](broken.md#what-the-next-command-takes), and takes from
+the limit what breaking it took: the file is the same, to the byte. Reading it takes some four times its file for a
+moment, besides the limit: 256 MiB of them at most at once, and a part that finds no room is broken. The first command
+on a large folder writes what it breaks there, some 220 bytes for each triangle of a piece: hundreds of megabytes for a
+large building, by estimate, and 2 GiB of the disk at most.
+
 A build that is stopped while it breaks a part ends within a second, and writes nothing.

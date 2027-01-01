@@ -26,7 +26,7 @@ use super::panel;
 use super::placed::OfPiece;
 use super::playing;
 use super::script::WriteSettings;
-use super::sections::{Drawn as Sectioned, Section};
+use super::sections::{self, Drawn as Sectioned, Section};
 use super::{Model, ModelView};
 use crate::output::shown;
 use crate::window::parts::{Unkept, last_step};
@@ -517,7 +517,12 @@ impl ModelView {
                         window,
                         cx,
                     );
-                    let row = div().track_focus(&handles.0).child(row);
+                    // The kit brings its control into sight, but under the titles held over it.
+                    let has_keys = handles.0.contains_focused(window, cx);
+                    let row = div()
+                        .track_focus(&handles.0)
+                        .child(row)
+                        .children(sections::stop(has_keys));
                     self.deciding.lines.insert(rank, handles);
                     row
                 }
@@ -728,6 +733,7 @@ impl ModelView {
                 // The row has its name already.
                 Switch::new(id, is_on, label)
                     .unlabelled()
+                    .tab_stop()
                     .on_click(move |_, _, cx| tell(Given::Switch(!is_on), true, cx))
                     .into_any_element()
             }

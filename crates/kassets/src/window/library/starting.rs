@@ -199,10 +199,12 @@ impl Library {
             true => Button::primary("new-script", NEW).tooltip(TIP),
             false => Button::icon("new-script", GLYPH, TIP),
         };
+        // The popover gives its trigger a focus that the Tab key passes by.
+        let focus = toggle.focus().clone().tab_stop(true);
         let button = button
             .expanded(is_open)
             .tooltip_hidden(is_open)
-            .track_focus(toggle.focus())
+            .track_focus(&focus)
             .on_click(cx.listener(|this, _, window, cx| this.ask_for_a_name(window, cx)));
         let Page::Open(open) = &self.page else {
             return div().into_any_element();

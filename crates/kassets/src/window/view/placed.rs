@@ -30,7 +30,7 @@ use kassets_script::RanScript;
 use super::ModelView;
 use super::by_hand::KeptOn;
 use super::changing::{colour_of, ink};
-use super::sections::{Drawn, Section};
+use super::sections::{self, Drawn, Section};
 use super::setting::{self, IDLE, LABEL, SIDE, Whose, menu_width};
 use crate::output::shown;
 use crate::tried::{call_of, name_on};
@@ -157,7 +157,7 @@ impl ModelView {
         match piece {
             Some((key, now, given)) => self.piece_section(placed, (key, now, &given), window, cx),
             None if placed.settings.is_empty() => None,
-            None => Some(self.read_only_section(placed, cx)),
+            None => Some(self.read_only_section(placed, window, cx)),
         }
     }
 
@@ -359,7 +359,7 @@ impl ModelView {
         let line = self.to_write(key);
         let is_there = line.is_some();
         self.deciding.piece.line = line.or(self.deciding.piece.line.take());
-        let line = self.line_to_write(key, cx);
+        let line = self.line_to_write(key, window, cx);
         let body = body.child(presence("placed-write-there", is_there, line));
         let menu = (there > 0.0).then(|| {
             let menu = div().flex_none().opacity(there);
@@ -765,7 +765,12 @@ impl ModelView {
     }
 
     /// What keeps what is tried on a piece, and the line to write, or the last one while it goes away.
-    fn line_to_write(&self, key: &SharedString, cx: &mut Context<Self>) -> Div {
+    fn line_to_write(
+        &self,
+        key: &SharedString,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Div {
         let Some(line) = &self.deciding.piece.line else {
             return div();
         };
@@ -815,14 +820,13 @@ impl ModelView {
                 .id("placed-write-line")
                 .role(Role::Button)
                 .aria_label(SharedString::from(format!("{place}: its line")))
-                .tab_index(0)
                 .rounded(px(5.0))
                 .cursor_pointer()
                 .underline()
                 .text_color(colors.faint)
-                .focus_visible(|link| link.bg(colors.hover))
                 .on_click(cx.listener(|view, _, window, cx| view.goes_to_its_line(window, cx)))
                 .child(place);
+            let link = sections::keyed(link, "placed-write-line", window, cx);
             let link = hoverable(link, move |link, hover| {
                 link.bg(colors.hover.opacity(hover))
             });
@@ -894,7 +898,12 @@ impl ModelView {
     }
 
     /// Those of several: each setting of their script with its value, and where it comes from.
-    fn read_only_section(&mut self, placed: &Placed, cx: &mut Context<Self>) -> Drawn {
+    fn read_only_section(
+        &mut self,
+        placed: &Placed,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Drawn {
         // The line that gave them is gone to, as `<>` does.
         let can_go = self.lines_button(cx).is_some();
         let words = SharedString::from(note_of(placed));
@@ -908,7 +917,7 @@ impl ModelView {
                 let name = shown(its.map_or("", |it| it));
                 body = body.child(setting::group(name.into(), cx));
             }
-            body = body.child(self.placed_line(setting, value, placed, can_go, cx));
+            body = body.child(self.placed_line(setting, value, placed, can_go, window, cx));
         }
         let what = SharedString::from(format!("Settings of {}, read only", placed.source));
         Drawn {
@@ -930,6 +939,7 @@ impl ModelView {
         value: &PlacedValue,
         placed: &Placed,
         can_go: bool,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) -> impl IntoElement + use<> {
         let colors = palette(cx);
@@ -971,15 +981,14 @@ impl ModelView {
                     .id(id("-from"))
                     .role(Role::Button)
                     .aria_label(what)
-                    .tab_index(0)
                     .tooltip(move |_, cx| Tooltip::view(tip.clone(), cx))
                     .px(px(4.0))
                     .rounded(px(5.0))
                     .cursor_pointer()
                     .underline()
-                    .focus_visible(|link| link.bg(colors.hover))
                     .on_click(cx.listener(|view, _, window, cx| view.goes_to_its_line(window, cx)))
                     .child("assembly");
+                let link = sections::keyed(link, &id("-from"), window, cx);
                 let link = hoverable(link, move |link, hover| {
                     link.bg(colors.hover.opacity(hover))
                 });
@@ -998,8 +1007,6 @@ impl ModelView {
             .id(id(""))
             .role(Role::Label)
             .aria_label(SharedString::from(label))
-            .tab_index(0)
-            .focus_visible(|line| line.bg(colors.hover))
             .flex()
             .items_center()
             .gap(px(8.0))
@@ -1044,6 +1051,7 @@ impl ModelView {
                     .text_color(colors.faint)
                     .child(beside)
             }));
+        let line = sections::keyed(line, &id(""), window, cx);
         match tip {
             Some(tip) => line.tooltip(move |_, cx| Tooltip::view(tip.clone(), cx)),
             None => line,

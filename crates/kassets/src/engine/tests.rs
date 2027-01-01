@@ -261,3 +261,14 @@ fn a_plan_that_is_stopped_keeps_nothing() {
     kept(&folder, &memory);
     assert_eq!(ran(&memory), 1);
 }
+
+#[test]
+fn a_window_breaks_the_parts_of_a_build_on_its_threads_alone() {
+    let (_project, folder) = project();
+    let opened = project::open(&folder).unwrap();
+    let place = Place::of(&opened).unwrap();
+    let window = Making::new(&opened, &place, true, threads(true)).unwrap();
+    assert!(window.breaking <= 2, "{}", window.breaking);
+    let command = Making::new(&opened, &place, false, 1).unwrap();
+    assert_eq!(command.breaking, cores());
+}

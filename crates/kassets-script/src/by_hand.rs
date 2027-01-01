@@ -303,6 +303,9 @@ impl ByHand {
                 "it is a link to a file whose name does not end with {ENDING:?}"
             )));
         }
+        if let Some(whole) = desk.folder.whole(&desk.from, written) {
+            desk.used.way(&whole, &path);
+        }
         desk.used.placed(&path);
         let bytes = desk.scripts.source(&path, MOST_BYTES);
         let bytes = bytes.map_err(|error| unreadable(error.to_string()))?;

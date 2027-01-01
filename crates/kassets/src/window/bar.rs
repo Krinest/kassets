@@ -2,6 +2,7 @@
 //! sizes, the light, and back to the middle.
 
 use std::borrow::Cow;
+use std::rc::Rc;
 
 use gpui_design_system::{
     AskedName, Button, Icon, Icons, NumberField, Segmented, Select, SelectOption, Type, look,
@@ -9,7 +10,7 @@ use gpui_design_system::{
 };
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::{
-    AnyElement, App, AssetSource, Div, Entity, FocusHandle, InteractiveElement, IntoElement,
+    AnyElement, App, AssetSource, Entity, FocusHandle, InteractiveElement, IntoElement,
     MouseButton, ParentElement, Result, SharedString, Styled, Window, div, px,
 };
 use kassets_render::{EyeLevel, View};
@@ -81,15 +82,19 @@ const NUMBERS: f32 = 740.0;
 /// The same for what the bar has, at its fullest: a view that is worn, something tried on the model,
 /// and the way textures look that is not the one of the project. What gives way first is what keeps
 /// that way, then `Before` and the length of the name of the view, the names of the buttons, the views,
-/// the points, the word that says how textures look, and at last the sizes, the light and the middle: their
-/// keys and the mouse are left.
+/// the points and the pieces, the word that says how textures look, then `Place`, the sizes, the
+/// light and the middle, and at last what keeps how textures look. What has no button any more is in the menu at the end of the bar.
 const WHOLE: f32 = 1225.0;
 const KEEP: f32 = 1100.0;
 const NAMES: f32 = 950.0;
 const VIEWS: f32 = 770.0;
 const POINTS: f32 = 555.0;
-const WORD: f32 = 515.0;
-const LEAST: f32 = 480.0;
+/// The menu is there from the points on: its room is taken before what gives way after them is chosen.
+const WORD: f32 = 515.0 + MORE;
+const LEAST: f32 = 480.0 + MORE;
+const NARROWEST: f32 = 355.0;
+/// The button of the menu, and the gap before it.
+const MORE: f32 = 30.0;
 /// The letters of the name of a view.
 const LETTERS: usize = 18;
 const FEW_LETTERS: usize = 13;
@@ -109,12 +114,14 @@ pub struct Folded {
     names: bool,
     /// The views are in a menu.
     views: bool,
-    /// The points have no button.
+    /// The points and the pieces are in the menu.
     points: bool,
     /// How textures look is said by an icon.
     word: bool,
-    /// The sizes, the light and the middle are not there.
+    /// `Place`, the sizes, the inside, the light and the middle are in the menu too.
     least: bool,
+    /// So is what keeps the way textures look.
+    narrowest: bool,
 }
 
 impl Folded {
@@ -150,6 +157,15 @@ impl Folded {
         }
     }
 
+    /// Whether what gives way with `room` has its button.
+    pub fn has_room(self, room: Room) -> bool {
+        match room {
+            Room::Points => !self.points,
+            Room::Least => !self.least,
+            Room::Narrowest => !self.narrowest,
+        }
+    }
+
     /// Between two buttons.
     fn gap(self) -> f32 {
         match self {
@@ -172,27 +188,74 @@ impl Folded {
             points: is_under(POINTS),
             word: is_under(WORD),
             least: is_under(LEAST),
+            narrowest: is_under(NARROWEST),
         }
     }
 }
+
+/// With what a button of the bar gives way when it has no room.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Room {
+    Points,
+    Least,
+    Narrowest,
+}
+
+/// What a button of the bar does, and its line in the menu too.
+pub type Does = Rc<dyn Fn(&mut Window, &mut App)>;
+
+/// Something that the bar offers and may have no room for: then it is a line of its menu.
+#[derive(Clone)]
+pub struct Offered {
+    /// That of its button. Its line in the menu is `bar-more-` and this.
+    pub id: &'static str,
+    pub word: &'static str,
+    /// As a tooltip writes it.
+    pub key: SharedString,
+    /// None for what does something once, as going to the middle.
+    pub is_on: Option<bool>,
+    /// Why it does nothing now.
+    pub why_not: Option<SharedString>,
+    pub act: Does,
+}
+
+/// Its button, and where it goes when the bar has no room for it.
+pub struct Droppable {
+    pub offered: Offered,
+    pub button: AnyElement,
+    pub room: Room,
+}
+
+/// What the bar has, in its order. The bar and its menu are both made from one list of them, so that
+/// nothing is in neither.
+enum InBar {
+    Always(AnyElement),
+    Droppable(Droppable),
+}
+
+/// Why what is done on a model does nothing.
+pub const NO_MODEL: &str = "No model is looked at";
+
+/// What the button of the light says: what Shift does to its click is seen nowhere else.
+const LIGHT_TIP: &str = "Turn the light (L). With Shift, the other way (Shift L)";
 
 /// What the view adds to it.
 pub struct Extras {
     /// The button of the eye level, with the views that are kept.
     pub eyes: AnyElement,
     /// What puts the picture in the mode where a hand places the pieces. None for a model without any.
-    pub place: Option<Div>,
+    pub place: Option<Droppable>,
     /// What keeps the eye level, at the end of its numbers, and the name that is asked over them.
     pub keep: Option<AnyElement>,
     pub asked: AskedName,
     pub before: Option<AnyElement>,
     /// What shows the pieces of a model that breaks.
-    pub pieces: Option<AnyElement>,
+    pub pieces: Option<Droppable>,
     /// How textures look, and what keeps it for the project.
-    pub keep_pixels: Option<AnyElement>,
+    pub keep_pixels: Option<Droppable>,
     pub pixels: AnyElement,
     /// What shows the points and the pivots.
-    pub points: AnyElement,
+    pub points: Droppable,
     pub compare: AnyElement,
     pub is_comparing: bool,
     /// The line of the comparison.
@@ -205,6 +268,8 @@ pub struct Extras {
     pub is_sizing: bool,
     /// The line of the picture that is on the model.
     pub reference: AnyElement,
+    /// The menu at the end, for what has no room.
+    pub more: AnyElement,
 }
 
 /// The icons of the kit, and those it does not have.
@@ -318,7 +383,8 @@ fn fields(
         .child(div().w_full().max_w(px(NUMBERS)).child(asked.child(row)))
 }
 
-/// `pose` is the one of `tab`, and `focus` is around the fields where something is typed.
+/// `pose` is the one of `tab`, and `focus` is around the fields where something is typed. Gives what is
+/// in its menu too.
 pub fn bar(
     view: &Entity<ModelView>,
     (tab, pose): (Id, &Pose),
@@ -327,7 +393,7 @@ pub fn bar(
     folded: Folded,
     window: &mut Window,
     cx: &mut App,
-) -> AnyElement {
+) -> (AnyElement, Vec<Offered>) {
     let colors = palette(cx);
     let act = |act: Act| {
         let view = view.clone();
@@ -380,63 +446,107 @@ pub fn bar(
         cx,
     )
     .into_any_element();
-    let choice = |id: &'static str, control: &Control, is_on: bool| {
+    let offered = |id: &'static str,
+                   control: &Control,
+                   is_on: Option<bool>,
+                   why_not: Option<&'static str>| {
         let act = act(control.keys[0].1);
-        Button::choice(id, control.name, is_on && has_model)
-            .tooltip(control.tooltip())
-            .disabled(!has_model)
-            .on_click(move |_, _, cx| act(cx))
+        let why_not = match has_model {
+            true => why_not,
+            false => Some(NO_MODEL),
+        };
+        Offered {
+            id,
+            word: control.name,
+            key: control.key().into(),
+            is_on: is_on.map(|is_on| is_on && has_model),
+            why_not: why_not.map(SharedString::from),
+            act: Rc::new(move |_: &mut Window, cx: &mut App| act(cx)),
+        }
     };
-    let button = |id: &'static str, icon: &'static str, control: &Control, works: bool| {
-        let act = act(control.keys[0].1);
-        Button::icon(id, Icon::Lucide(icon), control.tooltip())
-            .disabled(!has_model || !works)
-            .on_click(move |_, _, cx| act(cx))
+    // The button does what the line of the menu does.
+    let droppable = |offered: Offered, button: Button| {
+        let act = offered.act.clone();
+        let button = button
+            .disabled(offered.why_not.is_some())
+            .on_click(move |_, window, cx| act(window, cx));
+        InBar::Droppable(Droppable {
+            offered,
+            button: button.into_any_element(),
+            room: Room::Least,
+        })
     };
-    let sizes = choice("sizes", &SIZES_CONTROL, pose.has_sizes());
-    let sizes = match folded.names {
-        true => sizes.icon_only(true).leading(Icon::Lucide("ruler")),
-        false => sizes,
+    let choice = |id: &'static str, control: &Control, is_on: bool, icon: &'static str| {
+        let button =
+            Button::choice(id, control.name, is_on && has_model).tooltip(control.tooltip());
+        let button = match folded.names {
+            true => button.icon_only(true).leading(Icon::Lucide(icon)),
+            false => button,
+        };
+        droppable(offered(id, control, Some(is_on), None), button)
     };
-    let inside = choice("inside", &INSIDE_CONTROL, pose.is_inside());
-    let inside = match folded.names {
-        true => inside.icon_only(true).leading(Icon::Lucide("lamp-ceiling")),
-        false => inside,
+    let button =
+        |id: &'static str, icon: &'static str, control: &Control, why_not: Option<&'static str>| {
+            let button = Button::icon(id, Icon::Lucide(icon), control.tooltip());
+            droppable(offered(id, control, None, why_not), button)
+        };
+    // Shift turns it the other way, as with its key: a drag with Ctrl is not found by looking.
+    let light = {
+        let other_way = act(LIGHT_CONTROL.keys[1].1);
+        let why_not = pose.is_inside();
+        let why_not = why_not.then_some("The light of the inside has no direction");
+        let offered = offered("turn-light", &LIGHT_CONTROL, None, why_not);
+        let one_way = offered.act.clone();
+        let button = Button::icon("turn-light", Icon::Lucide("sun"), LIGHT_TIP)
+            .disabled(offered.why_not.is_some())
+            .on_click(move |event, window, cx| match event.modifiers().shift {
+                true => other_way(cx),
+                false => one_way(window, cx),
+            });
+        InBar::Droppable(Droppable {
+            offered,
+            button: button.into_any_element(),
+            room: Room::Least,
+        })
     };
-    let line = div()
+    let mut items = vec![InBar::Always(views), InBar::Always(extras.eyes)];
+    items.extend(extras.place.map(InBar::Droppable));
+    items.push(InBar::Always(div().flex_1().into_any_element()));
+    items.extend(extras.before.map(InBar::Always));
+    items.extend(extras.pieces.map(InBar::Droppable));
+    items.extend(extras.keep_pixels.map(InBar::Droppable));
+    items.extend([extras.pixels, extras.compare, extras.references].map(InBar::Always));
+    items.push(InBar::Droppable(extras.points));
+    items.extend([
+        choice("sizes", &SIZES_CONTROL, pose.has_sizes(), "ruler"),
+        choice("inside", &INSIDE_CONTROL, pose.is_inside(), "lamp-ceiling"),
+        light,
+        button(
+            "centre",
+            "focus",
+            &CENTRE_CONTROL,
+            is_at_eye_level.then_some("The eyes always look at the middle"),
+        ),
+    ]);
+    let mut line = div()
         .flex()
         .items_center()
         .gap(px(folded.gap()))
         // The border of the bar is the last pixel.
         .h(px(HEIGHT - 1.0))
-        .px(px(if folded.views { 6.0 } else { 10.0 }))
-        .child(views)
-        .child(extras.eyes)
-        .children(extras.place.filter(|_| !folded.least))
-        .child(div().flex_1())
-        .children(extras.before)
-        .when(!folded.points, |line| line.children(extras.pieces))
-        .children(extras.keep_pixels)
-        .child(extras.pixels)
-        .child(extras.compare)
-        .child(extras.references)
-        .when(!folded.points, |line| line.child(extras.points))
-        .when(!folded.least, |line| {
-            line.child(sizes)
-                .child(inside)
-                // The light of the inside has no direction.
-                .child(button(
-                    "turn-light",
-                    "sun",
-                    &LIGHT_CONTROL,
-                    !pose.is_inside(),
-                ))
-                // The eyes always look at the middle.
-                .child(button("centre", "focus", &CENTRE_CONTROL, !is_at_eye_level))
-        });
+        .px(px(if folded.views { 6.0 } else { 10.0 }));
+    let mut dropped = Vec::new();
+    for item in items {
+        match item {
+            InBar::Always(element) => line = line.child(element),
+            InBar::Droppable(it) if folded.has_room(it.room) => line = line.child(it.button),
+            InBar::Droppable(it) => dropped.push(it.offered),
+        }
+    }
+    let line = line.when(!dropped.is_empty(), |line| line.child(extras.more));
     let named = (extras.keep, extras.asked);
     let fields = fields(view, (tab, pose), focus, named, folded.numbers, cx);
-    div()
+    let bar = div()
         .flex_none()
         .bg(colors.rail)
         .border_t_1()
@@ -449,8 +559,8 @@ pub fn bar(
             extras.reference,
         ))
         .child(presence("eye-fields", is_at_eye_level && has_model, fields))
-        .child(line)
-        .into_any_element()
+        .child(line);
+    (bar.into_any_element(), dropped)
 }
 
 #[cfg(test)]

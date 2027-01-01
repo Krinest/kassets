@@ -8,7 +8,7 @@ use kassets_core::variants::{Variant, Variants};
 use kassets_core::watch;
 
 use super::again::saved;
-use super::by_hand::{enters, pivot, unsaved};
+use super::by_hand::{enters, pivot, tabs_to, unsaved};
 use super::keeping::{path_of, the_only, variants};
 use super::scripts::{scripts, trusted};
 use super::*;
@@ -1309,6 +1309,22 @@ fn another_variant_is_tried_on_one_occurrence(cx: &mut TestAppContext) {
     bench.click("placed-piece-variant-back");
     bench.rests();
     assert!(bench.tried().is_empty() && bench.dressed().is_empty());
+}
+
+/// The way of the trial: the keyboard comes to the title of the section, then to the list under it.
+#[gpui_kit::test]
+fn enter_opens_the_list_of_the_variants(cx: &mut TestAppContext) {
+    let (mut bench, _) = yard_with_worn(YARD, cx);
+    tabs_to(&mut bench, "placed-stop");
+    bench.press("tab");
+    bench.press("enter");
+    assert_eq!(bench.expanded(LIST), Some(true));
+    // Closed by the pointer, it keeps the keyboard.
+    bench.click(LIST);
+    assert_eq!(bench.expanded(LIST), Some(false));
+    bench.press("space");
+    assert_eq!(bench.expanded(LIST), Some(true));
+    assert!(bench.tried().is_empty());
 }
 
 #[gpui_kit::test]

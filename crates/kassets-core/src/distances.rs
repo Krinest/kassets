@@ -21,6 +21,7 @@ use crate::made_of::MadeOf;
 use crate::masks::{self, Masks, NoMasks};
 use crate::model::{Model, Surface};
 use crate::solids::grouped;
+use crate::times;
 
 /// The texels by metre that `distances` may ask for, the two included.
 pub const DISTANCES: [u32; 2] = [1, 4096];
@@ -227,6 +228,16 @@ impl Distances {
     /// The models are those of the settings that share a picture. Takes seconds for a large model:
     /// away from the window. `still_wanted` is asked all along the masks.
     pub fn of(
+        models: &[&Model],
+        asked: Asked,
+        still_wanted: &dyn Fn() -> bool,
+    ) -> Result<Self, NotPainted> {
+        times::spent(times::DISTANCES, || {
+            Self::painted(models, asked, still_wanted)
+        })
+    }
+
+    fn painted(
         models: &[&Model],
         asked: Asked,
         still_wanted: &dyn Fn() -> bool,

@@ -407,6 +407,7 @@ fn a_hundred_gates_are_followed_in_time() {
                 }],
                 stays: Vec::new(),
             },
+            is_kept: false,
         }],
     };
     let moved = (0..100).map(|gate| Moved {
@@ -485,6 +486,7 @@ fn four_quays_of_two_gates_are_followed_in_time() {
                 }],
                 stays: Vec::new(),
             },
+            is_kept: false,
         }],
     };
     let moved = gates.iter().map(|&part| Moved {
@@ -520,6 +522,7 @@ fn slid(rest: Vec<Part>, part: usize, places: [Vec3; 2], scales: Vec<Vec3>) -> M
                 }],
                 stays: Vec::new(),
             },
+            is_kept: false,
         }],
     }
 }
@@ -808,6 +811,7 @@ fn a_piece_that_its_own_script_moves_goes_as_a_run_has_it() {
                     }],
                     stays: Vec::new(),
                 },
+                is_kept: false,
             }],
         }
     };

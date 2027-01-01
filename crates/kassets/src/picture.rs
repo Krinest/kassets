@@ -11,6 +11,7 @@ use kassets_core::export::{self, Seen, one};
 use kassets_core::layout;
 use kassets_core::pictures;
 use kassets_core::solids::Detail;
+use kassets_core::times;
 use kassets_core::{Folder, Limits};
 use kassets_script::{Asked, Files, Given, Made, Shared, Shown};
 
@@ -53,10 +54,12 @@ impl Runs {
     ) -> Option<Self> {
         let wanted = picture?;
         let mut files = Files::default();
-        let shared = Shared::with_models(wanted, sharing, detail, |asked| -> Result<_, E> {
-            let (made, read) = run(asked)?;
-            files.also(&read);
-            Ok(made)
+        let shared = times::spent(times::PREPARED, || {
+            Shared::with_models(wanted, sharing, detail, |asked| -> Result<_, E> {
+                let (made, read) = run(asked)?;
+                files.also(&read);
+                Ok(made)
+            })
         });
         Some(Self { shared, files })
     }

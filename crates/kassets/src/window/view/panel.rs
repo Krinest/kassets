@@ -1053,7 +1053,7 @@ impl ModelView {
             Button::icon("part-alone", Icon::Lucide("scan-eye"), what)
                 .on_click(cx.listener(|view, _, _, cx| view.see_alone(cx)))
         });
-        let around = self.around_line(cx);
+        let around = self.around_line(window, cx);
         let occurrence = self.occurrence_lines(cx);
         let head = div()
             .relative()
@@ -1127,7 +1127,11 @@ impl ModelView {
         let has_sources = !self.parts.tree().sources().is_empty();
         // Without sources, the models that place it are under its numbers.
         if let Some(numbers) = self.numbers(cx) {
-            let under = if has_sources { None } else { self.used_by(cx) };
+            let under = if has_sources {
+                None
+            } else {
+                self.used_by(window, cx)
+            };
             let body = div()
                 .flex()
                 .flex_col()
@@ -1144,8 +1148,8 @@ impl ModelView {
                 body: body.into_any_element(),
             });
         }
-        if let Some(made_of) = self.made_of(cx) {
-            let under = self.used_by(cx);
+        if let Some(made_of) = self.made_of(window, cx) {
+            let under = self.used_by(window, cx);
             let body = div()
                 .flex()
                 .flex_col()

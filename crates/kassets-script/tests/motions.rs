@@ -4,13 +4,17 @@
 mod common;
 
 use std::f32::consts::TAU;
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::thread;
+use std::time::{Duration, Instant};
 
 use kassets_core::Model;
 use kassets_core::glam::{Mat4, Vec3};
 use kassets_core::motions::{Motion, Noted};
+use kassets_core::threads::cores;
 use kassets_script::api::FUNCTIONS;
-use kassets_script::motions::{TOLERANCE, Unnoted, note};
-use kassets_script::{Asked, Given, Made, ScriptErrorKind, Stop};
+use kassets_script::motions::{Runs, TOLERANCE, Unnoted, note};
+use kassets_script::{Asked, Files, Given, Made, ScriptError, ScriptErrorKind, Stop, model};
 
 use common::Project;
 
@@ -106,13 +110,27 @@ fn noted(project: &Project, name: &str, motion: &str) -> (Made, Motion, Result<N
     let rest = project
         .model(name)
         .unwrap_or_else(|error| panic!("{error}"));
-    let found = rest.motions.iter().find(|it| it.name == motion);
-    let motion = found
-        .unwrap_or_else(|| panic!("no movement {motion}"))
-        .clone();
-    let run = |asked: &Asked| project.model_with(name, asked).0;
-    let noted = note(&motion, &rest, &Asked::default(), &Stop::default(), run);
+    let motion = motion_of(&rest, motion);
+    let noted = noted_with(project, name, (&rest, &motion), &mut Runs::new(1));
     (rest, motion, noted)
+}
+
+fn motion_of(rest: &Made, name: &str) -> Motion {
+    let found = rest.motions.iter().find(|it| it.name == name);
+    found
+        .unwrap_or_else(|| panic!("no movement {name}"))
+        .clone()
+}
+
+/// A movement of `rest` noted with what `runs` ran before.
+fn noted_with(
+    project: &Project,
+    name: &str,
+    (rest, motion): (&Made, &Motion),
+    runs: &mut Runs,
+) -> Result<Noted, Unnoted> {
+    let run = |asked: &Asked| project.model_with(name, asked).0;
+    note(motion, rest, &Asked::default(), &Stop::default(), runs, run)
 }
 
 fn noted_well(project: &Project, name: &str, motion: &str) -> (Made, Motion, Noted) {
@@ -514,7 +532,14 @@ fn noting_stops_when_it_is_asked_and_says_the_value_a_script_fails_at() {
     let stop = Stop::default();
     stop.stop();
     let run = |asked: &Asked| project.model_with("machine.kasset", asked).0;
-    let stopped = note(&rest.motions[0], &rest, &Asked::default(), &stop, run);
+    let stopped = note(
+        &rest.motions[0],
+        &rest,
+        &Asked::default(),
+        &stop,
+        &mut Runs::new(1),
+        run,
+    );
     assert_eq!(stopped, Err(Unnoted::Stopped));
 
     let lock = "if s.open > 45 then error('stuck') end";
@@ -587,4 +612,331 @@ fn the_hinge_of_the_page_opens_in_place() {
     let (rest, motion, noted) = noted_well(&project, "gate.kasset", "open");
     assert_eq!(moving(&rest, &noted), ["gate/door"]);
     follows(&project, "gate.kasset", &rest, &motion, &noted);
+}
+
+/// What is noted, to the last bit: the shortest text of a number that gives it back.
+fn bits(noted: &Result<Noted, Unnoted>) -> String {
+    format!("{noted:?}")
+}
+
+/// A wheel that turns a hundred times.
+const WHEEL: &str = "\
+return ka.model({
+	version = 1,
+	settings = { ka.number('turns', 0, { min = 0, max = 100 }) },
+	motions = { ka.motion('roll', 'turns', 0, 100, { seconds = 10 }) },
+	make = function(s)
+		local wheel = ka.part('wheel', { ka.box(0.05, 0.6, 0.6) }):turn('x', (s.turns % 1) * 360)
+		return ka.part('cart', { ka.part('body', { ka.box(1, 0.2, 0.5) }), wheel:move(0, 0.3, 0) })
+	end,
+})
+";
+
+#[test]
+fn a_movement_is_noted_the_same_on_one_core_and_on_many() {
+    let leaf = "ka.part('leaf', { ka.box(1, 1, 0.04):move(0.5, 0, 0) }):turn('y', s.open)";
+    let door = frame(&format!("table.insert(things, {leaf}:move(0.055, 0, 0))"));
+    let jumps = frame(
+        "table.insert(things, ka.part('lid', { ka.box(1, 0.1, 1) }):move(0, if s.open > 45 then 1 else 0, 0))",
+    );
+    let fails = frame("if s.open > 30 then error('stuck') end");
+    let latch = "ka.point('latch', { role = 'latch' }):move(0.05, 0.2, 0):holds('post', 'leaf')";
+    let latched_door = frame(&format!(
+        "if s.open == 0 then table.insert(things, {latch}) end
+		table.insert(things, {leaf}:move(0.055, 0, 0))"
+    ));
+    let put = "[[placed]]\nkey = \"frame/crate_1\"\nat = [2, 0, 1]\n";
+    let by_hand = latched(
+        "table.insert(things, crate:make():move(2 + s.open / 100, 0, 0):named('crate_1'))",
+        put,
+    );
+    let projects = [
+        (
+            Project::new(&[("gate.kasset", &door)]),
+            "gate.kasset",
+            "open",
+        ),
+        (
+            Project::new(&[("cart.kasset", WHEEL)]),
+            "cart.kasset",
+            "roll",
+        ),
+        (
+            Project::new(&[("gate.kasset", &jumps)]),
+            "gate.kasset",
+            "open",
+        ),
+        (
+            Project::new(&[("gate.kasset", &fails)]),
+            "gate.kasset",
+            "open",
+        ),
+        (
+            Project::new(&[("gate.kasset", &latched_door)]),
+            "gate.kasset",
+            "open",
+        ),
+        (by_hand, "gate.kasset", "open"),
+        (
+            Project::new(&[("gate.kasset", GATE), ("leaf.kasset", LEAF)]),
+            "gate.kasset",
+            "open",
+        ),
+    ];
+    let mut said = Vec::new();
+    for (project, name, motion) in &projects {
+        let rest = project
+            .model(name)
+            .unwrap_or_else(|error| panic!("{error}"));
+        let motion = motion_of(&rest, motion);
+        let one = noted_with(project, name, (&rest, &motion), &mut Runs::new(1));
+        let many = noted_with(project, name, (&rest, &motion), &mut Runs::new(8));
+        assert_eq!(bits(&one), bits(&many), "{name}: {}", motion.name);
+        said.push(one);
+    }
+    // Each says what it is there for.
+    let wheel = said[1].as_ref().unwrap_or_else(|error| panic!("{error}"));
+    assert!(wheel.times.len() > 200, "{}", wheel.times.len());
+    match &said[2] {
+        Err(Unnoted::Refused(what)) => assert!(what.contains("makes frame/lid jump"), "{what}"),
+        other => panic!("{other:?}"),
+    }
+    match &said[3] {
+        Err(Unnoted::Run { with, error }) => {
+            assert_eq!(with, "open = 45");
+            assert!(error.what.contains("stuck"), "{error}");
+        }
+        other => panic!("{other:?}"),
+    }
+    let by_hand = said[5].as_ref().unwrap_or_else(|error| panic!("{error}"));
+    assert_eq!(by_hand.stays.len(), 1);
+}
+
+/// A winch: its drum turns in its place, and its handle goes round on a crank, which takes many moments.
+const WINCH: &str = "\
+return ka.model({
+	version = 1,
+	settings = { ka.number('wound', 0, { min = 0, max = 1 }) },
+	motions = {
+		ka.motion('wind', 'wound', 0, 1, { seconds = 6 }),
+		ka.motion('unwind', 'wound', 1, 0, { seconds = 3 }),
+	},
+	make = function(s)
+		local drum = ka.part('drum', { ka.box(0.6, 0.3, 0.3) }):turn('x', s.wound * 1080)
+		local handle = ka.part('handle', { ka.box(0.05, 0.2, 0.05) }):move(0, 0.3, 0):turn('x', s.wound * 1080)
+		return ka.part('winch', { ka.part('frame', { ka.box(1, 0.5, 0.5) }), drum, handle:move(0.4, 0, 0) })
+	end,
+})
+";
+
+#[test]
+fn the_way_back_runs_nothing_again() {
+    let project = Project::new(&[("winch.kasset", WINCH)]);
+    let rest = project.model("winch.kasset").unwrap();
+    let count = AtomicUsize::new(0);
+    let run = |asked: &Asked| {
+        count.fetch_add(1, Ordering::Relaxed);
+        project.model_with("winch.kasset", asked).0
+    };
+    let mut runs = Runs::new(8);
+    let [wind, unwind] = ["wind", "unwind"].map(|name| motion_of(&rest, name));
+    let noted = |motion: &Motion, runs: &mut Runs| {
+        let noted = note(
+            motion,
+            &rest,
+            &Asked::default(),
+            &Stop::default(),
+            runs,
+            run,
+        );
+        noted.unwrap_or_else(|error| panic!("{}: {error}", motion.name))
+    };
+    let wound = noted(&wind, &mut runs);
+    let ran = count.swap(0, Ordering::Relaxed);
+    assert!(wound.times.len() > 20, "{}", wound.times.len());
+    assert!(ran >= wound.times.len(), "{ran}");
+    let back = noted(&unwind, &mut runs);
+    assert_eq!(count.load(Ordering::Relaxed), 0);
+    // What was run for the way there is what the way back would run alone.
+    let alone = noted(&unwind, &mut Runs::new(1));
+    assert_eq!(format!("{back:?}"), format!("{alone:?}"));
+    assert_eq!(count.load(Ordering::Relaxed), ran);
+    // Its moments are those of the way there, the other way.
+    let there: Vec<u64> = wound.values.iter().rev().map(|it| it.to_bits()).collect();
+    let values: Vec<u64> = back.values.iter().map(|it| it.to_bits()).collect();
+    assert_eq!(values, there);
+    assert_eq!(back.times.last(), Some(&3.0));
+}
+
+#[test]
+fn a_movement_that_is_stopped_stops_all_its_runs() {
+    // It is at rest at once, and never ends elsewhere but for a stop.
+    let spins = frame("if s.open > 0 then while true do end end");
+    let project = Project::new(&[("gate.kasset", &spins)]);
+    let rest = project.model("gate.kasset").unwrap();
+    let script = project.script("gate.kasset").unwrap();
+    let stopped = || {
+        let stop = Stop::default();
+        let (running, most) = (AtomicUsize::new(0), AtomicUsize::new(0));
+        let run = |asked: &Asked| {
+            let now = running.fetch_add(1, Ordering::SeqCst) + 1;
+            most.fetch_max(now, Ordering::SeqCst);
+            let made = model(
+                &script,
+                asked,
+                &project.limits,
+                &stop,
+                &mut Files::default(),
+            );
+            running.fetch_sub(1, Ordering::SeqCst);
+            made
+        };
+        let (noted, took) = thread::scope(|scope| {
+            scope.spawn(|| {
+                thread::sleep(Duration::from_millis(500));
+                stop.stop();
+            });
+            let began = Instant::now();
+            let noted = note(
+                &rest.motions[0],
+                &rest,
+                &Asked::default(),
+                &stop,
+                &mut Runs::new(8),
+                run,
+            );
+            (noted, began.elapsed())
+        });
+        assert_eq!(noted, Err(Unnoted::Stopped));
+        // None waited for its time to be over.
+        assert_eq!(running.load(Ordering::SeqCst), 0);
+        assert!(took < project.limits.time / 2, "{took:?}");
+        most.load(Ordering::SeqCst)
+    };
+    // Several were on their way, once the tests beside leave it a core. One core has none to leave.
+    match cores() {
+        1 => assert_eq!(stopped(), 1),
+        _ => assert!((0..20).any(|_| stopped() > 1)),
+    }
+}
+
+#[test]
+fn a_movement_that_takes_too_long_is_still_said() {
+    let leaf = "ka.part('leaf', { ka.box(1, 1, 0.04):move(0.5, 0, 0) }):turn('y', s.open)";
+    let project = Project::new(&[(
+        "gate.kasset",
+        &frame(&format!("table.insert(things, {leaf})")),
+    )]);
+    let rest = project.model("gate.kasset").unwrap();
+    // Each run takes long on a slow machine, whatever the threads it goes on.
+    let run = |asked: &Asked| {
+        let made = project.model_with("gate.kasset", asked).0;
+        made.map(|mut made| {
+            made.took.script = Duration::from_secs(25);
+            made
+        })
+    };
+    let noted = |threads| {
+        note(
+            &rest.motions[0],
+            &rest,
+            &Asked::default(),
+            &Stop::default(),
+            &mut Runs::new(threads),
+            run,
+        )
+    };
+    let one = noted(1);
+    match &one {
+        Err(Unnoted::TooLong(what)) => assert!(what.contains("is not noted in 60 s"), "{what}"),
+        other => panic!("{other:?}"),
+    }
+    assert_eq!(noted(8), one);
+}
+
+#[test]
+fn a_script_that_fails_at_one_value_says_the_same_error_each_time() {
+    let gate = frame("if s.open > 30 then error('stuck at ' .. s.open) end").replace(
+        "motions = { ka.motion('open', 'open', 0, 90, { seconds = 1 }) },",
+        "motions = {
+		ka.motion('open', 'open', 0, 90, { seconds = 1 }),
+		ka.motion('close', 'open', 90, 0, { seconds = 1 }),
+	},",
+    );
+    let project = Project::new(&[("gate.kasset", &gate)]);
+    let rest = project.model("gate.kasset").unwrap();
+    let [open, close] = ["open", "close"].map(|name| motion_of(&rest, name));
+    let noted = |motion: &Motion, runs: &mut Runs| {
+        noted_with(&project, "gate.kasset", (&rest, motion), runs)
+    };
+    let failed = |noted: Result<Noted, Unnoted>| match noted {
+        Err(Unnoted::Run { with, error }) => (with, error),
+        other => panic!("{other:?}"),
+    };
+    let (with, error) = failed(noted(&open, &mut Runs::new(1)));
+    assert_eq!(with, "open = 45");
+    assert!(error.what.contains("stuck at 45"), "{error}");
+    let mut runs = Runs::new(8);
+    assert_eq!(
+        failed(noted(&open, &mut runs)),
+        (with.clone(), error.clone())
+    );
+    // The way back fails at its start, which the way there ran already.
+    let (back, back_error) = failed(noted(&close, &mut runs));
+    assert_eq!(back, "open = 90");
+    assert_eq!(failed(noted(&close, &mut Runs::new(1))), (back, back_error));
+    assert_eq!(failed(noted(&open, &mut runs)), (with, error));
+}
+
+#[test]
+fn a_run_that_took_too_long_is_run_again_for_another_movement() {
+    let leaf = "ka.part('leaf', { ka.box(1, 1, 0.04):move(0.5, 0, 0) }):turn('y', s.open)";
+    let gate = frame(&format!("table.insert(things, {leaf})")).replace(
+        "motions = { ka.motion('open', 'open', 0, 90, { seconds = 1 }) },",
+        "motions = {
+		ka.motion('open', 'open', 0, 90, { seconds = 1 }),
+		ka.motion('close', 'open', 90, 0, { seconds = 1 }),
+	},",
+    );
+    let project = Project::new(&[("gate.kasset", &gate)]);
+    let rest = project.model("gate.kasset").unwrap();
+    let [open, close] = ["open", "close"].map(|name| motion_of(&rest, name));
+    // The run at 45 is too long once, as on a machine that something else kept busy.
+    let is_busy = AtomicBool::new(true);
+    let run = |asked: &Asked| {
+        let at = asked.settings.get("open");
+        let is_at =
+            matches!(at, Some(Given::Number(value)) if value.to_bits() == 45.0_f64.to_bits());
+        if is_at && is_busy.swap(false, Ordering::Relaxed) {
+            return Err(ScriptError {
+                kind: ScriptErrorKind::TooLong,
+                file: "gate.kasset".into(),
+                line: None,
+                what: "it takes longer than allowed".to_owned(),
+                placed: None,
+            });
+        }
+        project.model_with("gate.kasset", asked).0
+    };
+    let mut runs = Runs::new(1);
+    let noted = |motion: &Motion, runs: &mut Runs| {
+        note(
+            motion,
+            &rest,
+            &Asked::default(),
+            &Stop::default(),
+            runs,
+            run,
+        )
+    };
+    match noted(&open, &mut runs) {
+        Err(Unnoted::Run { with, error }) => {
+            assert_eq!(with, "open = 45");
+            assert_eq!(error.kind, ScriptErrorKind::TooLong);
+        }
+        other => panic!("{other:?}"),
+    }
+    // The way back runs it again, and it is not too long this time.
+    let back = noted(&close, &mut runs);
+    assert!(back.is_ok(), "{back:?}");
 }

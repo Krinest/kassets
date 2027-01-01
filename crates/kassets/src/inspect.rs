@@ -27,14 +27,17 @@ use kassets_core::same::Same;
 use kassets_core::scripts::{self, is_script};
 use kassets_core::sizes::Correction;
 use kassets_core::solids::{Detail, grouped};
+use kassets_core::threads::cores;
+use kassets_core::times;
 use kassets_core::{Finding, FindingKind, Folder, Limits, Model, Reading, read_model, zones};
 use kassets_render::{memory, memory_in_picture};
-use kassets_script::motions::note;
-use kassets_script::{Chosen, PutByHand, Shared, Sleeping, Stop, plain};
+use kassets_script::motions::Runs;
+use kassets_script::{Chosen, PutByHand, Shared, Sleeping, plain};
 use serde::{Serialize, Serializer};
 
 use crate::asked::{Asked, Making, Opened};
 use crate::export;
+use crate::kept_pieces;
 use crate::named::Named;
 use crate::output::{self, Code, Failure, bytes, length, shown};
 use crate::script::{self, Row, Script, SettingFacts};
@@ -640,7 +643,8 @@ pub(crate) fn read(
     real: &Path,
     limits: &Limits,
 ) -> Result<(Reading, Option<Correction>), Failure> {
-    let reading = read_model(folder, model, limits)?;
+    times::making(|| facts::relative(folder, real));
+    let reading = times::spent(times::READ, || read_model(folder, model, limits))?;
     Ok(reading.corrected(project::size_of(folder, real)))
 }
 
@@ -672,11 +676,12 @@ fn motions_of(
         }
         _ => None,
     };
+    let mut runs = Runs::new(script.runs_at_once());
     let facts = opened.motions.iter().map(|motion| {
         let noted = rest.as_ref().map(|(asked, rest)| {
-            let run = |asked: &kassets_script::Asked| script.run(asked).map(|(made, _)| made);
             let model = &rest.reading.model;
-            match note(motion, rest, asked, &Stop::default(), run) {
+            let noted = || script.note(motion, rest, asked, &mut runs);
+            match times::spent_with(times::MOTION, || motion.name.clone(), noted) {
                 Ok(noted) => {
                     said.extend(tries::out_of_motion(motion, rest, &noted));
                     said.extend(tries::far_pivot(motion, model, &noted));
@@ -815,90 +820,97 @@ fn count_pieces(
     // are said once.
     let mut apart: HashMap<usize, Vec<usize>> = HashMap::new();
     let mut said_apart: HashMap<String, usize> = HashMap::new();
-    let (mut together, mut stopped) = (Together::default(), None);
+    let (mut together, mut stopped) = (Together::keeping(kept_pieces::kept()), None);
     let to_break = all.parts.iter().flatten().filter(|it| it.is_ok()).count();
     let mut done = 0;
-    for (before, asked) in all.parts.into_iter().enumerate() {
-        let now = became.map_or(Some(before), |became| became[before]);
-        let (Some(now), Some(asked)) = (now, asked) else {
-            continue;
-        };
-        let part = &mut parts[now];
-        part.pieces = Some(match asked {
-            Err(why) => PiecesFacts {
-                why: Some(why),
-                ..PiecesFacts::default()
-            },
-            Ok(own) => match &known[own.at] {
-                Some((first, said)) => {
-                    done += usize::from(said.count.is_some());
-                    for &at in apart.get(&own.at).into_iter().flatten() {
-                        findings[at].count += 1;
+    // The parts that are broken where they are counted are in it, and say what was taken from the cache too.
+    times::spent(times::PIECES, || {
+        // Those of the parts that the changes took away too: they are few, and say nothing of the others.
+        let mut ahead = together.ahead(all.breaks.iter().collect(), &|| true, cores());
+        for (before, asked) in all.parts.into_iter().enumerate() {
+            let now = became.map_or(Some(before), |became| became[before]);
+            let (Some(now), Some(asked)) = (now, asked) else {
+                continue;
+            };
+            let part = &mut parts[now];
+            part.pieces = Some(match asked {
+                Err(why) => PiecesFacts {
+                    why: Some(why),
+                    ..PiecesFacts::default()
+                },
+                Ok(own) => match &known[own.at] {
+                    Some((first, said)) => {
+                        done += usize::from(said.count.is_some());
+                        for &at in apart.get(&own.at).into_iter().flatten() {
+                            findings[at].count += 1;
+                        }
+                        PiecesFacts {
+                            same_as: said.count.map(|_| first.clone()),
+                            ..said.clone()
+                        }
                     }
-                    PiecesFacts {
-                        same_as: said.count.map(|_| first.clone()),
-                        ..said.clone()
-                    }
-                }
-                None if stopped.is_some() => PiecesFacts::default(),
-                None => {
-                    let said = match together.pieces(&all.breaks[own.at], &|| true) {
-                        Ok(broken) => {
-                            done += 1;
-                            if on_fixings.contains(&own.at) {
-                                near.extend(Near::of_broken(&broken).ok().map(|it| (own.at, it)));
-                            }
-                            let several = in_several(&broken)
-                                .map(|it| (FindingKind::InSeveral, format!("it is {it}")));
-                            let hardly = hardly_breaks(&broken)
-                                .map(|it| (FindingKind::HardlyBreaks, format!("it {it}")));
-                            for (kind, what) in several.into_iter().chain(hardly) {
-                                let path = part.path.clone();
-                                let next = findings.len();
-                                let at = *said_apart.entry(what.clone()).or_insert(next);
-                                apart.entry(own.at).or_default().push(at);
-                                if at < next {
-                                    findings[at].count += 1;
-                                } else {
-                                    let finding = Finding::new(kind, path.clone(), what);
-                                    findings.push(finding.about(Some(path), None));
+                    None if stopped.is_some() => PiecesFacts::default(),
+                    None => {
+                        let said = match together.pieces_ahead(&mut ahead, own.at, &|| true) {
+                            Ok(broken) => {
+                                done += 1;
+                                if on_fixings.contains(&own.at) {
+                                    near.extend(
+                                        Near::of_broken(&broken).ok().map(|it| (own.at, it)),
+                                    );
+                                }
+                                let several = in_several(&broken)
+                                    .map(|it| (FindingKind::InSeveral, format!("it is {it}")));
+                                let hardly = hardly_breaks(&broken)
+                                    .map(|it| (FindingKind::HardlyBreaks, format!("it {it}")));
+                                for (kind, what) in several.into_iter().chain(hardly) {
+                                    let path = part.path.clone();
+                                    let next = findings.len();
+                                    let at = *said_apart.entry(what.clone()).or_insert(next);
+                                    apart.entry(own.at).or_default().push(at);
+                                    if at < next {
+                                        findings[at].count += 1;
+                                    } else {
+                                        let finding = Finding::new(kind, path.clone(), what);
+                                        findings.push(finding.about(Some(path), None));
+                                    }
+                                }
+                                PiecesFacts {
+                                    count: Some(broken.pieces.len()),
+                                    mean: Some((broken.mean_size() * 1e6).round() / 1e6),
+                                    ..PiecesFacts::default()
                                 }
                             }
-                            PiecesFacts {
-                                count: Some(broken.pieces.len()),
-                                mean: Some((broken.mean_size() * 1e6).round() / 1e6),
+                            Err(Unbroken::Alone(why)) => PiecesFacts {
+                                why: Some(why.to_string()),
                                 ..PiecesFacts::default()
+                            },
+                            Err(Unbroken::Heavy(why)) => {
+                                stopped = Some(PiecesStopped {
+                                    at: part.path.clone(),
+                                    why: why.to_string(),
+                                });
+                                PiecesFacts::default()
                             }
+                            Err(Unbroken::Together) => {
+                                let why = too_much(done, to_break);
+                                stopped = Some(PiecesStopped {
+                                    at: part.path.clone(),
+                                    why: format!("the parts are too much, all together: {why}"),
+                                });
+                                PiecesFacts::default()
+                            }
+                            Err(Unbroken::Stopped) => unreachable!("nobody stops it"),
+                        };
+                        if stopped.is_none() {
+                            known[own.at] = Some((part.path.clone(), said.clone()));
                         }
-                        Err(Unbroken::Alone(why)) => PiecesFacts {
-                            why: Some(why.to_string()),
-                            ..PiecesFacts::default()
-                        },
-                        Err(Unbroken::Heavy(why)) => {
-                            stopped = Some(PiecesStopped {
-                                at: part.path.clone(),
-                                why: why.to_string(),
-                            });
-                            PiecesFacts::default()
-                        }
-                        Err(Unbroken::Together(_)) => {
-                            let why = too_much(done, to_break);
-                            stopped = Some(PiecesStopped {
-                                at: part.path.clone(),
-                                why: format!("the parts are too much, all together: {why}"),
-                            });
-                            PiecesFacts::default()
-                        }
-                        Err(Unbroken::Stopped) => unreachable!("nobody stops it"),
-                    };
-                    if stopped.is_none() {
-                        known[own.at] = Some((part.path.clone(), said.clone()));
+                        said
                     }
-                    said
-                }
-            },
-        });
-    }
+                },
+            });
+        }
+    });
     let (mut work, mut is_cut) = (fixings::work_on(near.values()), false);
     for (fixing, facts) in made.made_of.fixings.iter().zip(fixings.iter_mut()) {
         if facts.left_out.is_some() {

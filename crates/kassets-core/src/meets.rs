@@ -55,6 +55,7 @@ use crate::model::{Bounds, Mesh, Model, Surface};
 use crate::report::{Finding, FindingKind};
 use crate::shape::{Groups, NONE, joined};
 use crate::solids::grouped;
+use crate::times;
 
 /// What is let through, in metres: less is a number that was rounded, or a piece put against another.
 const LET: f64 = 0.005;
@@ -130,11 +131,13 @@ pub fn of(
     ground: Ground,
     moved: &[Moved<'_>],
 ) -> Vec<Finding> {
-    let work = Work::of(LOOKS);
-    let homes = by_script.map(|puts| worlds_of(puts).collect());
-    let mut trees = Trees::new();
-    let from = (homes, ground);
-    said(model, facts, (put, true), from, moved, work, &mut trees)
+    times::spent(times::MEETS, || {
+        let work = Work::of(LOOKS);
+        let homes = by_script.map(|puts| worlds_of(puts).collect());
+        let mut trees = Trees::new();
+        let from = (homes, ground);
+        said(model, facts, (put, true), from, moved, work, &mut trees)
+    })
 }
 
 /// Which places are looked at.
@@ -1990,6 +1993,7 @@ mod tests {
                     }],
                     stays: Vec::new(),
                 },
+                is_kept: false,
             }],
         };
         let moved = Moved {
@@ -2309,6 +2313,7 @@ mod tests {
                     }],
                     stays: Vec::new(),
                 },
+                is_kept: false,
             }],
         };
         let moved = (0..8).map(|at| Moved {

@@ -4,6 +4,8 @@
 //!
 //! They are seen through the model, as most of them are inside of it.
 
+use std::rc::Rc;
+
 use gpui_design_system::motion::HOVER;
 use gpui_design_system::theme::radius;
 use gpui_design_system::{Button, Icon, Type, fade, palette};
@@ -17,6 +19,7 @@ use kassets_core::glam::{Vec2, Vec3};
 use kassets_core::model::Part;
 
 use super::{ModelView, moment};
+use crate::window::bar::{Droppable, NO_MODEL, Offered, Room};
 use crate::window::sizes::{Framing, Seen};
 
 /// The key that shows them, or no longer, with Shift.
@@ -236,7 +239,7 @@ impl ModelView {
     }
 
     /// In the bar.
-    pub(super) fn marks_button(&self, cx: &mut Context<Self>) -> AnyElement {
+    pub(super) fn marks_button(&self, cx: &mut Context<Self>) -> Droppable {
         let has_model = self.shown.is_some();
         let button = Button::choice("points", "Points", self.marking.is_on && has_model)
             .icon_only(true)
@@ -244,7 +247,23 @@ impl ModelView {
             .tooltip("Points and pivots (Shift P)")
             .disabled(!has_model)
             .on_click(cx.listener(|view, _, _, cx| view.turn_marks(cx)));
-        div().flex_none().child(button).into_any_element()
+        let view = cx.weak_entity();
+        let offered = Offered {
+            id: "points",
+            word: "Points",
+            key: "Shift P".into(),
+            is_on: Some(self.marking.is_on && has_model),
+            why_not: (!has_model).then_some(NO_MODEL.into()),
+            act: Rc::new(move |_: &mut Window, cx: &mut App| {
+                // The view may be closed.
+                let _ = view.update(cx, |view, cx| view.turn_marks(cx));
+            }),
+        };
+        Droppable {
+            offered,
+            button: div().flex_none().child(button).into_any_element(),
+            room: Room::Points,
+        }
     }
 
     /// Whether a mark has its place over the picture.

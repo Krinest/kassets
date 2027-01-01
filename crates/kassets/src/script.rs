@@ -1,22 +1,25 @@
 //! A script, as the commands run it: the one that was named, or one of a project whose scripts may
 //! run. What is wrong with it is said by its line.
 
-use std::cell::{Cell, RefCell};
 use std::collections::{BTreeMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::slice;
-use std::time::{Duration, Instant};
+use std::sync::{Mutex, MutexGuard, OnceLock, PoisonError};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use kassets_core::changes::{Changes, Known, Places};
-use kassets_core::facts::{Facts, SourceFacts};
+use kassets_core::facts::{self, Facts, SourceFacts};
 use kassets_core::made_of::{MadeOf, ValueFrom};
+use kassets_core::motions::{Motion, Noted};
 use kassets_core::report::{ScriptLine, Side};
 use kassets_core::solids::{Detail, grouped};
+use kassets_core::times;
 use kassets_core::trust::Runnable;
 use kassets_core::typed::Typed;
 use kassets_core::{Folder, Reading};
 use kassets_render::Scripts;
+use kassets_script::motions::{Runs, Unnoted, note_reading};
 use kassets_script::{
     Asked, Chosen, Files, Given, Limits, Lines, Made, ScriptError, ScriptErrorKind, SettingKind,
     Sleeping, Stop, model, plain,
@@ -24,7 +27,9 @@ use kassets_script::{
 use serde::Serialize;
 use serde_json::Value;
 
+use crate::engine;
 use crate::inspect::open;
+use crate::kept_motions::Kept;
 use crate::output::{Code, Failure, shown};
 
 /// The words of Luau that name nothing. `continue`, `type` and `export` may.
@@ -39,6 +44,9 @@ const MOST_WORDS: usize = 8;
 /// How many settings that a source was not given the text says.
 const MOST_NOT_GIVEN: usize = 8;
 
+/// How many settings of a run a line of `KASSETS_TIMES` says: a variant may give a hundred.
+const MOST_TIMED: usize = 4;
+
 pub struct Script {
     runnable: Runnable,
     /// As it was given to the command.
@@ -48,10 +56,18 @@ pub struct Script {
     beside: Option<(Scripts, Stop)>,
     /// What stops it when it runs alone.
     alone: Stop,
-    /// What it used, over all its runs.
-    used: RefCell<Files>,
+    /// What it used, over all its runs: they may go on several threads at once.
+    used: Mutex<Files>,
     /// How long it waited for its turns.
-    waited: Cell<Duration>,
+    waited: Mutex<Duration>,
+    /// When it first ran: a file that changed since may have been read either way.
+    began: OnceLock<SystemTime>,
+    /// What its first run was asked, and what that run read: the model at rest of the movements that a
+    /// command notes.
+    first: Mutex<Option<(String, Files)>>,
+    /// Where its movements are kept from a command to the next. None beside a window, with texts that were
+    /// typed, and in a project that is not trusted.
+    kept: OnceLock<Option<Kept>>,
 }
 
 impl Script {
@@ -70,9 +86,30 @@ impl Script {
             given: given.to_owned(),
             beside: None,
             alone: Stop::default(),
-            used: RefCell::default(),
-            waited: Cell::default(),
+            used: Mutex::default(),
+            waited: Mutex::default(),
+            began: OnceLock::new(),
+            first: Mutex::default(),
+            kept: OnceLock::new(),
         }
+    }
+
+    /// The same, with its movements kept there.
+    #[cfg(test)]
+    pub fn kept_in(self, kept: Kept) -> Self {
+        let _ = self.kept.set(Some(kept));
+        self
+    }
+
+    /// Looked for once, when a movement is first noted.
+    pub(crate) fn kept(&self) -> Option<&Kept> {
+        let kept = self.kept.get_or_init(|| {
+            if self.beside.is_some() || !self.runnable.typed().is_empty() {
+                return None;
+            }
+            Kept::of(&self.runnable)
+        });
+        kept.as_ref()
     }
 
     /// It runs while a window is open, whose own scripts go first, until `stop` is asked.
@@ -108,7 +145,8 @@ impl Script {
 
     /// Counts what another one used as used by this one.
     pub fn also_used(&self, other: &Self) {
-        self.used.borrow_mut().also(&other.used.borrow());
+        let other = other.used();
+        lock(&self.used).also(&other);
     }
 
     /// Whether it is not to run any more.
@@ -119,12 +157,21 @@ impl Script {
 
     /// What it used, over all its runs, those that failed too.
     pub fn used(&self) -> Files {
-        self.used.borrow().clone()
+        lock(&self.used).clone()
+    }
+
+    /// How many runs of a movement of it go at once: one beside a window, which keeps the cores for what
+    /// is seen.
+    pub fn runs_at_once(&self) -> usize {
+        match self.beside {
+            Some(_) => 1,
+            None => engine::runs_at_once(),
+        }
     }
 
     /// How long it waited for the scripts of the window, and what it had to begin again for them.
     pub fn waited(&self) -> Duration {
-        self.waited.get()
+        *lock(&self.waited)
     }
 
     fn in_turn<T>(&self, mut work: impl FnMut(&Stop) -> T) -> T {
@@ -137,7 +184,7 @@ impl Script {
             began = Instant::now();
             work(stop)
         });
-        self.waited.set(self.waited.get() + (began - start));
+        *lock(&self.waited) += began - start;
         // With a stop that is asked already, it ends at once and says so.
         done.unwrap_or_else(|| work(stop))
     }
@@ -158,22 +205,119 @@ impl Script {
 
     /// Runs it, and gives its model with the files it used.
     pub fn run(&self, asked: &Asked) -> Result<(Made, Files), ScriptError> {
+        self.began.get_or_init(SystemTime::now);
         let limits = Limits::default();
-        let (made, files) = self.in_turn(|stop| {
-            let mut files = Files::default();
-            let made = model(&self.runnable, asked, &limits, stop, &mut files);
-            (made, files)
-        });
-        self.used.borrow_mut().also(&files);
+        let run = || {
+            self.in_turn(|stop| {
+                let mut files = Files::default();
+                let made = model(&self.runnable, asked, &limits, stop, &mut files);
+                (made, files)
+            })
+        };
+        let (made, files) = times::script(|| self.timed(asked), run);
+        lock(&self.used).also(&files);
+        let mut first = lock(&self.first);
+        if first.is_none() {
+            *first = Some((format!("{asked:?}"), files.clone()));
+        }
         Ok((made?, files))
+    }
+
+    /// What the run as `asked` read, if it was the first one.
+    fn first_read(&self, asked: &Asked) -> Option<Files> {
+        let first = lock(&self.first);
+        let (of, files) = first.as_ref()?;
+        (*of == format!("{asked:?}")).then(|| files.clone())
+    }
+
+    /// Notes a movement of `rest`, the model as `asked`, with what the other ones of it ran: see [`Runs`].
+    /// What a command before noted is taken when nothing that it was made from changed, and what is noted
+    /// whole is kept for the next one.
+    pub fn note(
+        &self,
+        motion: &Motion,
+        rest: &Made,
+        asked: &Asked,
+        runs: &mut Runs,
+    ) -> Result<Noted, Unnoted> {
+        let (noted, _) = self.noting(motion, rest, asked, runs)?;
+        Ok(noted)
+    }
+
+    /// The same, and whether it was taken: a plan says so.
+    pub fn noting(
+        &self,
+        motion: &Motion,
+        rest: &Made,
+        asked: &Asked,
+        runs: &mut Runs,
+    ) -> Result<(Noted, bool), Unnoted> {
+        let (folder, path, kept) = (self.folder(), self.path(), self.kept());
+        // The run at rest set it at the latest: without one, nothing is taken nor kept.
+        let began = self.began.get().copied().unwrap_or(UNIX_EPOCH);
+        let used = self.used();
+        let found =
+            kept.and_then(|kept| kept.find(folder, path, (motion, asked), rest, (&used, began)));
+        if let Some((noted, files)) = found {
+            lock(&self.used).also(&files);
+            times::kept();
+            return Ok((noted, true));
+        }
+        let run = |asked: &Asked| self.run(asked);
+        let (noted, taken, work) = note_reading(motion, rest, asked, &Stop::default(), runs, run)?;
+        if let Some(kept) = kept {
+            // What the model at rest and the runs that the movement took read, those of another movement too,
+            // and nothing that other runs of the command did: an export from the entry lists what one without
+            // it would.
+            let mut read = self.first_read(asked).unwrap_or(used);
+            read.also(&taken);
+            // Its work, and not the time on the wall: a machine with more cores keeps what another keeps.
+            let noting = (&noted, &read, began, work);
+            kept.keep(folder, path, (motion, asked), rest, noting);
+        }
+        Ok((noted, false))
     }
 
     /// The parts that some changes say, that the shown model does not have, and that come back with
     /// other settings. It is run to know it, when one is missing.
     pub fn known(&self, sleeping: &mut Sleeping, shown: &Places, changes: &Changes) -> Known {
         let limits = Limits::default();
+        let is_empty = changes.is_empty();
         let changes = slice::from_ref(changes);
-        self.in_turn(|stop| sleeping.known_for(&self.runnable, shown, changes, &limits, stop))
+        let mut known = || {
+            self.in_turn(|stop| sleeping.known_for(&self.runnable, shown, changes, &limits, stop))
+        };
+        // Nothing to run for: a line would only be noise.
+        if is_empty {
+            return known();
+        }
+        let what = || "what a variant takes away".to_owned();
+        times::spent_with(times::SCRIPT, what, known)
+    }
+
+    /// What a run makes, in few words: the script from the root of its project, and what it is asked.
+    fn timed(&self, asked: &Asked) -> String {
+        let said = |(name, value): (&str, &Given)| format!("{name} = {}", typed(value));
+        let variant = asked.placed_with.iter().map(|it| format!("variant {it}"));
+        let kept = asked.kept.iter().map(said);
+        let settings = asked.settings.iter();
+        let settings = settings.map(|(name, value)| said((name.as_str(), value)));
+        let as_typed = asked.typed.iter();
+        let as_typed = as_typed.map(|(name, value)| format!("{name} = {value}"));
+        let light = (asked.detail == Detail::Light).then(|| "detail = light".to_owned());
+        let tried = (!asked.placed.is_empty()).then(|| format!("{} tried", asked.placed.len()));
+        let all = variant.chain(kept).chain(settings).chain(as_typed);
+        let all: Vec<String> = all.chain(light).chain(tried).collect();
+        let name = facts::relative(self.folder(), self.path());
+        match all.len() {
+            0 => format!("{name} as written"),
+            count if count > MOST_TIMED => format!(
+                "{name} with {} and {} more",
+                all[..MOST_TIMED].join(", "),
+                count - MOST_TIMED
+            ),
+            _ => format!("{name} with {}", all.join(", ")),
+        }
     }
 
     /// The facts of a model it made, with the lines that led to the faces that are in one plane.
@@ -259,6 +403,10 @@ impl Script {
         }
         real
     }
+}
+
+fn lock<T>(it: &Mutex<T>) -> MutexGuard<'_, T> {
+    it.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
 /// A setting as `inspect` writes it in JSON: described in `docs/cli.md`.

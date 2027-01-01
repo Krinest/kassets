@@ -1,5 +1,7 @@
 //! The files a run went through.
 
+use std::fs;
+use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
@@ -28,6 +30,43 @@ pub struct Files {
     pub project: Option<PathBuf>,
     /// Scripts, textures, variants and files that were not found: the script may be right once they come.
     pub missing: Vec<PathBuf>,
+    /// The scripts, textures and placed texts that were found by a path that is not their real one: the path
+    /// as it was written, whole, with the real path that was read. The same path reads another file once a
+    /// link on its way, in the project or above it, leads elsewhere.
+    pub ways: Vec<(PathBuf, PathBuf)>,
+    /// How the scripts, textures, variants and placed texts were on the disk as they were read: None for
+    /// one that a run saw otherwise than another, or that was not a plain file.
+    pub stamps: Vec<(PathBuf, Option<Stamp>)>,
+}
+
+/// What the disk says of a file, taken before it is read: another content written in it, or another
+/// file put in its place, gives another stamp on a disk that dates its changes to the nanosecond. No
+/// clock is compared.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Stamp {
+    device: u64,
+    inode: u64,
+    size: u64,
+    modified: (i64, i64),
+    changed: (i64, i64),
+}
+
+impl Stamp {
+    /// None for what is not a plain file, or cannot be asked.
+    pub fn of(file: &Path) -> Option<Self> {
+        let about = fs::metadata(file).ok()?;
+        about.is_file().then(|| Self {
+            device: about.dev(),
+            inode: about.ino(),
+            size: about.len(),
+            modified: (about.mtime(), about.mtime_nsec()),
+            changed: (about.ctime(), about.ctime_nsec()),
+        })
+    }
+
+    pub fn size(&self) -> u64 {
+        self.size
+    }
 }
 
 impl Files {
@@ -47,6 +86,45 @@ impl Files {
             add(&mut before, file);
         }
         before
+    }
+
+    /// How a file was when the runs read it. None for one that they did not read; Some(None) for one that
+    /// they saw otherwise from a run to another, or that was not a plain file.
+    pub fn stamp_of(&self, file: &Path) -> Option<Option<Stamp>> {
+        let mut stamps = self.stamps.iter();
+        stamps.find_map(|(it, stamp)| (it == file).then_some(*stamp))
+    }
+
+    /// About what it holds in memory, in bytes.
+    pub fn weight(&self) -> usize {
+        let path = |it: &PathBuf| size_of::<PathBuf>() + it.as_os_str().len();
+        let lists = [
+            &self.scripts,
+            &self.textures,
+            &self.variants,
+            &self.models,
+            &self.placed,
+            &self.missing,
+        ];
+        let lists: usize = lists
+            .into_iter()
+            .flatten()
+            .chain(&self.project)
+            .map(path)
+            .sum();
+        let ways: usize = self
+            .ways
+            .iter()
+            .map(|(whole, real)| path(whole) + path(real))
+            .sum();
+        let stamp = size_of::<Option<Stamp>>();
+        let stamps: usize = self.stamps.iter().map(|(it, _)| path(it) + stamp).sum();
+        size_of::<Self>() + lists + ways + stamps
+    }
+
+    /// Whether all that was not found is listed: past so many, no more is.
+    pub fn has_all_missing(&self) -> bool {
+        self.missing.len() < MOST_MISSING
     }
 
     /// With those of another run of the same script.
@@ -74,6 +152,12 @@ impl Files {
                 add(&mut self.missing, file);
             }
         }
+        for way in &other.ways {
+            add_way(&mut self.ways, way);
+        }
+        for (file, stamp) in &other.stamps {
+            put_stamp(&mut self.stamps, file, *stamp);
+        }
     }
 }
 
@@ -82,24 +166,47 @@ impl Files {
 pub struct Used(Arc<Mutex<Files>>);
 
 impl Used {
+    /// Before it is read.
     pub fn script(&self, path: &Path) {
-        add(&mut self.lock().scripts, path);
+        let stamp = Stamp::of(path);
+        let mut files = self.lock();
+        add(&mut files.scripts, path);
+        put_stamp(&mut files.stamps, path, stamp);
     }
 
+    /// Before anything of it is read.
     pub fn texture(&self, path: &Path) {
-        add(&mut self.lock().textures, path);
+        let stamp = Stamp::of(path);
+        let mut files = self.lock();
+        add(&mut files.textures, path);
+        put_stamp(&mut files.stamps, path, stamp);
     }
 
-    pub fn variant(&self, path: &Path) {
-        add(&mut self.lock().variants, path);
+    /// With the stamp it had before it was read.
+    pub fn variant(&self, path: &Path, stamp: Option<Stamp>) {
+        let mut files = self.lock();
+        add(&mut files.variants, path);
+        put_stamp(&mut files.stamps, path, stamp);
     }
 
     pub fn model(&self, path: &Path) {
         add(&mut self.lock().models, path);
     }
 
+    /// Before it is read.
     pub fn placed(&self, path: &Path) {
-        add(&mut self.lock().placed, path);
+        let stamp = Stamp::of(path);
+        let mut files = self.lock();
+        add(&mut files.placed, path);
+        put_stamp(&mut files.stamps, path, stamp);
+    }
+
+    /// The real path that was found by `whole`, the path that was written, before it is read.
+    pub fn way(&self, whole: &Path, real: &Path) {
+        // Following the real path is following the written one.
+        if whole != real {
+            add_way(&mut self.lock().ways, &(whole.to_owned(), real.to_owned()));
+        }
     }
 
     pub fn project(&self, path: &Path) {
@@ -126,5 +233,20 @@ impl Used {
 fn add(files: &mut Vec<PathBuf>, path: &Path) {
     if !files.iter().any(|known| known == path) {
         files.push(path.to_owned());
+    }
+}
+
+fn add_way(ways: &mut Vec<(PathBuf, PathBuf)>, way: &(PathBuf, PathBuf)) {
+    if !ways.contains(way) {
+        ways.push(way.clone());
+    }
+}
+
+/// A file seen otherwise than before has no stamp any more: it may have been read either way.
+fn put_stamp(stamps: &mut Vec<(PathBuf, Option<Stamp>)>, path: &Path, stamp: Option<Stamp>) {
+    match stamps.iter_mut().find(|(it, _)| it == path) {
+        Some((_, known)) if *known != stamp => *known = None,
+        Some(_) => {}
+        None => stamps.push((path.to_owned(), stamp)),
     }
 }

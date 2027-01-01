@@ -4,7 +4,6 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
-use std::thread;
 use std::time::SystemTime;
 
 use kassets_core::changes::{Known, Places};
@@ -19,9 +18,12 @@ use kassets_core::matters;
 use kassets_core::project::Modules;
 use kassets_core::scripts::is_script;
 use kassets_core::solids::grouped;
+use kassets_core::threads::{cores, on_threads};
+use kassets_core::times;
 use kassets_core::trust::Trusted;
 use kassets_core::variants::{Variant, Variants};
 use kassets_core::{Finding, Folder, Limits, project, read_model};
+use kassets_script::motions::Runs;
 use kassets_script::{Sleeping, Stop};
 use serde::Serialize;
 
@@ -29,6 +31,7 @@ use crate::asked::{self, Asked};
 use crate::clips::noted_alone;
 use crate::export::{line_of, say};
 use crate::inspect::not_misnamed;
+use crate::kept_pieces;
 use crate::named::ENDING;
 use crate::output::{self, Code, Failure, shown};
 use crate::picture;
@@ -108,14 +111,15 @@ pub fn run(models: &[PathBuf], folder: Option<&Path>, json: bool) -> Result<Code
     let place = Place::of(project).map_err(|error| refused(None, &error))?;
     // A script may take long: a folder that the build cannot take is said first.
     place.may_take().map_err(|error| refused(None, &error))?;
-    let mut making = Making::new(project, &place)?;
+    let mut making = Making::new(project, &place, false, 1)?;
     for script in &scripts {
         making.add(script, None)?;
     }
     let (build, lost) = making.end()?;
     // Before the build of before is taken away.
     let parts = place.parts_of(&build);
-    let written = place.write(&build);
+    times::making(|| "the build".to_owned());
+    let written = times::spent(times::WRITTEN, || place.write(&build));
     let written = written.map_err(|error| refused(None, &error))?;
     Ok(said(&place, (&build, &written), (&parts, &lost), json))
 }
@@ -128,6 +132,8 @@ struct Making<'a> {
     modules: Modules,
     /// What it does not say of the scripts, a sentence each.
     lost: Vec<String>,
+    /// The threads that break the parts of a model at once, at most.
+    breaking: usize,
     /// The same, to say each once.
     said: BTreeSet<String>,
     /// What each variant that was looked at says of parts that are not there: it may be placed by many.
@@ -135,7 +141,19 @@ struct Making<'a> {
 }
 
 impl<'a> Making<'a> {
-    fn new(project: &'a Folder, place: &Place) -> Result<Self, Failure> {
+    /// For a window or not, with `among` models made at once, which share what the runs of their movements
+    /// hold.
+    fn new(
+        project: &'a Folder,
+        place: &Place,
+        is_window: bool,
+        among: usize,
+    ) -> Result<Self, Failure> {
+        // A window keeps the cores for what is seen.
+        let (runs, breaking) = match is_window {
+            true => (1, threads(true)),
+            false => (runs_at_once(), cores()),
+        };
         let modules = project::modules(project).map_err(|error| {
             let what = format!("{}: {error}", project::FILE);
             refused(None, &EngineError::Folder(what))
@@ -143,8 +161,11 @@ impl<'a> Making<'a> {
         Ok(Self {
             modules,
             project,
-            building: Building::new(place.root(), move |source| noted_alone(project, source)),
+            building: Building::new(place.root(), move |source| {
+                noted_alone(project, source, Runs::shared(runs, among))
+            }),
             lost: Vec::new(),
+            breaking,
             said: BTreeSet::new(),
             gone: Mutex::default(),
         })
@@ -192,8 +213,10 @@ impl<'a> Making<'a> {
             signs: &opened.signs,
             line_of: &|part| line_of(&opened, part),
             go_on: &|| !script.is_stopped(),
+            threads: self.breaking,
+            kept: kept_pieces::kept(),
         };
-        let piece = self.building.piece(&ran).map(Arc::new);
+        let piece = times::spent(times::PIECES, || self.building.piece(&ran)).map(Arc::new);
         let mut lost = Vec::new();
         for (is_there, what) in [
             (
@@ -319,7 +342,8 @@ impl<'a> Making<'a> {
         findings.retain(|it| self.said.insert(about(it)));
         say(model, &findings, &[]);
         let piece = done.piece.map_err(|error| refused(Some(model), &error))?;
-        let added = self.building.put(&piece);
+        times::making(|| model.display().to_string());
+        let added = times::spent(times::PIECES, || self.building.put(&piece));
         added.map_err(|error| refused(Some(model), &error))?;
         for what in &done.lost {
             // A script is run once more for each of its variants.
@@ -472,7 +496,7 @@ const MOST_AT_ONCE: usize = 4;
 /// The threads that make the pieces of a build at once. A window keeps the others for what is seen, and
 /// keeps what was made besides.
 fn threads(is_window: bool) -> usize {
-    let all = thread::available_parallelism().map_or(1, usize::from);
+    let all = cores();
     let most = match is_window {
         true => MOST_AT_ONCE / 2,
         false => MOST_AT_ONCE,
@@ -480,33 +504,14 @@ fn threads(is_window: bool) -> usize {
     all.min(most)
 }
 
-/// The stack of each, as that of a main thread, where a command runs the same scripts.
-const STACK: usize = 8 << 20;
+/// The runs of a movement that go at once at most, each on a core, fewer when they hold much: see
+/// [`Runs`].
+const MOST_RUNS_AT_ONCE: usize = 16;
 
-/// Does each job on `most` threads at once, and gives what each gave, in their order.
-fn on_threads<J: Send, T: Send>(jobs: Vec<J>, most: usize, work: impl Fn(J) -> T + Sync) -> Vec<T> {
-    let count = jobs.len();
-    let jobs = Mutex::new(jobs.into_iter().enumerate());
-    let done: Mutex<Vec<Option<T>>> = Mutex::new((0..count).map(|_| None).collect());
-    let next = || jobs.lock().unwrap_or_else(PoisonError::into_inner).next();
-    let run = || {
-        while let Some((at, job)) = next() {
-            let one = work(job);
-            done.lock().unwrap_or_else(PoisonError::into_inner)[at] = Some(one);
-        }
-    };
-    thread::scope(|scope| {
-        for _ in 1..most.min(count) {
-            let builder = thread::Builder::new()
-                .name("model for an engine".into())
-                .stack_size(STACK);
-            // Those that do not begin leave their jobs to the others.
-            let _ = builder.spawn_scoped(scope, run);
-        }
-        run();
-    });
-    let done = done.into_inner().unwrap_or_else(PoisonError::into_inner);
-    done.into_iter().flatten().collect()
+/// The runs of a movement that may go at once, as many as there are cores to spare: where movements are noted at
+/// once already, they share them, and none waits for one.
+pub fn runs_at_once() -> usize {
+    cores().min(MOST_RUNS_AT_ONCE)
 }
 
 /// Says what a build wrote.
@@ -582,7 +587,8 @@ impl Made {
         let choices = choices.map_err(|error| wanted::not_planned(project.root(), &error))?;
         let place = Place::of(project).map_err(|error| refused(None, &error))?;
         place.may_take().map_err(|error| refused(None, &error))?;
-        let mut making = Making::new(project, &place)?;
+        let is_window = how.memory.is_some();
+        let mut making = Making::new(project, &place, is_window, threads(is_window))?;
         let asked: Vec<_> = choices.asked().collect();
         if !asked.is_empty() {
             let trusted = trust::of_folder(project, how.for_this_run).map_err(|why| {
@@ -669,7 +675,8 @@ impl Made {
         if self.plan.is_unasked() {
             return Err(Failure::usage(wanted::nothing_asked(root, &self.plan)));
         }
-        let written = self.place.write(&self.build);
+        times::making(|| "the build".to_owned());
+        let written = times::spent(times::WRITTEN, || self.place.write(&self.build));
         written.map_err(|error| refused(None, &error))
     }
 }

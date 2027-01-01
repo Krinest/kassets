@@ -10,7 +10,7 @@ use kassets_core::changes::{
 };
 use kassets_core::trust::Runnable;
 use kassets_core::{Folder, Limits, Model};
-use kassets_script::motions::note;
+use kassets_script::motions::{Runs, note};
 use kassets_script::{Asked, Made, Stop};
 use tempfile::TempDir;
 
@@ -111,12 +111,21 @@ impl Gate {
     /// The places of its movement, from the gate as it is shown.
     fn noted(&self, rest: &Made, open: Option<f64>) -> Arc<Noted> {
         let limits = kassets_script::Limits::default();
+        // And not the card beside, which threads do not share.
+        let runnable = &self.runnable;
         let run = |asked: &Asked| {
             let mut files = Default::default();
-            kassets_script::model(&self.runnable, asked, &limits, &Stop::default(), &mut files)
+            kassets_script::model(runnable, asked, &limits, &Stop::default(), &mut files)
         };
         let motion = &rest.motions[0];
-        let noted = note(motion, rest, &Self::asked(open), &Stop::default(), run);
+        let noted = note(
+            motion,
+            rest,
+            &Self::asked(open),
+            &Stop::default(),
+            &mut Runs::new(1),
+            run,
+        );
         Arc::new(noted.unwrap_or_else(|error| panic!("{error}")))
     }
 

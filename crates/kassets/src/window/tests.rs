@@ -764,6 +764,33 @@ fn everything_the_mouse_does_has_a_key(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
+fn a_click_with_shift_turns_the_light_the_other_way(cx: &mut TestAppContext) {
+    let (view, mut cx) = open_unseen(cx);
+    // Wide enough for the button of the light.
+    cx.simulate_resize(around(770.0, 150.0));
+    cx.update(|_, cx| cx.set_reduce_motion(true));
+    settle(&mut cx);
+    let yaw = |cx: &VisualTestContext| {
+        view.read_with(cx, |view, cx| {
+            view.pose.light(cx.background_executor().now()).yaw
+        })
+    };
+    // In degrees, from -180 to 180.
+    let turned = |from: f32, to: f32| (to - from + 540.0).rem_euclid(360.0) - 180.0;
+    let start = yaw(&cx);
+    cx.simulate_keystrokes("shift-l");
+    settle(&mut cx);
+    let by_key = turned(start, yaw(&cx));
+    assert!(by_key.abs() > 1.0, "{by_key}");
+
+    let start = yaw(&cx);
+    cx.update(|window, cx| window.click_with_modifiers("turn-light", Modifiers::shift(), cx));
+    settle(&mut cx);
+    let by_click = turned(start, yaw(&cx));
+    assert!((by_click - by_key).abs() < 1e-3, "{by_click}, {by_key}");
+}
+
+#[gpui_kit::test]
 fn another_model_takes_the_place_of_the_one_shown(cx: &mut TestAppContext) {
     let (screen, view, mut cx) = open(cx);
     cx.simulate_keystrokes("4");

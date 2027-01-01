@@ -145,3 +145,33 @@ points are then taken, by the same number, so the result is still the same every
 reason is said. What no other points would mend, as too many corners, is refused at once.
 
 Whoever asks for the pieces may stop it: it ends within a second, and gives nothing. In Rust, it is `Solid::broken_while`.
+
+## What the next command takes
+
+**What a part is broken into is kept** in [the cache of the user](cli.md#what-the-next-command-takes). The build,
+`ka inspect --pieces` and `ka render --broken` then take it without breaking the part again, and a build from the
+window too. What [the window shows](window.md#what-a-model-breaks-into) in pieces is broken again: it neither takes
+nor keeps.
+
+- **It is found by all that the pieces are made from**: each point and each face of the shapes of the part, to the
+  last bit, and how they are put together; where they are in the part and how they were made, their pictures
+  included; the size of the pieces, whether they are splinters, the number of chance, and the build of Kassets.
+  Nothing of the project is read to find it, so it holds for a script, a file and a project that is not trusted alike.
+  A part whose shapes did not change keeps its pieces when another part of the model changed. What they wear is drawn
+  again: a wall that is painted again keeps them.
+- **What is said is the same, to the byte**: a part that is taken counts what breaking it took against [the
+  limit](pieces.md#what-is-not-broken) of the parts that are broken together. What fits, what is refused and the
+  sentences are those of a command without the cache, on one core as on sixteen. Why a part gives no
+  pieces, when it is of its own fault, is kept too, and said again without breaking it. Nothing is kept of a part that
+  was stopped or that the limit refused, but for what it makes alone: the next command then knows that it goes past
+  the limit without breaking it.
+- **A part that is broken in some milliseconds is not kept**: one whose triangles, with 20 for each cell, are fewer
+  than 2,000, about a hundred cells. Nor is one of more cells than are made, which is refused at once.
+- **2 GiB at most** for all of them, the last used kept first, as [the thumbnails](thumbnails.md#where-they-are-kept)
+  are, down to nine tenths: a command never takes away what it found or kept itself; the entries of a part that a
+  younger one of the same part stands for go first, however recent, as those of before its shape changed, then those
+  used the longest ago, but never one that was used in the last five minutes: the new one is not kept then. An entry is 256 MiB at most. It holds the triangles of each bit of each piece: some 9 KB a
+  piece, 2.5 MB for a wall of some 280 pieces as it was measured, and some 100 MB for the largest part that the
+  limit lets a command break, some 500,000 triangles of pieces.
+- **What it costs**: the shapes of each part are numbered, and a file is read and checked for each, on the cores that
+  break the parts.

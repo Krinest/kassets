@@ -17,7 +17,7 @@ use crate::window::choice::How;
 use crate::window::pose::Act;
 use crate::window::trials::{Change, Way};
 
-const ON: &str = "[modules]\ndestruction = true\n";
+pub(super) const ON: &str = "[modules]\ndestruction = true\n";
 
 /// A wall whose pieces have the size that a setting gives, its coping of another matter, steps of which
 /// one shape of two is open, and a lamp that is only named.
@@ -47,7 +47,7 @@ const STEPS: usize = 3;
 const LAMP: usize = 4;
 
 /// The yard in its tab, in a window that has room for all of its panel. `modules` is what the project says.
-fn yard(modules: &str, cx: &mut TestAppContext) -> (Bench, PathBuf) {
+pub(super) fn yard(modules: &str, cx: &mut TestAppContext) -> (Bench, PathBuf) {
     of_script(YARD, modules, cx)
 }
 
@@ -936,4 +936,40 @@ fn the_camera_comes_back_out_of_alone(cx: &mut TestAppContext) {
     assert!(bench.pieces_drawn().is_none());
     bench.click("alone-back");
     assert!(bench.is_back_at(&before), "{:?}", bench.looks().0);
+}
+
+#[gpui_kit::test]
+fn the_pieces_are_shown_from_their_section(cx: &mut TestAppContext) {
+    let (mut bench, _) = yard(ON, cx);
+    assert_eq!(bench.label("pieces-turn"), "Show the pieces");
+    bench.click("pieces-turn");
+    bench.waits_for_pieces();
+    assert_eq!(bench.label("pieces-turn"), "Show the model");
+    // One state, whatever turns it: the key lets go of them, and the section says so.
+    bench.press("shift-b");
+    assert!(bench.pieces_drawn().is_none());
+    assert_eq!(bench.label("pieces-turn"), "Show the pieces");
+    bench.breaks();
+    bench.click("pieces-turn");
+    assert!(bench.pieces_drawn().is_none() && bench.is_whole_drawn());
+}
+
+#[gpui_kit::test]
+fn a_part_shows_its_pieces_from_its_section(cx: &mut TestAppContext) {
+    let (mut bench, _) = yard(ON, cx);
+    bench.chooses_row(WALL);
+    // The bar has no room for its button then; the panel is there for the part.
+    bench.resize(500.0, 1200.0);
+    assert!(!bench.sees("see-pieces"));
+    assert_eq!(bench.label("pieces-turn"), "Show the pieces");
+    bench.click("pieces-turn");
+    bench.waits_for_pieces();
+    assert_eq!(bench.label("pieces-turn"), "Show the model");
+    assert!(bench.sees("pieces-apart-track"));
+    // One that cannot be broken has it too: it is about the whole model.
+    bench.chooses_row(STEPS);
+    assert_eq!(bench.label("pieces-turn"), "Show the model");
+    bench.click("pieces-turn");
+    assert!(bench.pieces_drawn().is_none());
+    assert_eq!(bench.label("pieces-turn"), "Show the pieces");
 }

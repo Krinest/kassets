@@ -24,7 +24,7 @@ use kassets_core::{
 use crate::bounded;
 use crate::check::Bench;
 use crate::error::{Said, ScriptErrorKind};
-use crate::files::Used;
+use crate::files::{Stamp, Used};
 use crate::library::{DEEPEST, MOST_PARTS, ONE, why_not};
 use crate::lines::{Calls, RanScript};
 use crate::settings::{Setting, met};
@@ -286,6 +286,7 @@ impl Shelf {
         let is_name = Path::new(file).file_name() == Some(file.as_ref()) && !file.starts_with('.');
         let whole = self.folder.root().join(VARIANTS);
         let whole = whole.join(format!("{file}.toml"));
+        let stamp = Stamp::of(&whole);
         let variant = match variants.open(file) {
             Ok(variant) => variant,
             Err(VariantError::NotThere) => {
@@ -295,13 +296,13 @@ impl Shelf {
                 return Err(unknown());
             }
             Err(error) => {
-                self.used.variant(&whole);
+                self.used.variant(&whole, stamp);
                 // Not where the project is: the script may read what is wrong.
                 let root = format!("{}{MAIN_SEPARATOR}", self.folder.root().display());
                 return Err(refused(&error.to_string().replace(&root, "")));
             }
         };
-        self.used.variant(&whole);
+        self.used.variant(&whole, stamp);
         let model = self.folder.locate(&variant.model);
         if model.ok().as_deref() != Some(script) {
             return Err(unknown());

@@ -2,6 +2,7 @@
 //! of a model that is placed, noted from its script alone: see `docs/movements.md`.
 
 use std::path::Path;
+use std::sync::{Mutex, PoisonError};
 
 use kassets_core::engine::{Moves, Moving};
 use kassets_core::exports::{ExportError, Exports, Inputs, Origin};
@@ -9,9 +10,10 @@ use kassets_core::facts;
 use kassets_core::made_of::{MadeOf, Source};
 use kassets_core::motions::{Clip, Motion, Noted};
 use kassets_core::solids::grouped;
+use kassets_core::times;
 use kassets_core::trust::{Runnable, Trusted};
 use kassets_core::{Folder, refusal};
-use kassets_script::motions::{Unnoted, note};
+use kassets_script::motions::{Runs, Unnoted, note};
 use kassets_script::{Asked, Files, Made, ScriptError, Stop};
 
 use crate::script::Script;
@@ -30,24 +32,46 @@ pub struct Clips {
 
 impl Clips {
     /// The movements of `rest`, the model as `asked`. `run` gives the model at each value of their
-    /// settings, and the files it read. One that is refused is an error: no clip is left out in
-    /// silence.
+    /// settings, and the files it read, `threads` at once. One that is refused is an error: no clip is
+    /// left out in silence.
     pub fn of(
         rest: &Made,
         asked: &Asked,
-        mut run: impl FnMut(&Asked) -> Result<(Made, Files), ScriptError>,
+        threads: usize,
+        run: impl Fn(&Asked) -> Result<(Made, Files), ScriptError> + Sync,
     ) -> Result<Self, Unwritten> {
-        let mut files = Files::default();
+        let files = Mutex::new(Files::default());
         let mut noted = Vec::with_capacity(rest.motions.len());
+        let mut runs = Runs::new(threads);
         for motion in &rest.motions {
             let run = |asked: &Asked| {
                 let (made, read) = run(asked)?;
+                let mut files = files.lock().unwrap_or_else(PoisonError::into_inner);
                 files.also(&read);
                 Ok(made)
             };
-            noted.push((motion.name.clone(), noted_of(motion, rest, asked, run)?));
+            let one = noted_of(motion, || {
+                note(motion, rest, asked, &Stop::default(), &mut runs, run)
+            })?;
+            noted.push((motion.name.clone(), one));
         }
+        let files = files.into_inner().unwrap_or_else(PoisonError::into_inner);
         Ok(Self { noted, files })
+    }
+
+    /// The same, of a script that a command runs: what a command before noted may be taken, and the files
+    /// are all that the script read.
+    pub fn of_script(script: &Script, rest: &Made, asked: &Asked) -> Result<Self, Unwritten> {
+        let mut noted = Vec::with_capacity(rest.motions.len());
+        let mut runs = Runs::new(script.runs_at_once());
+        for motion in &rest.motions {
+            let one = noted_of(motion, || script.note(motion, rest, asked, &mut runs))?;
+            noted.push((motion.name.clone(), one));
+        }
+        Ok(Self {
+            noted,
+            files: script.used(),
+        })
     }
 
     /// What the export came from, with what the movements read too. `first` is that of the model,
@@ -90,14 +114,13 @@ pub enum Unwritten {
     Stopped,
 }
 
-/// A movement noted from `rest`, the model as `asked`.
-pub fn noted_of(
+/// A movement as `note` notes it, in the words of an export.
+pub fn noted_of<T>(
     motion: &Motion,
-    rest: &Made,
-    asked: &Asked,
-    run: impl FnMut(&Asked) -> Result<Made, ScriptError>,
-) -> Result<Noted, Unwritten> {
-    note(motion, rest, asked, &Stop::default(), run).map_err(|error| match error {
+    note: impl FnOnce() -> Result<T, Unnoted>,
+) -> Result<T, Unwritten> {
+    let noted = times::spent_with(times::MOTION, || motion.name.clone(), note);
+    noted.map_err(|error| match error {
         Unnoted::Stopped => Unwritten::Stopped,
         Unnoted::Run { with, error } => {
             let name = &motion.name;
@@ -116,14 +139,14 @@ pub struct Alone {
     pub is_mirrored: bool,
 }
 
-/// The movements of a model, noted from its script alone for a build. None for a model that stays in a
-/// script, which gives back another one.
-pub fn noted_alone(project: &Folder, source: &Source) -> Result<Option<Moves>, String> {
+/// The movements of a model, noted from its script alone for a build, with `runs`. None for a model that
+/// stays in a script, which gives back another one.
+pub fn noted_alone(project: &Folder, source: &Source, runs: Runs) -> Result<Option<Moves>, String> {
     let Some(script) = script_alone(project, source)? else {
         return Ok(None);
     };
     let script = Script::of(script, &source.script);
-    let noted = moves_of(&script, project, source, true, || false)?;
+    let noted = moves_of(&script, project, source, true, runs, || false)?;
     Ok(noted.map(|noted| noted.moves))
 }
 
@@ -141,14 +164,15 @@ pub fn script_alone(project: &Folder, source: &Source) -> Result<Option<Runnable
     Ok(Some(script))
 }
 
-/// The movements of a model whose script this is, noted with the settings that it was made with. A build
-/// for an engine has their values `on_grid`, and a model that is judged as it is placed does not. `is_over`
-/// is asked before each movement: None once it says so.
+/// The movements of a model whose script this is, noted with the settings that it was made with, with
+/// `runs`. A build for an engine has their values `on_grid`, and a model that is judged as it is
+/// placed does not. `is_over` is asked before each movement: None once it says so.
 pub fn moves_of(
     script: &Script,
     project: &Folder,
     source: &Source,
     on_grid: bool,
+    mut runs: Runs,
     is_over: impl Fn() -> bool,
 ) -> Result<Option<Alone>, String> {
     let made_with = &source.made_with;
@@ -160,14 +184,14 @@ pub fn moves_of(
         on_grid,
         ..Asked::default()
     };
-    let run = |asked: &Asked| script.run(asked).map(|(made, _)| made);
-    let rest = run(&asked).map_err(|error| error.to_string())?;
+    let (rest, _) = script.run(&asked).map_err(|error| error.to_string())?;
     let mut movements = Vec::with_capacity(rest.motions.len());
     for motion in &rest.motions {
         if is_over() {
             return Ok(None);
         }
-        let noted = noted_of(motion, &rest, &asked, run).map_err(|why| match why {
+        let noted = noted_of(motion, || script.noting(motion, &rest, &asked, &mut runs));
+        let (noted, is_kept) = noted.map_err(|why| match why {
             Unwritten::Refused(what) => of_source(project, source, &what),
             Unwritten::Stopped => of_source(project, source, "it was stopped"),
         })?;
@@ -175,6 +199,7 @@ pub fn moves_of(
             name: motion.name.clone(),
             seconds: motion.seconds,
             noted,
+            is_kept,
         });
     }
     let is_mirrored = rest.made_of.mirrored.first().copied();
@@ -298,14 +323,14 @@ mod tests {
         let source = sources.iter().find(|it| it.motions > 0).unwrap();
         let project = script.folder();
 
-        let all = noted_alone(project, source).unwrap().unwrap();
+        let all = noted_alone(project, source, Runs::new(1)).unwrap().unwrap();
         assert_eq!(all.movements.len(), 2);
         let runnable = script_alone(project, source).unwrap().unwrap();
         let alone = script.another(runnable, &source.script);
         // It is over when the second one is asked for.
         let asked = Cell::new(0);
         let is_over = || asked.replace(asked.get() + 1) == 1;
-        let noted = moves_of(&alone, project, source, false, is_over).unwrap();
+        let noted = moves_of(&alone, project, source, false, Runs::new(1), is_over).unwrap();
         assert!(noted.is_none());
         assert_eq!(asked.get(), 2);
     }

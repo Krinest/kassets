@@ -9,7 +9,7 @@ use kassets_core::matters::NotBroken;
 use kassets_core::motions::Noted;
 use kassets_core::ropes::along;
 use kassets_core::solids::Rope;
-use kassets_script::motions::{Unnoted, note};
+use kassets_script::motions::{Runs, Unnoted, note};
 use kassets_script::{Asked, Given, Made, ScriptErrorKind, Stop};
 
 use common::{Project, assert_error, made};
@@ -486,6 +486,7 @@ fn noted(script: &str) -> Result<Noted, Unnoted> {
         &rest,
         &Asked::default(),
         &Stop::default(),
+        &mut Runs::new(1),
         run,
     )
 }
