@@ -337,7 +337,7 @@ impl<'a> Making<'a> {
 
     /// The build, and all that it does not say as the models do.
     fn end(self) -> Result<(Build, Vec<String>), Failure> {
-        let build = self.building.end(env!("CARGO_PKG_VERSION"));
+        let build = self.building.end(crate::version());
         let build = build.map_err(|error| refused(None, &error))?;
         let mut lost = self.lost;
         lost.extend(build.lost.iter().cloned());
