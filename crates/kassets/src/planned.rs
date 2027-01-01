@@ -202,6 +202,9 @@ impl<'a> Report<'a> {
     }
 }
 
+/// Whether an output had work of one kind.
+type HasWork = fn(&Work) -> bool;
+
 /// What is to be written first, then what is not.
 fn text(root: &Path, plan: &Plan) -> String {
     let mut rows: Vec<Vec<String>> = Vec::new();
@@ -283,7 +286,7 @@ fn text(root: &Path, plan: &Plan) -> String {
         ));
     }
     // What was done for the outputs, and what was taken from a command before.
-    let work: [(&str, fn(&Work) -> bool); 4] = [
+    let work: [(&str, HasWork); 4] = [
         ("movements noted", |it| it.noted > 0),
         ("movements kept", |it| it.movements_kept > 0),
         ("pieces broken", |it| it.broken > 0),
