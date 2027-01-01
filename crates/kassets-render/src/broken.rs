@@ -149,11 +149,11 @@ impl Shattered {
                         Err(Unbroken::Heavy(why)) => {
                             return Err(Unshattered::TooMuch { part, why });
                         }
-                        Err(Unbroken::Together(why)) => {
+                        Err(Unbroken::Together) => {
                             let to_break = all.parts.iter().flatten().filter(|it| it.is_ok());
                             let why = Refusal {
                                 what: too_much(shattered.parts.len(), to_break.count()),
-                                ..why
+                                over_budget: true,
                             };
                             return Err(Unshattered::TooMuch { part, why });
                         }

@@ -158,3 +158,23 @@ impl Panicked {
 pub(crate) fn uncounted() -> Core {
     Core { is_counted: false }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_job_that_panics_begins_no_other_and_its_panic_goes_on_here() {
+        let begun = Mutex::new(Vec::new());
+        // With no core, this thread takes the jobs in their order.
+        let dealt = panic::catch_unwind(AssertUnwindSafe(|| {
+            on_cores((0..5).collect(), Vec::new(), |at: usize| {
+                begun.lock().unwrap().push(at);
+                assert!(at < 2, "job {at}");
+            })
+        }));
+        let panic = dealt.expect_err("it panicked");
+        assert_eq!(panic.downcast_ref::<String>().unwrap(), "job 2");
+        assert_eq!(*begun.lock().unwrap(), [0, 1, 2]);
+    }
+}

@@ -131,7 +131,9 @@ impl Kept {
         rest: &Made,
         (used, began): (&Files, SystemTime),
     ) -> Option<(Noted, Files)> {
-        let bytes = self.store.find(&self.key(folder, script, asking))?;
+        let bytes = self
+            .store
+            .find(&self.key(folder, script, asking), |_| true)?;
         let mut left = Left(&bytes);
         let proof = left.proof(folder.root())?;
         let noted = left.noted(&rest.reading.model)?;

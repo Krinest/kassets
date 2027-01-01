@@ -117,7 +117,7 @@ pub struct Folded {
     points: bool,
     /// How textures look is said by an icon.
     word: bool,
-    /// `Place`, the sizes, the light and the middle are in the menu too.
+    /// `Place`, the sizes, the inside, the light and the middle are in the menu too.
     least: bool,
 }
 

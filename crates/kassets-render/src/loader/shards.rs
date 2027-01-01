@@ -269,7 +269,7 @@ fn broken(
                     Ok(its) => Ok(Arc::new(InPieces::worn(Arc::new(its), &own.breakable))),
                     Err(Unbroken::Alone(why)) => Err(why.to_string()),
                     Err(Unbroken::Heavy(why)) => return Some(Err(why.to_string())),
-                    Err(Unbroken::Together(_)) => {
+                    Err(Unbroken::Together) => {
                         let parts = Arc::clone(&lock(made).parts);
                         let to_break = || parts.iter().flatten().flatten();
                         let is_done = |at: &&usize| all.get(**at).is_some_and(Broken::is_ok);

@@ -21,7 +21,7 @@ gives. The commands run it through that check: [`ka inspect`, `render` and `vali
 | One script | 1 MiB. The reader of Luau takes some hundred times that, by estimate, which is not counted |
 | Scripts asked for | 100 |
 | What is looked for in a text | The length of the one by that of the other: 268,435,456 |
-| Threads left behind | 2, or the runs of movements that were on their way at once, as many as there are cores at most: see [below](#a-stop-that-is-not-seen) |
+| Threads left behind | 2, or as many runs of a movement as went at once, 16 at most: see [below](#a-stop-that-is-not-seen) |
 
 ## The doors
 
