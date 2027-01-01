@@ -711,7 +711,7 @@ fn everything_the_mouse_does_has_a_key(cx: &mut TestAppContext) {
         (changed, after.0)
     };
 
-    let middle = at(385.0, 75.0);
+    let middle = at(400.0, 75.0);
     for control in &CONTROLS {
         let name = control.name;
         let keys: Vec<_> = (control.keys.iter())
@@ -732,8 +732,8 @@ fn everything_the_mouse_does_has_a_key(cx: &mut TestAppContext) {
                     };
                     vec![effect(&what, &mut |cx| {
                         cx.simulate_mouse_down(middle, button, held);
-                        cx.simulate_mouse_move(at(410.0, 95.0), button, held);
-                        cx.simulate_mouse_up(at(410.0, 95.0), button, held);
+                        cx.simulate_mouse_move(at(425.0, 95.0), button, held);
+                        cx.simulate_mouse_up(at(425.0, 95.0), button, held);
                     })]
                 }
                 Mouse::Wheel => vec![effect(&what, &mut |cx| {
