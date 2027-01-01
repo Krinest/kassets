@@ -484,7 +484,7 @@ fn two_windows_at_once_ask_once() {
     assert!(!asking.is_finished(), "it waits for the other");
     let group = format!("-{}", dying.id());
     Command::new("kill")
-        .args(["-KILL", "--", &group])
+        .args(["-KILL", "--", group.as_str()])
         .status()
         .unwrap();
     dying.wait().unwrap();

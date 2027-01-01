@@ -119,6 +119,10 @@ impl Why {
             detail: error.detail().map(str::to_owned),
         }
     }
+
+    fn plain(said: String) -> Self {
+        Self { said, detail: None }
+    }
 }
 
 impl Newer {
@@ -298,10 +302,10 @@ impl Library {
         }
         newer.stage = match found {
             Ok(found) if found.action == Action::Available => Stage::Out(found),
-            Ok(found) => Stage::Quiet(Some(match found.action {
+            Ok(found) => Stage::Quiet(Some(Why::plain(match found.action {
                 Action::NoVersion => format!("No version in the {} channel yet.", found.channel),
                 _ => format!("The latest {}.", found.channel),
-            })),
+            }))),
             Err(why) if is_asked => Stage::Quiet(Some(why)),
             Err(_) => return,
         };
