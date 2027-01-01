@@ -276,13 +276,8 @@ impl Scene {
         map_side: u32,
         still_wanted: &dyn Fn() -> bool,
     ) -> Result<Self, Stop> {
-        let Common {
-            device,
-            queue,
-            layouts,
-            samplers,
-            ..
-        } = common;
+        let Common { device, queue, .. } = common;
+        let (layouts, samplers) = (&common.layouts, &common.samplers);
         let limits = device.limits();
         let mut findings = Vec::new();
         let (casters, draws) = lighting::casters(prepared);
