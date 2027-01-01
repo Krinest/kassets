@@ -498,7 +498,7 @@ impl Library {
         }
         let keys: Vec<SharedString> = lines.iter().map(|line| all.key(*line)).collect();
         let on = (all.chosen.as_ref()).and_then(|chosen| keys.iter().position(|key| key == chosen));
-        let [drawn, goes] = [(); 2].map(|()| cx.weak_entity());
+        let [drawn, goes, opens] = [(); 3].map(|()| cx.weak_entity());
         let row = move |at: usize, window: &mut Window, cx: &mut App| {
             // It is what is drawn: it is there.
             let row = drawn.update(cx, |this, cx| this.export_line(at, window, cx));
@@ -520,6 +520,12 @@ impl Library {
         .chosen(on)
         .on_choose(move |at, _, cx| {
             let _ = goes.update(cx, |this, cx| this.go_to_export(at, cx));
+        })
+        .on_open(move |at, window, cx| {
+            let _ = opens.update(cx, |this, cx| {
+                this.go_to_export(at, cx);
+                this.open_chosen(window, cx);
+            });
         })
         .uniform_rows(count, px(ROW), key, row);
         div().size_full().px(px(SIDE)).child(list)
