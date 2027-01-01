@@ -1751,18 +1751,16 @@ def given(binary, folder, home, environment, mouse, theme=""):
         window.key("z", "ctrl")
         until("the variants as they were", 20, lambda: now() == before)
         time.sleep(8)
-        window.shot(f"given-part-undone{theme}")
+        undone = window.shot(f"given-part-undone{theme}")
         window.is_idle()
 
         # Out of the project, then somewhere else in it. It is said to be gone after five seconds.
         away = pathlib.Path(home, "away.glb")
         chair.rename(away)
-        time.sleep(15)
-        window.shot(f"given-gone{theme}")
+        gone = window.changed(f"given-gone{theme}", undone, COLUMN + 1)
         moved.parent.mkdir()
         away.rename(moved)
-        time.sleep(10)
-        window.shot(f"given-found{theme}")
+        window.changed(f"given-found{theme}", gone, COLUMN + 1)
         if now() != before:
             fail("the variants are given to the model that is found before it is asked for")
         low = HEIGHT - BAR - 45
