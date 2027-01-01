@@ -549,14 +549,6 @@ impl Library {
         let all = &self.all_exports;
         let id = all.key(line);
         let is_on = all.chosen.as_ref() == Some(&id);
-        let on_click = |cx: &mut Context<Self>| {
-            cx.listener(move |this, event: &ClickEvent, window, cx| {
-                this.go_to_export(at, cx);
-                if event.click_count() == 2 {
-                    this.open_chosen(window, cx);
-                }
-            })
-        };
         let row = match line {
             Line::Heading(name, count) => {
                 let count = grouped(count as u64);
@@ -641,7 +633,12 @@ impl Library {
                 .line_height(px(16.0))
                 .text_color(ink)
                 .child(why)
-                .on_click(on_click(cx))
+                .on_click(cx.listener(move |this, event: &ClickEvent, window, cx| {
+                    this.go_to_export(at, cx);
+                    if event.click_count() == 2 {
+                        this.open_chosen(window, cx);
+                    }
+                }))
                 .test_support()
         });
         let glyph = icon(Icon::Lucide(glyph)).flex_none().size(px(14.0));
@@ -649,7 +646,12 @@ impl Library {
             .selected(is_on)
             .leading(glyph.text_color(ink))
             .second(said)
-            .on_click(on_click(cx));
+            .on_click(cx.listener(move |this, event: &ClickEvent, window, cx| {
+                this.go_to_export(at, cx);
+                if event.click_count() == 2 {
+                    this.open_chosen(window, cx);
+                }
+            }));
         if let Some(away) = away {
             line = line.trailing(away);
         }
