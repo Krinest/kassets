@@ -132,6 +132,28 @@ fn a_letter_typed_in_a_long_list_of_put_down_goes_in_its_field(cx: &mut TestAppC
 }
 
 #[gpui_kit::test]
+fn a_letter_typed_in_a_short_list_of_put_down_goes_to_a_name(cx: &mut TestAppContext) {
+    let files = [
+        ("yard.kasset", YARD),
+        ("yard_crate.kasset", CRATE),
+        ("yard_shed.kasset", SHED),
+        ("z_barrel.kasset", CRATE),
+        ("z_post.kasset", CRATE),
+    ];
+    let (mut bench, folder) = placing_in(&files, cx);
+    bench.click("put-down-open");
+    // The list is short: it has no field.
+    bench.write("z_p");
+    bench.press("enter");
+    bench.wait("the piece", |bench| {
+        of_view(bench, ModelView::has_new_piece)
+    });
+    bench.press("enter");
+    let written = || unsaved(&bench, &folder).is_some_and(|text| text.contains("z_post"));
+    assert!(written(), "{:?}", unsaved(&bench, &folder));
+}
+
+#[gpui_kit::test]
 fn a_new_piece_is_moved_by_the_arrows_and_put_down_there(cx: &mut TestAppContext) {
     let (mut bench, folder) = piles(cx);
     tabs_to(&mut bench, "put-down-open");

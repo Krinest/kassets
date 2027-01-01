@@ -1621,7 +1621,8 @@ it. The script is not touched, but for the line that asks for that text, the fir
 - With Ctrl, a click on a piece chooses it with the others, or no longer: by any of its parts, once the pieces are made
   ready. Beside the pieces, a drag with Ctrl turns the light, as out of the mode.
 - **`Put down` lists the models of the folder**, those that were looked at last first: 60 at most. While it is open,
-  a letter that is typed is for it, and not for the picture: R turns nothing. The one that is chosen
+  a letter that is typed is for it, and not for the picture: R turns nothing. In a short list it goes to the next
+  name that begins with what was typed in the last second, and a long one has a field for it. The one that is chosen
   is made away from the window, then follows the pointer as a piece that is dragged, until a click. Escape gives it up.
   Without a pointer, it comes in the middle of the picture. It then stays there, or where an arrow moves it, when the
   camera moves, until the pointer does. Enter puts it down where it is seen.
