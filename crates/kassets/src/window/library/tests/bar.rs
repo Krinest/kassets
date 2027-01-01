@@ -5,9 +5,9 @@ use super::by_hand::tabs_to;
 use super::openers::has_keys;
 use super::*;
 
-/// What the bar offers and may have no room for, by the ids of their buttons: the yard breaks, and has
-/// nothing placed by a script.
-const OFFERED: [&str; 6] = [
+/// What the bar offers and may have no room for, by the ids of their buttons, in its order.
+const OFFERED: [&str; 7] = [
+    "place-mode",
     "see-pieces",
     "points",
     "sizes",
@@ -80,7 +80,8 @@ fn the_menu_of_the_bar_is_used_by_the_keyboard(cx: &mut TestAppContext) {
     tabs_to(&mut bench, "bar-more");
     bench.press("enter");
     assert_eq!(bench.expanded("bar-more"), Some(true));
-    // In the order of the bar: the pieces, then the points.
+    // In the order of the bar: `Place`, the pieces, then the points.
+    bench.press("down");
     bench.press("down");
     bench.press("enter");
     assert_ne!(bench.expanded("bar-more"), Some(true));
