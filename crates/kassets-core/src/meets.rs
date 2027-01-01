@@ -30,6 +30,7 @@
 
 mod on_the_way;
 
+use std::cell::OnceCell;
 use std::collections::{HashMap, HashSet};
 use std::iter;
 use std::mem;
@@ -129,9 +130,11 @@ const MOST_MOMENTS: f64 = 100.0;
 /// The movements of the script itself that take away what a piece that a hand put stands on, as it does not go
 /// along them: the name of each, the first part that it stood on, and from when nothing holds it up, in
 /// seconds. It stands on what looks up within what is let through under the middle of its foot, at rest; what does
-/// not move with the movement holds it up all along.
+/// not move with the movement holds it up all along. `boxes` has those of the parts at rest, found once for all the
+/// pieces.
 fn left_behind<'a>(
     model: &Model,
+    boxes: &OnceCell<Vec<Option<Bounds>>>,
     piece: &Body,
     movements: &[&'a Moving],
 ) -> Vec<(&'a str, usize, f64)> {
@@ -140,13 +143,16 @@ fn left_behind<'a>(
         return Vec::new();
     };
     let foot = ((bounds.min + bounds.max) / 2.0).with_y(bounds.min.y);
-    let is_under = |part: usize, world: &Mat4| {
+    let around = |part: usize, world: &Mat4| {
         let mesh = model.parts[part].mesh.map(|mesh| &model.meshes[mesh]);
-        let around = mesh.and_then(|mesh| mesh.bounds_at(world));
-        around.is_some_and(|it| holds_up(&it, foot))
+        mesh.and_then(|mesh| mesh.bounds_at(world))
     };
+    let boxes = boxes.get_or_init(|| {
+        let parts = model.parts.iter().enumerate();
+        parts.map(|(part, it)| around(part, &it.world)).collect()
+    });
     let others = (0..model.parts.len()).filter(|part| !piece.parts.contains(part));
-    let under = others.filter(|&part| is_under(part, &model.parts[part].world));
+    let under = others.filter(|&part| boxes[part].is_some_and(|it| holds_up(&it, foot)));
     let under: Vec<usize> = under.collect();
     let mut behind = Vec::new();
     for &moving in movements {
@@ -159,7 +165,8 @@ fn left_behind<'a>(
         let moments = (1..=steps).map(|step| length * step as f32 / steps as f32);
         let mut gone = moments.filter(|&seconds| {
             let worlds = worlds_at(model, &moving.noted, seconds);
-            !under.iter().any(|&part| is_under(part, &worlds[part]))
+            let mut now = under.iter().map(|&part| around(part, &worlds[part]));
+            !now.any(|it| it.is_some_and(|it| holds_up(&it, foot)))
         });
         if let Some(from) = gone.next() {
             behind.push((moving.name.as_str(), under[0], f64::from(from)));
@@ -409,6 +416,7 @@ fn said(
         .flat_map(|it| it.moves)
         .flat_map(|it| &it.movements)
         .collect();
+    let boxes = OnceCell::new();
     let mut left: HashMap<&str, Vec<&str>> = HashMap::new();
     for moving in own_moves.iter().copied() {
         for part in &moving.noted.stays {
@@ -488,7 +496,7 @@ fn said(
             body.is_moved || body.is_added || space.homes.is_none()
         });
         let behind = by_hand.map_or_else(Vec::new, |body| {
-            left_behind(model, &space.bodies[body], &own_moves)
+            left_behind(model, &boxes, &space.bodies[body], &own_moves)
         });
         for &(movement, under, from) in &behind {
             if meant[rank].contains(movement) || left.contains(&movement) {
