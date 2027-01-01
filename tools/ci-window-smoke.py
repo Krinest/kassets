@@ -5001,6 +5001,9 @@ def met(binary, folder, home, environment, mouse, theme=""):
         mouse.left(0)
         held.wait()
         mouse.move(WIDTH - 1, HEIGHT - 1)
+        # It stands against the shed: the keys push it in.
+        for _ in range(3):
+            window.key("Right")
 
         def is_red():
             picture = window.now(f"met-through{theme}")
