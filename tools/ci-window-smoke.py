@@ -2901,7 +2901,7 @@ end })
 
 
 def pieces(binary, folder, home, environment, mouse, theme=""):
-    """Draws the pieces of a wall apart by the slider of `Pieces`, tells them apart by their colours,
+    """Shows the pieces of a wall by the button of `Pieces`, draws them apart by its slider, tells them by their colours,
     chooses one, brings them back together, and has the whole model again with the key."""
     opened = pathlib.Path(home, "pieces")
     opened.mkdir()
@@ -2909,9 +2909,10 @@ def pieces(binary, folder, home, environment, mouse, theme=""):
     (opened / "kassets.toml").write_text("[modules]\ndestruction = true\n")
     before = {path.name: path.read_bytes() for path in opened.iterdir()}
     subprocess.check_call([binary, "trust", opened], env=environment, stdout=subprocess.DEVNULL)
-    # Under a list of four rows, without a setting: the title of `Pieces`, the line of `Apart`, then that
-    # of `Show`.
-    line = settings_top(HEIGHT, 4) + 17
+    # Under a list of four rows, without a setting: the title of `Pieces`, its button, the line of `Apart`, then
+    # that of `Show`.
+    button = settings_top(HEIGHT, 4) + 19
+    line = button + 38
     left = WIDTH - PANEL + 84
     with Kassets(binary, folder, environment, opened, has_panel=True) as window:
         window.key("Down")
@@ -2931,7 +2932,8 @@ def pieces(binary, folder, home, environment, mouse, theme=""):
             return now
 
         # The lines of the slider and of the colours are there once the pieces are, with their cracks.
-        window.key("b", "shift")
+        click(mouse, left + 60, button)
+        mouse.move(WIDTH - 1, HEIGHT - 1)
         seen("the pieces", "pieces-cracks", rest, 0)
         click(mouse, left + 45, line)
         mouse.move(WIDTH - 1, HEIGHT - 1)
