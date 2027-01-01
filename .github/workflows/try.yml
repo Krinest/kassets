@@ -33,6 +33,9 @@ permissions:
 
 env:
   CARGO_INCREMENTAL: 0
+  # The crates of Kassets too draw the window of the tests and of the scenes, on the processor: a little
+  # optimized, which a debugger on a machine does not want, as Cargo.toml says of their dependencies.
+  CARGO_PROFILE_DEV_OPT_LEVEL: 1
   ACTION: ${{ inputs.action }}
   PACKAGE: ${{ inputs.action == 'scene' && 'kassets' || inputs.package }}
   TEST: ${{ inputs.test }}
