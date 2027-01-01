@@ -204,25 +204,25 @@ pub fn call_of(name: Option<&str>, source: &SourceFacts) -> String {
     make(name, &source.settings, source.variant.as_deref())
 }
 
-/// What a line of a script calls the model that it makes: the word before its `:make`. None when there is no
-/// such word, or more than one call: a name is never guessed.
+/// What a line of a script calls the model that it makes: the word before its `:make`, the same one when it has
+/// several. None when there is no such word, or others: a name is never guessed.
 pub fn name_on(line: &str) -> Option<&str> {
     let is_of_name = |letter: char| letter.is_ascii_alphanumeric() || letter == '_';
-    let mut calls = line.match_indices(":make").filter(|&(at, call)| {
+    let calls = line.match_indices(":make").filter(|&(at, call)| {
         let after = line[at + call.len()..].chars().next();
         !after.is_some_and(is_of_name)
     });
-    let (at, _) = calls.next()?;
-    if calls.next().is_some() {
-        return None;
-    }
-    let before = &line[..at];
-    let start = before.trim_end_matches(is_of_name);
-    let name = &before[start.len()..];
-    // `lamps.big:make` does not call it `big`.
-    let is_whole = !start.ends_with(['.', ':']);
-    let is_word = name.starts_with(|letter: char| !letter.is_ascii_digit());
-    (is_whole && is_word).then_some(name)
+    let mut names = calls.map(|(at, _)| {
+        let before = &line[..at];
+        let start = before.trim_end_matches(is_of_name);
+        let name = &before[start.len()..];
+        // `lamps.big:make` does not call it `big`.
+        let is_whole = !start.ends_with(['.', ':']);
+        let is_word = name.starts_with(|letter: char| !letter.is_ascii_digit());
+        (is_whole && is_word).then_some(name)
+    });
+    let name = names.next()?;
+    name.filter(|_| names.all(|it| it == name))
 }
 
 fn called(file: Option<&Path>, part: Option<&str>, script: &Path) -> String {
@@ -284,7 +284,7 @@ mod tests {
     }
 
     #[test]
-    fn a_name_is_read_only_before_the_one_make_of_a_line() {
+    fn a_name_is_read_before_each_make_of_a_line() {
         assert_eq!(
             name_on("local one = light:make({ high = s.high })"),
             Some("light")
@@ -295,7 +295,9 @@ mod tests {
         );
         assert_eq!(name_on("require('./lamp.kasset'):make()"), None);
         assert_eq!(name_on("lamps.big:make()"), None);
-        assert_eq!(name_on("light:make(), light:make()"), None);
+        assert_eq!(name_on("light:make(), light:make()"), Some("light"));
+        assert_eq!(name_on("light:make(), lamp:make()"), None);
+        assert_eq!(name_on("light:make(), lamps.big:make()"), None);
         assert_eq!(name_on("light:maker()"), None);
         assert_eq!(name_on("return ka.part('yard', things)"), None);
     }
