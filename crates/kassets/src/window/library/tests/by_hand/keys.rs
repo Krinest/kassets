@@ -110,8 +110,9 @@ fn a_letter_typed_in_the_list_of_put_down_is_for_the_list(cx: &mut TestAppContex
 #[gpui_kit::test]
 fn a_letter_typed_in_a_long_list_of_put_down_goes_in_its_field(cx: &mut TestAppContext) {
     let names: Vec<String> = (0..10)
-        .map(|rank| format!("crate_{rank:02}.kasset"))
+        .map(|rank| format!("z_crate_{rank:02}.kasset"))
         .collect();
+    // After the yard in the list, which shows its first model.
     let mut files = vec![
         ("yard.kasset", YARD),
         ("yard_crate.kasset", CRATE),
@@ -120,11 +121,11 @@ fn a_letter_typed_in_a_long_list_of_put_down_goes_in_its_field(cx: &mut TestAppC
     files.extend(names.iter().map(|name| (&**name, CRATE)));
     let (mut bench, folder) = placing_in(&files, cx);
     bench.click("put-down-open");
-    assert!(bench.sees("put-down-crate_00.kasset"));
+    assert!(bench.sees("put-down-z_crate_00.kasset"));
     // The list is long: it has a field, which the letters go in.
     bench.write("sh");
     assert!(
-        !bench.sees("put-down-crate_00.kasset"),
+        !bench.sees("put-down-z_crate_00.kasset"),
         "the letters were not searched"
     );
     assert_eq!(unsaved(&bench, &folder), None);

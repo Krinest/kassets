@@ -1920,7 +1920,8 @@ changed. All as opened is one step like another, and asks nothing.
 The keys are for the history while the panel is there, or in the tab of a model, once something was
 tried on it; else they are for what was [kept](#keeping-it-as-a-variant) and for
 [the categories](#the-categories). A category changed, a script exported, started or given up after the
-last step of the history is taken back first. In a field they are for its text.
+last step of the history is taken back first. A save is no step between two gestures: the keys go on with the
+history, and stay with it once it is all taken back. In a field they are for its text.
 What a step changes is chosen, when the panel is there and the choice does not show all of it.
 
 **The arrow of a setting** is there once it is not as the model says, for what is chosen: with several

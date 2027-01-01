@@ -223,7 +223,7 @@ fn is_seen_whole(bench: &mut Bench, name: &str) {
     if let Some(key) = name.strip_suffix("-stop") {
         let (title, place) = (bench.bounds(key), bench.bounds(name));
         assert!(
-            (title.top() - place.top()).abs() < px(1.0),
+            title.top() >= place.top() && title.bottom() <= place.bottom(),
             "{key}: {title:?} {place:?}"
         );
         return;
