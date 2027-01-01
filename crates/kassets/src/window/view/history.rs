@@ -9,7 +9,7 @@ use gpui_kit::{
 };
 use kassets_render::PieceKey;
 
-use super::{ModelView, TakeBack};
+use super::{ModelView, TakeBack, sections};
 use crate::window::tabs::LIBRARY;
 use crate::window::trials::{History, Way};
 use crate::window::variants::{as_was, as_was_within};
@@ -222,15 +222,21 @@ impl ModelView {
                 ..history
             };
         }
+        // Stops of the Tab key, as what the keys do not do is reached by them too.
+        let can_undo = history.can_undo || is_just_kept;
+        let stop = sections::stop_of("part-undo", window, cx).tab_stop(can_undo);
         let undo = Button::icon("part-undo", Icon::Lucide("undo-2"), "Undo (Ctrl Z)")
-            .disabled(!history.can_undo && !is_just_kept)
+            .disabled(!can_undo)
+            .track_focus(&stop)
             .on_click(cx.listener(|view, _, _, cx| {
                 if !view.travel(Way::Undo, cx) {
                     cx.emit(TakeBack);
                 }
             }));
+        let stop = sections::stop_of("part-redo", window, cx).tab_stop(history.can_redo);
         let redo = Button::icon("part-redo", Icon::Lucide("redo-2"), "Redo (Ctrl Shift Z)")
             .disabled(!history.can_redo)
+            .track_focus(&stop)
             .on_click(cx.listener(|view, _, _, cx| {
                 view.travel(Way::Redo, cx);
             }));
@@ -241,8 +247,10 @@ impl ModelView {
             true => "All as kept".to_owned(),
             false => format!("All {}", as_was_within(&file)),
         };
+        let stop = sections::stop_of("part-all", window, cx).tab_stop(history.is_unkept);
         let all = Button::icon("part-all", Icon::Lucide("rotate-ccw"), what)
             .disabled(!history.is_unkept)
+            .track_focus(&stop)
             .on_click(cx.listener(|view, _, _, cx| view.all_as_kept(cx)));
         let row = div()
             .flex()

@@ -303,7 +303,7 @@ fn a_long_name_pushes_nothing_out_of_the_bar(cx: &mut TestAppContext) {
     bench.rules_change();
     bench.press("i");
     let widths = [
-        330.0, 509.0, 510.0, 544.0, 545.0, 554.0, 555.0, 769.0, 770.0, 949.0, 950.0,
+        330.0, 354.0, 355.0, 509.0, 510.0, 544.0, 545.0, 554.0, 555.0, 769.0, 770.0, 949.0, 950.0,
     ];
     for width in widths
         .into_iter()
@@ -322,8 +322,11 @@ fn a_long_name_pushes_nothing_out_of_the_bar(cx: &mut TestAppContext) {
             true => "view",
             false => "view-top",
         };
-        let line = [views, "eye-level-split", "before", "pixels-keep", "pixels"];
-        let line = line.iter().chain(&["compare", "reference"]);
+        // In the narrowest, what keeps how textures look leaves its place too.
+        let keep = (width >= 355.0).then_some(&"pixels-keep");
+        let line = [views, "eye-level-split", "before"];
+        let line = line.iter().chain(keep);
+        let line = line.chain(&["pixels", "compare", "reference"]);
         let line = line.chain(points).chain(ends).chain(more);
         let mut end = px(0.0);
         for id in line {

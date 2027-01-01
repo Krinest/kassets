@@ -4,15 +4,18 @@
 //! What is tried is of the window: it is on every model that is looked at, and in no file. The view
 //! asks; the window writes.
 
+use std::rc::Rc;
+
 use gpui_design_system::motion::HOVER;
 use gpui_design_system::{Button, Icon, changing, fade};
 use gpui_kit::{
-    AnyElement, Context, EventEmitter, InteractiveElement, IntoElement, Keystroke, ParentElement,
-    SharedString, Styled, Window, div,
+    AnyElement, App, Context, EventEmitter, InteractiveElement, IntoElement, Keystroke,
+    ParentElement, SharedString, Styled, Window, div,
 };
 use kassets_render::Filter;
 
 use super::ModelView;
+use crate::window::bar::{Droppable, Offered, Room};
 
 /// The key that tries the other way.
 const KEY: &str = "i";
@@ -129,10 +132,12 @@ impl ModelView {
         &mut self,
         window: &mut Window,
         cx: &mut Context<Self>,
-    ) -> Option<AnyElement> {
+    ) -> Option<Droppable> {
         let is_there = self.shown.is_some() && self.pixels.is_tried;
         let shown = fade("pixels-keep-there", is_there, HOVER, window, cx);
-        if shown <= 0.0 {
+        let folded = self.folded();
+        // A line of the menu does not fade.
+        if shown <= 0.0 || !is_there && !folded.has_room(Room::Narrowest) {
             return None;
         }
         let filter = self.pixels.seen();
@@ -141,7 +146,6 @@ impl ModelView {
             // It goes away: what is seen is what was kept.
             false => "Keep for the project".to_owned(),
         });
-        let folded = self.folded();
         let button = match folded.word_of_keep() {
             Some(word) => Button::secondary("pixels-keep", word).tooltip(tooltip),
             None => Button::icon("pixels-keep", Icon::Lucide("save"), tooltip),
@@ -155,6 +159,22 @@ impl ModelView {
             // It goes away once it is pressed: the keyboard stays where it was.
             .capture_any_mouse_down(|_, window, _| window.prevent_default())
             .child(button);
-        Some(button.into_any_element())
+        let view = cx.weak_entity();
+        let offered = Offered {
+            id: "pixels-keep",
+            word: "Keep for the project",
+            key: SharedString::default(),
+            is_on: None,
+            why_not: None,
+            act: Rc::new(move |_: &mut Window, cx: &mut App| {
+                // The view may be closed.
+                let _ = view.update(cx, |_, cx| cx.emit(KeepPixels(filter)));
+            }),
+        };
+        Some(Droppable {
+            offered,
+            button: button.into_any_element(),
+            room: Room::Narrowest,
+        })
     }
 }

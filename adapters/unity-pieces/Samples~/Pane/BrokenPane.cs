@@ -14,7 +14,8 @@ using UnityEngine;
 // What falls, what stays in the frame, the sound and the crumbs are for the game: by `gone`, `frame` and `touches`.
 //
 // The pane is in the plane XY of its object, its faces at z = -thickness / 2 and +thickness / 2. A second blow cuts
-// again only the shards within `size` of it: the others keep their meshes, their numbers and their places.
+// again only the shards within `size` of it, but for the crumbs: the others keep their meshes, their numbers and their
+// places.
 //
 // It allocates as it goes: lists for the points and the pieces of each blow, and for each shard its arrays and its
 // meshes. Each mesh made here is the game's to destroy with its shard.
@@ -65,6 +66,9 @@ public static class BrokenPane
     const float Tiny = 1e-5f;
     // A bit of less than 1 mm² is left out, as dust: the pane loses it.
     const float Dust = 1e-6f;
+    // A shard of less than a tenth of the size each way is a crumb: no blow cuts it again, or blows at one place would
+    // make more and more of them. The game lets it fall, or leaves it.
+    const float Crumb = 0.01f;
     // How far each point is off its ring and its ray, in parts of their spacing.
     const double Off = 0.15;
     // Ring k of R is at reach * (k / R) ^ Power: small shards near the blow, long ones far from it.
@@ -97,12 +101,13 @@ public static class BrokenPane
     }
 
     // A second blow, or more: the shards that are not gone and come within `size` of it are cut again around it, each
-    // inside its own outline. Gives the shards it made; those it cut are gone.
+    // inside its own outline, but for crumbs. Gives the shards it made; those it cut are gone.
     public static List<Shard> BreakAgain(Pane pane, Vector2 blow, ulong seed)
     {
         var hit = new List<Shard>();
+        var crumb = Crumb * pane.size * pane.size;
         foreach (var shard in pane.shards)
-            if (!shard.gone && Distance(shard.outline, blow) <= pane.size) hit.Add(shard);
+            if (!shard.gone && SignedArea(shard.outline) >= crumb && Distance(shard.outline, blow) <= pane.size) hit.Add(shard);
         if (hit.Count == 0) return new List<Shard>();
         var area = 0f;
         var reach = 0f;
@@ -357,7 +362,9 @@ public static class BrokenPane
                 var old = pane.shards[touch.shard];
                 if (cut.Contains(old.number))
                 {
-                    foreach (var b in byFrom[old.number])
+                    // One that was cut into dust alone has made nothing.
+                    if (!byFrom.TryGetValue(old.number, out var pieces)) continue;
+                    foreach (var b in pieces)
                         if (a.shard.number < b.shard.number) Count(a, Cut, b.shard, b.piece.labels, Cut);
                 }
                 else if (!old.gone) Count(a, Cut, old, Labels(old), Cut);

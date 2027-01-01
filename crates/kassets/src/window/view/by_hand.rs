@@ -29,6 +29,7 @@ use kassets_core::by_hand::{Does, ENDING, MOST_BYTES, Moved, Piece, is_by_hand, 
 use kassets_core::changes::PieceTried;
 use kassets_core::folder::FolderError;
 use kassets_core::scripts::asking::{asking, its_model};
+use kassets_core::solids::grouped;
 use kassets_core::typed::{Typed, shown as as_shown};
 use kassets_core::{Folder, project, scripts};
 
@@ -36,7 +37,7 @@ use super::{ModelView, moment};
 use crate::output::shown;
 use crate::window::tabs::{Id, LIBRARY};
 use crate::window::variants::Of;
-use beside::Repeating;
+use beside::{Along, Repeating};
 use chosen::Chosen;
 pub(super) use hand::KeptOn;
 use hand::{COMING, Going, Held};
@@ -102,6 +103,8 @@ pub struct ByHand {
     chosen: Option<Arc<Chosen>>,
     /// The pieces that were repeated, and the last ones of their row, which are chosen once they are there.
     chooses: Option<(Vec<String>, Vec<String>)>,
+    /// How many Ctrl D were pressed while the last copy was being made: each one is taken once it is chosen.
+    waiting: usize,
     new: Option<New>,
     offered: Offered,
     /// Where the pointer was last seen over the picture.
@@ -240,6 +243,7 @@ impl ByHand {
             going: None,
             chosen: None,
             chooses: None,
+            waiting: 0,
             new: None,
             offered: Offered::default(),
             pointer: None,
@@ -739,18 +743,58 @@ impl ModelView {
     }
 
     /// The last piece of a row that was repeated, or the last group, is chosen as soon as the script made it, for
-    /// the next one to go on from there. Not when another one was chosen since, or when the row was taken back.
+    /// the next one to go on from there: a Ctrl D that waited for it is then taken. Not when another one was chosen
+    /// since, or when the row was taken back: what waited is then given up, and said.
     fn settle_repeated(&mut self, cx: &mut Context<Self>) {
         let Some((from, last)) = self.by_hand.chooses.take() else {
+            if let Some(given_up) = self.waiting_given_up() {
+                self.say_by_hand(given_up, None, cx);
+            }
             return;
         };
+        // The run failed: what waited would go on from a copy that is not there.
+        if self.by_hand.waiting > 0 && self.is_stale() {
+            self.by_hand.chooses = Some((from, last));
+            let (why, given_up) = (self.why_stale(), self.waiting_given_up());
+            self.say_these([Some(why), given_up], None, cx);
+            return;
+        }
         let Some(chosen) = self.chosen_to_place() else {
             return;
         };
         let is_same = chosen.pieces.iter().map(|(_, key)| key).eq(&from);
         let is_there = |key: &String| does(&chosen.there, key).is_some();
-        if is_same && last.iter().all(is_there) && !self.choose_these(&last, cx) {
+        if !(is_same && last.iter().all(is_there)) {
+            if let Some(given_up) = self.waiting_given_up() {
+                self.say_by_hand(given_up, None, cx);
+            }
+            return;
+        }
+        if !self.choose_these(&last, cx) {
+            // The run with it is over and did not make it: nothing goes on from it.
+            if self.is_made_as_placed()
+                && let Some(given_up) = self.waiting_given_up()
+            {
+                self.say_by_hand(given_up, None, cx);
+            }
             self.by_hand.chooses = Some((from, last));
+            return;
+        }
+        if self.by_hand.waiting > 0 {
+            self.by_hand.waiting -= 1;
+            self.repeat((1, 0.0), Along::X, cx);
+        }
+    }
+
+    /// The Ctrl D that waited for a copy are given up: what says it. None when none waited.
+    fn waiting_given_up(&mut self) -> Option<String> {
+        match std::mem::take(&mut self.by_hand.waiting) {
+            0 => None,
+            1 => Some("The copy that waited is given up".to_owned()),
+            many => Some(format!(
+                "The {} copies that waited are given up",
+                grouped(many as u64)
+            )),
         }
     }
 

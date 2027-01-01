@@ -2,7 +2,7 @@
 
 use super::several::picks_all;
 use super::*;
-use crate::window::said::sentence;
+use crate::window::said::{headed, sentence};
 
 /// The second crate is strapped to the slab under its middle.
 const STRAP: &str =
@@ -52,9 +52,12 @@ fn a_piece_put_too_far_from_its_fixing_is_said_once_it_is_let_go(cx: &mut TestAp
     let [said] = &all[..] else { panic!("{all:?}") };
     let what = "the fixing \"strap\" is left out, as a hand moved \"crate_2\": it is 1.";
     assert!(said.starts_with(what), "{said}");
-    assert!(bench.label("met").starts_with(&**said));
+    assert!(bench.label("met").starts_with(&headed(said)));
     // Nothing makes it right but another place.
     assert!(!bench.sees("met-right"));
+    // Once another piece is chosen, it is about something else.
+    picks_all(&mut bench, &["yard/crate_3"]);
+    assert!(!bench.sees("met"));
     bench.press("ctrl-z");
     assert!(met(&bench).is_empty() && !bench.sees("met"));
 }
@@ -98,7 +101,7 @@ fn the_fixings_follow_a_hand_before_the_next_run(cx: &mut TestAppContext) {
     let all = of_view(&bench, ModelView::met_by_hand);
     let [said] = &all[..] else { panic!("{all:?}") };
     assert_eq!(sentence(said), why);
-    assert!(bench.label("met").starts_with(&**said));
+    assert!(bench.label("met").starts_with(&headed(said)));
     assert!(!bench.sees("met-right"));
     assert_eq!(bench.label("fixings"), "Fixings, 1, 1 left out");
     // Out of the mode too: the piece is still away.

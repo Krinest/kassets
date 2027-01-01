@@ -967,6 +967,11 @@ impl ModelView {
         if is_busy {
             return true;
         }
+        // The copy before is still being made: this one goes on from it, once it is chosen.
+        if self.by_hand.chooses.is_some() && !self.is_made_as_placed() {
+            self.by_hand.waiting += 1;
+            return true;
+        }
         if self.piece_to_move(cx).is_some() {
             self.repeat((1, 0.0), Along::X, cx);
         } else if is_coming && self.chosen_to_place().is_none() {

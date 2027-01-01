@@ -4,13 +4,15 @@
 //! assembly, which is given. Those of several are read, not changed.
 //! Their script is opened with these values by `Open as placed`, tried as a hand would.
 
+use std::cell::RefCell;
 use std::collections::HashMap;
+use std::fs;
 use std::path::PathBuf;
 
 use gpui_design_system::motion::{HOVER, PANEL};
 use gpui_design_system::{
-    Button, CutText, Icon, Menu, Select, SelectOption, Toast, Tooltip, Type, changed, fade,
-    hoverable, icon, look, palette, presence, space, toast,
+    Button, Icon, Menu, Select, SelectOption, Toast, Tooltip, Type, changed, fade, hoverable, icon,
+    look, palette, presence, space, toast,
 };
 use gpui_kit::{
     AnyElement, App, AppContext, ClipboardItem, Context, Div, ElementId, Entity, EventEmitter,
@@ -21,14 +23,17 @@ use kassets_core::changes::{Given, TriedVariant};
 use kassets_core::declared::Setting;
 use kassets_core::made_of::{MadeWith, ValueFrom};
 use kassets_core::solids::grouped;
+use kassets_core::typed::shown as as_shown;
+use kassets_core::unsaved::number_of;
+use kassets_script::RanScript;
 
 use super::ModelView;
 use super::by_hand::KeptOn;
 use super::changing::{colour_of, ink};
-use super::sections::{Drawn, Section};
+use super::sections::{self, Drawn, Section};
 use super::setting::{self, IDLE, LABEL, SIDE, Whose, menu_width};
 use crate::output::shown;
-use crate::tried::call_of;
+use crate::tried::{call_of, name_on};
 use crate::window::parts::{Placed, PlacedValue, last_step};
 use crate::window::settings::{LINE as CONTROL, ends, said, title, value};
 use crate::window::variants::{Named, in_order};
@@ -58,6 +63,9 @@ const VARIANT: &str = "piece-variant";
 /// The variants of each model, by its real path.
 type AllVariants = HashMap<PathBuf, Vec<Named>>;
 
+/// What is said with a line to write that has no name.
+const UNNAMED: &str = "Put the name that the script gives the model before it";
+
 /// What the settings of a piece are drawn with.
 pub struct OfPiece {
     /// Around the controls.
@@ -73,6 +81,9 @@ pub struct OfPiece {
     /// How many settings are tried, and the line to write: said while they go away.
     count: usize,
     line: Option<ToWrite>,
+    /// What the scripts call the models on the lines of their `:make`, by the number of the text that ran and
+    /// the line: the text is read once.
+    names: RefCell<HashMap<(String, u32), Option<String>>>,
 }
 
 /// What the script of an assembly needs for what is tried on a piece to stay.
@@ -81,6 +92,8 @@ struct ToWrite {
     call: SharedString,
     /// Where `:make` is called for it: the name of the script, and the line.
     place: Option<(SharedString, u32)>,
+    /// `call` begins with what the script calls the model.
+    is_named: bool,
     /// It is of what is tried now, and not of the value before.
     is_now: bool,
 }
@@ -112,6 +125,7 @@ impl OfPiece {
             all: AllVariants::default(),
             count: 0,
             line: None,
+            names: RefCell::default(),
         }
     }
 
@@ -143,7 +157,7 @@ impl ModelView {
         match piece {
             Some((key, now, given)) => self.piece_section(placed, (key, now, &given), window, cx),
             None if placed.settings.is_empty() => None,
-            None => Some(self.read_only_section(placed, cx)),
+            None => Some(self.read_only_section(placed, window, cx)),
         }
     }
 
@@ -345,7 +359,7 @@ impl ModelView {
         let line = self.to_write(key);
         let is_there = line.is_some();
         self.deciding.piece.line = line.or(self.deciding.piece.line.take());
-        let line = self.line_to_write(key, cx);
+        let line = self.line_to_write(key, window, cx);
         let body = body.child(presence("placed-write-there", is_there, line));
         let menu = (there > 0.0).then(|| {
             let menu = div().flex_none().opacity(there);
@@ -692,16 +706,43 @@ impl ModelView {
         }
         let source = shown_now.facts.parts.get(again.part)?.source?;
         let source = shown_now.facts.sources.as_ref()?.get(source)?;
-        let place = again.at.and_then(|at| {
+        let at = again.at.and_then(|at| {
             let script = shown_now.lines.scripts().get(at.script as usize)?;
-            let name = script.path.file_name().unwrap_or_default();
-            Some((shown(&name.to_string_lossy()).into(), at.line))
+            Some((script, at.line))
         });
+        let place = at.map(|(script, line)| {
+            let name = script.path.file_name().unwrap_or_default();
+            (shown(&name.to_string_lossy()).into(), line)
+        });
+        let name = at.and_then(|(script, line)| self.name_at(script, line));
         Some(ToWrite {
-            call: call_of(source).into(),
+            call: call_of(name.as_deref(), source).into(),
             place,
+            is_named: name.is_some(),
             is_now,
         })
+    }
+
+    /// What a script calls the model on one of its lines, in the text that ran. None when it cannot be told.
+    fn name_at(&self, script: &RanScript, line: u32) -> Option<String> {
+        let mut names = self.deciding.piece.names.borrow_mut();
+        let name = names
+            .entry((script.number.clone(), line))
+            .or_insert_with(|| {
+                // The script side reads the texts only once it is shown.
+                let text = match self.text_of(&script.path) {
+                    Some(text) => text.to_string(),
+                    None => fs::read_to_string(&script.path).ok()?,
+                };
+                let text = as_shown(&text);
+                // Another text has other lines.
+                if number_of(&text) != script.number {
+                    return None;
+                }
+                let at = usize::try_from(line).ok()?.checked_sub(1)?;
+                name_on(text.lines().nth(at)?).map(str::to_owned)
+            });
+        name.clone()
     }
 
     /// The pieces that something is tried on in what is seen, each with the line to write for it. None as
@@ -724,7 +765,12 @@ impl ModelView {
     }
 
     /// What keeps what is tried on a piece, and the line to write, or the last one while it goes away.
-    fn line_to_write(&self, key: &SharedString, cx: &mut Context<Self>) -> Div {
+    fn line_to_write(
+        &self,
+        key: &SharedString,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Div {
         let Some(line) = &self.deciding.piece.line else {
             return div();
         };
@@ -756,7 +802,11 @@ impl ModelView {
             .min_w_0()
             .mono(11.5)
             .text_color(colors.text)
-            .child(CutText::new("placed-write-call", line.call.clone()))
+            // Cut in its middle, it would read as a setting that does not exist.
+            .overflow_hidden()
+            .whitespace_nowrap()
+            .text_ellipsis()
+            .child(line.call.clone())
             .test_support();
         let can_go = self.lines_button(cx).is_some();
         let place = line.place.as_ref().map(|(script, line)| {
@@ -770,18 +820,28 @@ impl ModelView {
                 .id("placed-write-line")
                 .role(Role::Button)
                 .aria_label(SharedString::from(format!("{place}: its line")))
-                .tab_index(0)
                 .rounded(px(5.0))
                 .cursor_pointer()
                 .underline()
                 .text_color(colors.faint)
-                .focus_visible(|link| link.bg(colors.hover))
                 .on_click(cx.listener(|view, _, window, cx| view.goes_to_its_line(window, cx)))
                 .child(place);
+            let link = sections::keyed(link, "placed-write-line", window, cx);
             let link = hoverable(link, move |link, hover| {
                 link.bg(colors.hover.opacity(hover))
             });
             small(div()).flex().child(link).into_any_element()
+        });
+        let unnamed = (!line.is_named).then(|| {
+            div()
+                .id("placed-write-unnamed")
+                .role(Role::Label)
+                .aria_label(UNNAMED)
+                .text_size(px(11.5))
+                .line_height(px(16.0))
+                .text_color(colors.faint)
+                .child(UNNAMED)
+                .test_support()
         });
         div()
             .flex()
@@ -803,6 +863,7 @@ impl ModelView {
                     .child(call)
                     .child(copy),
             )
+            .children(unnamed)
             .children(place)
     }
 
@@ -827,13 +888,22 @@ impl ModelView {
             Some((script, line)) => format!("It goes in {script}, line {line}."),
             None => format!("It goes where the script places {name}."),
         };
+        let detail = match line.is_named {
+            true => detail,
+            false => format!("{UNNAMED}. {detail}"),
+        };
         cx.write_to_clipboard(ClipboardItem::new_string(line.call.to_string()));
         let copied = Toast::success("The line is copied").detail(detail);
         toast(copied.keyed("copied"), cx);
     }
 
     /// Those of several: each setting of their script with its value, and where it comes from.
-    fn read_only_section(&mut self, placed: &Placed, cx: &mut Context<Self>) -> Drawn {
+    fn read_only_section(
+        &mut self,
+        placed: &Placed,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Drawn {
         // The line that gave them is gone to, as `<>` does.
         let can_go = self.lines_button(cx).is_some();
         let words = SharedString::from(note_of(placed));
@@ -847,7 +917,7 @@ impl ModelView {
                 let name = shown(its.map_or("", |it| it));
                 body = body.child(setting::group(name.into(), cx));
             }
-            body = body.child(self.placed_line(setting, value, placed, can_go, cx));
+            body = body.child(self.placed_line(setting, value, placed, can_go, window, cx));
         }
         let what = SharedString::from(format!("Settings of {}, read only", placed.source));
         Drawn {
@@ -869,6 +939,7 @@ impl ModelView {
         value: &PlacedValue,
         placed: &Placed,
         can_go: bool,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) -> impl IntoElement + use<> {
         let colors = palette(cx);
@@ -910,15 +981,14 @@ impl ModelView {
                     .id(id("-from"))
                     .role(Role::Button)
                     .aria_label(what)
-                    .tab_index(0)
                     .tooltip(move |_, cx| Tooltip::view(tip.clone(), cx))
                     .px(px(4.0))
                     .rounded(px(5.0))
                     .cursor_pointer()
                     .underline()
-                    .focus_visible(|link| link.bg(colors.hover))
                     .on_click(cx.listener(|view, _, window, cx| view.goes_to_its_line(window, cx)))
                     .child("assembly");
+                let link = sections::keyed(link, &id("-from"), window, cx);
                 let link = hoverable(link, move |link, hover| {
                     link.bg(colors.hover.opacity(hover))
                 });
@@ -937,8 +1007,6 @@ impl ModelView {
             .id(id(""))
             .role(Role::Label)
             .aria_label(SharedString::from(label))
-            .tab_index(0)
-            .focus_visible(|line| line.bg(colors.hover))
             .flex()
             .items_center()
             .gap(px(8.0))
@@ -983,6 +1051,7 @@ impl ModelView {
                     .text_color(colors.faint)
                     .child(beside)
             }));
+        let line = sections::keyed(line, &id(""), window, cx);
         match tip {
             Some(tip) => line.tooltip(move |_, cx| Tooltip::view(tip.clone(), cx)),
             None => line,

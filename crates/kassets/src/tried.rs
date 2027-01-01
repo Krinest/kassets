@@ -408,11 +408,32 @@ fn call(source: &Source) -> String {
     make(&name, &source.settings, source.variant.as_deref())
 }
 
-/// The same for the window, which has the facts of the model.
-pub fn call_of(source: &SourceFacts) -> String {
-    let file = source.file.as_deref().map(Path::new);
-    let name = called(file, source.part.as_deref(), Path::new(&source.script));
-    make(&name, &source.settings, source.variant.as_deref())
+/// The same for the window, which has the facts of the model, with what the script calls it: without a name,
+/// the line starts at `:make`.
+pub fn call_of(name: Option<&str>, source: &SourceFacts) -> String {
+    let name = name.unwrap_or_default();
+    make(name, &source.settings, source.variant.as_deref())
+}
+
+/// What a line of a script calls the model that it makes: the word before its `:make`, the same one when it has
+/// several. None when there is no such word, or others: a name is never guessed.
+pub fn name_on(line: &str) -> Option<&str> {
+    let is_of_name = |letter: char| letter.is_ascii_alphanumeric() || letter == '_';
+    let calls = line.match_indices(":make").filter(|&(at, call)| {
+        let after = line[at + call.len()..].chars().next();
+        !after.is_some_and(is_of_name)
+    });
+    let mut names = calls.map(|(at, _)| {
+        let before = &line[..at];
+        let start = before.trim_end_matches(is_of_name);
+        let name = &before[start.len()..];
+        // `lamps.big:make` does not call it `big`.
+        let is_whole = !start.ends_with(['.', ':']);
+        let is_word = name.starts_with(|letter: char| !letter.is_ascii_digit());
+        (is_whole && is_word).then_some(name)
+    });
+    let name = names.next()?;
+    name.filter(|_| names.all(|it| it == name))
 }
 
 fn called(file: Option<&Path>, part: Option<&str>, script: &Path) -> String {
@@ -535,5 +556,24 @@ mod tests {
         let settings = settings.map(|(name, value)| (name.to_owned(), Given::Number(value)));
         let line = "tile:make({ [\"repeat\"] = 3, high = 4, repeats = 5 })";
         assert_eq!(make("tile", &settings, None), line);
+    }
+
+    #[test]
+    fn a_name_is_read_before_each_make_of_a_line() {
+        assert_eq!(
+            name_on("local one = light:make({ high = s.high })"),
+            Some("light")
+        );
+        assert_eq!(
+            name_on("\tlight:make { high = 2 }:named('lamp_2'),"),
+            Some("light")
+        );
+        assert_eq!(name_on("require('./lamp.kasset'):make()"), None);
+        assert_eq!(name_on("lamps.big:make()"), None);
+        assert_eq!(name_on("light:make(), light:make()"), Some("light"));
+        assert_eq!(name_on("light:make(), lamp:make()"), None);
+        assert_eq!(name_on("light:make(), lamps.big:make()"), None);
+        assert_eq!(name_on("light:maker()"), None);
+        assert_eq!(name_on("return ka.part('yard', things)"), None);
     }
 }

@@ -26,7 +26,7 @@ use super::panel;
 use super::placed::OfPiece;
 use super::playing;
 use super::script::WriteSettings;
-use super::sections::{Drawn as Sectioned, Section};
+use super::sections::{self, Drawn as Sectioned, Section};
 use super::{Model, ModelView};
 use crate::output::shown;
 use crate::window::parts::{Unkept, last_step};
@@ -480,6 +480,15 @@ impl ModelView {
         let keyed = held.and_then(|rank| settings.chosen.get(rank));
         let keyed = keyed.map(|it| SharedString::from(it.setting.name.clone()));
         if keyed != self.deciding.keyed {
+            // A slider does not say where it is to what scrolls it: the line of one that the Tab key went to from
+            // another is brought in sight, and what is after it is then drawn for the next stop. Not one that a
+            // dialog gives the keyboard back to: nothing moves under the hand.
+            let went = keyed.is_some() && self.deciding.keyed.is_some();
+            let top = held.and_then(|rank| settings.top_of(rank));
+            if let Some(top) = top.filter(|_| went && window.last_input_was_keyboard()) {
+                self.sections
+                    .bring(Section::Settings, (top, top + LINE), cx);
+            }
             self.deciding.keyed = keyed;
             cx.emit(WantMotions);
         }
@@ -508,7 +517,12 @@ impl ModelView {
                         window,
                         cx,
                     );
-                    let row = div().track_focus(&handles.0).child(row);
+                    // The kit brings its control into sight, but under the titles held over it.
+                    let has_keys = handles.0.contains_focused(window, cx);
+                    let row = div()
+                        .track_focus(&handles.0)
+                        .child(row)
+                        .children(sections::stop(has_keys));
                     self.deciding.lines.insert(rank, handles);
                     row
                 }
@@ -719,6 +733,7 @@ impl ModelView {
                 // The row has its name already.
                 Switch::new(id, is_on, label)
                     .unlabelled()
+                    .tab_stop()
                     .on_click(move |_, _, cx| tell(Given::Switch(!is_on), true, cx))
                     .into_any_element()
             }
