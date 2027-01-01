@@ -17,9 +17,12 @@ use gpui_kit::{Modifiers, MouseButton};
 use kassets_core::by_hand::{Does, read};
 use kassets_core::changes::Target;
 use kassets_core::glam::{Mat4, Vec3};
+use kassets_core::unsaved::{Text, Unsaved, number_of};
 
 use super::again::saved;
+use super::exports::all_of;
 use super::kept::copy_all;
+use super::line::kept;
 use super::scripts::trusted;
 use super::typing::kept_texts;
 use super::*;
@@ -373,6 +376,146 @@ fn one_gesture_is_one_step_of_the_history(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
+fn undo_takes_back_what_was_done_last_a_gesture_or_a_category(cx: &mut TestAppContext) {
+    let (mut bench, folder) = placing(cx);
+    drags_second(&mut bench, Vec3::new(-1.0, 0.0, 2.0));
+    let moved = unsaved(&bench, &folder);
+    assert!(moved.is_some());
+    let is_filed = |folder: &Path| kept(folder).is_some_and(|it| it.contains("Props"));
+    bench.press("c");
+    bench.write("Props");
+    bench.press("enter");
+    assert!(is_filed(&folder));
+
+    // The category came last: it goes first, and the gesture stays.
+    bench.press("ctrl-z");
+    assert!(!is_filed(&folder));
+    assert_eq!(unsaved(&bench, &folder), moved);
+    bench.press("ctrl-z");
+    assert_eq!(unsaved(&bench, &folder), None);
+    bench.press("ctrl-shift-z");
+    assert_eq!(unsaved(&bench, &folder), moved);
+
+    // A gesture after the category goes before it.
+    bench.press("c");
+    bench.write("Props");
+    bench.press("enter");
+    bench.press("r");
+    let turned = unsaved(&bench, &folder);
+    assert_ne!(turned, moved);
+    bench.press("ctrl-z");
+    assert_eq!(unsaved(&bench, &folder), moved);
+    assert!(is_filed(&folder));
+}
+
+/// The yard in the mode, after a window that left the text of a lamp whose script is not there any more.
+fn placing_after_a_lamp(cx: &mut TestAppContext) -> (Bench, PathBuf) {
+    let (bench, folder) = yard_with(None, cx);
+    let home = bench.close();
+    let lamp = Text {
+        script: folder.join("lamp.kasset"),
+        model: folder.join("lamp.kasset"),
+        base: number_of(CRATE),
+        text: CRATE.into(),
+        over: None,
+    };
+    Unsaved::beside(&state_in(&home)).keep(&lamp).unwrap();
+    let mut again = Bench::starts_scripts(home, &folder, cx);
+    again.wait("the yard", |bench| bench.shown().as_deref() == Some("yard"));
+    again.rests();
+    enters(&mut again);
+    (again, folder)
+}
+
+#[gpui_kit::test]
+fn undo_takes_back_what_was_exported_started_or_given_up_after_a_gesture(cx: &mut TestAppContext) {
+    let (mut bench, folder) = placing(cx);
+    drags_second(&mut bench, Vec3::new(-1.0, 0.0, 2.0));
+    let moved = unsaved(&bench, &folder);
+    assert!(moved.is_some());
+
+    // The export came last: it goes first, and the gesture stays.
+    let before = all_of(&folder);
+    bench.exports();
+    assert_ne!(all_of(&folder), before);
+    bench.press("ctrl-z");
+    bench.settle();
+    // The export saved the places first, as `Save` does: a save is no step, and it stays.
+    let file = folder.join("yard.placed.toml");
+    let mut saved: Vec<&PathBuf> = before.keys().chain([&file]).collect();
+    saved.sort();
+    assert_eq!(all_of(&folder).keys().collect::<Vec<_>>(), saved);
+    assert_eq!(fs::read_to_string(&file).ok(), moved);
+    assert_ne!(pivot(&bench, "crate_2"), SECOND);
+
+    // So does a script that is started, undone back in the tab of the gesture.
+    bench.press("r");
+    let turned = unsaved(&bench, &folder);
+    assert_ne!(turned, moved);
+    bench.press("ctrl-tab");
+    bench.rests();
+    bench.click("new-script");
+    bench.write("lamp");
+    bench.press("enter");
+    let lamp = folder.join("lamp.kasset");
+    assert!(lamp.exists());
+    bench.wait_for_the_text();
+    bench.press("escape");
+    // The script has a tab of its own, after that of the yard.
+    bench.press("ctrl-shift-tab");
+    bench.wait("the yard", |bench| bench.shown().as_deref() == Some("yard"));
+    bench.rests();
+    bench.press("ctrl-z");
+    bench.settle();
+    assert!(!lamp.exists(), "the turn was taken back first");
+    assert_eq!(unsaved(&bench, &folder), turned);
+
+    // And a text that is given up.
+    drop(bench.close());
+    let (mut bench, folder) = placing_after_a_lamp(cx);
+    // The gesture keeps a text of the yard beside it: only that of the lamp tells.
+    let lamp = folder.join("lamp.kasset");
+    let kept = |bench: &Bench| {
+        let scripts = Unsaved::beside(&state_in(&bench.home)).scripts().unwrap();
+        scripts.contains(&lamp)
+    };
+    assert!(kept(&bench));
+    drags_second(&mut bench, Vec3::new(-1.0, 0.0, 2.0));
+    let moved = unsaved(&bench, &folder);
+    assert!(moved.is_some());
+    bench.click("toast-1-action");
+    bench.click("waiting-give-up");
+    assert!(!kept(&bench));
+    bench.press("ctrl-z");
+    bench.settle();
+    assert!(kept(&bench), "the gesture was taken back first");
+    assert_eq!(unsaved(&bench, &folder), moved);
+}
+
+#[gpui_kit::test]
+fn an_undo_after_a_save_takes_back_the_gesture(cx: &mut TestAppContext) {
+    let (mut bench, folder) = placing(cx);
+    let file = folder.join("yard.placed.toml");
+    drags_second(&mut bench, Vec3::new(-1.0, 0.0, 2.0));
+    let moved = unsaved(&bench, &folder);
+    assert!(moved.is_some());
+    bench.press("ctrl-s");
+    assert_eq!(fs::read_to_string(&file).ok(), moved);
+
+    // A save is no step between two gestures: the gesture goes first, and the file stays.
+    bench.press("ctrl-z");
+    bench.settle();
+    assert_eq!(pivot(&bench, "crate_2"), SECOND);
+    assert_eq!(fs::read_to_string(&file).ok(), moved);
+    // Once they are all taken back, the keys stay with the history of the tab, as they always did: they
+    // do not reach the save.
+    bench.press("ctrl-z");
+    bench.settle();
+    assert_eq!(pivot(&bench, "crate_2"), SECOND);
+    assert_eq!(fs::read_to_string(&file).ok(), moved);
+}
+
+#[gpui_kit::test]
 fn what_is_not_saved_is_there_after_a_crash(cx: &mut TestAppContext) {
     let (mut bench, folder) = placing(cx);
     drags_second(&mut bench, Vec3::new(-1.0, 0.0, 2.0));
@@ -424,6 +567,51 @@ fn out_of_the_mode_a_drag_turns_the_camera(cx: &mut TestAppContext) {
     drags(&mut bench, from, from + point(px(30.0), px(0.0)));
     assert_ne!(bench.looks(), looks);
     assert_eq!(unsaved(&bench, &folder), text);
+}
+
+#[gpui_kit::test]
+fn the_mode_is_there_again_when_one_comes_back_to_the_tab(cx: &mut TestAppContext) {
+    let (mut bench, folder) = placing(cx);
+    let is_placing = |bench: &Bench| of_view(bench, |view| view.is_ready_to_place());
+    let leaves_and_comes_back = |bench: &mut Bench| {
+        bench.press("ctrl-tab");
+        bench.rests();
+        assert!(!is_placing(bench), "the library has no mode");
+        bench.press("ctrl-tab");
+        bench.wait("the yard", |bench| bench.shown().as_deref() == Some("yard"));
+        bench.rests();
+    };
+    leaves_and_comes_back(&mut bench);
+    assert!(is_placing(&bench), "Place was left with the tab");
+    let looks = bench.looks();
+    drags_second(&mut bench, Vec3::new(-1.0, 0.0, 2.0));
+    assert_eq!(bench.looks(), looks, "the drag turned the camera");
+    assert!(unsaved(&bench, &folder).is_some());
+
+    // Left by hand, it stays left.
+    bench.press("g");
+    assert!(!is_placing(&bench));
+    leaves_and_comes_back(&mut bench);
+    assert!(!is_placing(&bench));
+
+    // A script saved wrong while the tab is away shows a page in its place, which does not make the mode
+    // forgotten: it is there again once the script is right.
+    enters(&mut bench);
+    bench.press("ctrl-tab");
+    bench.rests();
+    let script = folder.join("yard.kasset");
+    bench.save(&script, "return = ka.model({})");
+    bench.press("ctrl-tab");
+    bench.wait("the error", |bench| {
+        bench.told().is_some() || bench.wrong().is_some()
+    });
+    bench.rests();
+    bench.save(&script, YARD);
+    bench.wait("the yard", |bench| {
+        bench.told().is_none() && bench.wrong().is_none() && bench.shown().is_some()
+    });
+    bench.rests();
+    assert!(is_placing(&bench), "the page made the mode forgotten");
 }
 
 #[gpui_kit::test]

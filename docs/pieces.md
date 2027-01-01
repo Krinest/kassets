@@ -155,12 +155,79 @@ direction, of length 1, goes across it from the first piece to the second. The c
   nothing.
 - **They are inside a part, and never between two.** The file says nothing of what holds a door to its frame, each a part,
   nor a wall to the ground: a script says it with [a fixing or an anchor](fixings.md), which names the piece
-  that carries it in the description of the output. What is to hold by its contacts is in one part.
+  that carries it in the description of the output. What is to hold by its contacts is in one part. What only lies on
+  another part is [a rest](#what-rests-on-another-part).
 
 ### Cracks
 
 The sides of a contact that are on the outside of the shape, each from a point to another: lines to draw on the intact part
 before anything comes off. A contact that is deep inside has none.
+
+## What rests on another part
+
+A wall of courses, each a part tied to the one under it in a few places, is broken in a game that walks from the ground:
+the block between two gaps has no tie of its own, and lies on the course below. **The description of the output says,
+for each two parts that both break, the pieces that touch**, in `rests`, after [`fixings`](fixings.md#in-the-build):
+
+```json
+"rests": [
+  { "between": [
+      { "path": ["course_0"], "made_from": "9b0c…" },
+      { "path": ["course_1"], "made_from": "41d7…" } ],
+    "pieces": [[0, 0, 0.05, -0.4, 0.125, 0, 0, 1, 0], [1, 0, 0.0125, -0.175, 0.125, 0, 0, 1, 0], …] }
+]
+```
+
+The numbers are only an example.
+
+| Field | |
+|---|---|
+| `between` | The two parts, the first one first in the order of the nodes: `path` and `made_from` as those of [an end of a fixing](fixings.md#in-the-build). A part of a model that is placed is there through its occurrences |
+| `pieces` | A row for each two pieces that touch: the number of the piece in the first part, then in the second, the area in square metres, the centre, and the direction from the first piece to the second. The area is in the space of the root of the output, the size of the place that it is given not counted. The centre and the direction are in the space of the node of the first part, in a mirror too. The direction is of length 1 there; in the world, it is what that node makes of it as a vector, brought back to a length of 1, as `TransformVector` in Unity: with a size that is not the same along the three axes, neither as a direction, which leaves the size out, nor as a normal |
+
+- **A rest is not a tie.** It bears what is over it, and holds nothing aside nor up. **Every direction is there**: an output
+  may be placed turned, and only the game knows where up is. The second piece lies on the first where the direction goes up
+  in the world, and the first on the second where it goes down. A game that walks from the anchors takes a part that lies on one
+  that stands, by a direction that goes up enough in its world, as standing, and lets it fall when that one falls. It is
+  never to be glued by it: a crate that is hit is not to pull the ones over it up. Which direction is enough, the weights and
+  what gives way are for the game.
+- **They are found as [the contacts across two shapes](broken.md#several-shapes) of one part**: from the envelopes, up to 1 mm
+  apart, along the plane that parts them the best, with the area seen along it. A face on a face has its area; an edge on
+  a face, as a roof on the top of a wall or a round log on a floor, a band of a millimetre or so; two edges across each
+  other, or corners, nothing. A piece that touches several pieces is in a row for each. They are found in the space of the
+  output as it is made: where it is placed, and how far from the origin of what places it, changes nothing of them, to the
+  byte.
+- **A strip narrower than 2 mm is no rest where one of its two pieces rests by more on the other part, beside it.** Two
+  shapes of a part that go into each other, as the blocks of a course laid a millimetre into the next ones, share a strip,
+  and the first of the two keeps it: a lintel that ends over such a joint would stand on the strip at one end, and not at
+  the other. So each end stands on the block under it alone, in a mirror too. Beside is within 2 mm, by the boxes of what
+  the two rests share. A thing that narrow that rests by nothing else beside it, as a plate on its edge or a round log,
+  keeps it, even on a slab that carries a crate of its part further away.
+- **Two pieces that go into each other rest only where the way out is no guess.** Up to 1 mm, always. Deeper, up to 25 mm,
+  as a course laid in its mortar or a log sunk in a floor, only where every way out that is more than 30° aside from the
+  shallowest is at least 3 times as deep. Past that, nothing. A block sunk 2 cm in a course 25 cm wide rests on it; sunk 2 cm
+  over 3 cm of the edge of another one, it could be beside it as well, and rests on nothing. The envelopes alone cannot tell
+  a beam sunk 2 cm in a wall from a block sunk 2 cm in a slab: the beam rests along its length, which no game takes for up,
+  and sunk 10 cm, on nothing. Say what holds a beam in a wall or in a notch [with a fixing](fixings.md). The build says
+  nothing of what is left out so, as a building with its beams in its walls is right; [`ka inspect
+  --pieces`](cli.md#inspect) says how many two parts go too deep, and the deepest. **In lumps, each two pieces are judged
+  alone**: where a joint of the lumps meets the face, the way out is a guess, and a course in lumps that is sunk loses some
+  of its area there, up to about a tenth, by estimate, at 2 cm.
+- **Two parts that nearly touch rest on nothing**: a block laid 2 mm too high falls in a game. The build says nothing of
+  it, as a gap is right in most models; `ka inspect --pieces` says how many two parts are from 1 to 5 mm apart across a
+  face, where they would rest once brought together, and the nearest. Two parts that rest on each other elsewhere, that a
+  fixing holds, or that go too deep into each other somewhere, are not counted.
+- **Only between two parts that both break.** Inside a part, it is a contact, and holds. A part that does not break is one
+  body, whose collider the engine rests on what is under it; its hull would lie too, as that of a table fills the space
+  under its top. Two parts that touch by nothing that is broken have no entry.
+- **Between two outputs**, as a crate on the slab of a yard, it is in the description of what places both, as a fixing is;
+  ten occurrences of a model say what rests inside it once, in that model. So the `content` of the yard changes when the
+  crate breaks in another way.
+- **Only there when `destruction` is on and there is one.** Without it, the description is the same, to the byte, as
+  before there were any.
+- **Too many pieces at one place stop the build**, with the two parts whose pieces are the most often near each other and
+  what to do: put the parts apart, or give them larger pieces. It is [counted](hostile-files.md#what-bounds-a-reading), and a
+  game never takes a part of the list for the whole.
 
 ## What it takes
 

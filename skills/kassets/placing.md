@@ -60,8 +60,9 @@ another variant. To keep them, `ka place meeting_place.kasset meeting_place/benc
 takes one back out of the table. What a kept setting alone brings it into, as a wall, `ka validate` does not say: look at a
 picture.
 
-A variant is kept with `Keep` in the window. When you are asked for one, it is a file, `kassets/variants/bench-no-back.toml`
-at the root of the project:
+A variant is kept with `Keep` in the window, or with `ka variants keep <model> <name>`, which keeps what is tried on the
+model; `ka variants reset <model>` gives it up and says each thing it was. When you are asked for one, it is a file,
+`kassets/variants/bench-no-back.toml` at the root of the project:
 
 ```toml
 version = 1

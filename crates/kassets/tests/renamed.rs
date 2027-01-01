@@ -359,7 +359,7 @@ fn a_trial_that_is_there_already_is_not_written_over() {
     project.tries("lamp.kasset", &settings(&[("high", Given::Number(5.0))]));
     let why = project.refused(&[OLD_LAMP, "lamp.kasset"], 2);
     assert!(why.contains("something is tried on it already"), "{why}");
-    assert!(why.contains("`Keep`"), "{why}");
+    assert!(why.contains("ka variants keep"), "{why}");
 }
 
 /// The files of the variants name the new model already, as once the page about moving a project is followed.
@@ -670,4 +670,112 @@ fn the_new_name_alone_says_first_the_model_that_was_likely_renamed() {
         !why.contains("a5.luau") && !why.contains("give a1"),
         "{why}"
     );
+}
+
+/// The commands are whole, as a shell takes them, with the path of the model that has a trial already.
+#[test]
+fn give_says_the_command_that_ends_a_trial() {
+    let project = Project::new();
+    let new = "it's lamp.kasset";
+    fs::write(project.path(new), LAMP).unwrap();
+    project.tries(OLD_LAMP, &settings(&[("high", Given::Number(4.0))]));
+    project.tries(new, &settings(&[("high", Given::Number(5.0))]));
+    let why = project.refused(&[OLD_LAMP, new], 2);
+    let keep = r"ka variants keep 'it'\''s lamp.kasset' <name>";
+    let reset = r"ka variants reset 'it'\''s lamp.kasset'";
+    assert!(why.lines().any(|it| it.ends_with(keep)), "{why}");
+    assert!(why.lines().any(|it| it.ends_with(reset)), "{why}");
+
+    // The first one, with a name, keeps it: the trial can then be given.
+    let binary = Path::new(env!("CARGO_BIN_EXE_kassets"));
+    let mut command = command(binary, &project.path(""), &project.home);
+    let kept = command.args(["variants", "keep", new, "Tall"]).output();
+    let kept = kept.expect("kassets starts");
+    assert_eq!(kept.status.code(), Some(0), "{}", text(&kept.stderr));
+    let variants = Variants::of(&project.opened()).unwrap();
+    let tall = &variants.list().unwrap().variants[0];
+    let tall = variants.open(&tall.file).unwrap();
+    assert_eq!(tall.changes, settings(&[("high", Given::Number(5.0))]));
+    let said = project.said(&[OLD_LAMP, new]);
+    assert!(said.contains(&"given: high = 4".to_owned()), "{said:?}");
+    assert_eq!(
+        project.tried(new),
+        settings(&[("high", Given::Number(4.0))])
+    );
+}
+
+/// The trial of a variant that the other model does not have: `--variant` would not find it.
+#[test]
+fn give_names_no_variant_that_the_other_model_does_not_have() {
+    let project = Project::new();
+    let high = |value| settings(&[("high", Given::Number(value))]);
+    let variants = Variants::of(&project.opened()).unwrap();
+    let lamp = project.path("lamp.kasset");
+    let blue = variants.keep(&lamp, "Blue", &high(4.0)).unwrap();
+    let on_new = project.trials().open_on(&project.opened(), &blue).unwrap();
+    on_new.file.give(high(5.0));
+    on_new.file.write().unwrap();
+    let old = project.path(OLD_NAME);
+    let left = project
+        .trials()
+        .open_left(&project.opened(), &old, &blue.file);
+    let left = left.unwrap();
+    left.file.give(high(6.0));
+    left.file.write().unwrap();
+    variants.delete(&blue).unwrap();
+
+    let why = project.refused(&[OLD_NAME, "lamp.kasset"], 2);
+    assert!(!why.contains("--variant"), "{why}");
+    assert!(why.contains("is ended in the window"), "{why}");
+}
+
+/// Variants are given, and a trial stays with the model that is gone: the commands that end the other are said.
+#[test]
+fn give_says_the_commands_that_end_a_trial_that_stays() {
+    let project = Project::new();
+    let high = |value| settings(&[("high", Given::Number(value))]);
+    project.blue(&high(4.0), &high(5.0));
+    project.tries(OLD_NAME, &high(3.5));
+    project.tries("lamp.kasset", &high(6.0));
+
+    let (_, warned) = project.warned(&[OLD_NAME, "lamp.kasset"]);
+    let says = |end: &str| warned.iter().any(|it| it.ends_with(end));
+    assert!(
+        warned
+            .iter()
+            .any(|it| it.contains("stays with the one that is gone")),
+        "{warned:?}"
+    );
+    assert!(says("ka variants keep lamp.kasset <name>"), "{warned:?}");
+    assert!(says("ka variants reset lamp.kasset"), "{warned:?}");
+    assert_eq!(project.tried("lamp.kasset"), high(6.0));
+}
+
+/// The trial of a variant that both have: its commands name it, and keep the folder that was given.
+#[test]
+fn give_says_the_commands_for_a_variant_with_the_folder() {
+    let project = Project::new();
+    let high = |value| settings(&[("high", Given::Number(value))]);
+    let variants = Variants::of(&project.opened()).unwrap();
+    let blue = variants.keep(&project.path("lamp.kasset"), "Blue", &high(4.0));
+    let blue = blue.unwrap();
+    let on_new = project.trials().open_on(&project.opened(), &blue).unwrap();
+    on_new.file.give(high(5.0));
+    on_new.file.write().unwrap();
+    let old = project.path(OLD_NAME);
+    let left = project
+        .trials()
+        .open_left(&project.opened(), &old, &blue.file);
+    let left = left.unwrap();
+    left.file.give(high(6.0));
+    left.file.write().unwrap();
+
+    let why = project.refused(&[OLD_NAME, "lamp.kasset", "--folder", "."], 2);
+    let on = format!("--variant {}.toml --folder .", blue.file);
+    let says = |command: &str| {
+        let mut lines = why.lines();
+        lines.any(|it| it.contains(command) && it.ends_with(&on))
+    };
+    assert!(says("ka variants keep "), "{why}");
+    assert!(says("ka variants reset "), "{why}");
 }

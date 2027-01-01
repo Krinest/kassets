@@ -405,8 +405,9 @@ before and knows nothing of them: a cable that it hung on a lamp stays where it 
 - [`ka place`](cli.md#place) writes it, a piece or several at once with what stands on them, and so does [a hand on the
   picture](window.md#placing-the-pieces-by-hand). Whoever types it does too: each keeps what the
   others wrote. A piece that a gesture brings back where its script puts it, and as turned, loses its table, unless that
-  one says something else, as `settings`, `variant`, `meant`, a key that is not known or a comment: it then stays, without a
-  place, and with `turn = 0` when it needs it to be read. The tables are
+  one says something else, as `settings`, `variant`, the path of a thing in `meant`, a key that is not known or a comment:
+  it then stays, without a place, and with `turn = 0` when it needs it to be read. A movement goes out of its `meant`: the
+  piece goes along it again. The tables are
   put in the order of their keys. Two branches that move two pieces merge without a conflict when each piece has a table, or
   when another table is between the two that are new; two new ones side by side conflict, and both are kept: the marks of
   Git go, and each has its own line `[[placed]]`, which the two sides may have had in common. Until then, the line of the
@@ -501,6 +502,8 @@ go. These are warnings, never errors: the piece stays where it was put.
 | `crate_7 goes through "yard/shed" by 240 mm` | Some of its triangles go through those of the shed, or it is whole inside a full shape |
 | `crate_9 touches nothing: 800 mm over "yard/slab"` | Nothing at all is 5 mm away or less, nor is the ground. The nearest is named, with how high the piece is `over` it or `under` it, along the vertical. When none of the piece is over nor under any of it: `300 mm beside "yard/shed"`, then `and 400 mm over it` when it is higher too, or lower. `800 mm over the ground` when the ground is nearer, and the piece is not over that thing. Of a piece that is alone in its model, nothing is said, nor of one that [a fixing](fixings.md) holds to another thing, which may be 10 mm away. Of one that a hand moved off a fixing, the sentence of the fixing says it, in the same words: `…, or put it back. It touches nothing there: 800 mm over "yard/slab"`. One that stayed while a hand moved what it was fixed to, as a crate whose table went, is said alone, and so is the piece that the point is in |
 | `crate_3 is in the way of "yard/gate/leaf", from 0.6 s of open` | It stands where [a movement](movements.md) moves a part: the part that comes first is named, and when it comes, to a tenth of a second from the start |
+| `box_rd78 stands on "yard/cart", which the movement "roll" takes away from under it from 0.7 s: put it in the model of what carries it` | At rest, it stands on parts that a movement of the script moves, and it does not go along it: from that moment, to a tenth of a second, none of them is under the middle of its foot any more. What rises under it still holds it up. It stands on what looks up within 5 mm under that middle, by the boxes of the parts: a slope, or two carts with that middle over the gap between them, are not seen, and a table over a hatch, with its legs on the ground, is said when the hatch slides. What does not move with the movement holds it up all along. What the script itself puts so, and a hand did not move, is not said. A movement longer than 10 s is looked at 100 times, and its moment is said to a second, or coarser when it is longer than 100 s. It is `out_of_motion`, and `meant` takes the movement |
+| `box_rd78 stands on "yard/turntable", which the movement "turn" moves under it from 0.1 s: put it in the model of what carries it` | The same, of parts that stay under the middle of its foot, as a floor that turns, or a cart that moves less than it is long: the point of them under that middle goes by more than 5 mm, on all of those that still hold it up |
 
 - **Only the pieces of the text are judged**, each against all the rest: the parts that are drawn, the other pieces, and
   those that a hand put too. Two of them that meet are said once. What the script places is not judged: shapes that go into
@@ -580,7 +583,8 @@ meant = ["yard/slab"]
 It takes the paths that the warnings say, to the letter: `"yard/gate"` is not its leaf, and is said to change nothing beside
 the path that is met. Between two pieces that a hand put, one of them is enough. A name
 that has no effect any more is said, on the line of its table: `` `meant` names "yard/slab", which post_k7m2 neither goes
-through nor is in the way of: it changes nothing ``. It is not said of what a movement that is not looked at may move.
+through nor is in the way of: it changes nothing ``, and a movement that it goes along: `` `meant` names the movement
+"roll", which rider goes along: it changes nothing ``. It is not said of what a movement that is not looked at may move.
 
 ## What a script says it is
 

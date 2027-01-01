@@ -46,8 +46,9 @@ pub struct Filing {
 
 enum Ask {
     Change(Arc<What>),
-    /// Takes the last change back.
-    Undo,
+    /// Takes the last change back. With the time of its step, which is pushed again at that time when it
+    /// cannot be.
+    Undo(u64),
     /// These are the models now, each with its number.
     Follow(Vec<(usize, PathBuf)>),
 }
@@ -387,23 +388,25 @@ impl Library {
         self.reshelved(cx);
     }
 
-    /// Takes back the last change of the categories that was not.
-    pub(super) fn unfile(&mut self, cx: &mut Context<Self>) {
+    /// Takes back the last change of the categories that was not, whose step was taken at `after`.
+    pub(super) fn unfile(&mut self, after: u64, cx: &mut Context<Self>) {
         toast::withdraw(DONE, cx);
         if let Some(asks) = &self.filing.asks {
             // Nobody listens when `kassets.toml` was not understood.
-            let _ = asks.try_send(Ask::Undo);
+            let _ = asks.try_send(Ask::Undo(after));
         }
     }
 
-    /// A change is in the file, or could not be written.
+    /// A change is in the file, or could not be written. `undone` is the time of the step that an undo took
+    /// back.
     fn filed(
         &mut self,
         round: u64,
-        is_undo: bool,
+        undone: Option<u64>,
         filed: Result<(Arc<Known>, News), String>,
         cx: &mut Context<Self>,
     ) {
+        let is_undo = undone.is_some();
         let is_here = self.filing.round == round;
         if is_here && !is_undo {
             // What the file says is shown again when it could not be changed.
@@ -413,8 +416,15 @@ impl Library {
             Ok(filed) => filed,
             Err(why) => {
                 if is_here {
-                    // It is there no more, or still is.
-                    self.filed_one(is_undo, cx);
+                    match undone {
+                        // It is still there, where it was in the history: what was done since comes after.
+                        Some(after) => {
+                            self.varying.not_unfiled(after);
+                            self.say_last(cx);
+                        }
+                        // It is there no more.
+                        None => self.filed_one(false, cx),
+                    }
                     self.shelve(cx);
                 }
                 let title = match is_undo {
@@ -472,7 +482,7 @@ async fn file(
     while let Ok(ask) = asked.recv().await {
         let (folder, before) = (folder.clone(), known.clone());
         let background = cx.background_executor();
-        let (is_undo, filed) = match ask {
+        let (undone, filed) = match ask {
             Ask::Follow(models) => {
                 let follow = async move { before.follow(&folder, models) };
                 known = Arc::new(background.spawn(follow).await);
@@ -483,9 +493,9 @@ async fn file(
             }
             Ask::Change(what) => {
                 let change = async move { before.change(&folder, &what) };
-                (false, background.spawn(change).await)
+                (None, background.spawn(change).await)
             }
-            Ask::Undo => {
+            Ask::Undo(after) => {
                 let Some(change) = made.last().cloned() else {
                     continue;
                 };
@@ -494,17 +504,17 @@ async fn file(
                 if undone.is_ok() {
                     made.pop();
                 }
-                (true, undone)
+                (Some(after), undone)
             }
         };
         let filed = filed.map(|filed| {
-            if !is_undo && !filed.change.is_empty() {
+            if undone.is_none() && !filed.change.is_empty() {
                 made.push(filed.change);
             }
             known = Arc::new(filed.known);
             (known.clone(), filed.news)
         });
         // The window may be closed.
-        let _ = library.update(cx, |library, cx| library.filed(round, is_undo, filed, cx));
+        let _ = library.update(cx, |library, cx| library.filed(round, undone, filed, cx));
     }
 }

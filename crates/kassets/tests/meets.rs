@@ -887,8 +887,7 @@ fn a_piece_put_out_of_a_movement_is_said() {
     // One that is only turned still goes with its script.
     let turned = put("[0, 0, 0]").replace("at = [0, 0, 0]", "turn = 20");
     assert_eq!(said_of(&yard, GATE, &turned), none);
-    let what = "`meant` names \"push\", which crate_1 neither goes through nor is in the way of: it changes \
-                nothing";
+    let what = "`meant` names the movement \"push\", which crate_1 goes along: it changes nothing";
     let meant = format!("{turned}meant = [\"push\"]\n");
     assert_eq!(said_of(&yard, GATE, &meant), [["not_read", PLACE, what]]);
 }
@@ -961,56 +960,60 @@ fn inspect_says_the_piece_that_a_movement_lost() {
     assert_eq!(lost["message"], OUT_OF_PUSH[2]);
 }
 
+/// The same two crates, of which the movement pushes the first alone.
+fn first_pushed() -> String {
+    pushed(2).replace("move(s.roll - 3,", "move((i == 1 and s.roll or 0) - 3,")
+}
+
+/// `ka place` in a folder, which is done.
+fn placed(folder: &TempDir, args: &[&str]) -> String {
+    let args = [&["place", "yard.kasset"][..], args].concat();
+    let output = run(folder.path(), &args[..]);
+    assert_eq!(output.status.code(), Some(0), "{}", text(&output.stderr));
+    text(&output.stdout)
+}
+
+/// The kinds of what `ka validate` says of a piece.
+fn validated(folder: &TempDir, key: &str) -> Vec<String> {
+    let output = run(folder.path(), &["validate", "yard.kasset", "--json"]);
+    assert_eq!(output.status.code(), Some(0), "{}", text(&output.stderr));
+    let found = document(&output);
+    let findings = found["models"][0]["findings"].as_array().unwrap().iter();
+    let of_key = findings.filter(|it| it["object"] == key);
+    of_key
+        .map(|it| it["kind"].as_str().unwrap().to_owned())
+        .collect()
+}
+
 #[test]
-fn place_says_once_that_the_piece_may_leave_a_movement() {
+fn a_piece_that_no_movement_moves_is_moved_without_a_word() {
+    let folder = folder(&first_pushed(), GATE, "");
+    let said = placed(&folder, &["yard/crate_2", "--by", "0,0,0.5"]);
+    assert!(!said.contains("movement"), "{said}");
+    assert!(validated(&folder, "yard/crate_2").is_empty());
+}
+
+#[test]
+fn a_copy_of_what_no_movement_moves_says_nothing() {
+    let folder = folder(&first_pushed(), GATE, "");
+    let said = placed(&folder, &["yard/crate_2", "--by", "0,0,1", "--repeat", "2"]);
+    assert!(!said.contains("go along"), "{said}");
+}
+
+#[test]
+fn a_piece_that_a_movement_moves_is_left_to_validate() {
+    // To know it takes a run of the script at each moment, which `ka validate` does, and not the gesture.
     let folder = folder(&pushed(2), GATE, "");
-    let place = |more: &[&str]| {
-        let args = [&["place", "yard.kasset", "yard/crate_1"][..], more].concat();
-        let output = run(folder.path(), &args[..]);
-        assert_eq!(output.status.code(), Some(0), "{}", text(&output.stderr));
-        output
-    };
-    let by = ["--by", "0,0,0.5"];
-    let tried = document(&place(&[&by[..], &["--try", "--json"]].concat()));
-    assert_eq!(tried["may_leave_a_motion"], true);
-    let what = "yard.placed.toml: yard.kasset has movements, which may not move it any more: ka validate \
-                says it\n";
-    let said = text(&place(&by).stdout);
-    assert!(said.contains(what), "{said}");
-    // It has left it already.
-    let said = text(&place(&by).stdout);
-    assert!(!said.contains("has movements"), "{said}");
+    let said = placed(&folder, &["yard/crate_1", "--by", "0,0,0.5"]);
+    assert!(!said.contains("movement"), "{said}");
+    assert_eq!(validated(&folder, "yard/crate_1"), [OUT_OF_PUSH[0]]);
     // What the warning says is taken.
-    let said = text(&place(&["--meant", "push"]).stdout);
+    let said = placed(&folder, &["yard/crate_1", "--meant", "push"]);
     let what = "yard.placed.toml: yard/crate_1 may not go along the movement \"push\"\n";
     assert!(said.contains(what), "{said}");
     let places = fs::read_to_string(folder.path().join("yard.placed.toml")).unwrap();
     assert!(places.contains("meant = [\"push\"]"), "{places}");
-    // With one more that had no place.
-    let said = text(&place(&["yard/crate_2", "--by", "0,0,0.5"]).stdout);
-    let what = "yard.placed.toml: yard.kasset has movements, which may not move these pieces any more: ka \
-                validate says it\n";
-    assert!(said.contains(what), "{said}");
-}
-
-#[test]
-fn place_says_that_the_copies_of_a_piece_do_not_go_along_a_movement() {
-    let folder = folder(&pushed(2), GATE, "");
-    let args = [
-        "place",
-        "yard.kasset",
-        "yard/crate_1",
-        "--by",
-        "0,0,1",
-        "--repeat",
-        "2",
-    ];
-    let output = run(folder.path(), &args[..]);
-    assert_eq!(output.status.code(), Some(0), "{}", text(&output.stderr));
-    let said = text(&output.stdout);
-    let what = "yard.placed.toml: the copies may not go along \"push\"\n";
-    assert!(said.contains(what), "{said}");
-    assert!(!said.contains("has movements"), "{said}");
+    assert!(validated(&folder, "yard/crate_1").is_empty());
 }
 
 /// A frame of two posts, and a leaf between them that a setting lifts.
@@ -1176,4 +1179,93 @@ fn a_piece_that_was_not_in_the_way_and_now_is_is_said() {
     let what = "crate_1 is in the way of \"yard/door\", from 1.4 s of slide";
     let expected = [["in_the_way", PLACE, what]];
     assert_eq!(said_of(LIFTED, LINTEL, &put("[2.6, 0, 3]")), expected);
+}
+
+/// A cart whose top is 0.4 m high, over the middle of the slab, that rolls 2 m along X. `things` are beside it, and
+/// `riding` in it.
+fn carted(things: &str, riding: &str) -> String {
+    format!(
+        "\
+local crate = require('./crate.kasset')
+return ka.model({{
+	version = 1,
+	placed = './yard.placed.toml',
+	settings = {{ ka.length('roll', 0, {{ min = 0, max = 2 }}) }},
+	motions = {{ ka.motion('roll', 'roll', 0, 2, {{ seconds = 2 }}) }},
+	make = function(s)
+		return ka.part('yard', {{
+			ka.part('slab', {{ ka.box(12, 0.1, 12):move(0, -0.05, 0) }}),
+			ka.part('cart', {{ ka.box(1.2, 0.1, 0.8):move(0, 0.35, 0), {riding} }}):move(s.roll, 0, 0),
+			{things}
+		}})
+	end,
+}})
+"
+    )
+}
+
+#[test]
+fn a_piece_that_stands_on_what_a_movement_takes_away_is_said() {
+    let yard = carted("crate:make():move(-5, 0, -5):named('crate_1'),", "");
+    let said = said_of(&yard, GATE, &put("[0, 0.4, 0]"));
+    let [[kind, place, what]] = &said[..] else {
+        panic!("{said:?}");
+    };
+    assert_eq!((kind.as_str(), place.as_str()), ("out_of_motion", PLACE));
+    let start = "crate_1 stands on \"yard/cart\", which the movement \"roll\" takes away from under it from ";
+    assert!(what.starts_with(start), "{what}");
+    assert!(
+        what.ends_with(" s: put it in the model of what carries it"),
+        "{what}"
+    );
+
+    // A person may want it.
+    let meant = format!("{}meant = [\"roll\"]\n", put("[0, 0.4, 0]"));
+    let none: [[&str; 3]; 0] = [];
+    assert_eq!(said_of(&yard, GATE, &meant), none);
+    // On the slab, nothing goes away from under it.
+    assert_eq!(said_of(&yard, GATE, &put("[3, 0, 3]")), none);
+}
+
+#[test]
+fn a_piece_that_rides_with_its_model_is_not_said() {
+    let none: [[&str; 3]; 0] = [];
+    // In the cart, a hand moved it, and the cart carries it.
+    let yard = carted("", "crate:make():move(0, 0.4, 0):named('crate_2')");
+    let moved = "[[placed]]\nkey = \"yard/cart/crate_2\"\nat = [0.2, 0.4, 0]\n";
+    assert_eq!(said_of(&yard, GATE, moved), none);
+    // The script itself leaves it on the cart, and the hand did not move it.
+    let yard = carted("crate:make():move(0, 0.4, 0):named('crate_1'),", "");
+    let kept = "[[placed]]\nkey = \"yard/crate_1\"\nturn = 0\n";
+    assert_eq!(said_of(&yard, GATE, kept), none);
+}
+
+/// A table whose top is 0.4 m high and 3 m wide, that turns by 90 degrees round its middle in 2 s.
+const TURNTABLE: &str = "\
+local crate = require('./crate.kasset')
+return ka.model({
+	version = 1,
+	placed = './yard.placed.toml',
+	settings = { ka.angle('turn', 0, { min = 0, max = 90 }) },
+	motions = { ka.motion('turn', 'turn', 0, 90, { seconds = 2 }) },
+	make = function(s)
+		return ka.part('yard', {
+			ka.part('slab', { ka.box(12, 0.1, 12):move(0, -0.05, 0) }),
+			ka.part('table', { ka.box(3, 0.1, 3):move(0, 0.35, 0) }):turn('y', s.turn),
+			crate:make():move(-5, 0, -5):named('crate_1'),
+		})
+	end,
+})
+";
+
+#[test]
+fn a_floor_that_turns_under_a_piece_is_said() {
+    // It stays under the crate, which does not turn with it.
+    let what = "crate_1 stands on \"yard/table\", which the movement \"turn\" moves under it from 0.1 s: put it in \
+                the model of what carries it";
+    let expected = [["out_of_motion", PLACE, what]];
+    assert_eq!(said_of(TURNTABLE, GATE, &put("[1, 0.4, 0]")), expected);
+    // In its middle, the point under its foot does not go by.
+    let none: [[&str; 3]; 0] = [];
+    assert_eq!(said_of(TURNTABLE, GATE, &put("[0, 0.4, 0]")), none);
 }

@@ -30,6 +30,7 @@
 
 mod on_the_way;
 
+use std::cell::OnceCell;
 use std::collections::{HashMap, HashSet};
 use std::iter;
 use std::mem;
@@ -49,9 +50,11 @@ use crate::by_hand::standing::Puts;
 use crate::by_hand::{AIR, MOST_SAID};
 use crate::conflicts::{MOST_TRIANGLES, ROUNDED, SAME_PLANE};
 use crate::declared::quoted;
+use crate::engine::Moving;
 use crate::facts::Facts;
 use crate::masks::space::Triangle;
-use crate::model::{Bounds, Mesh, Model, Surface};
+use crate::model::{Bounds, Mesh, Model, Part, Surface};
+use crate::motions::Noted;
 use crate::report::{Finding, FindingKind};
 use crate::shape::{Groups, NONE, joined};
 use crate::solids::grouped;
@@ -116,6 +119,201 @@ pub struct OnTheWay {
     pub movement: String,
     /// In seconds from its start.
     pub from: f64,
+}
+
+/// How far apart the moments are at which a piece is looked for over what holds it up, in seconds: as they are said.
+const MOMENT: f64 = 0.1;
+
+/// The moments of one movement at which it is looked for, at most.
+const MOST_MOMENTS: f64 = 100.0;
+
+/// What the movements of the script itself need to say what they leave behind, made once for all the pieces that a
+/// hand put, and kept no longer than the look.
+struct Behind<'a> {
+    /// The box of each part at rest, made once a piece asks for them.
+    boxes: OnceCell<Vec<Option<Bounds>>>,
+    movements: Vec<Along<'a>>,
+}
+
+/// A movement of the script itself, as a piece that it may leave behind is looked for over it.
+struct Along<'a> {
+    moving: &'a Moving,
+    /// The parts that it has a track for.
+    tracked: HashSet<usize>,
+    /// The moments at which a piece is looked for, in seconds from its start, and how far apart they are.
+    moments: Vec<f32>,
+    apart: f64,
+    /// Where each part is at each of them: see [`worlds_at`]. Made once a piece asks for it.
+    worlds: Vec<OnceCell<Vec<Mat4>>>,
+}
+
+impl<'a> Behind<'a> {
+    fn of(movements: &[&'a Moving]) -> Self {
+        let movements = movements.iter().map(|&moving| {
+            let length = moving.noted.seconds();
+            let steps = (f64::from(length) / MOMENT).ceil().clamp(1.0, MOST_MOMENTS) as usize;
+            let moments = (1..=steps).map(|step| length * step as f32 / steps as f32);
+            Along {
+                moving,
+                tracked: moving.noted.tracks.iter().map(|it| it.part).collect(),
+                moments: moments.collect(),
+                apart: f64::from(length) / steps as f64,
+                worlds: (0..steps).map(|_| OnceCell::new()).collect(),
+            }
+        });
+        Self {
+            boxes: OnceCell::new(),
+            movements: movements.collect(),
+        }
+    }
+}
+
+/// What a movement leaves behind of a piece.
+struct Left<'a> {
+    movement: &'a str,
+    /// The part that it stood on.
+    under: usize,
+    /// From when, as it is said.
+    from: String,
+    /// Whether that part is still under it, and goes by under its foot.
+    goes_by: bool,
+}
+
+/// The movements of the script itself that leave behind a piece that a hand put, as it does not go along them. It
+/// stands on what looks up within what is let through under the middle of its foot, at rest; what does not move with
+/// the movement holds it up all along. It is left behind from the first moment when none of that is under its foot
+/// any more, or else when the point under its foot goes by more than what is let through on all of that which still
+/// holds it up, as on a floor that turns. Cut as the work is.
+fn left_behind<'a>(
+    model: &Model,
+    behind: &Behind<'a>,
+    piece: &Body,
+    work: &mut Work,
+) -> Result<Vec<Left<'a>>, Cut> {
+    let bounds = piece.bounds(When::Now);
+    let Some(bounds) = bounds.filter(|_| !behind.movements.is_empty()) else {
+        return Ok(Vec::new());
+    };
+    let foot = ((bounds.min + bounds.max) / 2.0).with_y(bounds.min.y);
+    let boxes = behind.boxes.get_or_init(|| {
+        let parts = model.parts.iter();
+        let around = |it: &Part| {
+            it.mesh
+                .and_then(|mesh| model.meshes[mesh].bounds_at(&it.world))
+        };
+        parts.map(around).collect()
+    });
+    let others = (0..model.parts.len()).filter(|part| !piece.parts.contains(part));
+    let under = others.filter_map(|part| Some((part, boxes[part]?)));
+    let under = under.filter(|(_, it)| (f64::from(it.max.y) - f64::from(foot.y)).abs() <= LET);
+    let under: Vec<(usize, Bounds)> = under.filter(|(_, it)| is_under(it, foot)).collect();
+    let mut left = Vec::new();
+    for along in &behind.movements {
+        let goes = |part: usize| is_carried(model, &along.tracked, part);
+        if under.is_empty() || goes(piece.part) || !under.iter().all(|&(it, _)| goes(it)) {
+            continue;
+        }
+        let mut goes_by = None;
+        let mut gone = None;
+        for (moment, &seconds) in along.moments.iter().enumerate() {
+            work.look()?;
+            let worlds = along.worlds[moment].get_or_init(|| {
+                work.looks += model.parts.len() / PASSED;
+                worlds_at(model, &along.moving.noted, seconds)
+            });
+            // From where each is at rest to where it is at that moment.
+            let now = under.iter().map(|&(part, around)| {
+                let by = worlds[part] * model.parts[part].world.inverse();
+                (part, by, put_box(&around, &by))
+            });
+            // What rises holds it up still.
+            let mut holding = now.filter(|(_, _, around)| {
+                f64::from(around.max.y) >= f64::from(foot.y) - LET && is_under(around, foot)
+            });
+            let Some(first) = holding.next() else {
+                gone = Some(seconds);
+                break;
+            };
+            let slides = |by: &Mat4| {
+                let there = by.transform_point3(foot);
+                f64::from((there - foot).with_y(0.0).length()) > LET
+            };
+            if goes_by.is_none() && slides(&first.1) && holding.all(|(_, by, _)| slides(&by)) {
+                goes_by = Some((first.0, seconds));
+            }
+        }
+        let found = match (gone, goes_by) {
+            (Some(from), _) => Some((under[0].0, from, false)),
+            (None, Some((part, from))) => Some((part, from, true)),
+            (None, None) => None,
+        };
+        if let Some((part, from, is_by)) = found {
+            left.push(Left {
+                movement: along.moving.name.as_str(),
+                under: part,
+                from: moment_said(f64::from(from), along.apart),
+                goes_by: is_by,
+            });
+        }
+    }
+    Ok(left)
+}
+
+/// Whether a box is under a foot, along the vertical.
+fn is_under(around: &Bounds, foot: Vec3) -> bool {
+    let is_within = |low: f32, high: f32, at: f32| (low..=high).contains(&at);
+    is_within(around.min.x, around.max.x, foot.x) && is_within(around.min.z, around.max.z, foot.z)
+}
+
+/// The box around a box put so, by its eight corners.
+fn put_box(around: &Bounds, by: &Mat4) -> Bounds {
+    let corners = corners_of([around.min, around.max].map(|it| it.as_dvec3()));
+    let corners = corners.map(|it| by.transform_point3(it.as_vec3()));
+    let [min, max] = corners
+        .iter()
+        .fold([Vec3::INFINITY, Vec3::NEG_INFINITY], |[low, high], &it| {
+            [low.min(it), high.max(it)]
+        });
+    Bounds { min, max }
+}
+
+/// A moment found among moments `apart` seconds apart, said no finer than they are: to a tenth of a second, or
+/// else to a second, or to ten…
+fn moment_said(seconds: f64, apart: f64) -> String {
+    // A movement of 10 s has them 0.1 s apart, but for a rounding.
+    if apart <= MOMENT * 1.001 {
+        return tenths(seconds);
+    }
+    let mut unit = 1.0;
+    while unit < apart * 0.999 {
+        unit *= 10.0;
+    }
+    // The first moment is after the start: never 0.
+    grouped(((seconds / unit).round().max(1.0) * unit) as u64)
+}
+
+/// Where each part is at a moment of a movement of the script itself.
+fn worlds_at(model: &Model, noted: &Noted, seconds: f32) -> Vec<Mat4> {
+    let places: HashMap<usize, Mat4> = noted.at(seconds).collect();
+    let mut worlds: Vec<Mat4> = Vec::with_capacity(model.parts.len());
+    for (part, it) in model.parts.iter().enumerate() {
+        let local = places.get(&part).copied().unwrap_or(it.local);
+        let above = it.parent.map_or(Mat4::IDENTITY, |parent| worlds[parent]);
+        worlds.push(above * local);
+    }
+    worlds
+}
+
+/// Whether a movement moves this part, or what holds it: a piece that it carries goes along it.
+pub fn goes_along(model: &Model, moving: &Moving, part: usize) -> bool {
+    let tracked: HashSet<usize> = moving.noted.tracks.iter().map(|it| it.part).collect();
+    is_carried(model, &tracked, part)
+}
+
+/// The same, with the parts that the movement has a track for.
+fn is_carried(model: &Model, tracked: &HashSet<usize>, part: usize) -> bool {
+    let mut holders = iter::successors(Some(part), |it| model.parts.get(*it)?.parent);
+    holders.any(|it| tracked.contains(&it))
 }
 
 /// What the pieces that a hand put go through, those that touch nothing and those that are in the way of
@@ -328,11 +526,13 @@ fn said(
     }
     // The movements of the script itself that would take each piece elsewhere.
     let own_moves = moved.iter().filter(|it| it.part == 0);
-    let mut left: HashMap<&str, Vec<&str>> = HashMap::new();
-    for moving in own_moves
+    let own_moves: Vec<&Moving> = own_moves
         .flat_map(|it| it.moves)
         .flat_map(|it| &it.movements)
-    {
+        .collect();
+    let behind = Behind::of(&own_moves);
+    let mut left: HashMap<&str, Vec<&str>> = HashMap::new();
+    for moving in own_moves.iter().copied() {
         for part in &moving.noted.stays {
             left.entry(path_of(*part)).or_default().push(&moving.name);
         }
@@ -404,6 +604,36 @@ fn said(
             let what = stays_said(name, movement);
             say(FindingKind::OutOfMotion, what, at_rest(movement));
         }
+        // What the script itself puts so is its own doing.
+        let by_hand = own[rank].filter(|body| {
+            let body = &space.bodies[*body];
+            body.is_moved || body.is_added || space.homes.is_none()
+        });
+        // Once the work is over, nothing more is looked at.
+        let by_hand =
+            by_hand.map(|body| left_behind(model, &behind, &space.bodies[body], &mut space.work));
+        let gone = by_hand.and_then(Result::ok).unwrap_or_default();
+        for Left {
+            movement,
+            under,
+            from,
+            goes_by,
+        } in &gone
+        {
+            if meant[rank].contains(movement) || left.contains(movement) {
+                continue;
+            }
+            let how = match goes_by {
+                true => "moves under it",
+                false => "takes away from under it",
+            };
+            let what = format!(
+                "{name} stands on {:?}, which the movement {movement:?} {how} from {from} s: put it in the model \
+                 of what carries it",
+                path_of(*under),
+            );
+            say(FindingKind::OutOfMotion, what, at_rest(movement));
+        }
         // A movement that was not looked at may be what a word is for.
         let is_unknown = rank >= on_the_way.len() && !moved.is_empty();
         let may_be_of_use = |word: &str| {
@@ -423,9 +653,15 @@ fn said(
             let mut paths = paths.iter();
             paths.find(|it| is_in(it, word) || is_in(word, it))
         };
+        let part = own[rank].map(|body| space.bodies[body].part);
+        let is_along = |word: &str| {
+            let mut of_word = own_moves.iter().filter(|it| it.name == word);
+            part.is_some_and(|part| of_word.any(|it| goes_along(model, it, part)))
+        };
         for word in piece.meant.iter().filter(|_| tells_useless) {
             let what = match word.as_str() {
                 word if left.contains(&word) => continue,
+                word if gone.iter().any(|it| it.movement == word) => continue,
                 AIR if met.touches => {
                     format!(
                         "`meant` says {AIR:?}, and {name} touches something: it changes nothing"
@@ -433,6 +669,10 @@ fn said(
                 }
                 AIR => continue,
                 word if through.contains(word) || of_use[rank].contains(word) => continue,
+                word if is_along(word) => format!(
+                    "`meant` names the movement {}, which {name} goes along: it changes nothing",
+                    quoted(word)
+                ),
                 word if may_be_of_use(word) => continue,
                 word => match near(word) {
                     Some(path) => format!(
@@ -1781,7 +2021,7 @@ fn height_over(one: &Triangle, other: &Triangle) -> Option<f64> {
     heights.min_by(|one, other| one.abs().total_cmp(&other.abs()))
 }
 
-fn triangle(corners: [DVec3; 3]) -> Triangle {
+pub(crate) fn triangle(corners: [DVec3; 3]) -> Triangle {
     let [a, b, c] = corners;
     Triangle {
         corners,
@@ -1857,7 +2097,12 @@ fn go_through(one: &Triangle, two: &Triangle, slack: f64) -> bool {
 
 /// How far the first of two triangles goes `along` a way for them to go through each other, as
 /// [`go_through`] says it: from a length to another one. None when they never do.
-fn way_through(one: &Triangle, two: &Triangle, along: DVec3, slack: f64) -> Option<[f64; 2]> {
+pub(crate) fn way_through(
+    one: &Triangle,
+    two: &Triangle,
+    along: DVec3,
+    slack: f64,
+) -> Option<[f64; 2]> {
     let reach = |triangle: &Triangle, axis: DVec3| {
         let places = triangle.corners.map(|corner| corner.dot(axis));
         let low = places.into_iter().fold(f64::INFINITY, f64::min);
@@ -2357,5 +2602,123 @@ mod tests {
         assert!((0.3..0.4).contains(&froms[0]), "{froms:?}");
         // The trees of the bench and of one leaf.
         assert_eq!(space.triangles, 24);
+    }
+
+    /// A floor 2 m wide whose top is at 0, then `count` parts that draw nothing, one for each piece on it.
+    fn floor_and_pieces(count: usize) -> Model {
+        let part = |name: String, mesh: Option<usize>| Part {
+            name,
+            rank: 1,
+            parent: None,
+            local: Mat4::IDENTITY,
+            world: Mat4::IDENTITY,
+            mesh,
+            volume: None,
+        };
+        let pieces = (0..count).map(|at| part(format!("crate_{at}"), None));
+        Model {
+            parts: iter::once(part("floor".to_owned(), Some(0)))
+                .chain(pieces)
+                .collect(),
+            meshes: vec![Mesh {
+                name: String::new(),
+                surfaces: vec![block([-1.0, -0.1, -1.0], [1.0, 0.0, 1.0])],
+            }],
+            ..Model::default()
+        }
+    }
+
+    /// A movement of the floor, in so many seconds, from where it is at rest to `to`.
+    fn floor_moved(seconds: f32, to: Mat4) -> Moving {
+        let (scale, turn, at) = to.to_scale_rotation_translation();
+        Moving {
+            name: "lift".to_owned(),
+            seconds: f64::from(seconds),
+            noted: Noted {
+                times: vec![0.0, seconds],
+                values: vec![0.0, 1.0],
+                tracks: vec![Track {
+                    part: 0,
+                    translations: vec![Vec3::ZERO, at],
+                    rotations: vec![Quat::IDENTITY, turn],
+                    scales: vec![scale],
+                }],
+                stays: Vec::new(),
+            },
+            is_kept: false,
+        }
+    }
+
+    /// A piece 0.4 m wide, the part after the floor of this rank, that stands on the floor with the middle of its
+    /// foot at `x`, `z`.
+    fn standing(rank: usize, x: f32, z: f32) -> Body {
+        let mut body = Body::of(rank + 1, Some(rank));
+        body.parts = vec![rank + 1];
+        let min = Vec3::new(x - 0.2, 0.0, z - 0.2);
+        let max = min + Vec3::splat(0.4);
+        body.bounds[When::Now as usize] = Some(Bounds { min, max });
+        body
+    }
+
+    /// What the movement leaves behind of each piece: whether the floor goes by under it, and from when. With the
+    /// worlds that were made.
+    fn left_of(
+        model: &Model,
+        moving: &Moving,
+        pieces: &[Body],
+    ) -> (Vec<Vec<(bool, String)>>, usize) {
+        let behind = Behind::of(&[moving]);
+        let mut work = Work::endless();
+        let left = pieces.iter().map(|piece| {
+            let left = left_behind(model, &behind, piece, &mut work).expect("endless");
+            left.into_iter().map(|it| (it.goes_by, it.from)).collect()
+        });
+        let left = left.collect();
+        let worlds = behind.movements[0].worlds.iter();
+        (left, worlds.filter(|it| it.get().is_some()).count())
+    }
+
+    #[test]
+    fn a_hundred_pieces_make_as_many_worlds_as_one() {
+        // A lift that rises by a metre in 10 s under all of them: each is looked for at every moment.
+        let lift = floor_moved(10.0, Mat4::from_translation(Vec3::Y));
+        let made = [1, 100].map(|count| {
+            let model = floor_and_pieces(count);
+            let pieces = (0..count).map(|rank| standing(rank, 0.5 - rank as f32 / 100.0, 0.0));
+            let pieces: Vec<Body> = pieces.collect();
+            let (left, worlds) = left_of(&model, &lift, &pieces);
+            assert!(left.iter().all(Vec::is_empty), "{left:?}");
+            worlds
+        });
+        assert_eq!(made, [100, 100]);
+    }
+
+    #[test]
+    fn what_rises_under_a_piece_still_holds_it_up() {
+        let model = floor_and_pieces(1);
+        let piece = [standing(0, 0.0, 0.0)];
+        let lift = floor_moved(2.0, Mat4::from_translation(Vec3::Y));
+        let (left, _) = left_of(&model, &lift, &piece);
+        assert!(left[0].is_empty(), "{left:?}");
+        // What sinks takes it away from under it, from the first moment.
+        let sink = floor_moved(2.0, Mat4::from_translation(-Vec3::Y));
+        let (left, _) = left_of(&model, &sink, &piece);
+        assert_eq!(left, [vec![(false, "0.1".to_owned())]]);
+    }
+
+    #[test]
+    fn a_long_movement_says_its_moment_no_finer_than_it_looks() {
+        let model = floor_and_pieces(1);
+        let piece = [standing(0, 0.05, 0.0)];
+        // A metre in a second, along X: its edge goes by the foot at 1.05 s.
+        for (seconds, said) in [(10.0, "1.1"), (20.0, "1")] {
+            let slide = floor_moved(seconds, Mat4::from_translation(Vec3::X * seconds));
+            let (left, _) = left_of(&model, &slide, &piece);
+            assert_eq!(left, [vec![(false, said.to_owned())]], "{seconds}");
+        }
+        let ten = floor_moved(10.0, Mat4::IDENTITY);
+        assert!(Behind::of(&[&ten]).movements[0].apart <= MOMENT);
+        assert_eq!(moment_said(37.0, 8.0), "40");
+        assert_eq!(moment_said(2.0, 2.0), "10");
     }
 }

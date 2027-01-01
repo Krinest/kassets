@@ -389,7 +389,8 @@ base = "0f3a…"
 - **`model` is the real path of the model.** The name of the file is a number made from it (FNV-1a, 64
   bits), and from the variant when there is one. A model that is moved or renamed does not find its
   trial again, but the file stays, and [`ka variants give`](cli.md#a-model-with-another-name) gives it to the new path:
-  a trial is only removed by the one who takes its changes back.
+  a trial is only removed by the one who takes its changes back, or keeps them: in the window, or with
+  [`ka variants keep` or `reset`](cli.md#what-is-tried).
 - **`folder` is the folder the paths of the textures go from**: the one that was opened at the first
   change. It stays when the model is changed from another one, for the paths that are not known here.
   Whatever folder is opened, the picture is the same: inside when it is under that folder, from
@@ -398,7 +399,8 @@ base = "0f3a…"
   variant changes nothing. Without this line, the trial is one of the model as opened. All those
   written before the variants are.
 - **`base` is a number made from the changes of the variant when the trial began** (SHA-256 of their
-  text, without what is not known, the settings of a script by their names). When the variant says something else, somebody has changed it: it
+  text, without what is not known, the settings of a script by their names). Without it, as an agent writes a trial, it
+  is one on the variant as it is now. When the variant says something else, somebody has changed it: it
   is said, and it stays said until the trial is taken away, or the variant says the first thing again. Another name, or a comment, is no change.
   When nothing else than single pieces is tried, which the same number tells, nothing is said: the trial is what the
   variant says now, with its pieces.
@@ -420,4 +422,4 @@ base = "0f3a…"
 - **A Kassets from before the variants** never opens the trial of one, as its file has another name. It
   counts it among the files it does not understand, and leaves it.
 - **Two windows on one trial**: the second to write is told that the file is not the one it read. It
-  takes the other, or writes its own over it.
+  takes the other, or writes its own over it. A command that keeps or gives up the trial is such another one.

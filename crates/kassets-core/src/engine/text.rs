@@ -127,6 +127,21 @@ pub(super) struct EndLine {
     pub made_from: Option<String>,
 }
 
+/// What the pieces of two parts rest on. The first part is the first one in the order of the nodes.
+#[derive(Serialize)]
+pub(super) struct RestLine<'a> {
+    pub between: [RestEnd<'a>; 2],
+    /// For each two pieces: their numbers in their parts, the area, the centre and the direction from the first
+    /// to the second, in the space of the first part.
+    pub pieces: &'a [[Number; 9]],
+}
+
+#[derive(Serialize)]
+pub(super) struct RestEnd<'a> {
+    pub path: &'a [String],
+    pub made_from: &'a str,
+}
+
 /// What does not hold, and why.
 #[derive(Serialize)]
 pub(super) struct NotHeldLine<'a> {

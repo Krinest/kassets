@@ -124,7 +124,7 @@ namespace Kassets
             output.Pieces == null ? new Dictionary<string, (string MadeFrom, int Count)>() : PiecesOf(output).Parts.ToDictionary(p => p.Id, p => (p.MadeFrom, p.Pieces.Count));
 
         // The number of a piece says nothing beside other pieces than those it was given with: one end that is of others, and none
-        // of the fixings is used. The parts in pieces of an output are asked for, since who asks may know them already.
+        // of the fixings is used, nor of the rests. The parts in pieces of an output are asked for, since who asks may know them already.
         public void CheckCarriers(Output output, Func<Output, Dictionary<string, (string MadeFrom, int Count)>> brokenInto)
         {
             foreach (var fixing in output.Fixings)
@@ -136,6 +136,7 @@ namespace Kassets
                         throw new Error(output.File + ": the fixing \"" + fixing.Id + "\" is not of the pieces that this build has of the part \"" + node.Id + "\" of \"" + of.Id
                             + "\". The files are of two builds: run ka export --all --engine again");
                 }
+            CheckRests(output, brokenInto);
         }
     }
 }

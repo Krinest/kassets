@@ -88,6 +88,50 @@ fn a_piece_is_given_back_repeated_and_given_up_by_the_keyboard(cx: &mut TestAppC
 }
 
 #[gpui_kit::test]
+fn a_letter_typed_in_the_list_of_put_down_is_for_the_list(cx: &mut TestAppContext) {
+    let (mut bench, folder) = placing(cx);
+    chooses_the_last(&mut bench);
+    bench.press("escape");
+    tabs_to(&mut bench, "put-down-open");
+    bench.press("enter");
+    // The list of the yard is short: it has no field to type in.
+    assert!(bench.sees("put-down-menu"));
+    bench.press("r");
+    assert_eq!(unsaved(&bench, &folder), None, "R turned the piece");
+    bench.press("c");
+    assert!(!bench.sees("category-menu"), "C opened the categories");
+    assert!(bench.sees("put-down-menu"));
+    // Closed, they are for the view again.
+    bench.press("escape");
+    bench.press("r");
+    assert!(unsaved(&bench, &folder).is_some());
+}
+
+#[gpui_kit::test]
+fn a_letter_typed_in_a_long_list_of_put_down_goes_in_its_field(cx: &mut TestAppContext) {
+    let names: Vec<String> = (0..10)
+        .map(|rank| format!("z_crate_{rank:02}.kasset"))
+        .collect();
+    // After the yard in the list, which shows its first model.
+    let mut files = vec![
+        ("yard.kasset", YARD),
+        ("yard_crate.kasset", CRATE),
+        ("yard_shed.kasset", SHED),
+    ];
+    files.extend(names.iter().map(|name| (&**name, CRATE)));
+    let (mut bench, folder) = placing_in(&files, cx);
+    bench.click("put-down-open");
+    assert!(bench.sees("put-down-z_crate_00.kasset"));
+    // The list is long: it has a field, which the letters go in.
+    bench.write("sh");
+    assert!(
+        !bench.sees("put-down-z_crate_00.kasset"),
+        "the letters were not searched"
+    );
+    assert_eq!(unsaved(&bench, &folder), None);
+}
+
+#[gpui_kit::test]
 fn a_new_piece_is_moved_by_the_arrows_and_put_down_there(cx: &mut TestAppContext) {
     let (mut bench, folder) = piles(cx);
     tabs_to(&mut bench, "put-down-open");

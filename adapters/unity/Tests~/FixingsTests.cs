@@ -13,7 +13,7 @@ namespace Kassets.Tests
         const string WallMadeFrom = "7cbda2cd1216bf1bc63b83214bafdb1e5b9ed44cec9000453730d740b3d7dd2c";
 
         // What is done with a copy of that build, where one text of one file is another.
-        static void With(string file, string from, string to, Action<string> does) => Over("broken", "held", folder =>
+        internal static void With(string file, string from, string to, Action<string> does) => Over("broken", "held", folder =>
         {
             if (file != null)
             {
@@ -45,7 +45,7 @@ namespace Kassets.Tests
             }
         }
 
-        static void Refused(Action does, params string[] said)
+        internal static void Refused(Action does, params string[] said)
         {
             string message = null;
             try

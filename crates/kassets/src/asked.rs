@@ -548,7 +548,9 @@ impl Asked<'_> {
             .ok_or_else(|| Failure::usage("--trial: neither XDG_STATE_HOME nor HOME"))?;
         let opened = match &variant {
             Some(variant) => trials.open_on(folder, variant),
-            None => trials.open(folder, real),
+            None => {
+                variants::trial_of_model(&trials, folder, (self.model, real), |it| self.warn(it))
+            }
         };
         let opened = opened.map_err(|error| Failure::unreadable(self.model, error.to_string()))?;
         if let Some(aside) = &opened.set_aside {

@@ -281,7 +281,9 @@ impl Trials {
         let (on_disk, wrong) = match found {
             Some(Found { bytes, read, from }) => {
                 let mut changes = read.changes.rebased(&from, root);
-                let mut base = read.unknown.own(BASE).map(str::to_owned);
+                // Without it, as an agent writes it, the trial is one on the variant as it is now.
+                let base = read.unknown.own(BASE).map(str::to_owned);
+                let mut base = base.or_else(|| start.number.clone());
                 if let Some(number) = start
                     .number
                     .as_ref()

@@ -231,7 +231,7 @@ It passes over a field that it does not know: one that is added does not make an
 | `made_by` | The version of Kassets |
 | `outputs` | Each after those that it places |
 | `outputs[].file` | Its description, from the folder of the build |
-| `outputs[].content` | What tells it from what it was: the SHA-256 of the bytes of its description, followed by those of its FBX when it has one, in 64 lowercase hexadecimal digits. Nothing is put between the two. It says nothing of the pictures nor of the outputs that it places, but for the piece of one that [carries a fixing](fixings.md#in-the-build) and what it was made from: it changes when that one breaks in another way |
+| `outputs[].content` | What tells it from what it was: the SHA-256 of the bytes of its description, followed by those of its FBX when it has one, in 64 lowercase hexadecimal digits. Nothing is put between the two. It says nothing of the pictures nor of the outputs that it places, but for the piece of one that [carries a fixing](fixings.md#in-the-build) or [rests](pieces.md#what-rests-on-another-part) on another one, and what it was made from: it changes when that one breaks in another way |
 | `outputs[].asked` | `always` for one that was asked for, by its name or by [its line](#what-an-engine-gets), `needed` for one that is there because another one places it |
 | `outputs[].needed_by` | Those that place it themselves, sorted |
 | `materials` | Those of the outputs, each once for the project, by `id` |
@@ -300,6 +300,7 @@ It passes over a field that it does not know: one that is added does not make an
 | `movements` | [Those](movements.md) that the model declares: `name`, `seconds`, `clip` (the name of its animation in the FBX) and `nodes` (the `id` of those that it moves) |
 | `fixings` | [What the points of its script hold together](fixings.md#in-the-build), and where, with the pieces that carry it. Only there when `destruction` is on and the script says one: an empty list when none holds |
 | `fixings_left_out` | [Those that do not hold](fixings.md#what-is-left-out): `id`, `reason` (`too_far`, `hidden`, `taken_away` or `moved_by_hand`) and `what`, a sentence. Only there when there is one |
+| `rests` | [The pieces of two parts that lie on each other](pieces.md#what-rests-on-another-part), each two parts that both break with the rows of their pieces: numbers, area, centre and direction. Only there when `destruction` is on and there is one |
 | `ropes` | [The ropes](ropes.md#in-the-build) that its parts draw, in the order of the nodes: `id`, `width`, and `line`, its points in the space of that node, each with the metres of rope before it. Only there when there is one, whatever `destruction` says |
 | `ties` | [What the ropes are tied to](ropes.md#what-a-rope-is-tied-to), by the fixings that this output says: `id` of the point, `rope` (`path`, `along`, in metres, and `position`, the point of its line there), and `other` (`path`, `position`, `rotation`) or `to`, `"outside"`. Only there when there is one, whatever `destruction` says |
 

@@ -361,6 +361,8 @@ const RUNS: usize = 3;
 const CONTACTS: usize = 4;
 const POINTS: usize = 6;
 const TRIANGLES: usize = 9;
+const ENVELOPE_POINTS: usize = 10;
+const ENVELOPE_TRIANGLES: usize = 11;
 
 /// The pieces of a part of a file, by its identity.
 pub(super) struct OfPart {
@@ -441,6 +443,58 @@ impl<'a> OfFile<'a> {
             triangles,
             cut,
         }))
+    }
+}
+
+/// What a part was made from, and the envelope of each of its pieces, in their order.
+pub(super) type Envelopes = ([u8; 32], Vec<Surface>);
+
+impl OfFile<'_> {
+    /// Those of a part. None when it has none there.
+    pub fn envelopes(&self, id: &str) -> Result<Option<Envelopes>, String> {
+        let Some(&part) = self.parts.get(id.as_bytes()) else {
+            return Ok(None);
+        };
+        let file = &self.rows;
+        let row = file.row(PARTS, part)?;
+        // Each point and each triangle is of one envelope, as in `part`: a file that says more is wrong.
+        let mut points_left = file.count(ENVELOPE_POINTS)?;
+        let mut triangles_left = file.count(ENVELOPE_TRIANGLES)?;
+        let mut envelopes = Vec::new();
+        for piece in file.range(PIECES, row, 8)? {
+            let piece = file.row(PIECES, piece)?;
+            let points = file.range(ENVELOPE_POINTS, piece, 24)?;
+            points_left = points_left
+                .checked_sub(points.end - points.start)
+                .ok_or("its pieces share their envelopes")?;
+            let positions = points
+                .clone()
+                .map(|point| place(file.row(ENVELOPE_POINTS, point)?));
+            let positions = positions.collect::<Result<Vec<Vec3>, String>>()?;
+            let mut triangles = Vec::new();
+            let all = file.range(ENVELOPE_TRIANGLES, piece, 32)?;
+            triangles_left = triangles_left
+                .checked_sub(all.end - all.start)
+                .ok_or("its envelopes share their triangles")?;
+            for triangle in all {
+                let triangle = file.row(ENVELOPE_TRIANGLES, triangle)?;
+                let mut corners = [0; 3];
+                for (at, corner) in corners.iter_mut().enumerate() {
+                    *corner = word(triangle, 4 * at)?;
+                }
+                if corners.iter().any(|&it| it >= points.end - points.start) {
+                    return Err("an envelope has a corner that is none of its points".to_owned());
+                }
+                triangles.push(corners);
+            }
+            envelopes.push(Surface {
+                positions,
+                triangles,
+                ..Surface::default()
+            });
+        }
+        let from: [u8; 32] = row[24..].try_into().map_err(|_| "it is cut")?;
+        Ok(Some((from, envelopes)))
     }
 }
 
@@ -641,8 +695,38 @@ mod tests {
                     Ok(read) => assert!(read.is_none_or(|it| it.triangles.len() <= 4)),
                     Err(why) => assert!(!why.is_empty()),
                 }
+                match OfFile::open(&other).and_then(|file| file.envelopes("post")) {
+                    Ok(read) => assert!(read.is_none_or(|(_, all)| all.len() <= 2)),
+                    Err(why) => assert!(!why.is_empty()),
+                }
             }
         }
+    }
+
+    #[test]
+    fn pieces_that_share_their_envelopes_are_refused() {
+        let mut pieces = Pieces::default();
+        for corner in [[0.0_f32, 0.0, 0.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]] {
+            pieces
+                .envelope_points
+                .add(corner.map(|it| whole(it.to_bits())));
+        }
+        pieces.envelope_triangles.add([0, 1, 2].map(whole));
+        // Two pieces of the same rows.
+        let mut row = [[0; 4]; 10];
+        row[6..].copy_from_slice(&[0, 3, 0, 1].map(whole));
+        pieces.pieces.add(row);
+        pieces.pieces.add(row);
+        let [start, length] = pieces.text("post");
+        let mut part = [[0; 4]; 14];
+        part[..4].copy_from_slice(&[start, length, 0, 2].map(whole));
+        pieces.parts.add(part);
+        let file = pieces.bytes();
+        let read = OfFile::open(&file).and_then(|file| file.envelopes("post"));
+        assert_eq!(
+            read.err().as_deref(),
+            Some("its pieces share their envelopes")
+        );
     }
 
     #[test]
