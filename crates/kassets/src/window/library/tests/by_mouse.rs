@@ -94,7 +94,7 @@ fn all_the_models_are_chosen_from_the_menu_of_one(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
-fn the_menu_of_a_model_says_its_keys(cx: &mut TestAppContext) {
+fn the_menu_of_a_model_has_what_its_keys_do(cx: &mut TestAppContext) {
     let (a, b) = (a_box("1"), a_box("2"));
     let (mut bench, folder) = trusted(&[("a.kasset", &a), ("b.kasset", &b)], cx);
     bench.wait("the model", |bench| bench.draws() > 0);
@@ -110,17 +110,16 @@ fn the_menu_of_a_model_says_its_keys(cx: &mut TestAppContext) {
         "model-size",
     ];
     let said = bench.entries(&ids);
+    // Their keys are drawn beside these words, and are not in the name of a line.
     let words = [
-        ("Open in a tab", "Enter"),
-        ("Favourite", "F"),
-        ("Category…", "C"),
-        ("Export…", ""),
-        ("Choose all", "Ctrl A"),
-        ("Size…", ""),
+        "Open in a tab",
+        "Favourite",
+        "Category…",
+        "Export…",
+        "Choose all",
+        "Size…",
     ];
-    for (said, (words, key)) in said.iter().zip(words) {
-        assert!(said.starts_with(words) && said.contains(key), "{said}");
-    }
+    assert_eq!(said, words);
     // Two are not compared with one.
     assert!(!bench.sees("model-compare"));
 
@@ -129,7 +128,7 @@ fn the_menu_of_a_model_says_its_keys(cx: &mut TestAppContext) {
     bench.right_click(&model("b.kasset"));
     let ids = ["model-open", "model-compare", "model-favourite"];
     let said = bench.entries(&ids);
-    assert!(said[1].starts_with("Compare the two") && said[1].contains('X'));
+    assert_eq!(said[1], "Compare the two");
     // One export is for one script.
     assert!(!bench.sees("model-export"));
 }
