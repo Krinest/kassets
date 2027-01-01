@@ -73,7 +73,9 @@ when a model places another one, then `All`, then
 the [favourites](#the-favourites) when there are some, and the lists of these two are cut by category, then
 [`Corrected`](#those-that-are-corrected) when the project corrects a size. What
 is chosen in the column is what the list is about. [`Checks`](#checking-the-project) is just over them: its list
-is of what is wrong. [`For the engine`](#for-the-engine) is under them all: it is a page about the whole project.
+is of what is wrong. [`Exports`](#the-exports-of-the-project) is under it when the project has a record: its list
+is of the files that were exported. [`For the engine`](#for-the-engine) is under them all: it is a page about the
+whole project.
 
 | | Mouse | Keys |
 |---|---|---|
@@ -255,6 +257,37 @@ beside it.
 `Copy as JSON` gives the [document](cli.md#validate-1) of `ka validate --json`, with the paths from the opened folder.
 `complete` is `false` as long as the check is not over. It holds no path that says where the folder is: the `project`
 of the scripts that are not run is `.`, or the way up to it.
+
+## The exports of the project
+
+`Exports`, under `Checks`, lists every export of the project, as [`ka export --all
+--check`](cli.md#export) finds them, in the place of the models: the picture and the panel stay beside. It is there
+when the project has a record. Its number is how many are out of date, as the command counts them: no script runs for
+it, so it is there in a project that is not trusted too. With none out of date it has no number. It is read again, away
+from the window, when a file of the folder changes, as the number of [a script's `Export`](#exporting-a-script) is.
+
+| | Mouse | Keys |
+|---|---|---|
+| Make again those that are out of date, or stop | `Export the 3`, `Stop` | Tab to it, then Enter |
+| Show the model of an export beside | Click on it | ↑ ↓, Page Up, Page Down, Home, End in the list |
+| Open it in a tab | Two clicks | Enter |
+| Take away the record of one whose script is gone | `Take it away` | Tab to it, then Enter |
+| List those that are up to date | `Show` | Tab to it, then Enter |
+| Let the scripts of the project run | `Run them` | Tab to it, then Enter |
+
+- **Out of date first**, in the order `ka export --all` makes them, then those to look at, with their reason in the
+  words of its code 3: changed by something else, gone, or made by a script or a variant that is gone. They are not
+  in the number, and the button never makes them. Those up to date are folded to their number.
+- **`Export the 3` writes what `ka export --all` writes**, file for file and record for record: one at a time, how far,
+  and `Stop` after the one on its way. One that fails says why on its line, and the others go on. The message has
+  `Undo` (also Ctrl Z) for all that was written, as the list of a script has. The record of one that was moved is not
+  followed by it: `ka export --all` does it.
+- In a project that is not trusted, what is out of date is counted and the button is not there: `Run them` is the yes,
+  as in `Checks`.
+- **A record whose script is gone** has no model to show. `Take it away` takes its record away, never its file, and the
+  message has `Undo`, which puts the record back as it was.
+- Under the numbers: `Exports` keeps up to date the files that were exported one by one, each where it was written;
+  `For the engine` writes the one folder that an engine reads.
 
 ## For the engine
 

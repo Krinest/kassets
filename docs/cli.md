@@ -1440,6 +1440,8 @@ its detail. The project is the one that `--folder`, or the current folder, is in
 - One that cannot be made does not stop the others, and keeps its file.
 - The record of one that was moved follows it. One that is nowhere is said, and not made again: `ka export` on its
   script does it, or its record is to be removed.
+- The window lists them, and makes them again, in [`Exports`](window.md#the-exports-of-the-project): what it counts and
+  what it writes is what `--check` and `--all` do.
 
 **`--check` only says them**: no script is run, trusted or not, and nothing is written.
 
