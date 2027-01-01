@@ -109,10 +109,15 @@ pieces of all of them are settled:
   part as it was, and a plank that comes off shows the 2 mm that were in the post.
 - **The matter of a piece is counted once**: what its bits share, where their shapes go into each other, is taken off its
   volume, and its centre follows. It is measured on columns along Y, over the place where their boxes meet: 256 of them
-  at least along X and along Z, with a line at each corner of a bit there, up to 256 more. That of boxes along the axes is
-  exact, that of round shapes near it. What two pieces share, as a plank and its post, is in both. A piece whose shapes
-  only touch has the sum of its bits, to the last bit. Where the columns would take more than 67 million looks at
-  triangles, the volume is only kept under that of the envelope.
+  at least along X and along Z, with a line at each corner of a bit there, however many they are. That of boxes along
+  the axes is exact, that of round shapes near it. Where a bit is crossed an odd number of times, as a shape that is not
+  closed or whose skins cross, that column counts nothing of it. What two pieces share, as a plank and its post, is in
+  both. A piece whose shapes only touch has the sum of its bits, to the last bit. A piece is never more than the sum of
+  its bits, nor less than the largest of its shapes, the sum of its bits of that shape; its centre moves only when what
+  is taken off is more than nothing. A look is a triangle over a column: they are taken from [those of the
+  parts](hostile-files.md#what-bounds-a-reading) of several shapes, and one slab of columns along Z takes 2^20 of them at
+  most, about a million. Past either, the volume is the lesser of the sum of its bits and of its envelope, and never less
+  than its largest shape; its centre is that of its bits.
 - A piece of several shapes, or one that was cut, may stand out of its envelope.
 - The faces inside a shape have the material that the matter says, or else that of this shape.
 - What is in the hollow of a piece is parted from it, or is one piece with it, as an envelope has no hollow: the pages of a

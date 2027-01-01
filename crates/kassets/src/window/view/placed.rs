@@ -554,7 +554,7 @@ impl ModelView {
         let colors = palette(cx);
         let words = title(name);
         let gone = format!("not in {} any more", placed.source);
-        let value = written(value);
+        let value = value.written();
         let label = SharedString::from(format!("{words}, {value}, {gone}"));
         let tip = SharedString::from(format!("{words}\nNot in {} any more.", placed.source));
         let back = {
@@ -625,7 +625,7 @@ impl ModelView {
         if back > 0.0 {
             let what = match (is_tried, kept) {
                 (true, Some(places)) => format!("{words} as kept in {places} (Delete)"),
-                (false, Some(_)) => "As the script says".to_owned(),
+                (false, Some(_)) => "As the script says (Delete)".to_owned(),
                 (_, None) => format!("{words} as placed (Delete)"),
             };
             let button = Button::icon(id("-back"), Icon::Lucide("rotate-ccw"), what)
@@ -1090,15 +1090,6 @@ fn kept_note(id: ElementId, places: Option<&str>, cx: &App) -> AnyElement {
         .children(words)
         .test_support()
         .into_any_element()
-}
-
-/// A value as the text of the places writes it.
-fn written(value: &Given) -> String {
-    match value {
-        Given::Number(number) => number.to_string(),
-        Given::Switch(is_on) => is_on.to_string(),
-        Given::Word(word) => format!("{word:?}"),
-    }
 }
 
 /// What sums them up, over their lines.

@@ -1456,7 +1456,12 @@ impl ModelView {
                 .text_on_disk(&file)
                 .is_some_and(|disk| !disk.is_empty());
             let text = match text.is_empty() && is_there {
-                true => Arc::from(SAYS_NOTHING),
+                true => {
+                    let says_nothing = Arc::from(SAYS_NOTHING);
+                    // The history goes on from what is written: the same places.
+                    self.trials.written_as(&says_nothing);
+                    says_nothing
+                }
                 false => text.clone(),
             };
             self.hand_writes(&file, &text, cx);

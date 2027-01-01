@@ -1695,6 +1695,13 @@ impl Trials {
         }
     }
 
+    /// See [`Trial::written_as`].
+    pub fn written_as(&mut self, now: &Arc<str>) {
+        if let Some(trial) = self.worn().and_then(|worn| self.by_worn.get_mut(&worn)) {
+            trial.written_as(now);
+        }
+    }
+
     /// Takes the last step back, or does it again. A gesture that is under way is ended first: it
     /// is then the last one. The pieces that do not look the same, or none when there was no step.
     pub fn travel(&mut self, way: Way) -> Option<Vec<PieceKey>> {

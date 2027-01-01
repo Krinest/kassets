@@ -1576,3 +1576,23 @@ fn keep_comments_only(table: &mut Table) -> bool {
     }
     commented
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_value_is_written_as_the_text_writes_it() {
+        let word = Given::Word("a \"tall\" cafe\u{301} \\ lamp".to_owned());
+        for value in [
+            Given::Number(1e-7),
+            Given::Number(5.0),
+            Given::Switch(true),
+            word,
+        ] {
+            let text = format!("v = {}", value.written());
+            let document: DocumentMut = text.parse().expect(&text);
+            assert_eq!(choice("v", &document["v"]), Ok(value), "{text}");
+        }
+    }
+}

@@ -115,7 +115,7 @@ pub fn check(
         found.extend(not_asked(script.folder(), script.path()));
     }
     let (of_motions, movements) = of_motions(script, &made);
-    found.extend(of_hand(script, &made, &facts, movements, longest));
+    of_hand(script, &made, &facts, movements, longest, &mut found);
     let mut tries = Tries {
         script,
         allowed,
@@ -215,16 +215,18 @@ pub fn check(
     Ok(tried)
 }
 
-/// What the pieces that a hand put meet, in the model as its script is written: each run with a setting
-/// would take as long again. `movements` are those of the script. The models that it places are run alone
-/// for theirs, for as long as `longest` all together, and one more movement.
+/// What the pieces that a hand put meet, in the model as its script is written, added to what is `found` of it,
+/// whose fixings that a hand left out say where their pieces hang: each run with a setting would take as long again.
+/// `movements` are those of the script. The models that it places are run alone for theirs, for as long as `longest`
+/// all together, and one more movement.
 fn of_hand(
     script: &Script,
     made: &Made,
     facts: &Facts,
     movements: Vec<Moving>,
     longest: Duration,
-) -> Vec<Finding> {
+    found: &mut Vec<Finding>,
+) {
     let there = made.placed.iter().filter(|it| it.at.is_some());
     let put = there.map(|it| Put {
         key: &it.key,
@@ -234,7 +236,7 @@ fn of_hand(
     });
     let put: Vec<Put> = put.collect();
     if put.is_empty() {
-        return Vec::new();
+        return;
     }
     let (model, made_of) = (&made.reading.model, &made.made_of);
     // Those that are not noted are said with the movements of the script.
@@ -244,7 +246,7 @@ fn of_hand(
         movements,
     });
     let placed = OfPlacedModels::of(script, (model, made_of), longest);
-    let mut found = placed.found(model, &[]);
+    found.extend(placed.found(model, &[]));
     let moved = placed.moved(own.as_ref(), has_unknown, &[]);
     let placer = Placer::new(model, made.stands.clone());
     let by_script = placer.by_script(&made.stands.pieces);
@@ -257,9 +259,8 @@ fn of_hand(
         // The places of the hand are in the model already, and a command waits to the end.
         let go_on: GoOn = Rc::new(|| true);
         let held = held_once_put(model, made_of, &Puts::default(), &pieces, &go_on);
-        without_held(&mut found, (model, made_of), &held.unwrap_or_default());
+        without_held(found, (model, made_of), &held.unwrap_or_default());
     }
-    found
 }
 
 /// The ground of a model that a script made with its places.

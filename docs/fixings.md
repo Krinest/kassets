@@ -306,7 +306,7 @@ broken for it:
 | From both | Error, `holds_nothing` | `the fixing "hinge_top" is on neither of its parts: 0.034 m from "post" and 0.41 m from "leaf", 0.01 m at most` |
 | A part of a file that has none | Error, `holds_nothing` | `the fixing "hinge_top" holds the part "leaf", which has no triangle` |
 | A hand took a part away | Warning, `fixing_left_out` | `the fixing "strap" is left out: a hand took "crate_7" away` |
-| A hand moved a part too far | Warning, `fixing_left_out` | `the fixing "strap" is left out, as a hand moved "crate_7": it is 1 m from the part "crate_7", 0.01 m at most. Move it in the script, or put it back: ka place yard.kasset yard/crate_7 --as-script` |
+| A hand moved a part too far | Warning, `fixing_left_out` | `the fixing "strap" is left out, as a hand moved "crate_7": it is 1 m from the part "crate_7", 0.01 m at most. Move it in the script, or put it back: ka place yard.kasset yard/crate_7 --as-script`. When that piece touches nothing where it is, [`ka validate`](cli.md#validate) and the window end it with where it hangs: `. It touches nothing there: 800 mm over "yard/slab"` |
 | [Too much to look at](hostile-files.md#what-bounds-a-reading) | Warning, `not_read` | `its 5,000 fixings are not looked at, as that takes too long, and a build that has them is refused: hold parts of fewer triangles, or say fewer fixings on them. The heaviest is "wall", of 1,000,000 triangles` |
 | The same, for all the models together | Warning, `not_read` | `the fixings are not looked at, as those of all that is placed take too long together, and a build may be refused: check the models one by one, or run ka export --all --plan in their project` |
 

@@ -693,12 +693,14 @@ those whose two ends are inside it after them; for a point its own. The title co
 ### What only pulls
 
 **A part that is [a rope](ropes.md) has a section `Rope`**, under its `Fixings`, and so has a part that holds one or that
-one is tied to, or what it holds: each rope is then under its name, in the order of the parts. how long it is, how wide, and how far it
-hangs from the straight line between its two ends, across that line, or under its lower end where it goes deeper: a stay
-with 1 cm of slack, 10 m up and 1 m across, hangs 0.18 m. That is not there for one that is taut from one end to the other.
+one is tied to, or what it holds: each rope is then under its name, in the order of the parts, twenty at the most, then
+`and 12 more ropes`. Each says how long it is, how wide, and how far it hangs from the straight line between its two
+ends, across that line, or under its lower end where it goes deeper: a stay with 1 cm of slack, 10 m up and 1 m across,
+hangs 0.18 m. That is not there for one that is taut from one end to the other.
 It says nothing of what is between two points of the script: a rope over a post hangs from the line between its two ends,
 and not from each of its halves, and one that is taut over a post 1 m lower than its ends hangs 1 m. Then what it is tied
-to, from its start to its end: at how many metres, and the part at the other end, or `outside`.
+to, from its start to its end: at how many metres, and the part at the other end, or `outside`. Forty ties are listed at
+the most, for all the ropes together, then `and 3 more, under Fixings` under each rope that has more.
 
 | | Mouse | Keys |
 |---|---|---|
@@ -1391,10 +1393,10 @@ place](assemblies.md#other-settings-tried-on-one), under the hand, and all the r
   piece stays where it is seen. It is one step of the history, for both. As a move, it is not on the disk before `Save`, and the script is not touched, but for
   the line that asks for that text, the first time. A value that is kept says `kept in yard.placed.toml` in the place of the
   script that gave it, the value of the script too, and `As the script says`, beside `Place`, takes the whole table back.
-  The arrow of its line, `As the script says`, takes that setting alone out of the text, as `ka place --setting high=`
-  does: one step, not saved before `Save`. Over a value that is tried, it gives back what is kept first. A setting that
-  its model does not have any more has a line of its own, after the others, with its value and `not in lamp.kasset any
-  more`, and is counted with the others: its arrow takes it out.
+  The arrow of its line, `As the script says (Delete)`, takes that setting alone out of the text, as `ka place --setting
+  high=` does: one step, not saved before `Save`. Over a value that is tried, it gives back what is kept first. A setting that
+  its model does not have any more has a line of its own, after the others, with its value as the text writes it and `not in
+  lamp.kasset any more`, and is counted with the others: its arrow takes it out.
 - **The line for the script is under it**, for who wants it there,
   `lamp:make({ high = 4 }, { variant = "worn-2k4p" })`, with a button that copies it and the place where it goes. The
   message of the copy says when that line of the script places others too: the piece then needs a line of its own. The value

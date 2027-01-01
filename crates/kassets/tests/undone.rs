@@ -480,6 +480,82 @@ fn a_lamp_moved_off_its_hook_is_said_to_hang_no_more() {
     assert_eq!(of_kind(&found, "touches_nothing").len(), 1, "{found:#}");
 }
 
+#[test]
+fn a_lamp_moved_off_its_hook_says_in_one_sentence_that_it_hangs() {
+    let yard = project(ON, "");
+    put(&yard, "yard.kasset", &hung(HOOK));
+    let findings = |at: &str| {
+        let places = format!("version = 1\n\n[[placed]]\nkey = 'yard/lamp_1'\nat = [{at}]\n");
+        put(&yard, "yard.placed.toml", &places);
+        let checked = says_json(&yard, &["validate", "yard.kasset", "--json"], 0);
+        checked["models"][0]["findings"].clone()
+    };
+    let hangs = ". It touches nothing there: ";
+    // Aside, in the air.
+    let found = findings("0.75, 2, 0");
+    let fixings = of_kind(&found, "fixing_left_out");
+    let [fixing] = fixings[..] else {
+        panic!("{found:#}")
+    };
+    let (said, there) = fixing.split_once(hangs).expect(fixing);
+    // The command that gives it back comes before where it hangs.
+    assert!(said.contains("or put it back: ka place "), "{fixing}");
+    assert!(there.ends_with(" over \"yard/floor\""), "{fixing}");
+    assert!(of_kind(&found, "touches_nothing").is_empty(), "{found:#}");
+    // On the floor.
+    let found = findings("0.75, 0, 0");
+    let fixings = of_kind(&found, "fixing_left_out");
+    let [fixing] = fixings[..] else {
+        panic!("{found:#}")
+    };
+    assert!(!fixing.contains("touches nothing"), "{fixing}");
+}
+
+const TABLE: &str = "\
+return ka.model({ version = 1, make = function()
+	return ka.part('table', { ka.box(1.2, 1, 1.2):move(0, 0.5, 0) })
+end })
+";
+
+#[test]
+fn the_table_moved_away_from_under_a_strapped_crate() {
+    // The crate is put where its script has it, on the table, and the table 3 m away.
+    let yard = project(
+        ON,
+        "[[placed]]\nkey = 'yard/crate_1'\nat = [0, 1, 0]\n\n[[placed]]\nkey = 'yard/table_1'\nat = [3, 0, 0]\n",
+    );
+    put(&yard, "table.kasset", TABLE);
+    let strapped = "local crate = require('./crate.kasset')
+local table_of = require('./table.kasset')
+return ka.model({ version = 1, placed = './yard.placed.toml', make = function()
+	return ka.part('yard', {
+		ka.part('floor', { ka.box(8, 0.1, 8):move(0, -0.05, 0) }),
+		table_of:make():named('table_1'),
+		crate:make():move(0, 1, 0):named('crate_1'),
+		ka.point('strap'):move(0, 1, 0):holds('crate_1', 'table_1'),
+	})
+end })
+";
+    put(&yard, "yard.kasset", strapped);
+    let checked = says_json(&yard, &["validate", "yard.kasset", "--json"], 0);
+    let found = &checked["models"][0]["findings"];
+    let fixings = of_kind(found, "fixing_left_out");
+    let [fixing] = fixings[..] else {
+        panic!("{found:#}")
+    };
+    let left_out = "the fixing \"strap\" is left out, as a hand moved \"table_1\"";
+    assert!(fixing.starts_with(left_out), "{fixing}");
+    assert!(!fixing.contains("touches nothing"), "{fixing}");
+    let hangs = of_kind(found, "touches_nothing");
+    let [crate_1] = hangs[..] else {
+        panic!("{found:#}")
+    };
+    assert!(
+        crate_1.starts_with("crate_1 touches nothing: "),
+        "{crate_1}"
+    );
+}
+
 /// A boat and its quay, with a rope between them.
 const TIED: &str = "\
 local crate = require('./crate.kasset')

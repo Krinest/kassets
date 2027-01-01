@@ -1368,3 +1368,38 @@ fn a_part_has_the_ropes_that_are_tied_to_what_it_holds(cx: &mut TestAppContext) 
     bench.click_row(LAMP_1 + 1);
     assert!(bench.sees("rope-length") && !bench.sees("rope-name"));
 }
+
+/// Thirty-two cords from a beam, each tied three times: to the beam, to a bead and to a weight.
+const CORDS: &str = "\
+return ka.model({ version = 1, make = function()
+local things = { ka.part('beam', { ka.box(40, 0.1, 0.1):move(0, 2.05, 0) }) }
+for i = 1, 32 do
+	local x, cord = i - 16, 'cord_' .. i
+	table.insert(things, ka.part(cord, { ka.rope({ { x, 2, 0 }, { x, 1, 0 } }, { width = 0.01 }) }))
+	table.insert(things, ka.part('bead_' .. i, { ka.box(0.05, 0.05, 0.05):move(x, 1.5, 0) }))
+	table.insert(things, ka.part('weight_' .. i, { ka.box(0.1, 0.1, 0.1):move(x, 0.95, 0) }))
+	table.insert(things, ka.point('top_' .. i):move(x, 2, 0):holds('beam', cord))
+	table.insert(things, ka.point('knot_' .. i):move(x, 1.5, 0):holds('bead_' .. i, cord))
+	table.insert(things, ka.point('end_' .. i):move(x, 1, 0):holds('weight_' .. i, cord))
+end
+return ka.part('yard', things)
+end })
+";
+
+#[gpui_kit::test]
+fn a_yard_of_many_ropes_lists_forty_ties_and_twenty_ropes(cx: &mut TestAppContext) {
+    let mut bench = assembly(&[("yard.kasset", CORDS)], "yard", cx);
+    bench.click_row(0);
+    let start = Instant::now();
+    while !bench.sees("rope-tie-39") {
+        assert!(start.elapsed() < Duration::from_secs(60), "the ties");
+        thread::sleep(Duration::from_millis(5));
+        bench.settle();
+    }
+    // Thirteen ropes have their three ties, the fourteenth one, and the others none.
+    assert!(!bench.sees("rope-tie-40"));
+    assert_eq!(bench.label("rope-13-more"), "And 2 more, under Fixings.");
+    assert_eq!(bench.label("rope-19-more"), "And 3 more, under Fixings.");
+    assert!(!bench.sees("rope-20-length"));
+    assert_eq!(bench.label("ropes-more"), "And 12 more ropes.");
+}
