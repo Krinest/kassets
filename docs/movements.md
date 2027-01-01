@@ -200,8 +200,8 @@ part and what mends it.
 A piece that a hand put at [a place of its own](assemblies.md#places-given-by-hand) does not go along a movement that moved
 it, as the hand comes over the script at each value: it may only turn there. Both say it, `out_of_motion`, and
 `moves_nothing` names it when it was the only one. `ka validate` also says one that stands on a part that a movement takes
-away from under it, as a box put on a cart that rolls away, with the moment: it goes along only in the model of what
-carries it.
+away from under it, as a box put on a cart that rolls away, or that moves under it, as a turntable, with the moment: it
+goes along only in the model of what carries it.
 
 In a project that [asks for a build for an engine](engine.md#what-an-engine-gets), both say with a warning,
 `motion_left_out`, that a movement moves something in a model that is placed: the build leaves that out. A piece that is

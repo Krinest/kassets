@@ -1239,3 +1239,33 @@ fn a_piece_that_rides_with_its_model_is_not_said() {
     let kept = "[[placed]]\nkey = \"yard/crate_1\"\nturn = 0\n";
     assert_eq!(said_of(&yard, GATE, kept), none);
 }
+
+/// A table whose top is 0.4 m high and 3 m wide, that turns by 90 degrees round its middle in 2 s.
+const TURNTABLE: &str = "\
+local crate = require('./crate.kasset')
+return ka.model({
+	version = 1,
+	placed = './yard.placed.toml',
+	settings = { ka.angle('turn', 0, { min = 0, max = 90 }) },
+	motions = { ka.motion('turn', 'turn', 0, 90, { seconds = 2 }) },
+	make = function(s)
+		return ka.part('yard', {
+			ka.part('slab', { ka.box(12, 0.1, 12):move(0, -0.05, 0) }),
+			ka.part('table', { ka.box(3, 0.1, 3):move(0, 0.35, 0) }):turn('y', s.turn),
+			crate:make():move(-5, 0, -5):named('crate_1'),
+		})
+	end,
+})
+";
+
+#[test]
+fn a_floor_that_turns_under_a_piece_is_said() {
+    // It stays under the crate, which does not turn with it.
+    let what = "crate_1 stands on \"yard/table\", which the movement \"turn\" moves under it from 0.1 s: put it in \
+                the model of what carries it";
+    let expected = [["out_of_motion", PLACE, what]];
+    assert_eq!(said_of(TURNTABLE, GATE, &put("[1, 0.4, 0]")), expected);
+    // In its middle, the point under its foot does not go by.
+    let none: [[&str; 3]; 0] = [];
+    assert_eq!(said_of(TURNTABLE, GATE, &put("[0, 0.4, 0]")), none);
+}

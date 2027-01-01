@@ -566,7 +566,7 @@ error: chair.kasset
   nothing, `touches_nothing`, with how far the nearest is, and one that stands where a movement moves a part, `in_the_way`,
   with the moment: [what a piece meets](assemblies.md#what-a-piece-put-by-hand-meets). One that the script moves along a
   movement, and that stays where the hand put it, is one too, `out_of_motion`, with the movement, and so is one that stands on
-  a part that a movement takes away from under it, with the moment. A piece is only told of what
+  a part that a movement takes away from under it, or moves under it, with the moment. A piece is only told of what
   its new place adds to what its script does. They are said of the script as it is written, on the line of the piece, unless
   its table says that it is `meant`. Each ends with the command that says it is right so:
   `. If it is right so: ka place yard.kasset yard/crate_7 --meant yard/shed`, with `--folder` when it was given, or when
