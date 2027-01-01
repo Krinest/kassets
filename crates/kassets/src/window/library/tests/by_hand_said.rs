@@ -31,8 +31,10 @@ leaf:turn('y', -s.open),
 end })
 ";
 
-/// Half of the crate is in the shed there.
+/// A quarter of the crate would be in the shed there.
 const IN_THE_SHED: Vec3 = Vec3::new(3.0, 0.0, -0.6);
+/// Where it stands once it is dragged there: against the door, which is 45 mm before the walls.
+const AGAINST_THE_SHED: Vec3 = Vec3::new(3.0, 0.0, -0.355);
 /// Beside the gate that is closed, on the way of its leaf.
 const BY_THE_GATE: Vec3 = Vec3::new(-1.4, 0.0, -0.9);
 
@@ -83,6 +85,12 @@ fn drags_by_the_gate(bench: &mut Bench) {
     });
     let is_there = found.distance(BY_THE_GATE) < 0.01;
     assert!(is_there, "crate_2 is at {found}, seen from {yaw} degrees");
+}
+
+/// Drags the second crate against the shed, then turns it: its corners go into it.
+fn puts_in_the_shed(bench: &mut Bench) {
+    drags_second(bench, IN_THE_SHED);
+    bench.press("r");
 }
 
 fn met(bench: &Bench) -> Vec<String> {
@@ -170,16 +178,19 @@ fn a_piece_put_in_another_one_is_said_once_it_is_let_go(cx: &mut TestAppContext)
     goes_to(&mut bench, ends[1]);
     bench.settle();
     // Not while it is held.
-    assert!(pivot(&bench, "crate_2").distance(IN_THE_SHED) < 0.01);
+    assert!(pivot(&bench, "crate_2").distance(AGAINST_THE_SHED) < 0.01);
     assert!(met(&bench).is_empty() && !bench.sees("met"));
     assert_eq!(colour(&bench, "crate_2"), None);
     lets_go(&mut bench, ends[1]);
+    // Against the shed, it goes through nothing. Turned there, its corners go into it.
+    says(&mut bench, 0);
+    bench.press("r");
 
     let all = met(&bench);
     let [said] = &all[..] else {
         panic!("{all:?}");
     };
-    let start = "crate_2 goes through \"yard/shed\" by 2";
+    let start = "crate_2 goes through \"yard/shed\" by ";
     assert!(said.starts_with(start), "{said}");
     assert_eq!(
         bench.label("met"),
@@ -188,13 +199,15 @@ fn a_piece_put_in_another_one_is_said_once_it_is_let_go(cx: &mut TestAppContext)
     assert_eq!(colour(&bench, "crate_2"), Some(RED));
     assert_eq!(colour(&bench, "crate_3"), None);
     // Nothing is refused, and there is no movement to see.
-    assert!(pivot(&bench, "crate_2").distance(IN_THE_SHED) < 0.01);
+    assert!(pivot(&bench, "crate_2").distance(AGAINST_THE_SHED) < 0.01);
     assert!(unsaved(&bench, &folder).is_some() && !bench.sees("met-see"));
 
     // It goes when the piece is mended, and a key is a gesture too.
     bench.press("ctrl-z");
     assert!(met(&bench).is_empty() && !bench.sees("met"));
     assert_eq!(colour(&bench, "crate_2"), None);
+    // Raised against the door, it would touch it still.
+    bench.press("ctrl-z");
     bench.press("pageup");
     let over = "crate_2 touches nothing: 100 mm over \"yard/slab\"";
     assert_eq!(met(&bench), [over]);
@@ -208,6 +221,15 @@ fn a_piece_put_in_another_one_is_said_once_it_is_let_go(cx: &mut TestAppContext)
     assert_eq!(colour(&bench, "crate_2"), None);
     bench.press("g");
     assert_eq!(met(&bench), [over]);
+}
+
+#[gpui_kit::test]
+fn a_crate_dragged_to_a_wall_stands_against_it(cx: &mut TestAppContext) {
+    let (mut bench, folder) = placing(cx);
+    drags_second(&mut bench, IN_THE_SHED);
+    let text = unsaved(&bench, &folder).expect("it moved");
+    assert_near(only_place(&text).0, AGAINST_THE_SHED);
+    says(&mut bench, 0);
 }
 
 #[gpui_kit::test]
@@ -451,9 +473,9 @@ fn a_piece_taken_again_stops_what_was_looked_at(cx: &mut TestAppContext) {
     // Whatever the time that it is held.
     bench.settle();
     assert!(!is_looked_at(&bench) && met(&bench).is_empty());
-    // It is looked at once it is let go of, even where it was.
+    // It is looked at once it is let go of, even where it was: against the shed, it goes through nothing.
     lets_go(&mut bench, ends[1]);
-    assert_eq!(met(&bench).len(), 1);
+    says(&mut bench, 0);
     assert!(!is_looked_at(&bench));
 }
 
@@ -637,7 +659,7 @@ fn the_way_of_a_door_is_drawn_while_the_line_speaks_of_it(cx: &mut TestAppContex
     says(&mut bench, 0);
     bench.settle();
     assert_eq!(covers(&bench, -1.4, -0.9), None);
-    drags_second(&mut bench, IN_THE_SHED);
+    puts_in_the_shed(&mut bench);
     says(&mut bench, 1);
     assert_eq!(covers(&bench, -1.4, -0.9), None);
 }
@@ -645,7 +667,7 @@ fn the_way_of_a_door_is_drawn_while_the_line_speaks_of_it(cx: &mut TestAppContex
 #[gpui_kit::test]
 fn a_run_that_fails_leaves_what_was_found(cx: &mut TestAppContext) {
     let (mut bench, folder) = placing(cx);
-    drags_second(&mut bench, IN_THE_SHED);
+    puts_in_the_shed(&mut bench);
     let said = says(&mut bench, 1);
     let before = reading(&bench);
     chooses(&mut bench, "crate_3");

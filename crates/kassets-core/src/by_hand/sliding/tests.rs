@@ -1,6 +1,7 @@
 use super::*;
 use crate::by_hand::carrying::Taken;
 use crate::by_hand::standing::{Before, Given, Stand, Stands};
+use crate::by_hand::writing::Gesture;
 use crate::by_hand::{Does, Moved};
 use crate::model::{Mesh, Part, Surface};
 use crate::solids::{Axis, Place};
@@ -166,9 +167,9 @@ fn a_piece_slides_on_what_looks_up() {
         [1.234, 0.0, 2.5]
     );
     assert_eq!(slide.follow(to(Vec3::new(2.0, 0.8, 0.0))), [2.0, 0.8, 0.0]);
-    // On its front, which does not look up: it goes down before it.
+    // On its front, which does not look up: it goes down before it, by as far as its lid reaches.
     let before = slide.follow(to(Vec3::new(2.0, 0.4, 0.5)));
-    assert_near(before, [2.0, 0.0, 0.5], 2e-3);
+    assert_near(before, [2.0, 0.0, 1.1], 2e-3);
     // Past the slab, the ground is at the lowest point of the model.
     assert_eq!(
         slide.follow(to(Vec3::new(-5.0, -0.1, 1.0))),
@@ -287,10 +288,115 @@ fn a_piece_goes_down_along_a_steep_side() {
     });
     yard.part("cone", Some(0), at([2.0, 0.0, 0.0]), Some(cone));
     let mut slide = yard.take(Vec3::new(-2.0, 0.0, 0.0));
-    // On the side that is before the eye, a metre high.
+    // On the side that is before the eye, a metre high: it stands off from there.
     let far = half - 1.0 / steep;
     let foot = slide.follow(to(Vec3::new(2.0, 1.0, far)));
-    assert_near(foot, [2.0, 0.0, f64::from(far)], 2e-3);
+    assert_near(foot, [2.0, 0.0, f64::from(far) + 0.5], 2e-3);
+}
+
+/// The line of a pointer that brings the foot of the piece to `foot`, wherever it was taken.
+fn towards(slide: &Slide, foot: Vec3) -> (Vec3, Vec3) {
+    (EYE, foot - (EYE + slide.shift.as_vec3()))
+}
+
+/// A wall 2 m high whose front, which the eye sees, is at z = -0.9.
+fn put_wall(yard: &mut Yard) {
+    yard.put("wall", Some(0), at([0.0, 0.0, -1.0]), Some([6.0, 2.0, 0.2]));
+}
+
+#[test]
+fn a_crate_dragged_to_a_wall_stands_against_it() {
+    let mut yard = Yard::new();
+    yard.put("crate", Some(0), at([-2.0, 0.0, 2.0]), Some([1.0; 3]));
+    put_wall(&mut yard);
+    let mut slide = yard.take(Vec3::new(-2.0, 0.0, 2.0));
+    let there = slide.follow(towards(&slide, Vec3::new(1.0, 0.6, -0.9)));
+    assert_near(there, [1.0, 0.0, -0.4], 2e-3);
+    // What it is lined up with may move it along the wall, or away from it, and not into it.
+    assert!(!slide.goes_into([1.03, 0.0, -0.4]) && !slide.goes_into([1.0, 0.0, -0.37]));
+    assert!(slide.goes_into([1.0, 0.0, -0.43]));
+
+    // A place that a nearer crate hides: the line meets its front first, 0.45 m high.
+    let mut yard = Yard::new();
+    yard.put("crate", Some(0), at([-2.0, 0.0, 2.0]), Some([1.0; 3]));
+    yard.put("other", Some(0), at([1.0, 0.0, 0.0]), Some([0.8; 3]));
+    let mut slide = yard.take(Vec3::new(-2.0, 0.0, 2.0));
+    let hidden = slide.follow(to(Vec3::new(1.0, 0.0, -0.6)));
+    assert_near(hidden, [0.891, 0.0, 0.9], 2e-3);
+}
+
+#[test]
+fn a_turned_crate_stands_against_a_wall_by_its_corner() {
+    let mut yard = Yard::new();
+    let turned = Place::HERE.turned(Axis::Y, 30.0).unwrap();
+    let turned = turned.moved([-2.0, 0.0, 2.0]).unwrap();
+    yard.put("crate", Some(0), turned, Some([1.0; 3]));
+    put_wall(&mut yard);
+    let mut slide = yard.take(Vec3::new(-2.0, 0.0, 2.0));
+    let there = slide.follow(towards(&slide, Vec3::new(0.5, 0.5, -0.9)));
+    // Half of its side, along and across: as far as its corner reaches.
+    let corner = 0.5 * (30.0_f64.to_radians().cos() + 30.0_f64.to_radians().sin());
+    assert_near(there, [0.5, 0.0, -0.9 + corner], 2e-3);
+}
+
+#[test]
+fn a_pile_dragged_to_a_wall_goes_as_one() {
+    let mut yard = Yard::new();
+    yard.put("crate", Some(0), at([-2.0, 0.0, 2.0]), Some([1.0; 3]));
+    yard.put("high", Some(0), at([-2.0, 1.0, 2.0]), Some([1.0; 3]));
+    put_wall(&mut yard);
+    let trees = Arc::new(Trees::new(Arc::new(yard.model.clone())));
+    let placer = yard.placer();
+    let said: (&[Piece], &Worlds) = (&[], &as_made(&trees));
+    let load = Load::new(&trees, &placer, said, CRATE).expect("a piece");
+    let line = to(Vec3::new(-2.0, 0.0, 2.0));
+    let mut slide = Slide::new(trees, &placer, said, CRATE, line, Some(&load)).expect("a piece");
+    // On the wall where the one on top will be.
+    let there = slide.follow(towards(&slide, Vec3::new(0.5, 1.5, -0.9)));
+    assert_near(there, [0.5, 0.0, -0.4], 2e-3);
+    let riders = load.follow(there, 0.0);
+    let [(key, Gesture::Moves { at: Some(high), .. })] = &riders[..] else {
+        panic!("{riders:?}");
+    };
+    assert_eq!(key, "yard/high");
+    assert_near(*high, [0.5, 1.0, -0.4], 2e-3);
+}
+
+#[test]
+fn a_crate_dragged_along_a_wall_stays_against_it() {
+    let mut yard = Yard::new();
+    yard.put("crate", Some(0), at([-2.0, 0.0, 2.0]), Some([1.0; 3]));
+    put_wall(&mut yard);
+    let mut slide = yard.take(Vec3::new(-2.0, 0.0, 2.0));
+    // Farther than it reaches, it is where the pointer is.
+    let far = slide.follow(towards(&slide, Vec3::new(-1.0, 0.0, -0.3)));
+    assert_near(far, [-1.0, 0.0, -0.3], 2e-3);
+    // Then nearer on the floor, at the foot of the wall, up it and along it: against it all the way.
+    for [x, y, z] in [
+        [-1.0, 0.0, -0.45],
+        [-1.0, 0.0, -0.7],
+        [-0.5, 0.0, -0.88],
+        [-0.5, 0.02, -0.9],
+        [-0.5, 0.3, -0.9],
+        [0.0, 0.9, -0.9],
+        [1.5, 0.9, -0.9],
+        [2.0, 1.6, -0.9],
+    ] {
+        let there = slide.follow(towards(&slide, Vec3::new(x, y, z)));
+        assert_near(there, [f64::from(x), 0.0, -0.4], 2e-3);
+    }
+}
+
+#[test]
+fn a_crate_between_two_walls_that_has_no_room_is_where_the_pointer_is() {
+    let mut yard = Yard::new();
+    yard.put("crate", Some(0), at([-2.0, 0.0, 2.0]), Some([1.0; 3]));
+    put_wall(&mut yard);
+    // 0.4 m before the wall, low enough for the line to pass over it.
+    yard.put("low", Some(0), at([0.0, 0.0, -0.4]), Some([6.0, 0.9, 0.2]));
+    let mut slide = yard.take(Vec3::new(-2.0, 0.0, 2.0));
+    let there = slide.follow(towards(&slide, Vec3::new(0.5, 0.8, -0.9)));
+    assert_near(there, [0.5, 0.0, -0.9], 2e-3);
 }
 
 #[test]

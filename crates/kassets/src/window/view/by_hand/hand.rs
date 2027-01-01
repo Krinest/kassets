@@ -131,7 +131,10 @@ impl Held {
                 let at = sliding.slide.follow(line);
                 let near = sliding.near.as_ref().zip(within);
                 let lined = near.map(|(near, within)| (near, near.line_up(at, within)));
-                let lined = lined.filter(|(_, it)| it.lines.iter().any(Option::is_some));
+                // A piece against a side is not pulled into it by a line.
+                let lined = lined.filter(|(_, it)| {
+                    it.lines.iter().any(Option::is_some) && !sliding.slide.goes_into(it.at)
+                });
                 (self.now.0, self.lines) = match lined {
                     // What is under it there may be higher, or lower.
                     Some((near, lined)) => {
