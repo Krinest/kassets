@@ -494,6 +494,9 @@ mod tests {
         shape.whole_number(&Sources::default())
     }
 
+    /// What is changed of one face.
+    type Change = fn(&mut Face);
+
     #[test]
     fn what_a_shape_is_made_from_is_in_its_number() {
         let shape = cuboid([1.0, 0.5, 0.2], 0.0, Detail::Fine, &mut Budget::default()).unwrap();
@@ -508,7 +511,7 @@ mod tests {
             Source::Mesh(mesh) => mesh.clone(),
         };
         let one = number(&shape.piece_of(mesh.clone()));
-        let changes: [(&str, fn(&mut Face)); 3] = [
+        let changes: [(&str, Change); 3] = [
             ("round", |face| face.round[0] = !face.round[0]),
             ("cut", |face| face.cut += 1),
             ("mark", |face| face.mark += 1),
