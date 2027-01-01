@@ -115,7 +115,7 @@ fn kept() -> &'static Kept {
         let wall = wall();
         let mut together = Together::keeping(Some(Arc::clone(&kept)));
         together.pieces(&wall, &|| true).unwrap();
-        let entries = fs::read_dir(pieces.join("1")).unwrap();
+        let entries = fs::read_dir(pieces.join("2")).unwrap();
         let entries: Vec<PathBuf> = entries.map(|it| it.unwrap().path()).collect();
         let [entry] = &entries[..] else {
             panic!("{entries:?}");
@@ -127,7 +127,7 @@ fn kept() -> &'static Kept {
         let (length, rest) = rest.split_first_chunk::<4>().unwrap();
         let (key, payload) = rest.split_at(u32::from_le_bytes(*length) as usize);
         assert!(key.starts_with(&program), "{entry:?}");
-        let store = Store::new(pieces, 1, (2 << 30, 256 << 20), SystemTime::now);
+        let store = Store::new(pieces, 2, (2 << 30, 256 << 20), SystemTime::now);
         Kept {
             _folder: folder,
             kept,

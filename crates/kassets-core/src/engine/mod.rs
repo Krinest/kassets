@@ -991,7 +991,7 @@ impl<'a> Building<'a> {
                     let path = quoted(&part.path);
                     return Err(EngineError::Model(format!("{of}{path}: {why}")));
                 }
-                Err(Unbroken::Together(_)) => {
+                Err(Unbroken::Together) => {
                     let (path, why) = (quoted(&part.path), too_much(done, breaking.len()));
                     return Err(EngineError::Model(format!(
                         "{of}its parts are broken into too many pieces, all together: {why}, and {path} goes past them. A larger size makes fewer pieces, and a part that is a model of its own is counted alone"

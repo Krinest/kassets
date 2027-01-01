@@ -161,8 +161,10 @@ nor keeps.
   again: a wall that is painted again keeps them.
 - **What is said is the same, to the byte**: a part that is taken counts what breaking it took against [the
   limit](pieces.md#what-is-not-broken) of the parts that are broken together. What fits, what is refused and the
-  sentences are those of a command without the cache, on one core as on sixteen. Nothing is kept of a part that is
-  refused, stopped or too much for the limit.
+  sentences are those of a command without the cache, on one core as on sixteen. Why a part gives no
+  pieces, when it is of its own fault, is kept too, and said again without breaking it. Nothing is kept of a part that
+  was stopped or that the limit refused, but for what it makes alone: the next command then knows that it goes past
+  the limit without breaking it.
 - **A part that is broken in some milliseconds is not kept**: one whose triangles, with 20 for each cell, are fewer
   than 2,000, about a hundred cells. Nor is one of more cells than are made, which is refused at once.
 - **2 GiB at most** for all of them, the last used kept first, as [the thumbnails](thumbnails.md#where-they-are-kept)

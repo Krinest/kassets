@@ -199,9 +199,10 @@ first. They are then counted in their order, as if they were broken one after th
 goes past the limit and the sentences are the same, to the byte, on one core as on sixteen.
 
 All of them take the triangles and the memory from the one limit as they go, what they made so far included. One
-that finds too little left is broken again when it is counted, and one whose faces alone are more than what is left is
-not begun. So when the first part is already too much, the others have made no more than the limit holds; the first,
-broken again, takes as much again for a moment, as a part that is tried alone does.
+that finds too little left waits for another to give back what it took, and is begun once more. Those that come before
+it are then broken first, and what was made for those after it is given back. So what is made for nothing is never more
+than the limit holds at one time. While the parts are counted, what was made for those that come after is held beside:
+twice the limit at most, as when a part is tried alone.
 
 What a command before broke is [taken from the cache of the user](broken.md#what-the-next-command-takes), and takes from
 the limit what breaking it took: the file is the same, to the byte. Reading it takes some four times its file for a

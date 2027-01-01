@@ -147,11 +147,14 @@ impl Budget {
             return Err(over("it needs more memory than what is left".to_owned()));
         };
         let is_pooled = POOL.with_borrow_mut(|pool| {
-            pool.as_mut().is_none_or(|(pool, taken)| {
+            pool.as_mut().is_none_or(|(pool, from)| {
                 let is_taken = pool.take(triangles, bytes);
-                if is_taken {
-                    taken[0] += triangles;
-                    taken[1] += bytes;
+                match is_taken {
+                    true => {
+                        from.taken[0] += triangles;
+                        from.taken[1] += bytes;
+                    }
+                    false => from.is_short = true,
                 }
                 is_taken
             })
@@ -231,27 +234,40 @@ impl Pool {
     }
 }
 
+/// What a work took from a pool: see [`pooled`].
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct FromPool {
+    /// The triangles and the bytes.
+    pub taken: [u64; 2],
+    /// The pool had not enough, once at least: a refusal may then come of what the others took, and not of the
+    /// budget alone.
+    pub is_short: bool,
+}
+
 thread_local! {
     /// The pool that what a budget gives on this thread is taken from too, while [`pooled`] runs, and what was.
-    static POOL: RefCell<Option<(Arc<Pool>, [u64; 2])>> = const { RefCell::new(None) };
+    static POOL: RefCell<Option<(Arc<Pool>, FromPool)>> = const { RefCell::new(None) };
 }
 
 /// Does `work` with what any budget gives on this thread taken from `pool` too, and gives what was taken from it:
 /// a budget refuses, as past its end, once the pool has not enough. A budget goes down through every shape that
 /// is made: the pool goes along with it without a change to each of them.
-pub fn pooled<T>(pool: &Arc<Pool>, work: impl FnOnce() -> T) -> (T, [u64; 2]) {
+pub fn pooled<T>(pool: &Arc<Pool>, work: impl FnOnce() -> T) -> (T, FromPool) {
     /// What this thread had before, put back after a panic too.
-    struct Before(Option<(Arc<Pool>, [u64; 2])>);
+    struct Before(Option<(Arc<Pool>, FromPool)>);
     impl Drop for Before {
         fn drop(&mut self) {
             POOL.set(self.0.take());
         }
     }
-    let before = Before(POOL.replace(Some((Arc::clone(pool), [0, 0]))));
+    let before = Before(POOL.replace(Some((Arc::clone(pool), FromPool::default()))));
     let done = work();
-    let taken = POOL.with_borrow(|pool| pool.as_ref().map_or([0, 0], |(_, taken)| *taken));
+    let from = POOL.with_borrow(|pool| {
+        pool.as_ref()
+            .map_or_else(FromPool::default, |(_, from)| *from)
+    });
     drop(before);
-    (done, taken)
+    (done, from)
 }
 
 /// A shape. It is a value: what is done to it gives another one, and copying it costs nothing.

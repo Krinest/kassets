@@ -14,7 +14,7 @@ use kassets_core::glam::{Mat4, Vec3};
 use kassets_core::model::{Dressed, Mesh, Surface};
 use kassets_core::motions::{Motion, Noted, ONE_PLACE, Place, Track};
 use kassets_core::solids::grouped;
-use kassets_core::threads::{on_cores, spare_up_to};
+use kassets_core::threads::{Core, on_cores, spare_up_to};
 use kassets_core::times;
 
 use crate::settings::Given;
@@ -233,14 +233,7 @@ pub fn note(
         // The wave is as large as the cores it has.
         let cores = spare_up_to(runs.at_once() - 1);
         let wave = noting.ahead(1 + cores.len());
-        // The first run of the wave that gives no moment ends what the movement reads of it: those after it in
-        // that order are not begun.
-        let fault = AtomicUsize::new(usize::MAX);
-        let wave: Vec<(usize, f64)> = wave.into_iter().enumerate().collect();
-        let done = on_cores(wave, cores, |(at, value)| {
-            if at > fault.load(Ordering::Relaxed) {
-                return None;
-            }
+        let runs_of = |value: f64| {
             let began = Instant::now();
             let gave = times::run_of_motion(|| {
                 if stop.is_asked() {
@@ -252,28 +245,31 @@ pub fn note(
                     .insert(motion.setting.clone(), Given::Number(value));
                 match run(&asked) {
                     Err(error) if error.kind == ScriptErrorKind::Stopped => None,
-                    Err(error) => Some((Err(Fault::Run(error)), 0)),
+                    Err(error) => Some((Err(Fault::Run(error)), None)),
                     // Let go of at once: the others of the wave may be as large.
-                    Ok(made) => Some((probe(rest, &placed, &made), held(&made))),
+                    Ok(made) => Some((probe(rest, &placed, &made), Some(held(&made)))),
                 }
             });
-            if gave.as_ref().is_some_and(|(probe, _)| probe.is_err()) {
-                fault.fetch_min(at, Ordering::Relaxed);
-            }
-            Some((value, gave, began.elapsed()))
-        });
-        let done: Vec<_> = done.into_iter().flatten().collect();
+            (gave, began.elapsed())
+        };
+        let is_fault = |(gave, _): &(Option<(Probe, _)>, _)| {
+            gave.as_ref().is_some_and(|(probe, _)| probe.is_err())
+        };
+        let done = until_fault(wave, cores, runs_of, is_fault);
         count += done.len();
-        work += done.iter().map(|(_, _, took)| *took).sum::<Duration>();
+        work += done.iter().map(|(_, (_, took))| *took).sum::<Duration>();
         let mut is_stopped = false;
-        for (value, gave, _) in done {
+        for (value, (gave, _)) in done {
             // What was stopped gives nothing to keep: the stop is for all the runs of the movement.
             let Some((probe, held)) = gave else {
                 is_stopped = true;
                 continue;
             };
-            runs.heaviest = runs.heaviest.max(held);
-            runs.is_weighed = true;
+            // A run that gave no model did not say what one holds.
+            if let Some(held) = held {
+                runs.heaviest = runs.heaviest.max(held);
+                runs.is_weighed = true;
+            }
             runs.places += probe.as_ref().map_or(0, |seen| seen.moved.len());
             noting.seen.insert(value.to_bits(), probe);
         }
@@ -300,8 +296,31 @@ pub fn note(
     noted
 }
 
-/// What a run holds until it is judged, as far as it is known: the bytes of the meshes of its model. What Luau held
-/// for it is not told once it ended, and is not counted.
+/// Does each of `wave` on this thread and on `cores`, and gives what each gave, in their order. The first that
+/// `is_fault` says gives no moment ends what the movement reads of the wave: none after it in that order is begun.
+fn until_fault<T: Send>(
+    wave: Vec<f64>,
+    cores: Vec<Core>,
+    run: impl Fn(f64) -> T + Sync,
+    is_fault: impl Fn(&T) -> bool + Sync,
+) -> Vec<(f64, T)> {
+    let fault = AtomicUsize::new(usize::MAX);
+    let wave: Vec<(usize, f64)> = wave.into_iter().enumerate().collect();
+    let done = on_cores(wave, cores, |(at, value)| {
+        if at > fault.load(Ordering::Relaxed) {
+            return None;
+        }
+        let gave = run(value);
+        if is_fault(&gave) {
+            fault.fetch_min(at, Ordering::Relaxed);
+        }
+        Some((value, gave))
+    });
+    done.into_iter().flatten().collect()
+}
+
+/// What a run holds until it is judged, as far as it is bounded: the meshes of its model, what its shapes took of
+/// their budget, and all that Luau may hold for it.
 fn held(made: &Made) -> u64 {
     let surfaces = made
         .reading
@@ -322,7 +341,7 @@ fn held(made: &Made) -> u64 {
             + size_of_val(it.triangles.as_slice())
             + sets
     });
-    bytes.sum::<usize>() as u64
+    bytes.sum::<usize>() as u64 + made.took.held
 }
 
 /// What the noting reads of a run, given the model at rest and the pieces that a hand put somewhere in it.
@@ -1167,6 +1186,7 @@ fn same_shape((one, other): (&Surface, &Surface)) -> bool {
 #[cfg(test)]
 mod tests {
     use std::fs;
+    use std::sync::Mutex;
 
     use kassets_core::Folder;
     use kassets_core::trust::Runnable;
@@ -1200,6 +1220,40 @@ mod tests {
         shared.is_weighed = true;
         shared.heaviest = 512 << 20;
         assert_eq!(shared.at_once(), 2);
+    }
+
+    #[test]
+    fn a_run_is_weighed_by_its_values_and_its_shapes_beside_its_meshes() {
+        let around = tempfile::tempdir().unwrap();
+        fs::write(around.path().join("yard.kasset"), YARD).unwrap();
+        let folder = Folder::open(around.path()).unwrap();
+        let script = Runnable::named(&folder, &folder.root().join("yard.kasset")).unwrap();
+        let (asked, limits, stop) = (Asked::default(), Limits::default(), Stop::default());
+        let made = model(&script, &asked, &limits, &stop, &mut Files::default()).unwrap();
+        // Luau may hold all of its limit, and the shapes took something of theirs.
+        assert!(made.took.held > limits.memory as u64, "{}", made.took.held);
+        // Light runs go some fifteen at once, not as many as their meshes alone would let.
+        let mut runs = Runs::new(16);
+        runs.is_weighed = true;
+        runs.heaviest = held(&made);
+        assert_eq!(runs.at_once(), 15);
+    }
+
+    #[test]
+    fn a_run_after_one_of_its_wave_that_gives_no_moment_is_not_begun() {
+        for fault in [0.0, 1.0, 2.0] {
+            let begun = Mutex::new(Vec::new());
+            let run = |value: f64| {
+                begun.lock().unwrap().push(value);
+                value
+            };
+            let wave = vec![0.0, 1.0, 2.0, 3.0];
+            // With no core, this thread takes them in their order.
+            let done = until_fault(wave.clone(), Vec::new(), run, |value| *value == fault);
+            let wanted: Vec<f64> = wave.into_iter().filter(|value| *value <= fault).collect();
+            assert_eq!(*begun.lock().unwrap(), wanted);
+            assert_eq!(done.len(), wanted.len());
+        }
     }
 
     #[test]

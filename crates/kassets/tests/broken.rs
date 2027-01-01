@@ -3371,7 +3371,7 @@ fn the_pieces_read_back_write_the_same_bytes() {
     };
     let (first, files, kept) = built();
     assert_eq!(kept, 0);
-    assert!(workshop.home.path().join("kassets/pieces/1").is_dir());
+    assert!(workshop.home.path().join("kassets/pieces/2").is_dir());
     let (again, files_again, kept) = built();
     // The walls, and not the crate.
     assert_eq!(kept, 2);
