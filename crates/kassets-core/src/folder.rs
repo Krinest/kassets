@@ -20,9 +20,6 @@ use crate::{engine, is_model, is_texture, references, scripts, variants};
 /// network disk.
 const AT_ONCE: usize = 500;
 
-/// How many links the system follows on the way to a file before it says that they turn in a circle.
-const MOST_LINKS: usize = 40;
-
 /// The folder opened by the user. Every file a model names goes through it.
 #[derive(Clone, Debug)]
 pub struct Folder {
@@ -35,9 +32,6 @@ pub struct Folder {
     listed: Arc<Mutex<HashMap<PathBuf, Listed>>>,
     /// The names of those files, sorted once for all the models.
     indexed: Arc<Mutex<Indexes>>,
-    /// Where the folders that were met on the way to a file lead, when they are links: each is asked of the
-    /// disk once, for all the runs.
-    links: Arc<Mutex<HashMap<PathBuf, Option<PathBuf>>>>,
     is_project: bool,
 }
 
@@ -164,7 +158,6 @@ impl Folder {
             deepest: 16,
             listed: Arc::default(),
             indexed: Arc::default(),
-            links: Arc::default(),
             is_project: false,
         })
     }
@@ -190,7 +183,6 @@ impl Folder {
             deepest: depth,
             listed: Arc::default(),
             indexed: Arc::default(),
-            links: Arc::default(),
             ..self
         }
     }
@@ -470,61 +462,6 @@ impl Folder {
         let written = written.replace('\\', "/");
         let path = without_dots(&from.join(written))?;
         path.starts_with(&self.root).then_some(path)
-    }
-
-    /// The links met on the way to a path of the folder, each with where it leads, as far as the way stays in
-    /// the folder: once one leads elsewhere, another file is read by the same path. The file itself is looked
-    /// at each time, a folder once.
-    pub fn links_to(&self, whole: &Path) -> Vec<(PathBuf, PathBuf)> {
-        let steps = |path: &Path| -> Vec<PathBuf> {
-            let steps = path.components().rev();
-            steps.map(|it| PathBuf::from(it.as_os_str())).collect()
-        };
-        let (mut links, mut at) = (Vec::new(), PathBuf::new());
-        // The next last.
-        let mut left = steps(whole);
-        while let Some(step) = left.pop() {
-            match step.components().next() {
-                Some(Component::Normal(name)) => at.push(name),
-                Some(Component::ParentDir) => {
-                    at.pop();
-                    continue;
-                }
-                Some(root @ (Component::RootDir | Component::Prefix(_))) => {
-                    at.push(root);
-                    continue;
-                }
-                Some(Component::CurDir) | None => continue,
-            }
-            if !at.starts_with(&self.root) || at == self.root {
-                // The root is real: no folder above it is a link. Past it, the way leads out.
-                match self.root.starts_with(&at) {
-                    true => continue,
-                    false => break,
-                }
-            }
-            let to = match left.is_empty() {
-                true => fs::read_link(&at).ok(),
-                false => self.link_of(&at),
-            };
-            let Some(to) = to else {
-                continue;
-            };
-            if links.len() == MOST_LINKS {
-                break;
-            }
-            links.push((at.clone(), to.clone()));
-            at.pop();
-            left.extend(steps(&to));
-        }
-        links
-    }
-
-    /// Where a folder leads, when it is a link.
-    fn link_of(&self, folder: &Path) -> Option<PathBuf> {
-        let mut known = self.links.lock().unwrap_or_else(PoisonError::into_inner);
-        let known = known.entry(folder.to_owned());
-        known.or_insert_with(|| fs::read_link(folder).ok()).clone()
     }
 
     /// The names of the files in the folder of a path, to propose one when that path is wrong. None

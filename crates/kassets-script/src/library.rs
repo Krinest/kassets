@@ -471,7 +471,7 @@ fn image(desk: &Desk, from: &Path, written: &str) -> std::result::Result<Image, 
         unreadable(why_not(&desk.folder, &desk.used, from, written, &refused))
     })?;
     if let Some(whole) = desk.folder.whole(from, written) {
-        desk.used.way(&desk.folder, &whole);
+        desk.used.way(&whole, &file);
     }
     desk.used.texture(&file);
     let opened = File::open(&file).map_err(|error| unreadable(error.to_string()))?;
@@ -1245,7 +1245,7 @@ fn texture(desk: &Desk, written: &str, what: &str) -> std::result::Result<PathBu
     match desk.folder.find(&desk.from, written) {
         Ok(file) => {
             if let Some(whole) = desk.folder.whole(&desk.from, written) {
-                desk.used.way(&desk.folder, &whole);
+                desk.used.way(&whole, &file);
             }
             desk.used.texture(&file);
             Ok(file)
