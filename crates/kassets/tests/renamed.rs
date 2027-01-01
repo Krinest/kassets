@@ -603,7 +603,7 @@ fn the_command_for_a_model_that_is_gone_is_typed_as_a_shell_takes_it() {
         (
             "it's lamp.luau",
             "it's lamp.kasset",
-            r"ka variants give 'it'\''s lamp.luau' 'it'\''s lamp.kasset",
+            r"ka variants give 'it'\''s lamp.luau' 'it'\''s lamp.kasset'",
         ),
         (
             "-lamp.luau",

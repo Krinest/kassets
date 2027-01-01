@@ -27,7 +27,7 @@ use kassets_core::solids::grouped;
 use kassets_core::{Finding, FindingKind};
 use kassets_render::{Judged, PieceKey};
 
-use super::{Model, ModelView, OnLimits, Waiting, moment};
+use super::{Model, ModelView, OnLimits, Waiting, moment, sections};
 use crate::window::known::{Known, LimitOf, Line, Spot, Words};
 use crate::window::parts::Tree;
 
@@ -632,7 +632,6 @@ impl ModelView {
             .role(Role::Button)
             .aria_label(said)
             .aria_expanded(is_open)
-            .tab_index(0)
             .flex()
             .items_center()
             .gap(px(7.0))
@@ -643,7 +642,6 @@ impl ModelView {
             .font_weight(FontWeight::SEMIBOLD)
             .text_color(colors.text)
             .cursor_pointer()
-            .focus_visible(|line| line.bg(colors.hover))
             .on_click(cx.listener(|view, _, _, cx| {
                 view.knowing.is_open = !view.knowing.is_open;
                 cx.notify();
@@ -651,6 +649,7 @@ impl ModelView {
             .child(chevron.text_color(colors.faint).with_transformation(turn))
             .child(warning(ink(has_errors, cx)))
             .child(words);
+        let line = sections::keyed(line, "findings", window, cx);
         hoverable(line, move |line, hover| {
             line.bg(colors.hover.opacity(hover))
         })

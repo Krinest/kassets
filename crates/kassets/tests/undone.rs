@@ -374,10 +374,10 @@ fn a_crate_and_its_post_moved_together_are_said_alike_by_all() {
 
 #[test]
 fn a_piece_that_a_fixing_holds_does_not_touch_nothing() {
-    // 9 mm from the post: a fixing holds it, and it is farther than what touches.
+    // Brought from afar, over the ground, to 9 mm from the post: a fixing holds it, and it is farther than what touches.
     let yard = project(
         ON,
-        "[[placed]]\nkey = 'yard/crate_1'\nat = [-0.009, 0, 0]\n",
+        "[[placed]]\nkey = 'yard/crate_1'\nat = [-0.009, 0.2, 0]\n",
     );
     let holds = "ka.point('hinge'):move(0.5, 0.5, 0):holds('crate_1', 'post'),";
     let things = |more: &str| {
@@ -385,7 +385,7 @@ fn a_piece_that_a_fixing_holds_does_not_touch_nothing() {
             "local crate = require('./crate.kasset')
 return ka.model({{ version = 1, placed = './yard.placed.toml', make = function()
 	return ka.part('yard', {{
-		crate:make():named('crate_1'),
+		crate:make():move(0, 0, 3):named('crate_1'),
 		ka.part('post', {{ ka.box(0.1, 1, 0.1) }}):move(0.55, 0.5, 0),
 		{more}
 	}})
@@ -403,10 +403,11 @@ end }})
 
 #[test]
 fn two_pieces_that_hold_each_other_in_the_air_both_touch_nothing() {
-    // 8 mm from each other and 9 mm from the post: a strap holds them together, and a hinge the first to the post.
+    // Brought from afar, over the ground, to 8 mm from each other and 9 mm from the post: a strap holds them together,
+    // and a hinge the first to the post.
     let yard = project(
         ON,
-        "[[placed]]\nkey = 'yard/crate_1'\nat = [-0.009, 0, 0]\n\n[[placed]]\nkey = 'yard/crate_2'\nat = [-1.017, 0, 0]\n",
+        "[[placed]]\nkey = 'yard/crate_1'\nat = [-0.009, 0.2, 0]\n\n[[placed]]\nkey = 'yard/crate_2'\nat = [-1.017, 0.2, 0]\n",
     );
     let strap = "ka.point('strap'):move(-0.513, 0.5, 0):holds('crate_1', 'crate_2'),";
     let hinge = "ka.point('hinge'):move(0.5, 0.5, 0):holds('crate_1', 'post'),";
@@ -415,8 +416,8 @@ fn two_pieces_that_hold_each_other_in_the_air_both_touch_nothing() {
             "local crate = require('./crate.kasset')
 return ka.model({{ version = 1, placed = './yard.placed.toml', make = function()
 	return ka.part('yard', {{
-		crate:make():named('crate_1'),
-		crate:make():move(-1.017, 0, 0):named('crate_2'),
+		crate:make():move(0, 0, 3):named('crate_1'),
+		crate:make():move(-1.017, 0, 3):named('crate_2'),
 		ka.part('post', {{ ka.box(0.1, 1, 0.1) }}):move(0.55, 0.5, 0),
 		{more}
 	}})
@@ -500,7 +501,8 @@ fn a_lamp_moved_off_its_hook_says_in_one_sentence_that_it_hangs() {
     let (said, there) = fixing.split_once(hangs).expect(fixing);
     // The command that gives it back comes before where it hangs.
     assert!(said.contains("or put it back: ka place "), "{fixing}");
-    assert!(there.ends_with(" over \"yard/floor\""), "{fixing}");
+    // The bracket is nearer than the floor.
+    assert!(there.ends_with(" beside \"yard/bracket\""), "{fixing}");
     assert!(of_kind(&found, "touches_nothing").is_empty(), "{found:#}");
     // On the floor.
     let found = findings("0.75, 0, 0");

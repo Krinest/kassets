@@ -57,6 +57,7 @@ mod settings;
 mod settings_kept;
 mod sizing;
 mod starting;
+mod through_the_panel;
 mod typing;
 mod variants;
 mod views;

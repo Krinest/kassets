@@ -32,7 +32,7 @@ use kassets_render::{Loaded, PieceKey, Prepared, Told};
 use super::breaking::{Drawing, says, to_write, wrong};
 use super::by_hand::by_key;
 use super::rope::{Tied, tied};
-use super::sections::{Drawn, Section};
+use super::sections::{self, Drawn, Section};
 use super::{Model, ModelView, moment};
 use crate::output::shown;
 use crate::window::said::sentence;
@@ -590,7 +590,10 @@ impl ModelView {
             }
             let keys = before.remove(path).unwrap_or_else(|| cx.focus_handle());
             let line = self.fixing_line(read, *row, window, cx);
+            // Its button as well as itself.
+            let has_keys = keys.contains_focused(window, cx);
             let line = line.track_focus(&keys).absolute();
+            let line = line.children(sections::stop(has_keys));
             rows.push(line.top(px(top)).h(px(bottom - top)).left_0().right_0());
             self.fixings.keys.insert(path.to_owned(), keys);
         }
@@ -702,7 +705,6 @@ impl ModelView {
             .role(Role::ListItem)
             .aria_label(words.join(", "))
             .aria_selected(is_chosen)
-            .tab_index(0)
             .flex_1()
             .min_w_0()
             .h_full()
@@ -712,22 +714,26 @@ impl ModelView {
             .pl(px(SIDE))
             .pr(px(6.0))
             .cursor_pointer()
-            .focus_visible(|line| line.bg(colors.hover))
             .on_click(cx.listener(move |view, _, _, cx| view.go_to_fixing(&gone_to, None, cx)))
             .child(first)
             .child(second)
             .children(why);
+        let own = sections::keyed(own, &format!("fixing-{path}"), window, cx);
         let own = hoverable(own, move |line, hover| line.bg(colors.hover.opacity(hover)));
         let from = fixing.line.clone();
         let from = from.filter(|_| self.scripting.has_script());
         let button = from.map(|(script, number)| {
+            let stop = sections::stop_of(&words_of("line"), window, cx);
             let button = Button::icon(id("line"), Icon::Lucide("code"), "Its line in the script");
-            let button = button.on_click(cx.listener(move |view, _, window, cx| {
-                view.scripting
-                    .seek_line(script.to_path_buf(), number as usize);
-                let by_keys = window.last_input_was_keyboard();
-                view.turn_side(true, by_keys, window, cx);
-            }));
+            let button =
+                button
+                    .track_focus(&stop)
+                    .on_click(cx.listener(move |view, _, window, cx| {
+                        view.scripting
+                            .seek_line(script.to_path_buf(), number as usize);
+                        let by_keys = window.last_input_was_keyboard();
+                        view.turn_side(true, by_keys, window, cx);
+                    }));
             div().flex_none().pt(px(6.0)).pr(px(9.0)).child(button)
         });
         let around = div()
