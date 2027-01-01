@@ -176,27 +176,7 @@ pub(super) fn drags(bench: &mut Bench, from: Point<Pixels>, to: Point<Pixels>) {
 /// Drags the second crate by its lid, for its pivot to go there.
 pub(super) fn drags_second(bench: &mut Bench, to: Vec3) {
     let ends = [LID, LID + to - SECOND].map(|place| in_window(bench, place));
-    let at = |bench: &Bench| pivot(bench, "crate_2");
-    eprintln!("drag: {ends:?}, crate_2 at {}", at(bench));
-    presses_at(bench, ends[0]);
-    eprintln!("drag: pressed, crate_2 at {}", at(bench));
-    let middle = point((ends[0].x + ends[1].x) / 2.0, (ends[0].y + ends[1].y) / 2.0);
-    goes_to(bench, middle);
-    eprintln!("drag: middle, crate_2 at {}", at(bench));
-    goes_to(bench, ends[1]);
-    eprintln!("drag: end, crate_2 at {}", at(bench));
-    lets_go(bench, ends[1]);
-    let parts = of_view(bench, |view| {
-        let shown = view.shown().expect("a model");
-        let parts = &shown.read.as_ref().expect("read").model.parts;
-        let names: Vec<String> = parts.iter().map(|part| part.name.clone()).collect();
-        names
-    });
-    eprintln!(
-        "drag: let go, crate_2 at {}, crate_3 at {}, parts {parts:?}",
-        at(bench),
-        pivot(bench, "crate_3")
-    );
+    drags(bench, ends[0], ends[1]);
 }
 
 /// The text of the places that is not saved.
