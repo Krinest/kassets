@@ -112,6 +112,8 @@ pub struct Runs {
     seen: HashMap<String, HashMap<u64, Probe>>,
     /// The places of parts that `seen` holds.
     places: usize,
+    /// How long the movements that it served took to be noted, added up.
+    took: Duration,
 }
 
 impl Runs {
@@ -129,7 +131,15 @@ impl Runs {
             is_weighed: false,
             seen: HashMap::new(),
             places: 0,
+            took: Duration::ZERO,
         }
+    }
+
+    /// Adds how long a movement took to be noted with them, and gives how long all those that they served took: one
+    /// that read what another one ran took a moment, and would take as long as it without it.
+    pub fn served(&mut self, noting: Duration) -> Duration {
+        self.took += noting;
+        self.took
     }
 
     /// How many go at once now: as many as what they may hold allows at the weight of the heaviest, and fewer
@@ -1203,6 +1213,15 @@ mod tests {
         for i = 1, 10 do table.insert(all, lamp:move(i * 2, 0, 4):named('lamp_' .. i)) end
         return ka.part('yard', all)
     end })";
+
+    #[test]
+    fn a_movement_that_reads_the_runs_of_another_took_what_they_took() {
+        let mut runs = Runs::shared(16, 4);
+        assert_eq!(runs.served(Duration::from_secs(3)), Duration::from_secs(3));
+        // It read all that the first one ran.
+        let both = runs.served(Duration::from_millis(20));
+        assert_eq!(both, Duration::from_millis(3020));
+    }
 
     #[test]
     fn as_many_runs_go_at_once_as_what_they_hold_allows() {
