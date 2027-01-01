@@ -172,6 +172,11 @@ fn a_fixing_that_a_hand_took_whole_has_no_mark(cx: &mut TestAppContext) {
     let foot = "table.insert(things, ka.point('foot'):move(-1, 0, 1):anchors('crate_2'))";
     let hook = "table.insert(things, ka.point('hook'):move(0.5, 0, 1):holds('crate_3', 'slab'))";
     let (mut bench, _) = yard_that_holds(&format!("{foot}\n{hook}"), cx);
+    eprintln!(
+        "listed {:?}, marks {}",
+        of_view(&bench, ModelView::fixings_listed),
+        of_view(&bench, |view| view.marks().points.len())
+    );
     let marks = |bench: &Bench| {
         of_view(bench, |view| {
             let points = view.marks().points.iter();
