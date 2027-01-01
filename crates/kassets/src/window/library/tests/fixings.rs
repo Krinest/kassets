@@ -1152,3 +1152,219 @@ fn the_tie_that_is_pressed_is_said_to_be_chosen(cx: &mut TestAppContext) {
     bench.press("escape");
     assert_eq!(bench.selected("rope-tie-1"), Some(false));
 }
+
+/// An assembly in its tab, beside the models that it places, in a window that has room for all of its panel. Its name
+/// comes first in the folder, which opens it.
+fn assembly(files: &[(&str, &str)], name: &str, cx: &mut TestAppContext) -> Bench {
+    let mut files = files.to_vec();
+    files.push(("kassets.toml", ON));
+    let (mut bench, _) = trusted(&files, cx);
+    bench.wait("the assembly", |bench| {
+        bench.shown().as_deref() == Some(name)
+    });
+    bench.settle();
+    bench.press("enter");
+    bench.resize(1500.0, 1200.0);
+    bench
+}
+
+/// The rows of the points that have the mark of what holds something.
+fn marked_rows(bench: &Bench) -> Vec<usize> {
+    let mut rows: Vec<usize> = bench.fixings_marked().iter().map(|it| it.row).collect();
+    rows.sort_unstable();
+    rows
+}
+
+const CASTER: &str = "\
+return ka.model({ version = 1, make = function()
+return ka.part('caster', { ka.part('wheel', { ka.box(0.2, 0.2, 0.05):move(0, 0.1, 0) }) })
+end })
+";
+
+/// A deck bolted to the wheel of a caster that it places.
+const TROLLEY: &str = "\
+local caster = require('./trolley_caster.kasset')
+return ka.model({ version = 1, make = function()
+return ka.part('trolley', {
+ka.part('deck', { ka.box(1, 0.05, 0.6):move(0, 0.225, 0) }),
+caster:make():move(0.3, 0, 0):named('caster_left'),
+ka.point('bolt_left', { role = 'bolt' }):holds('deck', 'caster_left/wheel'):move(0.3, 0.2, 0) })
+end })
+";
+
+/// The rows of the list, which are the parts too.
+const DECK: usize = 1;
+const CASTER_LEFT: usize = 2;
+const WHEEL: usize = 3;
+const BOLT_LEFT: usize = 4;
+
+#[gpui_kit::test]
+fn an_occurrence_that_is_chosen_has_the_fixings_of_what_it_holds(cx: &mut TestAppContext) {
+    let files = [
+        ("trolley.kasset", TROLLEY),
+        ("trolley_caster.kasset", CASTER),
+    ];
+    let mut bench = assembly(&files, "trolley", cx);
+    bench.click_row(CASTER_LEFT);
+    assert_eq!(bench.label("fixings"), "Fixings, 1");
+    assert_eq!(
+        bench.fixing_said(0),
+        "bolt_left, bolt, deck, caster_left/wheel"
+    );
+    // Its mark is in the picture with its line.
+    assert_eq!(marked_rows(&bench), [BOLT_LEFT]);
+    // Its line lights both its parts.
+    bench.goes_over("fixing-trolley/bolt_left");
+    assert_eq!(bench.fixing_lit(), (vec![DECK, WHEEL], 0));
+    // The wheel has it as before.
+    bench.click_row(WHEEL);
+    assert_eq!(bench.label("fixings"), "Fixings, 1");
+}
+
+const DOOR: &str = "\
+return ka.model({ version = 1, make = function()
+local hinge = ka.point('hinge', { role = 'hinge' }):holds('frame', 'leaf')
+return ka.part('door', {
+ka.part('frame', { ka.box(0.1, 2, 0.1):move(0, 1, 0) }),
+ka.part('leaf', { ka.box(0.8, 2, 0.04):move(0.45, 1, 0) }),
+hinge:move(0.05, 1.8, 0):named('hinge_top'),
+hinge:move(0.05, 0.2, 0):named('hinge_low') })
+end })
+";
+
+/// A door on its own hinges, screwed twice to a wall.
+const HOUSE: &str = "\
+local door = require('./house_door.kasset')
+return ka.model({ version = 1, make = function()
+return ka.part('house', {
+ka.part('wall', { ka.box(0.2, 2.5, 3):move(-0.15, 1.25, 0) }),
+door:make():named('door_1'),
+ka.point('screw_top', { role = 'screw' }):holds('wall', 'door_1/frame'):move(-0.05, 1.8, 0),
+ka.point('screw_low', { role = 'screw' }):holds('wall', 'door_1/frame'):move(-0.05, 0.2, 0) })
+end })
+";
+
+const DOOR_1: usize = 2;
+const LEAF_OF_DOOR: usize = 4;
+
+#[gpui_kit::test]
+fn what_holds_a_door_to_its_wall_comes_before_its_own_hinges(cx: &mut TestAppContext) {
+    let files = [("house.kasset", HOUSE), ("house_door.kasset", DOOR)];
+    let mut bench = assembly(&files, "house", cx);
+    bench.click_row(DOOR_1);
+    assert_eq!(bench.label("fixings"), "Fixings, 4");
+    let listed = bench.of_fixings(ModelView::fixings_listed);
+    let wanted = [
+        "house/screw_top",
+        "house/screw_low",
+        "house/door_1/hinge_top",
+        "house/door_1/hinge_low",
+    ];
+    assert_eq!(listed, wanted);
+    assert_eq!(marked_rows(&bench).len(), 4);
+    // Its leaf is held to the frame alone.
+    bench.click_row(LEAF_OF_DOOR);
+    let listed = bench.of_fixings(ModelView::fixings_listed);
+    assert_eq!(listed, ["house/door_1/hinge_top", "house/door_1/hinge_low"]);
+}
+
+#[gpui_kit::test]
+fn an_occurrence_in_a_mirror_has_its_own_fixings(cx: &mut TestAppContext) {
+    let files = [("drive.kasset", DRIVE), ("gate.kasset", GATE)];
+    let mut bench = assembly(&files, "drive", cx);
+    let mirrored = 2 + LAMP;
+    bench.click_row(mirrored);
+    assert_eq!(bench.label("fixings"), "Fixings, 3");
+    // The foot holds it to what is outside: it comes first.
+    let listed = bench.of_fixings(ModelView::fixings_listed);
+    let wanted = [
+        "drive/mirrored/foot",
+        "drive/mirrored/hinge_top",
+        "drive/mirrored/hinge_low",
+    ];
+    assert_eq!(listed, wanted);
+    let points = [TOP, TOP + 1, FOOT].map(|row| mirrored + row);
+    assert_eq!(marked_rows(&bench), points);
+}
+
+/// A post and a leaf in a fence that draws nothing itself, and a foot that anchors the post.
+const FENCE: &str = "\
+return ka.model({ version = 1, make = function()
+local post = ka.part('post', { ka.box(0.12, 1.4, 0.12) })
+local leaf = ka.part('leaf', { ka.box(1, 1, 0.04):move(0.5, 0, 0) })
+return ka.part('yard', {
+ka.part('fence', {
+post:move(0, 0.7, 0),
+leaf:move(0.065, 0.7, 0),
+ka.point('hinge', { role = 'hinge' }):holds('post', 'leaf'):move(0.0625, 1.1, 0) }),
+ka.point('foot', { role = 'footing' }):anchors('fence/post') })
+end })
+";
+
+const FENCE_ROW: usize = 1;
+
+#[gpui_kit::test]
+fn a_group_that_is_chosen_has_the_fixings_of_what_it_holds(cx: &mut TestAppContext) {
+    let mut bench = gate(FENCE, ON, cx);
+    bench.click_row(FENCE_ROW);
+    assert_eq!(bench.label("fixings"), "Fixings, 2");
+    assert_eq!(bench.fixing_said(0), "foot, footing, fence/post, outside");
+    assert_eq!(
+        bench.fixing_said(1),
+        "fence/hinge, hinge, fence/post, fence/leaf"
+    );
+    assert_eq!(marked_rows(&bench), [4, 5]);
+    bench.goes_over("fixing-yard/fence/hinge");
+    assert_eq!(bench.fixing_lit(), (vec![2, 3], 0));
+}
+
+const HANGING: &str = "\
+return ka.model({ version = 1, make = function()
+local top, tie = ka.point('top'):move(0, 1, 0), ka.point('tie'):move(0, 0.3, 0)
+return ka.part('lamp', {
+ka.part('cord', { ka.rope({ top:xyz(), tie:xyz() }, { width = 0.01 }) }),
+ka.part('shade', { ka.box(0.3, 0.3, 0.3):move(0, 0.15, 0) }),
+tie:holds('shade', 'cord') })
+end })
+";
+
+/// A lamp whose cord hangs from a beam.
+const PORCH: &str = "\
+local lamp = require('./porch_lamp.kasset')
+return ka.model({ version = 1, make = function()
+return ka.part('porch', {
+ka.part('beam', { ka.box(1, 0.1, 0.1):move(0, 2.05, 0) }),
+lamp:make():move(0, 1, 0):named('lamp_1'),
+ka.point('hook'):move(0, 2, 0):holds('beam', 'lamp_1/cord') })
+end })
+";
+
+const BEAM: usize = 1;
+const LAMP_1: usize = 2;
+
+#[gpui_kit::test]
+fn a_part_has_the_ropes_that_are_tied_to_what_it_holds(cx: &mut TestAppContext) {
+    let files = [("porch.kasset", PORCH), ("porch_lamp.kasset", HANGING)];
+    let mut bench = assembly(&files, "porch", cx);
+    for row in [LAMP_1, BEAM] {
+        bench.click_row(row);
+        // What holds the cord is looked for once the sections are open.
+        let start = Instant::now();
+        while !bench.sees("rope-tie-1") {
+            assert!(start.elapsed() < Duration::from_secs(60), "the ties");
+            thread::sleep(Duration::from_millis(5));
+            bench.settle();
+        }
+        assert_eq!(bench.label("rope-name"), "Rope: lamp_1/cord");
+        assert_eq!(bench.label("rope-tie-0"), "Tied to beam, at 0.00 m");
+        let tie = bench.label("rope-tie-1");
+        assert!(tie.starts_with("Tied to lamp_1/shade, at 0.70"), "{tie}");
+    }
+    // The lamp: what holds it to the beam first.
+    bench.click_row(LAMP_1);
+    let listed = bench.of_fixings(ModelView::fixings_listed);
+    assert_eq!(listed, ["porch/hook", "porch/lamp_1/tie"]);
+    // A rope alone says no name.
+    bench.click_row(LAMP_1 + 1);
+    assert!(bench.sees("rope-length") && !bench.sees("rope-name"));
+}

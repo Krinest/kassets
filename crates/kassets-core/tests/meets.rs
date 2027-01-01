@@ -256,6 +256,8 @@ fn a_lamp_in_one_of_the_walls_of_a_yard_is_as_deep_as_in_that_wall() {
     assert_eq!(with_lamp(0.0, -1.84), by("40"));
     // In a corner, it comes out of both: 40 mm one way and 30 mm the other.
     assert_eq!(with_lamp(1.84, -1.83), by("50"));
+    assert_eq!(with_lamp(-1.84, -1.83), by("50"));
+    assert_eq!(with_lamp(1.83, -1.84), by("50"));
 }
 
 #[test]

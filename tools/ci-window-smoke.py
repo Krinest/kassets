@@ -4967,15 +4967,19 @@ def piling(binary, folder, home, environment, mouse, theme=""):
         start = (red[0] - 0.3 * metre, red[1] + 0.32 * metre)
         end = (start[0] + blue[0] - red[0] + 1, start[1] + blue[1] - red[1] + 1.4 * metre)
         carry(mouse, start, end)
-        held = window.now(f"piling-lined-up{theme}")
         between = range(round(blue[1] + 0.5 * metre), round(blue[1] + 0.9 * metre))
-        # The two crates are as wide: their sides line up with their middles, and the line goes by one of them.
-        across = [x for x, _ in coloured(held, 2)]
-        columns = [min(across), blue[0], max(across)]
-        lines = [bright(held, x, between) - bright(before, x, between) for x in columns]
-        print(f"the line between the two crates, by the left, the middle and the right: {lines} pixels")
-        if max(lines) < 8:
-            fail("no line is seen between the two crates")
+
+        def lined_up():
+            held = window.now(f"piling-lined-up{theme}")
+            # The two crates are as wide: their sides line up with their middles, and the line goes by one of them.
+            across = [x for x, _ in coloured(held, 2)]
+            columns = [min(across), blue[0], max(across)]
+            lines = [bright(held, x, between) - bright(before, x, between) for x in columns]
+            print(f"the line between the two crates, by the left, the middle and the right: {lines} pixels")
+            return held if max(lines) >= 8 else None
+
+        # The crate is there an image before its line.
+        until("the line between the two crates", 30, lined_up)
         mouse.left(0)
         mouse.move(WIDTH - 1, HEIGHT - 1)
         piled = window.shot(f"piling-piled{theme}")

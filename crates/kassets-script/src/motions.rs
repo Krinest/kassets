@@ -120,10 +120,10 @@ pub fn note(
     noting.noted(&moments)
 }
 
-/// The pieces that a hand put somewhere, and where the script puts them.
+/// The pieces that a hand put somewhere, and where the script puts them. One that is only turned goes on with it.
 fn placed(rest: &Made) -> Vec<Placed> {
     let there = rest.placed.iter();
-    let there = there.filter(|it| it.at.is_some() && it.given.is_some());
+    let there = there.filter(|it| it.is_fixed && it.given.is_some());
     let there: HashSet<&str> = there.map(|it| it.key.as_str()).collect();
     if there.is_empty() {
         return Vec::new();

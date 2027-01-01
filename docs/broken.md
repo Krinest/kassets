@@ -106,8 +106,13 @@ pieces of all of them are settled:
    plate that stays whole with a beam through it, is not said: it would be as large if they touched.
 
 - **A piece is then made of bits**, each a closed shape of its own. **What is drawn is not cut**: side by side, they are the
-  part as it was, and a plank that comes off shows the 2 mm that were in the post. The matter where two shapes go into each
-  other is counted in both.
+  part as it was, and a plank that comes off shows the 2 mm that were in the post.
+- **The matter of a piece is counted once**: what its bits share, where their shapes go into each other, is taken off its
+  volume, and its centre follows. It is measured on columns along Y, over the place where their boxes meet: 256 of them
+  at least along X and along Z, with a line at each corner of a bit there, up to 256 more. That of boxes along the axes is
+  exact, that of round shapes near it. What two pieces share, as a plank and its post, is in both. A piece whose shapes
+  only touch has the sum of its bits, to the last bit. Where the columns would take more than 67 million looks at
+  triangles, the volume is only kept under that of the envelope.
 - A piece of several shapes, or one that was cut, may stand out of its envelope.
 - The faces inside a shape have the material that the matter says, or else that of this shape.
 - What is in the hollow of a piece is parted from it, or is one piece with it, as an envelope has no hollow: the pages of a

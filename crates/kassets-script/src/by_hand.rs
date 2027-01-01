@@ -88,6 +88,8 @@ pub struct PutByHand {
     pub line: usize,
     /// Where its pivot is, in what holds it, in metres. None for one that was taken away.
     pub at: Option<[f64; 3]>,
+    /// Whether the text gives that place: one that is only turned goes where its script puts it.
+    pub is_fixed: bool,
     /// In degrees, over the turn that the script gave it.
     pub turn: f64,
     /// Where the script puts it. None for one that a hand put down.
@@ -513,6 +515,7 @@ impl ByHand {
                     let place = place.map_err(|refusal| self.about(piece.line, refusal.into()))?;
                     put.push(PutByHand {
                         at: Some(place.at()),
+                        is_fixed: moved.at.is_some(),
                         turn: moved.turn,
                         given: Some(given),
                         by_script: Some(there.place.at()),
@@ -832,6 +835,7 @@ impl PutByHand {
             file: Arc::clone(file),
             line: piece.line,
             at: None,
+            is_fixed: false,
             turn: 0.0,
             given: None,
             by_script: None,

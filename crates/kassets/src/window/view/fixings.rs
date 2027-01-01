@@ -398,18 +398,17 @@ impl ModelView {
         if let Some((_, listed)) = self.fixings.listed.as_ref().filter(|(it, _)| *it == of) {
             return Some(listed.clone());
         }
-        let all = read.script.made_of.fixings.iter().enumerate();
-        let own = all.filter(|(_, fixing)| {
-            let ends = fixing.ends.all();
-            part.is_none_or(|part| fixing.point == part || ends.iter().any(|end| end.part == part))
-        });
+        let all = &read.script.made_of.fixings;
+        let own = all.iter().enumerate();
+        let own = own.filter(|(_, fixing)| is_listed(read, fixing, part));
         let of_hand = &self.fixings.of_hand;
         let rows = own.map(|(at, _)| at);
         let rows = rows.filter(|at| !of_hand.is_gone(path_of(read, *at)));
         let mut rows: Vec<usize> = rows.collect();
         let state = |at: usize| self.state_of(path_of(read, at), of.are_broken);
         let is_said = |at: usize| state(at).1.is_some();
-        rows.sort_by_cached_key(|at| !is_said(*at));
+        // What holds the part to something else is what is looked for: what it holds inside comes after.
+        rows.sort_by_cached_key(|at| (!is_said(*at), is_within(read, &all[*at], part)));
         let count = |why: Reason| {
             let own = rows.iter();
             own.filter(|at| state(**at).0 == Some(why)).count()
@@ -453,6 +452,13 @@ impl ModelView {
             (Some(Becomes::Holds), Some(Reason::TooFar | Reason::MovedByHand)) => (None, None),
             _ => last,
         }
+    }
+
+    /// Whether a hand undid a fixing, by its path: what it held, it does not hold any more. The same look as its line
+    /// under `Fixings`, so that a rope does not say otherwise.
+    pub(super) fn is_undone_by_hand(&self, path: &str) -> bool {
+        let (reason, _) = self.state_of(path, false);
+        matches!(reason, Some(Reason::MovedByHand | Reason::TakenAway))
     }
 
     /// Before each image: what is still true, with these pieces, of what a hand made of the fixings. Once the script ran
@@ -834,12 +840,8 @@ impl ModelView {
             return None;
         }
         let (of, _) = self.fixings.listed.as_ref()?;
-        let ends = all[at].ends.all();
-        let is_listed = of.part.is_none_or(|part| {
-            let mut ends = ends.iter();
-            point == part || ends.any(|end| end.part == part)
-        });
-        (is_listed && of.model == shown.id()).then_some(at)
+        let listed = is_listed(read, &all[at], of.part);
+        (listed && of.model == shown.id()).then_some(at)
     }
 
     /// The model in its pieces, by its number, when it is looked at and the pieces that carry the fixings are
@@ -1058,6 +1060,28 @@ impl ModelView {
 fn path_of(read: &Loaded, at: usize) -> &str {
     let point = read.script.made_of.fixings[at].point;
     &read.facts.parts[point].path
+}
+
+/// Whether a part, or a point, is this one or is in it, however deep.
+pub(super) fn is_in(read: &Loaded, part: usize, holder: usize) -> bool {
+    let parts = &read.model.parts;
+    let mut holders = iter::successors(Some(part), |&part| parts[part].parent);
+    holders.any(|it| it == holder)
+}
+
+/// Whether a fixing is listed for a part: its point, or one of its ends, is in it. All of them are for the whole model.
+fn is_listed(read: &Loaded, fixing: &Fixing, part: Option<usize>) -> bool {
+    part.is_none_or(|part| {
+        let mut ends = fixing.ends.all().iter();
+        is_in(read, fixing.point, part) || ends.any(|end| is_in(read, end.part, part))
+    })
+}
+
+/// Whether a fixing holds two parts that are both in this one: it holds the part to nothing else.
+fn is_within(read: &Loaded, fixing: &Fixing, part: Option<usize>) -> bool {
+    let Some(part) = part else { return false };
+    let mut ends = fixing.ends.all().iter();
+    matches!(fixing.ends, Ends::Between(_)) && ends.all(|end| is_in(read, end.part, part))
 }
 
 /// The keys of the pieces that are others in `now` than they were `then`, or that are in one of the two alone. What is

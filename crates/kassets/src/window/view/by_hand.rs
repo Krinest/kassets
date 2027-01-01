@@ -38,6 +38,7 @@ use crate::window::tabs::LIBRARY;
 use crate::window::variants::Of;
 use beside::Repeating;
 use chosen::Chosen;
+pub(super) use hand::KeptOn;
 use hand::{COMING, Going, Held};
 pub use lines::Guides;
 use lines::Lined;

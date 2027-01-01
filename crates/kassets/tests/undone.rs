@@ -434,6 +434,52 @@ end }})
     assert_eq!(said(&format!("{hinge}{strap}")), 0);
 }
 
+/// A lamp that hangs from a hook under a bracket, 2 m over the floor, and what more is said.
+fn hung(more: &str) -> String {
+    format!(
+        "local crate = require('./crate.kasset')
+return ka.model({{ version = 1, placed = './yard.placed.toml', make = function()
+	return ka.part('yard', {{
+		ka.part('floor', {{ ka.box(4, 0.1, 4):move(0, -0.05, 0) }}),
+		crate:make():move(0, 2, 0):named('lamp_1'),
+		ka.part('bracket', {{ ka.box(0.1, 0.1, 0.1) }}):move(0, 3.05, 0),
+		{more}
+	}})
+end }})
+"
+    )
+}
+
+const HOOK: &str = "ka.point('hook'):move(0, 3, 0):holds('lamp_1', 'bracket'),";
+
+#[test]
+fn a_lamp_moved_off_its_hook_is_said_to_hang_no_more() {
+    let yard = project(ON, "");
+    put(&yard, "yard.kasset", &hung(HOOK));
+    let left_out = "the fixing \"hook\" is left out, as a hand moved \"lamp_1\"";
+    let lamp = ["place", "yard.kasset", "yard/lamp_1"];
+    let said = says(&yard, &[&lamp[..], &["--by", "0.75,0,0"]].concat(), 0);
+    assert!(said.contains(left_out), "{said}");
+    assert!(!said.contains("touches nothing"), "{said}");
+    // The check says the fixing alone, as the place did.
+    let findings = |yard: &TempDir| {
+        let checked = says_json(yard, &["validate", "yard.kasset", "--json"], 0);
+        checked["models"][0]["findings"].clone()
+    };
+    let found = findings(&yard);
+    let fixings = of_kind(&found, "fixing_left_out");
+    let [fixing] = fixings[..] else {
+        panic!("{found:#}")
+    };
+    assert!(fixing.starts_with(left_out), "{fixing}");
+    assert!(of_kind(&found, "touches_nothing").is_empty(), "{found:#}");
+    // Without the hook in the script, it hangs over nothing.
+    put(&yard, "yard.kasset", &hung(""));
+    let found = findings(&yard);
+    assert!(of_kind(&found, "fixing_left_out").is_empty(), "{found:#}");
+    assert_eq!(of_kind(&found, "touches_nothing").len(), 1, "{found:#}");
+}
+
 /// A boat and its quay, with a rope between them.
 const TIED: &str = "\
 local crate = require('./crate.kasset')

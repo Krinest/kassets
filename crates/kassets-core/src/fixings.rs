@@ -1236,7 +1236,8 @@ pub fn undone_once_put(
 }
 
 /// Takes out of what is found that a piece touches nothing, when a fixing that holds has it: a leaf is a little farther
-/// from its frame, on its hinge, than what touches. `held` is what [`held_once_put`] gives.
+/// from its frame, on its hinge, than what touches. So it is of one that a hand moved off a fixing: that it does not
+/// hang there any more is what is said of it. `held` is what [`held_once_put`] gives.
 pub fn without_held(
     found: &mut Vec<Finding>,
     (model, made_of): (&Model, &MadeOf),
@@ -1280,6 +1281,16 @@ pub fn without_held(
         }
         held_up.extend(firm.into_iter().flatten().flatten());
     }
+    let is_moved_off = |fixing: &&Fixing| match held.get(&fixing.point) {
+        Some(OncePut::LeftOut(left_out)) => left_out.reason == Reason::MovedByHand,
+        _ => false,
+    };
+    let moved_off = made_of.fixings.iter().filter(is_moved_off);
+    let sides = moved_off.flat_map(|fixing| {
+        let ends = fixing.ends.all().iter().map(|end| end.part);
+        ends.chain([fixing.point]).filter_map(around)
+    });
+    held_up.extend(sides);
     found.retain(|finding| part_of(finding).is_none_or(|part| !held_up.contains(&part)));
 }
 

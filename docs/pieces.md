@@ -87,7 +87,7 @@ the root. Its pieces and its contacts follow each other.
 
 **Made from** is a SHA-256 of what the pieces come from: the shape and where it is in its part, the size of the pieces,
 the number of chance, and how Kassets breaks a shape. A part of several shapes counts each of them, in their order, and
-how their pieces are settled. When a matter says
+how their pieces are settled, with whether two of them go into each other, by their boxes. When a matter says
 [`into`](scripts.md#what-a-part-is-made-of), three more things count: that word, the axis of the grain, and how long a
 splinter is. The number of a part in lumps has none of them, and is what it was before there was such a word. While the
 number is the same, so are the pieces and the contacts, in the same order. It goes to the last bit, as the pieces do: a
@@ -99,7 +99,7 @@ it treats in two ways. The length of a piece is that of its envelope.
 
 ### Pieces
 
-The volume is in cubic metres. Matter that two shapes of a part share is counted in both. The centre
+The volume is in cubic metres. [What two shapes of a piece share](broken.md#several-shapes) is counted once. The centre
 is that of the volume, where a body turns around. The envelope is convex,
 closed, of 255 points at most, and holds the piece to a few micrometres. **In a part of [several
 shapes](broken.md#several-shapes), a piece may stand out of it**: no envelope is in another one there, and what is drawn is

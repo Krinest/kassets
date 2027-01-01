@@ -648,7 +648,8 @@ They are drawn in place of the model: with its cracks, then away from each other
 
 **[What the points of a script hold together](fixings.md) is under `Fixings`**, in the panel: a line for each, with its
 name, its `role` and its two ends, `outside` for that of an anchor. For the whole model they are all there; for a part,
-those that it is in, and for a point its own.
+an occurrence or a group, those that it or anything that it holds is in, those that hold it to something else first and
+those whose two ends are inside it after them; for a point its own. The title counts what is listed.
 
 | | Mouse | Keys |
 |---|---|---|
@@ -691,7 +692,8 @@ those that it is in, and for a point its own.
 
 ### What only pulls
 
-**A part that is [a rope](ropes.md) has a section `Rope`**, under its `Fixings`: how long it is, how wide, and how far it
+**A part that is [a rope](ropes.md) has a section `Rope`**, under its `Fixings`, and so has a part that holds one or that
+one is tied to, or what it holds: each rope is then under its name, in the order of the parts. how long it is, how wide, and how far it
 hangs from the straight line between its two ends, across that line, or under its lower end where it goes deeper: a stay
 with 1 cm of slack, 10 m up and 1 m across, hangs 0.18 m. That is not there for one that is taut from one end to the other.
 It says nothing of what is between two points of the script: a rope over a post hangs from the line between its two ends,
@@ -704,6 +706,7 @@ to, from its start to its end: at how many metres, and the part at the other end
 | Go near what it is tied to | Click on its line | Tab, then Enter |
 | Let go of it | Choose something else | Escape |
 
+- **A tie that a hand undid says `was tied to`**, as soon as `Fixings` says that it is left out.
 - **A line does what that of `Fixings` does**, whether that list is folded or not: it lights the rope and what is tied to
   it, and the one that is pressed has the background of what is chosen, until Escape. A click goes near what is at the
   other end alone, as a rope may be as long as the model, and the rope stays chosen.
@@ -1142,7 +1145,9 @@ model that is shown, from a file or from a script, in the library and in a tab.
   [`Place`](#placing-the-pieces-by-hand) before them when it is placed by hand or in that mode.
   They scroll together under the name of what is
   chosen. The title of each stays in sight: at the foot of the panel while what it holds is further down, at
-  its top while that is scrolled through. A click on a title goes there, or folds it once it is there. Each
+  its top while that is scrolled through. A click on a title goes there, or folds it once it is there. One that
+  a hand unfolds, by its title or by the keyboard, comes into sight: the panel glides until its title is at its place and
+  as many of its first lines as fit are seen. One that unfolds by itself moves nothing. Each
   stays folded or unfolded as the hand left it, until another model is shown. The list keeps about a third of
   the panel for the whole model, and gives way to the look of a part, down to a row; in a window too low for
   that row, the look is whole and the list goes until the part is let go, but for a colour that unfolds.
@@ -1385,7 +1390,11 @@ place](assemblies.md#other-settings-tried-on-one), under the hand, and all the r
   that a hand can move: what is tried goes over what was kept there, one setting at a time, and is not tried any more. The
   piece stays where it is seen. It is one step of the history, for both. As a move, it is not on the disk before `Save`, and the script is not touched, but for
   the line that asks for that text, the first time. A value that is kept says `kept in yard.placed.toml` in the place of the
-  script that gave it, and `As the script says`, beside `Place`, takes the whole table back.
+  script that gave it, the value of the script too, and `As the script says`, beside `Place`, takes the whole table back.
+  The arrow of its line, `As the script says`, takes that setting alone out of the text, as `ka place --setting high=`
+  does: one step, not saved before `Save`. Over a value that is tried, it gives back what is kept first. A setting that
+  its model does not have any more has a line of its own, after the others, with its value and `not in lamp.kasset any
+  more`, and is counted with the others: its arrow takes it out.
 - **The line for the script is under it**, for who wants it there,
   `lamp:make({ high = 4 }, { variant = "worn-2k4p" })`, with a button that copies it and the place where it goes. The
   message of the copy says when that line of the script places others too: the piece then needs a line of its own. The value

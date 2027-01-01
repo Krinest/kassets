@@ -4,6 +4,7 @@
 mod command;
 mod held;
 mod home;
+mod hung;
 mod keys;
 mod mended;
 mod more;

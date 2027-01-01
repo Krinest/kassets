@@ -1764,10 +1764,10 @@ fn cubic(volume: f64) -> String {
 }
 
 /// A sentence of the section.
-pub(super) fn says(id: &'static str, what: &str, cx: &mut Context<ModelView>) -> Div {
+pub(super) fn says(id: impl Into<SharedString>, what: &str, cx: &mut Context<ModelView>) -> Div {
     let said = SharedString::from(sentence(what));
     let said = div()
-        .id(id)
+        .id(id.into())
         .role(Role::Label)
         .aria_label(said.clone())
         .px(px(SIDE))
@@ -1799,14 +1799,15 @@ pub(super) fn wrong(id: &'static str, what: &str, cx: &mut Context<ModelView>) -
 
 /// A name, and what it is.
 pub(super) fn pair(
-    id: &'static str,
+    id: impl Into<SharedString>,
     name: &'static str,
     said: String,
     cx: &mut Context<ModelView>,
 ) -> Div {
     let colors = palette(cx);
+    let id: SharedString = id.into();
     let line = div()
-        .id(id)
+        .id(id.clone())
         .role(Role::Label)
         .aria_label(format!("{name}: {said}"))
         .flex()
