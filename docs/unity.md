@@ -669,7 +669,8 @@ and how long, and which of its edges are on the frame.
   with the number of the shard they were cut from. The others keep their meshes, their numbers and their places, and touch
   the new ones where they touched the old: a long edge then touches several small ones. A shard that the game let fall is
   `gone` too, is never cut, and nothing new touches it; what touched it is left as it was. A crumb, a shard of less than
-  a hundredth of `size` by `size`, is not cut again: in a game that lets nothing fall, blows at one place would make more and more of them.
+  a hundredth of `size` by `size`, is not cut again: in a game that lets nothing fall, blows at one place would make more
+  and more of them.
 - **The same arguments give the same shards**, to the bit, on one machine. The chance is a SplitMix64 of the sample, not
   that of Unity; `Math.Cos` and `Math.Sin` of the system come after it, and their last bit may differ from one to another.
 
