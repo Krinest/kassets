@@ -147,6 +147,8 @@ fn puts_down_on_the_list(bench: &mut Bench, folder: &Path, after: Option<u64>) -
 #[gpui_kit::test]
 fn a_click_at_once_after_the_list_puts_the_piece_down_there(cx: &mut TestAppContext) {
     let (mut bench, folder) = placing(cx);
+    // A list that leaves is drawn for a while: the bench has it gone at once.
+    bench.calm(false);
     // Once the list is gone, the click is there for sure: that is where the piece goes.
     let later = puts_down_on_the_list(&mut bench, &folder, Some(2000));
     let at_once = puts_down_on_the_list(&mut bench, &folder, None);
