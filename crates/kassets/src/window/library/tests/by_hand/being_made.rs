@@ -118,7 +118,12 @@ fn puts_down_on_the_entry(bench: &mut Bench, folder: &Path, after: Option<u64>) 
     bench.cx.run_until_parked();
     bench.click("put-down-open");
     let entry = bench.bounds("put-down-yard_crate.kasset");
-    bench.click("put-down-yard_crate.kasset");
+    // No time goes by: the list is drawn as it closes, under the pointer.
+    let id = SharedString::from("put-down-yard_crate.kasset");
+    bench.cx.update(|window, cx| window.click(id, cx));
+    bench.cx.run_until_parked();
+    bench.cx.update(|window, cx| window.simulate_next_frame(cx));
+    bench.cx.run_until_parked();
     if let Some(milliseconds) = after {
         bench.pass(milliseconds);
     }
