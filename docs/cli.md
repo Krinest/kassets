@@ -321,7 +321,9 @@ the first. One whose [shapes touch nowhere](broken.md#several-shapes) has a warn
 Then [what the pieces of two parts rest on](pieces.md#what-rests-on-another-part), once all the parts are counted: how
 many two pieces do, of how many two parts, `rests      40, between the pieces of 3 two parts`. They are those of the
 whole model, as it is placed: each occurrence of a model has its own, where a build says them once, in that model. When they
-take too long, it is a warning, `not_read`, with the sentence that stops a build.
+take too long, it is a warning, `not_read`, with the sentence that stops a build. Two parts whose pieces [go too deep into
+each other](pieces.md#what-rests-on-another-part) to rest, which a build does not say, have a line, with the two that go the
+deepest: `sunk       2 two parts go too deep into each other to rest, the deepest house/wall and house/beam, 100 mm in`.
 
 All the parts have [one limit](pieces.md#what-is-not-broken) together. Past it, the line of the pieces says how many were
 counted, how many of the parts fit, and from which part on they are not. Those that were not say `not counted`. The code
@@ -1726,6 +1728,7 @@ not UTF-8 in a file name is replaced by `U+FFFD`.
 | `fixings[].ends` | Its parts, in the order of the script: `path`, `distance` (in metres, to the micrometre, 0 when the point is in it, `null` for a part that is hidden, that has no triangle, or that is not looked at, as when the other one was taken away), and with `--pieces`, `piece` (the number, in its part, of the piece that carries it) and `beside` (another piece less than 1 mm farther), or `null` |
 | `pieces_stopped` | With `--pieces`, when all the parts together are more than [the limit](pieces.md#what-is-not-broken): `at` (the `path` of the part where it stopped) and `why`. The counts are then not all there. `null` otherwise |
 | `rests` | With `--pieces`, [what the pieces of two parts rest on](pieces.md#what-rests-on-another-part), once all the parts are counted: `between` (the `path` of the two parts, the first one first) and `pieces`, the rows of a build. Each occurrence of a model has its own. Not there when there is none |
+| `sunk` | With `--pieces`, the two parts whose pieces [go too deep into each other](pieces.md#what-rests-on-another-part) to rest: `count`, how many two parts, `deepest`, the `path` of the two that go the deepest, the first one first, and `depth`, how deep, in metres, to the micrometre. Not there when there is none |
 | `size_m` | The corrected one: `width`, `depth` and `height` in metres, to the micrometre; `null` when nothing is shown |
 | `triangles` | Those that are shown: a mesh counts for each part that shows it |
 | `unique_triangles` | The same with each mesh once, as the file holds it. With `--variant`, the file that would be written |

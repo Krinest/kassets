@@ -130,24 +130,48 @@ impl Yard {
         serde_json::from_slice(&self.files()[file]).unwrap()
     }
 
+    /// The file of the pieces of an output.
+    #[track_caller]
+    fn pieces_file(&self, output: &str) -> Vec<u8> {
+        let described = self.output(output);
+        let mut files = self.files();
+        files
+            .remove(described["pieces"]["file"].as_str().unwrap())
+            .unwrap()
+    }
+
     /// What a part of an output was made from, and how many pieces it has, by the file of the pieces alone.
     #[track_caller]
     fn part(&self, output: &str, id: &str) -> (String, usize) {
-        let described = self.output(output);
-        let file = &self.files()[described["pieces"]["file"].as_str().unwrap()];
-        let whole = |at: usize| u32::from_le_bytes(file[at..at + 4].try_into().unwrap()) as usize;
-        let table = |table: usize| whole(12 + 8 * table);
-        let mut rows = (0..whole(16)).map(|row| table(0) + 56 * row);
-        let row = rows.find(|&row| {
-            let start = table(12) + whole(row);
-            file[start..start + whole(row + 4)] == *id.as_bytes()
-        });
-        let row = row.unwrap_or_else(|| panic!("no part {id}"));
+        let file = self.pieces_file(output);
+        let row = part_row(&file, id);
         let digits = file[row + 24..row + 56].iter();
         (
             digits.map(|byte| format!("{byte:02x}")).collect(),
-            whole(row + 12),
+            whole(&file, row + 12),
         )
+    }
+
+    /// The lowest and the highest corner of the box around the envelope of a piece of a part, in the space of its
+    /// node, by the file of the pieces alone.
+    #[track_caller]
+    fn envelope_box(&self, output: &str, id: &str, piece: usize) -> [[f64; 3]; 2] {
+        let file = self.pieces_file(output);
+        let table = |table: usize| whole(&file, 12 + 8 * table);
+        let row = part_row(&file, id);
+        let piece = table(2) + 40 * (whole(&file, row + 8) + piece);
+        let first = whole(&file, piece + 24);
+        let corners = (first..first + whole(&file, piece + 28)).map(|point| {
+            let at = table(10) + 12 * point;
+            [0, 4, 8].map(|it| f64::from(f32::from_bits(whole(&file, at + it) as u32)))
+        });
+        let around = [[f64::INFINITY; 3], [f64::NEG_INFINITY; 3]];
+        corners.fold(around, |[low, high], it| {
+            [
+                std::array::from_fn(|axis| low[axis].min(it[axis])),
+                std::array::from_fn(|axis| high[axis].max(it[axis])),
+            ]
+        })
     }
 
     /// The files of the build, by their paths, with what they hold.
@@ -165,6 +189,23 @@ impl Yard {
         }
         files
     }
+}
+
+/// A number of a file of pieces.
+fn whole(file: &[u8], at: usize) -> usize {
+    u32::from_le_bytes(file[at..at + 4].try_into().unwrap()) as usize
+}
+
+/// Where the row of a part is in a file of pieces.
+#[track_caller]
+fn part_row(file: &[u8], id: &str) -> usize {
+    let table = |table: usize| whole(file, 12 + 8 * table);
+    let mut rows = (0..whole(file, 16)).map(|row| table(0) + 56 * row);
+    let row = rows.find(|&row| {
+        let start = table(12) + whole(file, row);
+        file[start..start + whole(file, row + 4)] == *id.as_bytes()
+    });
+    row.unwrap_or_else(|| panic!("no part {id}"))
 }
 
 /// One row of what two parts rest on.
@@ -279,9 +320,11 @@ fn a_gap_of_a_millimetre_rests_and_two_do_not() {
     let area: f64 = rests[0].1.iter().map(|row| row.area).sum();
     assert!((area - 0.25).abs() < 0.0025, "{area}");
 
-    yard.put("wall.kasset", &wall(2, 0.002, BROKEN));
-    yard.builds("wall.kasset");
-    assert_eq!(yard.output("wall")["rests"], Value::Null);
+    for gap in [0.0011, 0.002] {
+        yard.put("wall.kasset", &wall(2, gap, BROKEN));
+        yard.builds("wall.kasset");
+        assert_eq!(yard.output("wall")["rests"], Value::Null, "{gap}");
+    }
 }
 
 #[test]
@@ -294,15 +337,79 @@ fn an_edge_alone_is_no_rest() {
     assert_eq!(output["rests"], Value::Null, "{output:#}");
 }
 
+/// The area of the rows that go up.
+fn up(rows: &[Row]) -> f64 {
+    rows.iter()
+        .filter(|row| is_up(row))
+        .map(|row| row.area)
+        .sum()
+}
+
+/// What `ka inspect --pieces` says of what goes too deep to rest: in `--json`, and its line.
+fn sunk(yard: &Yard, model: &str) -> (Value, Option<String>) {
+    let output = yard.run(None, &["inspect", model, "--pieces", "--json"]);
+    assert_eq!(output.status.code(), Some(0));
+    let said = document(&output)["sunk"].clone();
+    let page = text(&yard.run(None, &["inspect", model, "--pieces"]).stdout);
+    let line = page.lines().find(|line| line.starts_with("sunk "));
+    (said, line.map(str::to_owned))
+}
+
 #[test]
-fn a_block_sunk_in_the_one_below_rests_on_nothing() {
-    // The way out of each other would be a guess: a fixing says what holds there.
+fn a_block_sunk_up_to_25_mm_rests_on_the_one_below() {
+    // Laid in its mortar, whichever of its pieces is over a joint of the one below.
     let yard = Yard::new(&[("wall.kasset", &wall(2, -0.02, BROKEN))]);
     yard.builds("wall.kasset");
-    assert_eq!(yard.output("wall")["rests"], Value::Null);
+    let rests = rests_of(&yard.output("wall"));
+    assert_eq!(rests.len(), 1);
+    let area = up(&rests[0].1);
+    assert!(area > 0.125 && area < 0.2525, "{area}: {:#?}", rests[0].1);
     yard.put("wall.kasset", &wall(2, -0.0009, BROKEN));
     yard.builds("wall.kasset");
     assert_eq!(rests_of(&yard.output("wall")).len(), 1);
+
+    // Deeper, nothing goes up: where the way out is a guess, a fixing says what holds there.
+    yard.put("wall.kasset", &wall(2, -0.03, BROKEN));
+    yard.builds("wall.kasset");
+    let rests = rests_of(&yard.output("wall"));
+    assert!(rests.iter().all(|(_, rows)| up(rows) == 0.0), "{rests:#?}");
+    let (said, line) = sunk(&yard, "wall.kasset");
+    assert_eq!(said["count"], 1, "{said}");
+    assert_eq!(said["deepest"], json!(["wall/course_0", "wall/course_1"]));
+    let depth = said["depth"].as_f64().unwrap();
+    assert!((depth - 0.03).abs() < 0.001, "{depth}");
+    let line = line.unwrap_or_default();
+    let wanted = "sunk       1 two parts go too deep into each other to rest, the deepest wall/course_0 and \
+                  wall/course_1, 30 mm in";
+    assert_eq!(line.trim_end(), wanted);
+}
+
+#[test]
+fn a_beam_deep_in_a_wall_is_said_by_inspect_and_not_by_the_build() {
+    let house = "\
+local concrete = ka.matter('concrete', { pieces = 0.3 })
+return ka.model({ version = 1, make = function()
+	return ka.part('house', {
+		ka.part('wall', { ka.box(0.5, 2, 2):move(-0.25, 1, 0) }, { matter = concrete }),
+		ka.part('beam', { ka.box(1, 0.2, 0.2):move(0.4, 1.5, 0) }, { matter = concrete }),
+	})
+end })
+";
+    let yard = Yard::new(&[("house.kasset", house)]);
+    let built = yard.builds("house.kasset");
+    assert!(!built.to_string().contains("deep"), "{built:#}");
+    let (said, line) = sunk(&yard, "house.kasset");
+    assert_eq!(
+        said["deepest"],
+        json!(["house/wall", "house/beam"]),
+        "{said}"
+    );
+    assert!(said["depth"].as_f64().unwrap() > 0.05, "{said}");
+    let line = line.unwrap_or_default();
+    assert!(
+        line.contains("the deepest house/wall and house/beam, "),
+        "{line}"
+    );
 }
 
 #[test]
@@ -451,12 +558,14 @@ end })
 
 #[test]
 fn a_rest_in_a_mirror_is_mirrored() {
+    // On a slope, the upper block off the middle of the lower one: a mirror across X changes the way and the pieces.
     let stack = "\
 local concrete = ka.matter('concrete', { pieces = 0.2 })
 return ka.model({ version = 1, make = function()
 	return ka.part('stack', {
-		ka.part('low', { ka.box(1, 0.25, 0.25) }, { matter = concrete }):move(0, 0.125, 0),
-		ka.part('high', { ka.box(0.5, 0.25, 0.25) }, { matter = concrete }):move(0.25, 0.375, 0),
+		ka.part('low', { ka.box(1, 0.25, 0.25):turn('z', 30) }, { matter = concrete }):move(0, 0.5, 0),
+		ka.part('high', { ka.box(0.5, 0.25, 0.25):turn('z', 30) }, { matter = concrete })
+			:move(0.0482051, 0.8165064, 0),
 	})
 end })
 ";
@@ -472,20 +581,160 @@ end })
     let yard = Yard::new(&[("stack.kasset", stack), ("yard.kasset", yard)]);
     yard.builds("yard.kasset");
     assert_eq!(yard.output("yard")["rests"], Value::Null);
-    // Where the upper block lies on the lower one, by the area.
-    let under = |id: &str| {
-        let rests = rests_of(&yard.output(id));
+    // Each row where its two pieces are, as the file of the pieces has them, and the area of all.
+    let rested = |id: &str, lean: f64| {
+        let output = yard.output(id);
+        let rests = rests_of(&output);
         assert_eq!(rests.len(), 1, "{id}");
-        let rows = &rests[0].1;
-        assert!(rows.iter().all(is_up), "{id}: {rows:#?}");
-        let area: f64 = rows.iter().map(|row| row.area).sum();
-        let x: f64 = rows.iter().map(|row| row.centre[0] * row.area).sum();
-        (area, x / area)
+        let (paths, rows) = &rests[0];
+        assert_eq!(paths, &[json!(["low"]), json!(["high"])], "{id}");
+        let nodes = output["nodes"].as_array().unwrap();
+        let at = |node: &str| {
+            let node = nodes.iter().find(|it| it["id"] == node).unwrap();
+            assert_eq!(node["rotation"][3].as_f64(), Some(1.0), "{id}: {node}");
+            [0, 1, 2].map(|axis| node["position"][axis].as_f64().unwrap())
+        };
+        let [low, high] = [at("low"), at("high")];
+        let within = |[from, to]: [[f64; 3]; 2], place: [f64; 3]| {
+            (0..3).all(|axis| (from[axis] - 0.002..=to[axis] + 0.002).contains(&place[axis]))
+        };
+        for row in rows {
+            assert!(
+                (row.way[0] - lean).abs() < 0.001 && (row.way[1] - 0.866).abs() < 0.001,
+                "{id}: {row:?}"
+            );
+            let under = yard.envelope_box(id, "low", row.pieces[0]);
+            assert!(within(under, row.centre), "{id}: {row:?} {under:?}");
+            let centre = std::array::from_fn(|axis| row.centre[axis] + low[axis] - high[axis]);
+            let over = yard.envelope_box(id, "high", row.pieces[1]);
+            assert!(within(over, centre), "{id}: {row:?} {over:?}");
+        }
+        rows.iter().map(|row| row.area).sum::<f64>()
     };
-    let (area, x) = under("stack");
-    let (its_area, its_x) = under("stack~mirrored");
+    let area = rested("stack", -0.5);
     assert!((area - 0.125).abs() < 0.002, "{area}");
+    let its_area = rested("stack~mirrored", 0.5);
     assert!((its_area - area).abs() < 0.002, "{its_area}, {area}");
-    assert!((x - 0.25).abs() < 0.01, "{x}");
-    assert!((its_x + 0.25).abs() < 0.01, "{its_x}");
+}
+
+#[test]
+fn rests_do_not_depend_on_where_the_output_is_placed() {
+    let wall = wall(5, 0.0, BROKEN);
+    let yard = "\
+local wall = require('./wall.kasset')
+return ka.model({ version = 1, make = function()
+	return ka.part('yard', { wall:make():turn('y', 30):move(12.3, 0, 7.7):named('wall') })
+end })
+";
+    let alone = Yard::new(&[("wall.kasset", &wall)]);
+    alone.builds("wall.kasset");
+    let placed = Yard::new(&[("wall.kasset", &wall), ("yard.kasset", yard)]);
+    placed.builds("yard.kasset");
+    assert_eq!(rests_of(&alone.output("wall")).len(), 4);
+    let [one, other] = [&alone, &placed].map(|it| it.files()["outputs/wall.json"].clone());
+    assert!(one == other, "{}\n{}", text(&one), text(&other));
+}
+
+/// A crate of pine, as [`CRATE`], placed in a yard as it says.
+fn crates(yard: &str) -> Yard {
+    Yard::new(&[("crate.kasset", CRATE), ("yard.kasset", yard)])
+}
+
+#[test]
+fn a_crate_rests_on_another_one_of_the_same_model() {
+    let yard = crates(
+        "\
+local crate = require('./crate.kasset')
+return ka.model({ version = 1, make = function()
+	return ka.part('yard', { crate:make():named('low'), crate:make():move(0, 0.5, 0):named('high') })
+end })
+",
+    );
+    yard.builds("yard.kasset");
+    assert_eq!(yard.output("crate")["rests"], Value::Null);
+    let output = yard.output("yard");
+    let rests = rests_of(&output);
+    assert_eq!(rests.len(), 1, "{output:#}");
+    let (paths, rows) = &rests[0];
+    assert_eq!(paths, &[json!(["low", ""]), json!(["high", ""])]);
+    let made_from = json!(yard.part("crate", "").0);
+    let ends = &output["rests"][0]["between"];
+    assert_eq!(
+        [&ends[0]["made_from"], &ends[1]["made_from"]],
+        [&made_from; 2]
+    );
+    assert!((up(rows) - 0.25).abs() < 0.0025, "{rows:#?}");
+    // On the top of the lower one, in its space.
+    assert!(rows.iter().all(|row| (row.centre[1] - 0.5).abs() < 0.001));
+}
+
+#[test]
+fn a_course_of_a_wall_in_a_yard_rests_three_models_down() {
+    let course = "\
+local concrete = ka.matter('concrete', { pieces = 0.2 })
+return ka.model({ version = 1, make = function()
+	return ka.part('course', { ka.box(1, 0.25, 0.25):move(0, 0.125, 0) }, { matter = concrete })
+end })
+";
+    let wall = "\
+local course = require('./course.kasset')
+return ka.model({ version = 1, make = function()
+	return ka.part('wall', { course:make():named('low'), course:make():move(0, 0.25, 0):named('high') })
+end })
+";
+    let yard = "\
+local slab = require('./slab.kasset')
+local wall = require('./wall.kasset')
+return ka.model({ version = 1, make = function()
+	return ka.part('yard', { slab:make():named('slab'), wall:make():move(0, 0.25, 0):named('wall') })
+end })
+";
+    let files = [
+        ("course.kasset", course),
+        ("wall.kasset", wall),
+        ("slab.kasset", SLAB),
+        ("yard.kasset", yard),
+    ];
+    let yard = Yard::new(&files);
+    yard.builds("yard.kasset");
+    let course = json!(yard.part("course", "").0);
+    // The wall says its courses, and the yard what the lower one rests on, through the wall.
+    for (id, paths) in [
+        ("wall", [json!(["low", ""]), json!(["high", ""])]),
+        ("yard", [json!(["slab", ""]), json!(["wall", "low", ""])]),
+    ] {
+        let output = yard.output(id);
+        let rests = rests_of(&output);
+        assert_eq!(rests.len(), 1, "{id}: {output:#}");
+        assert_eq!(rests[0].0, paths, "{id}");
+        assert_eq!(output["rests"][0]["between"][1]["made_from"], course);
+        assert!(
+            (up(&rests[0].1) - 0.25).abs() < 0.0025,
+            "{id}: {:#?}",
+            rests[0].1
+        );
+    }
+}
+
+#[test]
+fn a_part_rests_on_the_part_that_holds_it() {
+    let base = "\
+local concrete = ka.matter('concrete', { pieces = 0.2 })
+return ka.model({ version = 1, make = function()
+	return ka.part('base', {
+		ka.box(1, 0.25, 0.25):move(0, 0.125, 0),
+		ka.part('top', { ka.box(1, 0.25, 0.25) }, { matter = concrete }):move(0, 0.375, 0),
+	}, { matter = concrete })
+end })
+";
+    let yard = Yard::new(&[("base.kasset", base)]);
+    yard.builds("base.kasset");
+    let output = yard.output("base");
+    let rests = rests_of(&output);
+    assert_eq!(rests.len(), 1, "{output:#}");
+    let (paths, rows) = &rests[0];
+    assert_eq!(paths[0], json!([""]));
+    assert!(paths[1].to_string().contains("top"), "{paths:?}");
+    assert!((up(rows) - 0.25).abs() < 0.0025, "{rows:#?}");
+    assert!(rows.iter().all(|row| (row.centre[1] - 0.25).abs() < 0.001));
 }

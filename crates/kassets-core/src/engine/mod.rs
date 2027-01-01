@@ -804,6 +804,16 @@ impl<'a> Building<'a> {
         found.map(|(_, output)| output.as_str())
     }
 
+    /// What each node of an output places, by their identities, as [`Self::placed_by`] finds it.
+    fn nodes_of(&self, output: &str) -> HashMap<&str, &str> {
+        let Some(made) = self.outputs.get(output) else {
+            return HashMap::new();
+        };
+        // The first of an identity is the one that is kept.
+        let nodes = made.nodes.iter().rev();
+        nodes.map(|(id, it)| (id.as_str(), it.as_str())).collect()
+    }
+
     /// The file of the pieces of an output that was made.
     fn pieces_of(&self, output: &str) -> Option<&[u8]> {
         self.outputs.get(output)?.pieces.as_deref()

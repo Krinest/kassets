@@ -183,21 +183,28 @@ The numbers are only an example.
 | Field | |
 |---|---|
 | `between` | The two parts, the first one first in the order of the nodes: `path` and `made_from` as those of [an end of a fixing](fixings.md#in-the-build). A part of a model that is placed is there through its occurrences |
-| `pieces` | A row for each two pieces that touch: the number of the piece in the first part, then in the second, the area in square metres, the centre, and the direction from the first piece to the second, of length 1. The centre and the direction are in the space of the node of the first part, in a mirror too |
+| `pieces` | A row for each two pieces that touch: the number of the piece in the first part, then in the second, the area in square metres, the centre, and the direction from the first piece to the second. The area is in the space of the root of the output, the size of the place that it is given not counted. The centre and the direction are in the space of the node of the first part, in a mirror too. The direction is of length 1 there; in the world, it is what that node makes of it as a vector, brought back to a length of 1, as `TransformVector` in Unity: with a size that is not the same along the three axes, neither as a direction, which leaves the size out, nor as a normal |
 
 - **A rest is not a tie.** It bears what is over it, and holds nothing aside nor up. **Every direction is there**: an output
-  may be placed turned, and only the game knows where up is. A game that walks from the anchors takes a part that lies on one
+  may be placed turned, and only the game knows where up is. The second piece lies on the first where the direction goes up
+  in the world, and the first on the second where it goes down. A game that walks from the anchors takes a part that lies on one
   that stands, by a direction that goes up enough in its world, as standing, and lets it fall when that one falls. It is
   never to be glued by it: a crate that is hit is not to pull the ones over it up. Which direction is enough, the weights and
   what gives way are for the game.
 - **They are found as [the contacts across two shapes](broken.md#several-shapes) of one part**: from the envelopes, up to 1 mm
   apart, along the plane that parts them the best, with the area seen along it. A face on a face has its area; an edge on
   a face, as a roof on the top of a wall or a round log on a floor, a band of a millimetre or so; two edges across each
-  other, or corners, nothing. A piece that touches several pieces is in a row for each.
-- **Two pieces that go more than 1 mm into each other rest on nothing.** The way out of each other is then a guess: a beam
-  sunk 10 cm in a wall would be said to lie along its length, and a block sunk 2 cm in the one under it, over less than
-  2 cm of it, to be beside it. Make the parts touch, or say what holds there [with a fixing](fixings.md): it is what a beam in
-  a wall or in a notch is.
+  other, or corners, nothing. A piece that touches several pieces is in a row for each. They are found in the space of the
+  output as it is made: where it is placed, and how far from the origin of what places it, changes nothing of them, to the
+  byte.
+- **Two pieces that go into each other rest only where the way out is no guess.** Up to 1 mm, always. Deeper, up to 25 mm,
+  as a course laid in its mortar or a log sunk in a floor, only where every way out that is more than 30° aside from the
+  shallowest is at least 3 times as deep. Past that, nothing. A block sunk 2 cm in a course 25 cm wide rests on it; sunk 2 cm
+  over 3 cm of the edge of another one, it could be beside it as well, and rests on nothing. The envelopes alone cannot tell
+  a beam sunk 2 cm in a wall from a block sunk 2 cm in a slab: the beam rests along its length, which no game takes for up,
+  and sunk 10 cm, on nothing. Say what holds a beam in a wall or in a notch [with a fixing](fixings.md). The build says
+  nothing of what is left out so, as a building with its beams in its walls is right; [`ka inspect
+  --pieces`](cli.md#inspect) says how many two parts go too deep, and the deepest.
 - **Only between two parts that both break.** Inside a part, it is a contact, and holds. A part that does not break is one
   body, whose collider the engine rests on what is under it; its hull would lie too, as that of a table fills the space
   under its top. Two parts that touch by nothing that is broken have no entry.

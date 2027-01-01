@@ -117,6 +117,9 @@ struct Inspection {
     /// What the pieces of two parts rest on, once they are all counted.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     rests: Vec<RestFacts>,
+    /// What goes too deep into another part to rest on it, then.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    sunk: Option<SunkFacts>,
     #[serde(flatten)]
     facts: Facts,
     /// On a graphics card.
@@ -177,6 +180,24 @@ struct RestFacts {
     /// The paths of the two parts, the first one first.
     between: [String; 2],
     pieces: Vec<RestRow>,
+}
+
+/// The two parts whose pieces go too deep into each other to rest: described in `docs/cli.md`.
+#[derive(Serialize)]
+struct SunkFacts {
+    /// How many two parts.
+    count: usize,
+    /// The paths of the two that go the deepest, the first one first.
+    deepest: [String; 2],
+    /// How deep, in metres.
+    depth: f64,
+}
+
+/// What the pieces of two parts rest on, and what goes too deep to rest.
+#[derive(Default)]
+struct Rests {
+    rests: Vec<RestFacts>,
+    sunk: Option<SunkFacts>,
 }
 
 /// Two pieces: their numbers in their parts, the area, the centre and the direction from the first to the second, in
@@ -591,7 +612,7 @@ fn inspect(asked: &Asked, noting: bool, breaking: bool) -> Result<Inspection, Fa
         facts.findings.extend(found);
         is_on
     });
-    let (mut pieces_stopped, mut rests) = (None, Vec::new());
+    let (mut pieces_stopped, mut rests) = (None, Rests::default());
     if breaking {
         // As a build does: nobody chose.
         let mut findings = facts.findings.iter();
@@ -640,7 +661,8 @@ fn inspect(asked: &Asked, noting: bool, breaking: bool) -> Result<Inspection, Fa
         ropes,
         has_fixings,
         pieces_stopped,
-        rests,
+        rests: rests.rests,
+        sunk: rests.sunk,
         facts,
         memory_bytes,
         variants: of_model.variants,
@@ -809,7 +831,7 @@ fn count_pieces(
     folder: &Folder,
     (changes, became): (&Changes, Option<&[Option<usize>]>),
     (parts, fixings, findings): (&mut [PartFacts], &mut [FixingFacts], &mut Vec<Finding>),
-) -> Result<(Option<PiecesStopped>, Vec<RestFacts>), Failure> {
+) -> Result<(Option<PiecesStopped>, Rests), Failure> {
     let asked = kassets_script::Asked {
         breaks: true,
         ..run_with.clone()
@@ -965,7 +987,7 @@ fn count_pieces(
     }
     let rests = match stopped {
         None => rests_of(model, &broken_parts, &envelopes, parts, findings),
-        Some(_) => Vec::new(),
+        Some(_) => Rests::default(),
     };
     Ok((stopped, rests))
 }
@@ -979,41 +1001,33 @@ fn rests_of(
     envelopes: &HashMap<usize, Vec<Surface>>,
     parts: &[PartFacts],
     findings: &mut Vec<Finding>,
-) -> Vec<RestFacts> {
-    let (mut placed, mut of_piece) = (Vec::new(), Vec::new());
+) -> Rests {
+    let (mut resting, mut of_piece) = (Vec::new(), Vec::new());
     for (rank, &(part, _, at)) in (0_u32..).zip(broken) {
-        let world = model.parts[part].world.as_dmat4();
+        let into = model.parts[part].world.as_dmat4();
         for (number, envelope) in (0_u32..).zip(envelopes.get(&at).into_iter().flatten()) {
-            let positions = envelope.positions.iter();
-            let positions = positions.map(|it| world.transform_point3(it.as_dvec3()).as_vec3());
-            placed.push(Surface {
-                positions: positions.collect(),
-                triangles: envelope.triangles.clone(),
-                ..Surface::default()
+            resting.push(Resting {
+                envelope,
+                into,
+                part: rank,
+                group: rank,
             });
             of_piece.push((rank, number));
         }
     }
-    let resting = placed.iter().zip(&of_piece);
-    let resting = resting.map(|(envelope, &(rank, _))| Resting {
-        envelope,
-        part: rank,
-        group: rank,
-    });
-    let resting: Vec<Resting> = resting.collect();
     let path = |rank: u32| parts[broken[rank as usize].1].path.as_str();
     let found = match rests(&resting, &|| true) {
         Ok(found) => found,
         Err(Unrested::TooLong(most)) => {
             let what = too_many_at_one_place(most.map(|two| two.map(path)));
             findings.push(Finding::new(FindingKind::NotRead, "pieces", what));
-            return Vec::new();
+            return Rests::default();
         }
-        Err(Unrested::Stopped) => return Vec::new(),
+        Err(Unrested::Stopped) => return Rests::default(),
     };
     let said = |it: f64| (it * 1e6).round() / 1e6 + 0.0;
     let mut rows: BTreeMap<[u32; 2], Vec<RestRow>> = BTreeMap::new();
-    for touch in found {
+    for touch in found.touches {
         let [(one, piece), (other, its_piece)] = touch.pieces.map(|it| of_piece[it as usize]);
         let back = model.parts[broken[one as usize].0]
             .world
@@ -1030,7 +1044,24 @@ fn rests_of(
         between: [one, other].map(|rank| path(rank).to_owned()),
         pieces,
     });
-    rests.collect()
+    // The first of those that are as deep, in the order of the parts.
+    let deepest =
+        found.sunk.iter().fold(
+            None,
+            |best: Option<(&[u32; 2], f64)>, (two, &depth)| match best {
+                Some((_, most)) if most >= depth => best,
+                _ => Some((two, depth)),
+            },
+        );
+    let sunk = deepest.map(|(two, depth)| SunkFacts {
+        count: found.sunk.len(),
+        deepest: two.map(|rank| path(rank).to_owned()),
+        depth: said(depth),
+    });
+    Rests {
+        rests: rests.collect(),
+        sunk,
+    }
 }
 
 /// Refuses a file that is meant to be a model and is not named so: nothing reads it as the model it was
@@ -1181,6 +1212,21 @@ fn text(inspection: &Inspection) -> String {
             "rests      {}, between the pieces of {} two parts",
             grouped(rows as u64),
             grouped(inspection.rests.len() as u64)
+        ));
+    }
+    if let Some(SunkFacts {
+        count,
+        deepest: [one, other],
+        depth,
+    }) = &inspection.sunk
+    {
+        lines.push(format!(
+            "sunk       {} two parts go too deep into each other to rest, the deepest {} and {}, \
+             {} mm in",
+            grouped(*count as u64),
+            shown(one),
+            shown(other),
+            (depth * 1e4).round() / 10.0
         ));
     }
 

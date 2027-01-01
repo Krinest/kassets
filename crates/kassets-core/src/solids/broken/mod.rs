@@ -18,7 +18,7 @@ mod once;
 mod settled;
 pub(super) mod several;
 
-pub use settled::{Resting, Touch, Unrested, rests, too_many_at_one_place};
+pub use settled::{Rested, Resting, Touch, Unrested, rests, too_many_at_one_place};
 
 use std::cmp::Ordering;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};

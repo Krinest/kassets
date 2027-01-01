@@ -193,7 +193,7 @@ The numbers of the pieces are only an example. The bolt of the trolley has `["de
   of it, and keeps what it had: the number of a piece is of another break, and the place alone may be on a piece that is not
   the right one.
 - **What a placed part breaks into is in what places it**, by `piece` and `made_from`. So when the caster breaks in
-  another way, the `content` of the trolley changes too, for its fixings alone. It is the one exception to
+  another way, the `content` of the trolley changes too, for its fixings alone. It is one of the two exceptions to
   [what `content` says](engine.md#indexjson), with [what rests](pieces.md#what-rests-on-another-part) on another part.
 - **Without a fixing, the build is the same to the byte** as before there were any. The FBX and the file of pieces are
   always those of the same script without `:holds`.
