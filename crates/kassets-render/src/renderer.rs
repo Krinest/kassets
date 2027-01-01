@@ -12,7 +12,7 @@ use crate::broken::Through;
 use crate::drawn::Run;
 use crate::gpu::{with_memory, with_support};
 use crate::layers::{Kit, Layered};
-use crate::lighting::{GROUND_REACH, MAP_SIDE, TRIANGLES_AN_IMAGE, frame_group};
+use crate::lighting::{GROUND_REACH, Shadows, TRIANGLES_AN_IMAGE, frame_group};
 use crate::measure::{Stages, Watch};
 use crate::offscreen::{check_size, extent};
 use crate::packed::Packed;
@@ -30,7 +30,8 @@ use crate::{
     Request, SAMPLES, Scene,
 };
 
-/// The pixels along a side of a depth map of what is beside the model, which is small and simple.
+/// The pixels along a side of a depth map of what is beside the model, which is small and simple,
+/// unless those of the model are fewer.
 const BESIDE_MAP_SIDE: u32 = 256;
 
 /// The levels of the studio, from what a mirror reflects to what a matte surface does.
@@ -60,9 +61,10 @@ pub struct Companion {
 impl Companion {
     fn new(common: &Common, beside: &Beside) -> Result<Self, Error> {
         let prepared = beside.reference.prepared(beside.place);
+        let side = BESIDE_MAP_SIDE.min(common.shadows.maps);
         Ok(Self {
             is: *beside,
-            scene: whole(Scene::new(common, &prepared, BESIDE_MAP_SIDE, &|| true))?,
+            scene: whole(Scene::new(common, &prepared, side, &|| true))?,
         })
     }
 
@@ -94,6 +96,8 @@ pub(crate) struct Common {
     pub broken: OnceLock<Arc<Broken>>,
     /// What an image may ask of the card for a light that moves.
     pub triangles_an_image: usize,
+    /// How finely the light of a model is drawn.
+    pub shadows: Shadows,
     /// The pictures of the models that are there.
     sent: Mutex<Sent<Packed, OnCard>>,
     /// Their shapes.
@@ -161,7 +165,7 @@ impl Uploader {
         still_wanted: &dyn Fn() -> bool,
     ) -> Option<Result<Scene, Error>> {
         let common = &*self.0;
-        let mut scene = match Scene::new(common, prepared, MAP_SIDE, still_wanted) {
+        let mut scene = match Scene::new(common, prepared, common.shadows.maps, still_wanted) {
             Ok(scene) => scene,
             Err(Stop::NotWanted) => return None,
             Err(Stop::Failed(error)) => return Some(Err(error)),
@@ -286,10 +290,25 @@ impl Renderer {
         queue: &wgpu::Queue,
         format: wgpu::TextureFormat,
     ) -> Result<Self, Error> {
-        with_support(device, || Self::make(device, queue, format))
+        Self::shaded(device, queue, format, Shadows::EXACT)
     }
 
-    fn make(device: &wgpu::Device, queue: &wgpu::Queue, format: wgpu::TextureFormat) -> Self {
+    /// The same, with a light drawn that finely.
+    pub fn shaded(
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        format: wgpu::TextureFormat,
+        shadows: Shadows,
+    ) -> Result<Self, Error> {
+        with_support(device, || Self::make(device, queue, format, shadows))
+    }
+
+    fn make(
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        format: wgpu::TextureFormat,
+        shadows: Shadows,
+    ) -> Self {
         let layouts = Layouts::new(device);
         let pipelines = Pipelines::new(device, &layouts, format);
         let smooth = device.create_sampler(&wgpu::SamplerDescriptor {
@@ -368,6 +387,7 @@ impl Renderer {
                 zones: Default::default(),
                 broken: OnceLock::new(),
                 triangles_an_image: TRIANGLES_AN_IMAGE,
+                shadows,
                 sent: Mutex::default(),
                 shapes: Mutex::default(),
             }),
@@ -376,7 +396,12 @@ impl Renderer {
 
     /// Sends a model to the device. The scene is only for this renderer.
     pub fn upload(&self, prepared: &Prepared) -> Result<Scene, Error> {
-        whole(Scene::new(&self.common, prepared, MAP_SIDE, &|| true))
+        whole(Scene::new(
+            &self.common,
+            prepared,
+            self.common.shadows.maps,
+            &|| true,
+        ))
     }
 
     /// To do the same from another thread.

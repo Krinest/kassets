@@ -105,8 +105,18 @@ impl Bench {
 
     /// Another window on the same folder, whose state is the one of `home`.
     pub(super) fn starts(home: TempDir, folder: &Path, cx: &mut TestAppContext) -> Self {
+        Self::starts_lit(home, folder, Shadows::COARSE, cx)
+    }
+
+    /// The same with this light.
+    pub(super) fn starts_lit(
+        home: TempDir,
+        folder: &Path,
+        shadows: Shadows,
+        cx: &mut TestAppContext,
+    ) -> Self {
         let loader = Loader::new(Limits::default(), 1 << 30, || {}).unwrap();
-        let mut bench = bench_at(home, loader, None, cx);
+        let mut bench = bench_lit(home, loader, None, shadows, cx);
         bench.calm(true);
         bench.open(folder);
         bench.wait("the chair", |bench| bench.shown().is_some());

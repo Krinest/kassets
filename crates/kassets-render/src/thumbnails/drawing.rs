@@ -25,16 +25,16 @@ use super::{HEIGHT, Made, Maker, Measures, Reason, Thumbnail, WIDTH};
 use crate::gpu::until;
 use crate::script::{Given, How, Who};
 use crate::{
-    COLOR_FORMAT, Camera, Error, Filter, Picture, Prepared, Renderer, Request, Scripts, Unread,
-    View, Wardrobe, With, with_signs_shown,
+    COLOR_FORMAT, Camera, Error, Filter, Picture, Prepared, Renderer, Request, Scripts, Shadows,
+    Unread, View, Wardrobe, With, with_signs_shown,
 };
 
 /// The longest side a texture is kept at. A tile shows most of the model, and a part of a texture
 /// may cover it: this is more than twice the width of a thumbnail.
 const LONGEST: u32 = 1024;
 
-/// The device that draws the windows now, given by whoever has it.
-pub(super) type Device = Arc<Mutex<Option<(wgpu::Device, wgpu::Queue)>>>;
+/// The device that draws the windows now, given by whoever has it, and how finely it draws a light.
+pub(super) type Device = Arc<Mutex<Option<(wgpu::Device, wgpu::Queue, Shadows)>>>;
 
 pub(super) struct Drawing {
     limits: Limits,
@@ -54,7 +54,7 @@ impl Drawing {
         }
     }
 
-    fn given(&self) -> Option<(wgpu::Device, wgpu::Queue)> {
+    fn given(&self) -> Option<(wgpu::Device, wgpu::Queue, Shadows)> {
         let given = self.device.lock().unwrap_or_else(PoisonError::into_inner);
         given.clone()
     }
@@ -84,7 +84,7 @@ impl Drawing {
     /// Whether the device still does what it is asked. One that is lost makes nothing, and says it
     /// only of what is read back.
     fn has_device(&self) -> bool {
-        let Some((device, _)) = self.given() else {
+        let Some((device, ..)) = self.given() else {
             return false;
         };
         let answers = || {
@@ -116,7 +116,7 @@ impl Drawing {
         request: &Request,
         go_on: &dyn Fn() -> bool,
     ) -> Result<Option<Picture>, Error> {
-        let Some((device, queue)) = self.given() else {
+        let Some((device, queue, shadows)) = self.given() else {
             return Err(Error::Device("there is none now".to_owned()));
         };
         if self.renderer.as_ref().is_some_and(|(of, _)| *of != device) {
@@ -127,7 +127,7 @@ impl Drawing {
         let scope = device.push_error_scope(wgpu::ErrorFilter::Validation);
         let drawn = (|| {
             if self.renderer.is_none() {
-                let renderer = Renderer::new(&device, &queue, COLOR_FORMAT)?;
+                let renderer = Renderer::shaded(&device, &queue, COLOR_FORMAT, shadows)?;
                 self.renderer = Some((device.clone(), renderer));
             }
             let (_, renderer) = self.renderer.as_mut().expect("it was just made");

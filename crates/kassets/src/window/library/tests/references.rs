@@ -70,6 +70,15 @@ fn text_of(folder: &Path, reference: &Reference) -> String {
 /// A window on a chair in its own tab, whose project has those references already, and a picture that
 /// is not in that project.
 fn chair_with(kept: &[(&str, Placed)], cx: &mut TestAppContext) -> (Bench, PathBuf, PathBuf) {
+    chair_lit(kept, Shadows::COARSE, cx)
+}
+
+/// The same with this light.
+fn chair_lit(
+    kept: &[(&str, Placed)],
+    shadows: Shadows,
+    cx: &mut TestAppContext,
+) -> (Bench, PathBuf, PathBuf) {
     cx.update(|cx| gpui_design_system::init(Identity::new("Kassets"), cx));
     let home = tempfile::tempdir().unwrap();
     let folder = home.path().join("opened");
@@ -83,7 +92,7 @@ fn chair_with(kept: &[(&str, Placed)], cx: &mut TestAppContext) -> (Bench, PathB
         let added = project(&folder).add(&model, name, &taken, Stood::new(SIGHT, 1.0), *placed);
         added.unwrap();
     }
-    let mut bench = Bench::starts(home, &folder, cx);
+    let mut bench = Bench::starts_lit(home, &folder, shadows, cx);
     if !kept.is_empty() {
         bench.enters();
     }
@@ -461,7 +470,7 @@ fn written(bench: &Bench, folder: &Path, reference: &Reference, size: [u32; 2]) 
 #[gpui_kit::test]
 fn the_window_and_the_command_draw_the_same(cx: &mut TestAppContext) {
     let kept = [("Beside", Placed::default()), ("Over", OVER)];
-    let (mut bench, folder, _) = chair_with(&kept, cx);
+    let (mut bench, folder, _) = chair_lit(&kept, Shadows::EXACT, cx);
     bench.draw_whole();
     let all = references(&folder);
     let [beside, over] = &all[..] else {

@@ -12,7 +12,7 @@ use kassets_core::{Folder, Limits, Sources, zones};
 use crate::script::{Given, How, Who};
 use crate::{
     COLOR_FORMAT, Camera, Error, Filter, Picture, Prepared, Renderer, Request, Scene, Scripts,
-    View, Wardrobe, With, with_signs_shown,
+    Shadows, View, Wardrobe, With, with_signs_shown,
 };
 
 /// The size of a portrait.
@@ -31,6 +31,7 @@ pub struct Portrait<'a> {
     pub limits: Limits,
     /// How textures look from close: what the project says.
     pub filter: Filter,
+    pub shadows: Shadows,
 }
 
 impl Portrait<'_> {
@@ -113,7 +114,7 @@ impl Portrait<'_> {
         looks: &Looks,
         request: &Request,
     ) -> Result<Picture, Error> {
-        let mut renderer = Renderer::new(self.device, self.queue, COLOR_FORMAT)?;
+        let mut renderer = Renderer::shaded(self.device, self.queue, COLOR_FORMAT, self.shadows)?;
         let uploader = renderer.uploader();
         // By small pieces: the window draws meanwhile.
         let Some(scene) = uploader.upload(prepared, request.light, &|| true) else {

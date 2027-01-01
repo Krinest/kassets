@@ -289,7 +289,7 @@ impl Scene {
         let (triangles, most) = (prepared.triangles_drawn(), common.triangles_an_image);
         let few = lighting::few(triangles, draws, most);
         let kept = lighting::kept(few, triangles, draws, most);
-        let mut memory = lighting::memory(map_side, few, kept);
+        let mut memory = lighting::memory(map_side, common.shadows.ground, few, kept);
         let count = prepared.pieces.len();
         let changes = vec![Change::NONE; count.max(1)];
         let changes_size = size_of_val(changes.as_slice()) as u64;

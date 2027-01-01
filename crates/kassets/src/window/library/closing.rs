@@ -582,6 +582,7 @@ impl Library {
         let artist = Artist {
             device: sitter.device,
             queue: sitter.queue,
+            shadows: sitter.shadows,
             folder,
             scripts: self.loader.scripts().clone(),
             typed: view.typed(),
