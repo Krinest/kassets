@@ -26,7 +26,7 @@ use kassets_core::ropes::{self, RopeFacts};
 use kassets_core::same::Same;
 use kassets_core::scripts::{self, is_script};
 use kassets_core::sizes::Correction;
-use kassets_core::solids::{Detail, Resting, Unrested, grouped, rests, too_many_at_one_place};
+use kassets_core::solids::{Detail, Unrested, grouped, too_many_at_one_place};
 use kassets_core::threads::cores;
 use kassets_core::times;
 use kassets_core::{Finding, FindingKind, Folder, Limits, Model, Reading, read_model, zones};
@@ -40,6 +40,7 @@ use crate::export;
 use crate::kept_pieces;
 use crate::named::Named;
 use crate::output::{self, Code, Failure, bytes, length, shown};
+use crate::resting;
 use crate::script::{self, Row, Script, SettingFacts};
 use crate::tried::{KeptFacts, TriedFacts, kept_in_words};
 use crate::tries;
@@ -1015,21 +1016,13 @@ fn rests_of(
     parts: &[PartFacts],
     findings: &mut Vec<Finding>,
 ) -> Rests {
-    let (mut resting, mut of_piece) = (Vec::new(), Vec::new());
-    for (rank, &(part, _, at)) in (0_u32..).zip(broken) {
-        let into = model.parts[part].world.as_dmat4();
-        for (number, envelope) in (0_u32..).zip(envelopes.get(&at).into_iter().flatten()) {
-            resting.push(Resting {
-                envelope,
-                into,
-                part: rank,
-                group: rank,
-            });
-            of_piece.push((rank, number));
-        }
-    }
+    let given = broken.iter().map(|&(part, _, at)| {
+        let own = envelopes.get(&at).into_iter().flatten();
+        (part, own.collect())
+    });
+    let given: Vec<(usize, Vec<&Surface>)> = given.collect();
     let path = |rank: u32| parts[broken[rank as usize].1].path.as_str();
-    let found = match rests(&resting, &|| true) {
+    let found = match resting::of(model, &given, &|| true) {
         Ok(found) => found,
         Err(Unrested::TooLong(most)) => {
             let what = too_many_at_one_place(most.map(|two| two.map(path)));
@@ -1040,9 +1033,8 @@ fn rests_of(
     };
     let said = |it: f64| (it * 1e6).round() / 1e6 + 0.0;
     let mut rows: BTreeMap<[u32; 2], Vec<RestRow>> = BTreeMap::new();
-    for touch in found.touches {
-        let [(one, piece), (other, its_piece)] = touch.pieces.map(|it| of_piece[it as usize]);
-        let back = model.parts[broken[one as usize].0]
+    for ([(one, piece), (other, its_piece)], touch) in &found.touches {
+        let back = model.parts[broken[*one as usize].0]
             .world
             .as_dmat4()
             .inverse();
@@ -1050,23 +1042,14 @@ fn rests_of(
         let way = back.transform_vector3(DVec3::from_array(touch.way));
         let [x, y, z] = centre.to_array().map(said);
         let [a, b, c] = way.normalize_or_zero().to_array().map(said);
-        let row = (piece, its_piece, said(touch.area), x, y, z, a, b, c);
-        rows.entry([one, other]).or_default().push(row);
+        let row = (*piece, *its_piece, said(touch.area), x, y, z, a, b, c);
+        rows.entry([*one, *other]).or_default().push(row);
     }
     let rests = rows.into_iter().map(|([one, other], pieces)| RestFacts {
         between: [one, other].map(|rank| path(rank).to_owned()),
         pieces,
     });
-    // The first of those that are as deep, in the order of the parts.
-    let deepest =
-        found.sunk.iter().fold(
-            None,
-            |best: Option<(&[u32; 2], f64)>, (two, &depth)| match best {
-                Some((_, most)) if most >= depth => best,
-                _ => Some((two, depth)),
-            },
-        );
-    let sunk = deepest.map(|(two, depth)| SunkFacts {
+    let sunk = found.deepest().map(|(two, depth)| SunkFacts {
         count: found.sunk.len(),
         deepest: two.map(|rank| path(rank).to_owned()),
         depth: said(depth),
@@ -1221,11 +1204,8 @@ fn text(inspection: &Inspection) -> String {
     }
     if !inspection.rests.is_empty() {
         let rows: usize = inspection.rests.iter().map(|it| it.pieces.len()).sum();
-        lines.push(format!(
-            "rests      {}, between the pieces of {} two parts",
-            grouped(rows as u64),
-            grouped(inspection.rests.len() as u64)
-        ));
+        let said = resting::rests_said(rows, inspection.rests.len());
+        lines.push(format!("rests      {said}"));
     }
     if let Some(SunkFacts {
         count,
@@ -1233,14 +1213,8 @@ fn text(inspection: &Inspection) -> String {
         depth,
     }) = &inspection.sunk
     {
-        lines.push(format!(
-            "sunk       {} two parts go too deep into each other to rest, the deepest {} and {}, \
-             {} mm in",
-            grouped(*count as u64),
-            shown(one),
-            shown(other),
-            (depth * 1e4).round() / 10.0
-        ));
+        let said = resting::sunk_said(*count, [one.as_str(), other.as_str()], *depth);
+        lines.push(format!("sunk       {said}"));
     }
 
     // Without a line in the project, a warning says it.

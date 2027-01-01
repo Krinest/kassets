@@ -50,7 +50,7 @@ const WHY_ROW: f32 = 16.0;
 /// The lines that are laid out around those in sight.
 const AROUND: f32 = 4.0 * LINE;
 /// With more of them, the section comes folded.
-const MANY: usize = 12;
+pub(super) const MANY: usize = 12;
 /// The models that are named over the lines as their fixings are not looked at: a yard may place a thousand of them.
 const MOST_REFUSED: usize = 3;
 

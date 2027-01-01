@@ -23,6 +23,7 @@ mod planned;
 mod references;
 mod remove;
 mod render;
+mod resting;
 mod script;
 mod search;
 mod size;
