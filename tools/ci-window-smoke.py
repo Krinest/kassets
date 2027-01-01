@@ -64,7 +64,8 @@ machine with a screen.
     tools/ci-window-smoke.py --list [<group, scene or share>...]
 
 Each scene starts from a home and folders of its own, so that any of them can be asked for. CI shares
-them out between its jobs, whatever their groups, as tools/deal.sh does. A group is what `try` runs together: a new scene goes in one of GROUPS, at the end of this file.
+them out between its jobs after a merge, whatever their groups, as tools/deal.sh does; a pull request
+runs `smoke` alone. A group is what `try` runs together: a new scene goes in one of GROUPS, at the end of this file.
 """
 
 import base64
@@ -6699,13 +6700,17 @@ GROUPS = {
 }
 
 
+# What a pull request runs: the scene that goes through the most of the window, in a minute or so.
+SMOKE = [views]
+
+
 def asked(names):
     """The scenes of these groups, scenes and shares, or all of them, each once."""
     grouped = [play for group in GROUPS.values() for play in group]
     for play in SCENES:
         if grouped.count(play) != 1:
             fail(f"the scene {play.__name__} is in {grouped.count(play)} groups, not in one")
-    known = {play.__name__: [play] for play in SCENES} | GROUPS
+    known = {play.__name__: [play] for play in SCENES} | GROUPS | {"smoke": SMOKE}
     every = "".join(f"{play.__name__}\n" for play in SCENES)
     for name in names:
         if SHARE.fullmatch(name):

@@ -32,19 +32,22 @@ artifact.** This repository is public: what is pushed or written is read at once
 Only `cargo fmt` and `cargo generate-lockfile` run
 there. CI builds and tests; the binary to try is downloaded from it.
 
-- `verify` is the check to read: green when everything that had to run is. Its summary gives the
-  time of each job and the step that failed.
-- `tools/ci-scope.sh` decides what is built: nothing for documents, the job `adapters` alone for
-  `adapters/`, everything for any other path, `crates/kassets-core/` included.
-- The long tests and the scenes of the window are built once, by the job `build`, then shared out
-  between jobs, `window (2-of-5)` and `scenes (3-of-9)`: a new one falls in a share by itself. The
-  longest, with their seconds, are in `tools/slow.txt`: they are dealt out first (`tools/deal.sh`). For
-  more shares, write the longer list in `ci.yml`: 16 jobs at the most.
-- A merge that gives the very files its pull request tested is not tested again
-  (`tools/ci-tested.sh`): merge the base in before the last run.
+- A pull request runs what it can break (`tools/ci-plan.sh`): the quick checks, `core` and `script`
+  when they or what they depend on changed, `build` with clippy, `window (changed)` and
+  `scenes (smoke)`: seven jobs with `verify`. `window (changed)` has the tests of the changed files
+  (`tools/changed-tests.py`), the rules of `tools/everywhere.txt`, and those of a line
+  `Tests: <name> …` of the description, names of tests or of modules. Its summary says what each took.
+- A merge on `main` or `next/X.Y` runs everything, once: the tests and the scenes of the window in
+  shares, `window (2-of-5)` and `scenes (3-of-9)` (how many in `tools/ci-plan.sh`, 16 jobs at the
+  most), the longest of `tools/slow.txt` dealt out first (`tools/deal.sh`). That run is never cut; a newer
+  merge takes the place of one that waits. Of merges that follow closely, the last one alone gives a beta.
+- `verify` is the check to read: green on a pull request when what it can break holds, on a base
+  branch when all does, and only then is the beta published. **A red `main` stops the merges** until
+  it is mended. Its summary gives the time of each job, the longest wait and the minutes added up.
 - A title corrected after a red run: `gh run rerun <id> --failed`. A title changed after a green one
   is judged by the check `title`. After three days what was built is gone: run all the jobs again.
-- One test, clippy on a crate, one binary, or the tests of the adapters, from a branch:
+- One test, one share, clippy on a crate, one binary, or the tests of the adapters, from a branch,
+  never a whole run:
 
   ```
   gh workflow run try --ref <branch> -f action=test -f package=kassets-core -f test=<name>
@@ -108,7 +111,7 @@ open nor in a project of theirs. The pull request says what was run, and in whic
 - **A pull request is merged only when CI is green.** GitHub refuses the merge until `verify` is.
 - A change to file reading, to what is written on disk, to the CI or to privacy has a second,
   independent review before the merge.
-- CI is free here, but a full run is long: check with `cargo fmt` and a careful reading before a
+- CI is free here, but a run is long: check with `cargo fmt` and a careful reading before a
   push.
 
 ## Issues

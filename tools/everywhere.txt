@@ -1,0 +1,12 @@
+# The tests that hold a rule over the whole repository, which every pull request runs with those of its
+# files (tools/changed-tests.py): what breaks them may be anywhere, so no file that changes would choose
+# them. A file of tests, or the name of a test or of a module. Those of the crate of the scripts are
+# not here: its page, it and the core are all that can break them, and each runs its job (ci-plan.sh).
+# The skill names commands and runs its scripts through them.
+crates/kassets/tests/skill.rs
+# An icon that is asked for in any file of the window.
+every_icon_that_is_asked_for_is_there
+# What the documents show, done by the whole program.
+the_wall_with_a_window_of_the_document_is_broken
+the_assemblies_of_the_document_that_run_today_do
+a_source_inside_a_source_says_by_which
