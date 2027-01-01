@@ -556,6 +556,14 @@ impl ModelView {
         )
     }
 
+    /// The script runs with what the disk has once no draft of the places is left, as after an undo back to it:
+    /// whoever runs it looks again. Whether it ran with something else.
+    pub(super) fn runs_as_saved(&mut self) -> bool {
+        let file = self.places_file();
+        let has_draft = file.is_some_and(|file| self.draft_of(&file).is_some());
+        !has_draft && self.by_hand.new.is_none() && self.by_hand.asks.take().is_some()
+    }
+
     /// Whether the model that is shown was made with the places as they are now.
     pub fn is_made_as_placed(&self) -> bool {
         let (Some(shown), Some(file)) = (&self.shown, self.places_file()) else {
@@ -652,11 +660,8 @@ impl ModelView {
         self.read_places(cx);
         self.grow_trees(cx);
         self.settle_new(cx);
-        let file = self.places_file();
-        let has_draft = file.is_some_and(|file| self.draft_of(&file).is_some());
-        if !has_draft && self.by_hand.new.is_none() {
-            // The script runs with what the disk has.
-            self.by_hand.asks = None;
+        if self.runs_as_saved() {
+            cx.notify();
         }
         // The text that a gesture would start from, followed or not: that of another file is no step of it.
         let now = self.places_file();

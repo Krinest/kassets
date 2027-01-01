@@ -45,8 +45,9 @@ fn a_piece_put_too_far_from_its_fixing_is_said_once_it_is_let_go(cx: &mut TestAp
     let (mut bench, _) = yard_that_holds(STRAP, cx);
     let met = |bench: &Bench| of_view(bench, ModelView::met_by_hand);
     assert!(met(&bench).is_empty());
-    // A metre and more behind, on the slab: it meets nothing there.
-    drags_second(&mut bench, SECOND - Vec3::Z * 1.5);
+    // A metre and more in front, on the slab: it meets nothing there. Behind, crate_3 is between the camera and
+    // the place, and the crate would come before it.
+    drags_second(&mut bench, SECOND + Vec3::Z * 1.5);
     let all = met(&bench);
     let [said] = &all[..] else { panic!("{all:?}") };
     let what = "the fixing \"strap\" is left out, as a hand moved \"crate_2\": it is 1.";
@@ -62,7 +63,7 @@ fn a_piece_put_too_far_from_its_fixing_is_said_once_it_is_let_go(cx: &mut TestAp
 #[gpui_kit::test]
 fn fixings_that_take_too_long_are_said_once_the_piece_is_let_go(cx: &mut TestAppContext) {
     let (mut bench, _) = yard_that_holds(CROWD, cx);
-    drags_second(&mut bench, SECOND - Vec3::Z * 1.5);
+    drags_second(&mut bench, SECOND + Vec3::Z * 1.5);
     let all = of_view(&bench, ModelView::met_by_hand);
     let [said] = &all[..] else { panic!("{all:?}") };
     let why = "its 4,000 fixings are not looked at, as that takes too long";
@@ -80,7 +81,7 @@ fn the_fixings_follow_a_hand_before_the_next_run(cx: &mut TestAppContext) {
     assert_eq!(bench.label("fixings"), "Fixings, 1");
 
     // Its line says what is over the picture. What the loader has is not taken yet: nothing ran again.
-    drags_second(&mut bench, SECOND - Vec3::Z * 1.5);
+    drags_second(&mut bench, SECOND + Vec3::Z * 1.5);
     let all = of_view(&bench, ModelView::met_by_hand);
     let [said] = &all[..] else { panic!("{all:?}") };
     let far = format!("{holds}, {}", sentence(said));
@@ -134,10 +135,11 @@ fn what_a_hand_took_away_is_still_said_after_the_run(cx: &mut TestAppContext) {
 /// The place that a text gives in a mirror goes the other way in the model.
 #[gpui_kit::test]
 fn a_strapped_piece_in_a_mirror_is_followed_before_the_next_run(cx: &mut TestAppContext) {
+    // Before the row of crates, where the camera sees the place it goes to.
     let mirrored = "table.insert(things, ka.part('mirrored', {
-crate:make():move(2, 0, -1.5):named('two'),
-ka.part('post', { ka.box(0.1, 0.4, 0.1):move(2.45, 0.2, -1.5) }),
-ka.point('strap'):move(2.4, 0.2, -1.5):holds('two', 'post'),
+crate:make():move(2, 0, 2.5):named('two'),
+ka.part('post', { ka.box(0.1, 0.4, 0.1):move(2.45, 0.2, 2.5) }),
+ka.point('strap'):move(2.4, 0.2, 2.5):holds('two', 'post'),
 }):mirror('x'))";
     let (mut bench, folder) = yard_that_holds(mirrored, cx);
     let line = "fixing-yard/mirrored/strap";
@@ -146,10 +148,11 @@ ka.point('strap'):move(2.4, 0.2, -1.5):holds('two', 'post'),
     assert!(holds.ends_with("post"), "{holds}");
 
     // Over the post and a little beyond it, by its lid.
-    let lid = Vec3::new(-2.0, 0.8, -1.5);
+    let lid = Vec3::new(-2.0, 0.8, 2.5);
     let ends = [lid, lid - Vec3::X].map(|place| in_window(&bench, place));
     drags(&mut bench, ends[0], ends[1]);
-    assert!(pivot(&bench, "two").distance(Vec3::new(-3.0, 0.0, -1.5)) < 0.15);
+    let two = pivot(&bench, "two");
+    assert!(two.distance(Vec3::new(-3.0, 0.0, 2.5)) < 0.15, "{two}");
     let (met, far) = said_of(&mut bench, line);
     let [said] = &met[..] else { panic!("{met:?}") };
     let metres = said
@@ -180,6 +183,14 @@ fn a_fixing_that_a_hand_took_whole_has_no_mark(cx: &mut TestAppContext) {
     // The point is still in the yard, and holds nothing.
     picks_all(&mut bench, &["yard/crate_2"]);
     bench.press("delete");
+    // Those of the whole model: the panel is of the crate that went.
+    bench.library.update(&mut bench.cx, |library, cx| {
+        library.view.update(cx, |view, cx| {
+            view.parts.clear();
+            cx.notify();
+        });
+    });
+    bench.settle();
     assert_eq!((marks(&bench), &*bench.label("fixings")), (1, "Fixings, 1"));
     bench.press("ctrl-z");
     assert_eq!((marks(&bench), &*bench.label("fixings")), (2, "Fixings, 2"));
@@ -189,7 +200,7 @@ fn a_fixing_that_a_hand_took_whole_has_no_mark(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 fn a_drag_goes_through_the_fixings_once(cx: &mut TestAppContext) {
     let (mut bench, _) = yard_that_holds(STRAP, cx);
-    drags_second(&mut bench, SECOND - Vec3::Z * 1.5);
+    drags_second(&mut bench, SECOND + Vec3::Z * 1.5);
     let far = bench.label("fixing-yard/strap");
     let times = |bench: &Bench| of_view(bench, ModelView::times_followed);
     let before = times(&bench);
@@ -204,7 +215,8 @@ fn a_drag_goes_through_the_fixings_once(cx: &mut TestAppContext) {
     }
     assert!(pivot(&bench, "crate_3").z > 2.0);
     assert_eq!(times(&bench), before + 1);
-    // What is said of the other one stays.
-    assert_eq!(bench.label("fixing-yard/strap"), far);
     lets_go(&mut bench, to);
+    // What is said of the other one stays. The panel is of crate_3 since the press, which holds nothing.
+    picks_all(&mut bench, &["yard/crate_2"]);
+    assert_eq!(bench.label("fixing-yard/strap"), far);
 }

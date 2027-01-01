@@ -1373,7 +1373,7 @@ end })
         (
             "fence.kasset",
             "\"fence/east\"",
-            "its longest side or less (in 2 places)",
+            "to keep it whole (in 2 places)",
             json!(["east", "west"]),
         ),
     ] {
