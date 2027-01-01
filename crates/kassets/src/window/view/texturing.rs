@@ -935,7 +935,9 @@ impl ModelView {
             )
             .children((ring > 0.0).then(|| {
                 let frame = div().absolute().inset_0().rounded(radius::LIST_ROW);
-                frame.border_2().border_color(colors.text.opacity(ring))
+                frame
+                    .border_1()
+                    .border_color(colors.ring_ink().opacity(ring))
             }));
         let button = pressable(button, move |button, hover, pressed| {
             button.bg(colors.hover.opacity(hover.max(pressed)))
@@ -1180,7 +1182,9 @@ impl ModelView {
             .children(own)
             .children((ring > 0.0).then(|| {
                 let frame = div().absolute().inset(px(-3.0)).rounded(px(8.0));
-                frame.border_2().border_color(colors.text.opacity(ring))
+                frame
+                    .border_1()
+                    .border_color(colors.ring_ink().opacity(ring))
             }));
         let said = match &words {
             Some(words) => format!("{name}, {words}"),

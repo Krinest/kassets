@@ -2369,6 +2369,11 @@ picture takes it.
 Tab goes to each button that opens a list or a popover. Enter or Space opens it, the arrows go in it, and Escape closes
 it and gives the keyboard back to the button.
 
+In the panel, Tab goes to each title before what it holds, and to all that the mouse changes: a switch, a number, the
+button that goes to a line of the script, the buttons of its foot. What has the keyboard has the ring that the kit
+draws around its own, and the panel glides to it, under the title held at its top and over those held at its foot. It
+does not move for the pointer.
+
 ## The times
 
 With `KASSETS_TIMES=1` in the environment, the window writes on the error output:

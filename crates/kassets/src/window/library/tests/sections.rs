@@ -85,7 +85,7 @@ fn a_section_that_the_keyboard_opens_comes_in_sight(cx: &mut TestAppContext) {
     let is_there = (0..200).any(|_| {
         bench.tap("tab");
         bench.cx.update(|window, _| {
-            let title = window.try_find(SharedString::from("fixings"));
+            let title = window.try_find(SharedString::from("fixings-stop"));
             title.is_some_and(|it| it.try_focused() == Ok(Some(true)))
         })
     });
@@ -133,6 +133,12 @@ const KEYS: [&str; 12] = [
     "made-of",
 ];
 
+/// The stops of the titles that are drawn, from the top down: each is at the place of its title, in what is scrolled.
+fn stops(bench: &mut Bench) -> Vec<String> {
+    let titles = titles(bench);
+    titles.iter().map(|key| format!("{key}-stop")).collect()
+}
+
 /// The titles that are drawn, from the top down.
 fn titles(bench: &mut Bench) -> Vec<String> {
     let mut titles: Vec<(f32, String)> = Vec::new();
@@ -175,6 +181,7 @@ fn walk(bench: &mut Bench, key: &str, names: &[String], count: usize) -> Vec<Str
 #[gpui_kit::test]
 fn the_tab_key_goes_through_the_whole_panel_and_back(cx: &mut TestAppContext) {
     let mut bench = opened(cx);
+<<<<<<< ours
     let titles = titles(&mut bench);
     assert!(titles.contains(&"fixings".to_owned()), "{titles:?}");
     // What the panel holds, then the titles, which are drawn over it.
@@ -185,5 +192,101 @@ fn the_tab_key_goes_through_the_whole_panel_and_back(cx: &mut TestAppContext) {
     // It is on the last one.
     let back = walk(&mut bench, "shift-tab", &names, names.len() - 1);
     let reversed: Vec<String> = names.iter().rev().skip(1).cloned().collect();
+=======
+    let titles = stops(&mut bench);
+    assert!(titles.contains(&"fixings-stop".to_owned()), "{titles:?}");
+    let sliders: Vec<String> = (1..=14)
+        .map(|at| format!("setting-length_{at}-track"))
+        .collect();
+    let names: Vec<String> = titles.iter().chain(&sliders).cloned().collect();
+    let forth = walk(&mut bench, "tab", &names);
+    assert_eq!(forth.len(), names.len(), "{forth:?}");
+    // From the first title, each in its order.
+    let mut from_top = forth.clone();
+    let first = from_top.iter().position(|name| *name == titles[0]);
+    from_top.rotate_left(first.expect("the first title"));
+    let among = |these: &[String]| -> Vec<String> {
+        let kept = from_top.iter().filter(|name| these.contains(name));
+        kept.cloned().collect()
+    };
+    assert_eq!(among(&titles), titles, "{forth:?}");
+    assert_eq!(among(&sliders), sliders, "{forth:?}");
+    let back = walk(&mut bench, "shift-tab", &names);
+    let mut reversed = forth.clone();
+    reversed.reverse();
+>>>>>>> theirs
     assert_eq!(back, reversed);
+}
+
+/// The sliders of the settings of the gate.
+fn sliders() -> Vec<String> {
+    let sliders = (1..=14).map(|at| format!("setting-length_{at}-track"));
+    sliders.collect()
+}
+
+#[gpui_kit::test]
+fn a_title_comes_before_what_it_holds(cx: &mut TestAppContext) {
+    let mut bench = opened(cx);
+    let titles = stops(&mut bench);
+    let sliders = sliders();
+    let names: Vec<String> = titles.iter().chain(&sliders).cloned().collect();
+    let mut forth = walk(&mut bench, "tab", &names);
+    let first = forth.iter().position(|name| *name == titles[0]);
+    forth.rotate_left(first.expect("the first title"));
+    // `Settings`, then its sliders, then the titles of the sections under it.
+    assert_eq!(titles[0], "settings-stop");
+    let (held, after) = forth.split_at(1 + sliders.len());
+    assert_eq!(&held[1..], &sliders[..], "{forth:?}");
+    assert_eq!(after, &titles[1..], "{forth:?}");
+}
+
+/// What has the keyboard is in the panel and under no title, or is a title at its place.
+#[track_caller]
+fn is_seen_whole(bench: &mut Bench, name: &str) {
+    let room = bench.bounds("sections-scroll");
+    if let Some(key) = name.strip_suffix("-stop") {
+        let (title, place) = (bench.bounds(key), bench.bounds(name));
+        assert!(
+            (title.top() - place.top()).abs() < px(1.0),
+            "{key}: {title:?} {place:?}"
+        );
+        return;
+    }
+    let it = bench.bounds(name);
+    assert!(
+        it.top() >= room.top() && it.bottom() <= room.bottom(),
+        "{name}: {it:?} {room:?}"
+    );
+    for key in KEYS {
+        if bench.sees(key) {
+            let title = bench.bounds(key);
+            assert!(
+                !title.intersects(&it),
+                "{name}: {it:?} under {key} {title:?}"
+            );
+        }
+    }
+}
+
+#[gpui_kit::test]
+fn what_has_the_focus_is_not_behind_a_title(cx: &mut TestAppContext) {
+    let mut bench = opened(cx);
+    let titles = stops(&mut bench);
+    let names: Vec<String> = titles.iter().chain(&sliders()).cloned().collect();
+    // Twice around each way: down the panel, back to its top from the last stop, and up.
+    for key in ["tab", "shift-tab"] {
+        let mut seen = 0;
+        for _ in 0..400 {
+            bench.press(key);
+            let Some(name) = focused(&mut bench, &names) else {
+                continue;
+            };
+            is_seen_whole(&mut bench, &name);
+            seen += 1;
+            if seen == 2 * names.len() {
+                break;
+            }
+        }
+        assert_eq!(seen, 2 * names.len(), "{key}");
+    }
 }

@@ -19,7 +19,7 @@ use super::ModelView;
 use super::breaking::{LABEL, SIDE, pair, says};
 use super::changing::metres_read;
 use super::fixings::{is_in, under_root};
-use super::sections::{Drawn, Section};
+use super::sections::{self, Drawn, Section};
 
 /// The height of the line of a tie.
 const LINE: f32 = 26.0;
@@ -174,7 +174,14 @@ impl ModelView {
             let id = ElementId::Name(format!("rope-{at}-tie-{}~on", tie.fixing).into());
             let chosen = fade(id, is_chosen, HOVER, window, cx);
             let was = self.is_undone_by_hand(&tie.fixing);
-            tie_line(*ties + on, tie, (part, was), (is_chosen, chosen), cx)
+            tie_line(
+                *ties + on,
+                tie,
+                (part, was),
+                (is_chosen, chosen),
+                window,
+                cx,
+            )
         });
         let lines: Vec<Div> = lines.collect();
         *ties += lines.len();
@@ -234,6 +241,7 @@ fn tie_line(
     tie: &Tie,
     (rope, was): (usize, bool),
     (is_chosen, chosen): (bool, f32),
+    window: &mut Window,
     cx: &mut Context<ModelView>,
 ) -> Div {
     let colors = palette(cx);
@@ -255,7 +263,6 @@ fn tie_line(
         .role(Role::ListItem)
         .aria_label(label)
         .aria_selected(is_chosen)
-        .tab_index(0)
         .flex()
         .items_center()
         .gap(px(8.0))
@@ -263,7 +270,6 @@ fn tie_line(
         .px(px(SIDE))
         .text_size(px(12.0))
         .cursor_pointer()
-        .focus_visible(|line| line.bg(colors.hover))
         .on_click(cx.listener(move |view, _, _, cx| {
             view.go_to_fixing(&gone_to, Some(rope), cx);
         }))
@@ -281,6 +287,7 @@ fn tie_line(
                 .text_color(colors.text)
                 .child(CutText::new(id("-name"), name)),
         );
+    let line = sections::keyed(line, &id(""), window, cx);
     let line = hoverable(line, move |line, hover| {
         line.bg(colors.hover.opacity(hover))
     });

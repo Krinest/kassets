@@ -13,7 +13,7 @@ use gpui_kit::{
 };
 use kassets_core::solids::grouped;
 
-use super::ModelView;
+use super::{ModelView, sections};
 use crate::window::parts::Source;
 
 /// The height of the line of a source, with its buttons.
@@ -97,7 +97,11 @@ impl ModelView {
     }
 
     /// The occurrence that what is chosen is in, under its name, as its row says it: it chooses that one.
-    pub(super) fn around_line(&mut self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+    pub(super) fn around_line(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement + use<> {
         let said = self.panel.said().around;
         let is_there = said.is_some();
         if is_there {
@@ -117,7 +121,6 @@ impl ModelView {
                 .id("part-around")
                 .role(Role::Button)
                 .aria_label(what.clone())
-                .tab_index(0)
                 .tooltip(move |_, cx| Tooltip::view(what.clone(), cx))
                 .min_w_0()
                 .flex()
@@ -128,10 +131,10 @@ impl ModelView {
                 .ml(px(-4.0))
                 .rounded(px(5.0))
                 .cursor_pointer()
-                .focus_visible(|line| line.bg(colors.hover))
                 .on_click(cx.listener(|view, _, window, cx| view.choose_around(window, cx)))
                 .child(sign)
                 .child(div().flex_1().min_w_0().child(words));
+            let line = sections::keyed(line, "part-around", window, cx);
             let line = hoverable(line, move |line, hover| {
                 line.bg(colors.hover.opacity(hover))
             });
@@ -179,7 +182,7 @@ impl ModelView {
 
     /// `Made of`, under the numbers of the whole model. None for a part, and for a model that is made of
     /// itself alone.
-    pub(super) fn made_of(&self, cx: &mut Context<Self>) -> Option<Div> {
+    pub(super) fn made_of(&self, window: &mut Window, cx: &mut Context<Self>) -> Option<Div> {
         self.panel.said().of?;
         let sources = self.parts.tree().sources();
         if sources.is_empty() {
@@ -188,7 +191,8 @@ impl ModelView {
         // Its title is that of its section.
         let colors = palette(cx);
         let listed = sources.iter().take(LISTED).enumerate();
-        let listed = listed.map(|(at, source)| line_of(at, source, cx));
+        let listed = listed.map(|(at, source)| line_of(at, source, window, cx));
+        let listed: Vec<_> = listed.collect();
         let more = sources.get(LISTED..).filter(|more| !more.is_empty());
         let more = more.map(|more| {
             let triangles: usize = more.iter().map(|source| source.in_all).sum();
@@ -228,7 +232,7 @@ impl ModelView {
 
     /// `Used by`, under `Made of`: each model that places this one, which it opens. None for a part, and
     /// for a model that nothing that is known places.
-    pub(super) fn used_by(&self, cx: &mut Context<Self>) -> Option<Div> {
+    pub(super) fn used_by(&self, window: &mut Window, cx: &mut Context<Self>) -> Option<Div> {
         self.panel.said().of?;
         let UsedBy { users, unknown } = &self.used_by;
         if users.is_empty() && *unknown == 0 {
@@ -252,7 +256,6 @@ impl ModelView {
                 .id(id.clone())
                 .role(Role::Button)
                 .aria_label(SharedString::from(format!("Open {name}")))
-                .tab_index(0)
                 .flex()
                 .items_center()
                 .h(px(LINE))
@@ -262,12 +265,12 @@ impl ModelView {
                 .cursor_pointer()
                 .text_size(px(12.0))
                 .text_color(colors.text)
-                .focus_visible(|line| line.bg(colors.hover))
                 .on_click(cx.listener(move |_, _, _, cx| cx.emit(OpenSource(path.clone()))))
                 .child(div().flex_1().min_w_0().child(CutText::new(
                     SharedString::from(format!("{id}-name")),
                     name.clone(),
                 )));
+            let line = sections::keyed(line, &id, window, cx);
             hoverable(line, move |line, hover| {
                 line.bg(colors.hover.opacity(hover))
             })
@@ -306,7 +309,12 @@ impl ModelView {
 
 /// A source: its name and how many times it is there, its triangles, then its settings. The keyboard stops
 /// on each, or it could not bring them in sight.
-fn line_of(at: usize, source: &Source, cx: &App) -> impl IntoElement + use<> {
+fn line_of(
+    at: usize,
+    source: &Source,
+    window: &mut Window,
+    cx: &mut App,
+) -> impl IntoElement + use<> {
     let colors = palette(cx);
     let times = match source.times {
         1 => "once".to_owned(),
@@ -326,12 +334,11 @@ fn line_of(at: usize, source: &Source, cx: &App) -> impl IntoElement + use<> {
     let settings = source.settings.clone();
     let settings = settings.map(|it| CutText::new(id("settings"), it));
     let name = CutText::new(id("name"), source.name.clone());
-    div()
-        .id(SharedString::from(format!("made-of-{at}")))
+    let own = SharedString::from(format!("made-of-{at}"));
+    let line = div()
+        .id(own.clone())
         .role(Role::Label)
         .aria_label(whole)
-        .tab_index(0)
-        .focus_visible(|line| line.bg(colors.hover))
         .py(px(3.0))
         .text_size(px(12.0))
         .line_height(px(17.0))
@@ -345,8 +352,8 @@ fn line_of(at: usize, source: &Source, cx: &App) -> impl IntoElement + use<> {
                 .child(div().flex_none().child(times)),
         )
         .child(div().mono(11.5).child(triangles))
-        .children(settings)
-        .test_support()
+        .children(settings);
+    sections::keyed(line, &own, window, cx).test_support()
 }
 
 /// The sign of an occurrence, before its key in the list of the parts.
