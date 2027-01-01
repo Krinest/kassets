@@ -177,16 +177,9 @@ pub(super) fn drags(bench: &mut Bench, from: Point<Pixels>, to: Point<Pixels>) {
 /// picture may make room for what is chosen, and a person aims at what they see then.
 pub(super) fn drags_second(bench: &mut Bench, to: Vec3) {
     let from = in_window(bench, LID);
-    let aimed = in_window(bench, LID + to - SECOND);
-    let panel = bench.sees("parts-panel");
     presses_at(bench, from);
-    let pressed = in_window(bench, LID + to - SECOND);
     bench.settle();
     let to = in_window(bench, LID + to - SECOND);
-    eprintln!(
-        "drags_second: aimed {aimed:?}, at the press {pressed:?}, settled {to:?}, panel {panel} then {}",
-        bench.sees("parts-panel")
-    );
     goes_to(bench, point((from.x + to.x) / 2.0, (from.y + to.y) / 2.0));
     goes_to(bench, to);
     lets_go(bench, to);
