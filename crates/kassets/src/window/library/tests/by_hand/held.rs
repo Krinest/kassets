@@ -211,7 +211,8 @@ fn a_drag_goes_through_the_fixings_once(cx: &mut TestAppContext) {
     }
     assert!(pivot(&bench, "crate_3").z > 2.0);
     assert_eq!(times(&bench), before + 1);
-    // What is said of the other one stays.
-    assert_eq!(bench.label("fixing-yard/strap"), far);
     lets_go(&mut bench, to);
+    // What is said of the other one stays. The panel is of crate_3 since the press, which holds nothing.
+    picks_all(&mut bench, &["yard/crate_2"]);
+    assert_eq!(bench.label("fixing-yard/strap"), far);
 }
