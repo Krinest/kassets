@@ -124,6 +124,13 @@ fn puts_down_on_the_entry(bench: &mut Bench, folder: &Path, after: Option<u64>) 
     bench.cx.run_until_parked();
     bench.cx.update(|window, cx| window.simulate_next_frame(cx));
     bench.cx.run_until_parked();
+    // The list is still drawn, over the picture: that is what the click has to go through.
+    let at = entry.center();
+    assert!(bench.sees("put-down-yard_crate.kasset"), "the list is gone");
+    assert!(
+        of_view(bench, |view| view.picture().contains(&at)),
+        "{entry:?}"
+    );
     if let Some(milliseconds) = after {
         bench.pass(milliseconds);
     }
