@@ -12,6 +12,7 @@ mod held;
 pub mod parts;
 mod pieces;
 pub mod plan;
+mod rests;
 mod same;
 mod text;
 mod tied;
@@ -706,16 +707,30 @@ impl<'a> Building<'a> {
             let after = after.unwrap_or(fields.len());
             fields.insert(after, ("pieces", Field::One(said)));
         }
+        let of_nodes = shown.whole.iter().zip(&placed);
+        let of_nodes = of_nodes.filter_map(|(&whole, output)| {
+            Some((cutting.identities[whole].as_str(), output.as_deref()?))
+        });
+        let of_nodes: HashMap<&str, &str> = of_nodes.collect();
+        let own = pieces.as_deref();
         if held.is_there() {
-            let of_nodes = shown.whole.iter().zip(&placed);
-            let of_nodes = of_nodes.filter_map(|(&whole, output)| {
-                Some((cutting.identities[whole].as_str(), output.as_deref()?))
-            });
-            let of_nodes: HashMap<&str, &str> = of_nodes.collect();
-            let own = pieces.as_deref();
             held.carry(self, cutting, own, &of_nodes, &of, &mut shown.lost)?;
             held.say(&mut fields)?;
             tied.say(&mut fields);
+        }
+        let rests = match ran.destruction {
+            true => rests::of(self, cutting, at, own, &of_nodes, &of)?,
+            false => Vec::new(),
+        };
+        let has_rests = !rests.is_empty();
+        if has_rests {
+            let after = fields
+                .iter()
+                .rposition(|(field, _)| field.starts_with("fixings"));
+            let after =
+                after.or_else(|| fields.iter().position(|(field, _)| *field == "movements"));
+            let at = after.map_or(fields.len(), |after| after + 1);
+            fields.insert(at, ("rests", Field::List(rests)));
         }
         if !not_broken.is_empty() {
             // In the order of the nodes: those refused as they are broken were added after the others.
@@ -728,7 +743,7 @@ impl<'a> Building<'a> {
             not_broken.sort_by_key(|id| ranks.get(id.as_str()).copied());
             fields.push(("not_broken", Field::One(line(&not_broken)?)));
         }
-        if pieces.is_some() || held.is_there() || !not_broken.is_empty() {
+        if pieces.is_some() || held.is_there() || has_rests || !not_broken.is_empty() {
             text = described(&fields)?;
         }
         let fbx = if has_model {
@@ -787,6 +802,16 @@ impl<'a> Building<'a> {
         let nodes = &self.outputs.get(output)?.nodes;
         let found = nodes.iter().find(|(id, _)| id == node);
         found.map(|(_, output)| output.as_str())
+    }
+
+    /// What each node of an output places, by their identities, as [`Self::placed_by`] finds it.
+    fn nodes_of(&self, output: &str) -> HashMap<&str, &str> {
+        let Some(made) = self.outputs.get(output) else {
+            return HashMap::new();
+        };
+        // The first of an identity is the one that is kept.
+        let nodes = made.nodes.iter().rev();
+        nodes.map(|(id, it)| (id.as_str(), it.as_str())).collect()
     }
 
     /// The file of the pieces of an output that was made.

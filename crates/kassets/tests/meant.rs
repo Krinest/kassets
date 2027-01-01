@@ -480,3 +480,39 @@ fn a_proposed_command_works_from_another_folder() {
     let said = text(&run(project.path(), &["views", "delete", "none"]).stderr);
     assert!(said.contains("and `ka views` says them"), "{said}");
 }
+
+/// A crate that a movement carries 2 m along X. Its places are asked for.
+const RIDE: &str = "\
+local crate = require('./crate.kasset')
+return ka.model({
+	version = 1,
+	placed = './yard.placed.toml',
+	settings = { ka.length('roll', 0, { min = 0, max = 2 }) },
+	motions = { ka.motion('roll', 'roll', 0, 2, { seconds = 2 }) },
+	make = function(s)
+		return ka.part('yard', { crate:make():move(s.roll, 0, 0):named('rider') })
+	end,
+})
+";
+
+#[test]
+fn meant_of_a_movement_that_a_piece_follows_says_so() {
+    let project = project();
+    write(&project, "yard.kasset", RIDE);
+    write(&project, "yard.placed.toml", "version = 1\n");
+    let refusal = refused(&project, &["yard/rider", "--meant", "roll"]);
+    assert!(
+        refusal.contains("rider goes along the movement \"roll\": --meant takes"),
+        "{refusal}"
+    );
+
+    // Written by hand, `ka validate` says it in the same words.
+    let places = "version = 1\n\n[[placed]]\nkey = \"yard/rider\"\nturn = 0\nmeant = [\"roll\"]\n";
+    write(&project, "yard.placed.toml", places);
+    let output = run(project.path(), &["validate", "yard.kasset", "--json"]);
+    let found = document(&output);
+    let findings = found["models"][0]["findings"].as_array().unwrap().iter();
+    let mut messages = findings.filter_map(|it| it["message"].as_str());
+    let what = "`meant` names the movement \"roll\", which rider goes along: it changes nothing";
+    assert!(messages.any(|it| it == what), "{found}");
+}

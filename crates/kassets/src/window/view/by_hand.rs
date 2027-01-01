@@ -35,7 +35,7 @@ use kassets_core::{Folder, project, scripts};
 
 use super::{ModelView, moment};
 use crate::output::shown;
-use crate::window::tabs::LIBRARY;
+use crate::window::tabs::{Id, LIBRARY};
 use crate::window::variants::Of;
 use beside::{Along, Repeating};
 use chosen::Chosen;
@@ -60,6 +60,8 @@ type WithLine = (Arc<str>, Option<Arc<str>>);
 
 pub struct ByHand {
     is_on: bool,
+    /// The tabs that were left in the mode: they have it again once they are shown.
+    away: Vec<Id>,
     /// What the disk has of the places may not be what is known of it.
     pub is_due: bool,
     reading: Option<Task<()>>,
@@ -184,9 +186,18 @@ impl ByHand {
     /// Another model is there, or none.
     pub fn leave(&mut self) {
         let buttons = std::mem::take(&mut self.buttons);
+        let away = std::mem::take(&mut self.away);
         *self = Self::around(self.focuses.clone(), self.stops.clone());
         // One of them may have the keyboard.
         self.buttons = buttons;
+        self.away = away;
+    }
+
+    /// Another tab is shown than this one, which has the mode again when it comes back.
+    pub fn leave_tab(&mut self, tab: Id) {
+        if self.is_on && !self.away.contains(&tab) {
+            self.away.push(tab);
+        }
     }
 
     /// The stop of a button, by its id: the kit makes one only of a button that is given its focus.
@@ -207,6 +218,7 @@ impl ByHand {
     fn around(focuses: [FocusHandle; 2], stops: [FocusHandle; 2]) -> Self {
         Self {
             is_on: false,
+            away: Vec::new(),
             is_due: true,
             reading: None,
             arrived: None,
@@ -435,6 +447,7 @@ impl ModelView {
     /// In the mode, or no longer. What was moved stays, not saved.
     pub(super) fn turn_place(&mut self, cx: &mut Context<Self>) {
         self.give_piece_back(cx);
+        self.forget_put_list();
         self.by_hand.is_on = !self.by_hand.is_on && self.can_place();
         self.by_hand.told.hush();
         if self.by_hand.is_on {
@@ -442,6 +455,26 @@ impl ModelView {
             self.by_hand.is_due = true;
         }
         cx.notify();
+    }
+
+    /// The tab that is shown was left in the mode, and has it again once its model is there. One whose model
+    /// is there and places nothing now stays out of it. A page in its place, or another model beside it,
+    /// does not make it forgotten: both may go by themselves.
+    fn place_again(&mut self, cx: &mut Context<Self>) {
+        let is_read = self
+            .shown
+            .as_ref()
+            .is_some_and(|shown| shown.read.is_some());
+        let is_there = self.next.is_none() && is_read && !self.guesting.is_on();
+        let tab = self.tab;
+        let away = &mut self.by_hand.away;
+        let Some(at) = away.iter().position(|it| *it == tab).filter(|_| is_there) else {
+            return;
+        };
+        away.remove(at);
+        if !self.by_hand.is_on && self.can_place() {
+            self.turn_place(cx);
+        }
     }
 
     /// Out of the mode, for what is looked at in its place.
@@ -659,8 +692,10 @@ impl ModelView {
         self.join_places(cx);
         if self.by_hand.is_on && !self.can_place() {
             self.give_piece_back(cx);
+            self.forget_put_list();
             self.by_hand.is_on = false;
         }
+        self.place_again(cx);
         self.read_places(cx);
         self.grow_trees(cx);
         self.settle_new(cx);

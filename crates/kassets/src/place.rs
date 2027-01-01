@@ -187,9 +187,6 @@ struct Report {
     /// What the text makes the piece with, then.
     #[serde(flatten)]
     kept: KeptFacts,
-    /// Whether the script may move along a movement what the gesture puts at a place: `ka validate` says it.
-    #[serde(skip_serializing_if = "is_false")]
-    may_leave_a_motion: bool,
     /// What it is right that the piece meets, then.
     meant: Vec<String>,
     /// What is meant and not known to be met: some of what moves was not looked at.
@@ -234,9 +231,6 @@ struct Together {
     undone: Vec<Undone>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     fixings_not_read: Vec<String>,
-    /// Whether the script may move along a movement what the gesture puts at a place: `ka validate` says it.
-    #[serde(skip_serializing_if = "is_false")]
-    may_leave_a_motion: bool,
 }
 
 /// One of the pieces that a gesture of several places.
@@ -479,8 +473,6 @@ pub fn run(options: &Options, json: bool) -> Result<Code, Failure> {
     let mut others = 0;
     let mut not_known = Vec::new();
     let (mut undone, mut fixings_not_read) = (Vec::new(), Vec::new());
-    let mut may_leave_a_motion = false;
-    let mut movements: Vec<String> = Vec::new();
     if !is_unchanged {
         let changes = assembly.changes(&after, line.as_ref());
         let (now, script) = assembly.checked(&planned, &changes)?;
@@ -506,12 +498,6 @@ pub fn run(options: &Options, json: bool) -> Result<Code, Failure> {
                 None => beside.is_load_unknown = true,
             }
         }
-        // To know it takes a run of the script at each moment. Copies are pieces of their own, that no movement
-        // of the script moves.
-        let is_repeated = planned.name == "repeated";
-        let fixes = || planned.all().any(|it| assembly.fixes(it));
-        may_leave_a_motion = !now.motions.is_empty() && (is_repeated || fixes());
-        movements = now.motions.iter().map(|it| it.name.clone()).collect();
         if line.is_some() {
             // One that stays has its table written by the gesture too, unless it had a place.
             let is_new = |key: &str| assembly.says(key).is_none();
@@ -555,7 +541,6 @@ pub fn run(options: &Options, json: bool) -> Result<Code, Failure> {
             is_load_unknown: planned.beside.is_load_unknown,
             undone,
             fixings_not_read,
-            may_leave_a_motion,
         };
         return Ok(output::print_document(&report, Code::Done));
     }
@@ -589,7 +574,6 @@ pub fn run(options: &Options, json: bool) -> Result<Code, Failure> {
             over_nothing: planned.beside.over_nothing,
             is_load_unknown: planned.beside.is_load_unknown,
             kept: with.as_ref().map(KeptFacts::of).unwrap_or_default(),
-            may_leave_a_motion,
             meant,
             not_known,
             not_paths,
@@ -657,22 +641,6 @@ pub fn run(options: &Options, json: bool) -> Result<Code, Failure> {
     }
     if planned.beside.is_load_unknown {
         let what = load_unknown(leaves_its_load(options), is_many);
-        said.push_str(&format!("{name}: {what}\n"));
-    }
-    if may_leave_a_motion {
-        let what = match planned.name {
-            "repeated" => {
-                let movements = movements.iter().map(|it| format!("{it:?}"));
-                let movements = shown(&movements.collect::<Vec<_>>().join(" or "));
-                format!("the copies may not go along {movements}")
-            }
-            _ => {
-                let them = if is_many { "these pieces" } else { "it" };
-                format!(
-                    "{of} has movements, which may not move {them} any more: ka validate says it"
-                )
-            }
-        };
         said.push_str(&format!("{name}: {what}\n"));
     }
     if let Some(line) = line {
@@ -1058,18 +1026,6 @@ impl<'a> Assembly<'a> {
     fn says(&self, key: &str) -> Option<&Does> {
         let mut pieces = self.pieces.iter();
         pieces.find(|it| it.key == key).map(|it| &it.does)
-    }
-
-    /// Whether a gesture gives a place to a piece of the script that had none: where the script moves it does
-    /// not count any more.
-    fn fixes(&self, planned: &Planned) -> bool {
-        let is_put = matches!(planned.gesture, Some(Gesture::Moves { at: Some(_), .. }));
-        let was_put = match self.says(&planned.key) {
-            Some(Does::Moves(moved)) => moved.at.is_some(),
-            Some(Does::Adds(_)) => true,
-            Some(Does::TakesAway { .. }) | None => false,
-        };
-        is_put && !was_put
     }
 
     /// Where the script puts a piece. None for one that a hand put down.
@@ -1608,6 +1564,9 @@ impl<'a> Assembly<'a> {
         let not = match first.as_str() {
             // Nor is it said of one that is alone, or that draws nothing.
             AIR => format!("ka validate does not say that {name} touches nothing"),
+            word if met.along.iter().any(|it| it == word) => {
+                format!("{name} goes along the movement {word:?}")
+            }
             word => format!("{name} neither goes through nor is in the way of {word:?}"),
         };
         let words = met.words.iter().map(|it| format!("{it:?}"));

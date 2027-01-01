@@ -11,7 +11,7 @@ use kassets_core::glam::Vec3;
 use kassets_core::model::Bounds;
 use kassets_render::Camera;
 
-use super::{Moment, Pose, ROOM, keep_above};
+use super::{Moment, OPENS_WITH, Pose, ROOM, keep_above};
 
 // The lengths below, as all those of this file, are in shares of the height of the picture.
 /// Between a model that glides and the edges of the place that is left.
@@ -32,6 +32,9 @@ pub(super) enum Place {
     Clear,
     /// In the middle of what is left, as a view is in the middle of the picture.
     Framed,
+    /// Where the camera puts it, until something covers the picture: then framed. A view that comes back
+    /// from the disk, whose model and panel come after it.
+    Framing,
 }
 
 #[derive(Clone, Debug)]
@@ -169,6 +172,15 @@ impl Pose {
         self.glide(PANEL, at);
     }
 
+    /// Its view goes in the middle of what is left, as when it was asked for, once what covers the
+    /// picture is known. Not the view that a model opens with by itself, which nothing kept tells from the
+    /// same one asked by its name: that one is as the camera puts it, as when it was first seen.
+    pub(super) fn frame_when_covered(&mut self) {
+        if self.free.named.is_some_and(|view| view != OPENS_WITH) {
+            self.aside.place = Place::Framing;
+        }
+    }
+
     /// Is beside the same thing as another pose, at once.
     pub fn share_room(&mut self, other: &Self) {
         self.has_grown();
@@ -233,6 +245,9 @@ impl Pose {
     /// it has to from now on.
     fn cover(&mut self, taken: f32, decides: bool) -> bool {
         (self.aside.taken, self.aside.aspect) = (taken, self.aspect);
+        if self.aside.place == Place::Framing && self.left().is_some() {
+            self.aside.place = Place::Framed;
+        }
         if taken <= 0.0 && self.aside.is_moved() {
             self.aside.place = Place::Home;
         }
@@ -609,6 +624,48 @@ mod tests {
         pose.act(Act::Turn(30.0, 0.0), Duration::ZERO, at);
         pose.leave_room(0.0, at);
         assert_eq!(pose.across(after(at, PANEL).now), 0.0);
+    }
+
+    #[test]
+    fn a_tab_opened_again_from_the_top_is_in_the_middle() {
+        let at = at();
+        let mut asked = pose(1.6, at);
+        asked.leave_room(PANEL_WIDTH, at);
+        asked.act(Act::Look(View::Top), Duration::ZERO, at);
+        let (camera, across) = asked.seen(at.now);
+        assert!(across < 0.0, "{across}");
+        let look = asked.look(&asked.file);
+        // At the next start, the panel comes with the model. In a tab that is shown again after another one,
+        // it is there first, while the model is not.
+        for is_there in [false, true] {
+            let mut again = Pose::of(&look, asked.file.clone());
+            again.shape(1.6);
+            match is_there {
+                true => again.share_room(&asked),
+                false => again.share_room(&pose(1.6, at)),
+            }
+            again.reshape(sofa());
+            match is_there {
+                true => again.leave_room(PANEL_WIDTH, at),
+                false => again.come_beside(PANEL_WIDTH),
+            }
+            let (seen, beside) = again.seen(after(at, PANEL).now);
+            assert!(
+                (beside - across).abs() < 1e-5,
+                "{is_there}: {beside}, not {across}"
+            );
+            assert!((seen.distance - camera.distance).abs() < 1e-4, "{is_there}");
+        }
+    }
+
+    #[test]
+    fn a_tab_opened_again_in_the_view_it_opens_with_is_where_the_camera_puts_it() {
+        let at = at();
+        let mut usual = pose(1.6, at);
+        usual.leave_room(PANEL_WIDTH, at);
+        assert_eq!(usual.named(), Some(OPENS_WITH));
+        let again = Pose::of(&usual.look(&usual.file), usual.file.clone());
+        assert_eq!(again.aside.place, Place::Home);
     }
 
     #[test]

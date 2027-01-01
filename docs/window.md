@@ -1465,11 +1465,15 @@ it. The script is not touched, but for the line that asks for that text, the fir
 - **Escape goes back one step at a time**: from what is on the panel to its list, from the list to the picture with what is
   chosen, then out of the mode.
 - **Brought to the side of something, a wall or a crate that hides the place, a piece stands against it**, and none of
-  it goes in: turned, by its corner. It slides along that side, and does not jump as the pointer goes from the floor up
-  to it. Only its own shape is looked at, not what goes with it. Where another side is behind it, nearer than it is wide,
-  it is where the pointer is. In a corner, a piece that would go into the other side by less than half of its width is
-  moved out of it along the first one, and stands against both, unless something is where it would go. What it is lined
-  up with does not pull it into that side.
+  it goes in: turned, by its corner. It stands against the shape of what is under the pointer, a post, a barrel, the
+  corner of a wall, coming along the way out of the face that is there; from the side of the eye, when that face looks
+  away, seen over what it is of, along that way mirrored in the view, so that it does not jump where the face turns. A
+  shape with too many triangles near it for one move stands it against the face until it is let go. It slides along
+  that side, and does not jump as the pointer goes from the floor up to it. Only its own shape is looked at, not what
+  goes with it. Where another side is behind it, nearer than it is wide, it is where the pointer is. In a corner, a
+  piece that would go into the other side by less than half of its width is moved out of it along the first one, and
+  stands against both, unless something is where it would go. What it is lined up with does not pull it into that
+  side.
 - **A piece that is held stays under the pointer when the camera moves**: by the wheel, by a view, or as the panel comes or
   goes. One that follows the pointer without a button waits while a button moves the camera, and comes once it is
   released.
@@ -1494,7 +1498,8 @@ it. The script is not touched, but for the line that asks for that text, the fir
   pixels, however far the camera is. A line goes to the other piece, with how far it is.
 - With Ctrl, a click on a piece chooses it with the others, or no longer: by any of its parts, once the pieces are made
   ready. Beside the pieces, a drag with Ctrl turns the light, as out of the mode.
-- **`Put down` lists the models of the folder**, those that were looked at last first: 60 at most. The one that is chosen
+- **`Put down` lists the models of the folder**, those that were looked at last first: 60 at most. While it is open,
+  a letter that is typed is for it, and not for the picture: R turns nothing. The one that is chosen
   is made away from the window, then follows the pointer as a piece that is dragged, until a click. Escape gives it up.
   Without a pointer, it comes in the middle of the picture. It then stays there, or where an arrow moves it, when the
   camera moves, until the pointer does. Enter puts it down where it is seen.
@@ -1541,6 +1546,8 @@ it. The script is not touched, but for the line that asks for that text, the fir
   is held, a number that is stepped through, `Give up`. One that ends where it began is no step. When another tool
   writes the places while all of them are saved, the steps of before are forgotten.
 - A piece that is held as the tab or the window closes is let go where it is.
+- **The mode is of its tab**: shown again, a tab that was left in it has it again once its model is there, unless that
+  model places nothing any more. A page in its place, or another model beside it, only makes it wait.
 - A piece that was taken away is grey in the list until the script runs again. `Placed by hand`, in the panel of the whole
   model, then has it, with `Put it back`.
 - A [movement](#the-movements) was noted with the pieces where the last run had them: they go back there while it is played.
@@ -1615,7 +1622,9 @@ turns around.
   is beside the list until that one goes away: nothing shakes at the limit.
 - A model that the picture cuts already is looked at from close, and stays. So does any model when
   nearly nothing is left of the picture.
-- `Centre` and the views put it in the middle of what is left, as in a picture of that size.
+- `Centre` and the views put it in the middle of what is left, as in a picture of that size. So does a view that
+  comes back with its tab or its folder, once the list is there, but for the `3/4` that a model opens with by itself,
+  which nothing kept tells from the same view asked for: that one is as it was first seen.
 - A setting that makes it narrower, as a door that is open, leaves it where it is: nothing jumps when the hand lets
   go. One that makes it wider moves it further only if the list would cut it.
 - When the list goes away, the model comes back to where it was. Once it is turned, moved or brought
@@ -1875,7 +1884,9 @@ changed. All as opened is one step like another, and asks nothing.
 
 The keys are for the history while the panel is there, or in the tab of a model, once something was
 tried on it; else they are for what was [kept](#keeping-it-as-a-variant) and for
-[the categories](#the-categories). In a field they are for its text.
+[the categories](#the-categories). A category changed, a script exported, started or given up after the
+last step of the history is taken back first. A save is no step between two gestures: the keys go on with the
+history, and stay with it once it is all taken back. In a field they are for its text.
 What a step changes is chosen, when the panel is there and the choice does not show all of it.
 
 **The arrow of a setting** is there once it is not as the model says, for what is chosen: with several
@@ -1900,6 +1911,9 @@ touched.
 | Look at a variant | Its line, in the list over the picture | ↑ ↓ |
 | Wear it | Click on its line | Enter |
 | Undo what was kept | `Undo`, in the message; the first arrow of the panel | Ctrl Z, as long as the folder is open |
+
+`ka variants keep` does the same [from the command line](cli.md#what-is-tried), and `ka variants reset` what All
+as opened and All as kept do.
 
 `Keep` is there as soon as something is not kept. **The first time, it asks for a name**, in the place
 of the buttons: Enter keeps, Escape gives up. The model is then as it was opened again, and it wears
@@ -2066,7 +2080,8 @@ says why it is not kept, and what is tried stays. What is not understood in the 
 
 **Two windows on one folder** do not cover each other. When the other one has changed the trial of the
 same model, this one says it and writes nothing of it until one of the two is chosen: `Keep this one`
-or `Take the other`. Without an answer, the one on the disk stays.
+or `Take the other`. Without an answer, the one on the disk stays. So it is when [a
+command](cli.md#what-is-tried) has kept the trial or given it up.
 
 ### Closing a tab
 

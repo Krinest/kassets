@@ -132,6 +132,9 @@ impl Scale {
     }
 }
 
+/// The view that a model opens with by itself.
+const OPENS_WITH: View = View::ThreeQuarters;
+
 /// The camera held by a view or by the hand, away from the eye level.
 #[derive(Clone, Copy, Debug)]
 struct Free {
@@ -202,7 +205,7 @@ impl Default for Pose {
             min: Vec3::NEG_ONE,
             max: Vec3::ONE,
         };
-        let view = View::ThreeQuarters;
+        let view = OPENS_WITH;
         let camera = Camera::named(view, &bounds, 1.0);
         Self {
             file: SharedString::default(),

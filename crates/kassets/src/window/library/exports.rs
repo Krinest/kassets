@@ -71,6 +71,8 @@ pub struct Gone {
     files: Vec<String>,
     folder: Folder,
     pub undo: Undo,
+    /// How many times something was tried before: what was done last is taken back first.
+    pub after: u64,
 }
 
 /// What is being exported.
@@ -914,6 +916,7 @@ impl Library {
                 files,
                 folder,
                 undo,
+                after: self.varying.tries,
             });
             self.say_last(cx);
         }

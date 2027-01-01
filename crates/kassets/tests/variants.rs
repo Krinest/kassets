@@ -3,12 +3,17 @@
 #[allow(dead_code)]
 mod common;
 
+use std::collections::BTreeSet;
 use std::fs;
+use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::Output;
 
-use kassets_core::changes::{Changes, Said, Settings, Target, Tint};
-use kassets_core::trials::Trials;
+use kassets_core::changes::{
+    Changes, Choices, Given, Layer, LayerId, Layers, Mask, PieceTried, Said, Settings, Share,
+    Target, Tint, Worn,
+};
+use kassets_core::trials::{TrialError, Trials};
 use kassets_core::variants::{Variant, Variants};
 use kassets_core::{Folder, state};
 use serde_json::{Value, json};
@@ -315,4 +320,729 @@ fn the_variants_of_a_model_that_is_gone_are_given() {
     );
     assert_eq!(told["variants"][0]["model"], "table.gltf");
     assert_eq!(told["variants"][0]["is_there"], true);
+}
+
+impl Project {
+    fn trials(&self) -> Trials {
+        let state = state::path(Some(self.home.path().as_os_str()), None);
+        Trials::beside(&state.unwrap())
+    }
+
+    /// Tries this on a model, as a window writes it.
+    fn tries(&self, model: &str, changes: &Changes) {
+        let opened = self.trials().open(&self.opened(), &self.path(model));
+        let file = opened.unwrap().file;
+        file.give(changes.clone());
+        file.write().unwrap();
+    }
+
+    fn tried(&self, model: &str) -> Changes {
+        let opened = self.trials().open(&self.opened(), &self.path(model));
+        opened.unwrap().changes
+    }
+}
+
+fn tinted(tint: [u8; 3]) -> Changes {
+    let mut changes = Changes::default();
+    let settings = Settings {
+        tint: Some(Said::To(Tint(tint))),
+        ..Settings::default()
+    };
+    changes.put(Target::Model, settings);
+    changes
+}
+
+#[test]
+fn what_is_tried_is_kept_under_a_name_by_a_command() {
+    let project = Project::new();
+    let why = project.refused(&["keep", "table.gltf", "Red"], 2);
+    assert!(why.contains("nothing is tried on it"), "{why}");
+    project.tries("table.gltf", &tinted([1, 2, 3]));
+    let why = project.refused(&["keep", "table.gltf"], 2);
+    assert!(why.contains("give the name"), "{why}");
+
+    let said = words(&project.said(&["keep", "table.gltf", "Red"]));
+    let variants = Variants::of(&project.opened()).unwrap();
+    let red = &variants.list().unwrap().variants[0];
+    let file = format!("{}.toml", red.file);
+    assert_eq!(
+        said,
+        [
+            format!("table.gltf Red {file}"),
+            format!("written: kassets/variants/{file}"),
+        ]
+    );
+    assert_eq!(variants.open(&red.file).unwrap().changes, tinted([1, 2, 3]));
+    // The model is as opened again, and nothing is tried any more.
+    assert!(project.tried("table.gltf").is_empty());
+    assert!(
+        project
+            .trials()
+            .list(&project.opened())
+            .unwrap()
+            .models
+            .is_empty()
+    );
+
+    // A name that the model has already, whatever its case, is written over when it is asked.
+    project.tries("table.gltf", &tinted([4, 5, 6]));
+    let why = project.refused(&["keep", "table.gltf", "red"], 2);
+    assert!(why.contains("--replace"), "{why}");
+    let told = project.told(&["keep", "table.gltf", "red", "--replace"]);
+    assert_eq!(
+        (&told["action"], &told["file"]),
+        (
+            &json!("written"),
+            &json!(format!("kassets/variants/{file}"))
+        )
+    );
+    assert_eq!(told["variant"]["name"], "Red");
+    assert_eq!(variants.open(&red.file).unwrap().changes, tinted([4, 5, 6]));
+    assert!(project.tried("table.gltf").is_empty());
+
+    // What is tried on a variant goes over it without a name, and in another one with a name.
+    let red = variants.open(&red.file).unwrap();
+    let on_red = project.trials().open_on(&project.opened(), &red).unwrap();
+    on_red.file.give(tinted([7, 8, 9]));
+    on_red.file.write().unwrap();
+    project.said(&["keep", "table.gltf", "--variant", "Red"]);
+    let red = variants.open(&red.file).unwrap();
+    assert_eq!(red.changes, tinted([7, 8, 9]));
+    let on_red = project.trials().open_on(&project.opened(), &red).unwrap();
+    assert_eq!(on_red.changes, red.changes);
+    let why = project.refused(&["keep", "table.gltf", "--variant", "Red"], 2);
+    assert!(
+        why.contains("nothing is tried on its variant `Red`"),
+        "{why}"
+    );
+    assert!(
+        project
+            .trials()
+            .list(&project.opened())
+            .unwrap()
+            .models
+            .is_empty()
+    );
+}
+
+#[test]
+fn what_is_tried_is_given_up_by_a_command_that_says_what_it_was() {
+    let project = Project::new();
+    assert_eq!(
+        project.said(&["reset", "table.gltf"]),
+        "nothing is tried on it\n"
+    );
+    project.tries("table.gltf", &tinted([1, 2, 3]));
+
+    // Said, and not done.
+    let said = project.said(&["reset", "table.gltf", "--check"]);
+    assert_eq!(said, "to give up: the model: tint #010203\n");
+    assert_eq!(project.tried("table.gltf"), tinted([1, 2, 3]));
+    let said = project.said(&["reset", "table.gltf"]);
+    assert_eq!(said, "given up: the model: tint #010203\n");
+    assert!(
+        project
+            .trials()
+            .list(&project.opened())
+            .unwrap()
+            .models
+            .is_empty()
+    );
+    let told = project.told(&["reset", "table.gltf"]);
+    assert_eq!(
+        (
+            &told["action"],
+            &told["model"],
+            &told["variant"],
+            &told["tried"]
+        ),
+        (
+            &json!("unchanged"),
+            &json!("table.gltf"),
+            &json!(null),
+            &json!([])
+        )
+    );
+
+    // On a variant, what it says itself is not given up.
+    let blue = project.keep("table.gltf", "Blue");
+    let mut changes = blue.changes.clone();
+    let hidden = Settings {
+        hidden: true,
+        ..Settings::default()
+    };
+    changes.put(Target::Object("thing".to_owned()), hidden);
+    let on_blue = project.trials().open_on(&project.opened(), &blue).unwrap();
+    on_blue.file.give(changes);
+    on_blue.file.write().unwrap();
+    let told = project.told(&["reset", "table.gltf", "--variant", "Blue"]);
+    assert_eq!(told["action"], "given_up");
+    assert_eq!(told["variant"], format!("{}.toml", blue.file));
+    assert_eq!(told["tried"], json!(["object `thing`: hidden"]));
+    assert!(
+        project
+            .trials()
+            .list(&project.opened())
+            .unwrap()
+            .models
+            .is_empty()
+    );
+}
+
+/// A window holds what is tried in its memory, and writes it a moment after each gesture.
+#[test]
+fn a_window_that_holds_the_trial_is_told_that_it_was_given_up() {
+    let project = Project::new();
+    let window = project
+        .trials()
+        .open(&project.opened(), &project.path("table.gltf"));
+    let window = window.unwrap().file;
+    window.give(tinted([1, 2, 3]));
+    window.write().unwrap();
+    // What the window wrote last is what is given up.
+    window.give(tinted([4, 5, 6]));
+    window.write().unwrap();
+    let said = project.said(&["reset", "table.gltf"]);
+    assert_eq!(said, "given up: the model: tint #040506\n");
+
+    // Its next write is refused, as when another window wrote, until the person chooses.
+    window.give(tinted([7, 8, 9]));
+    assert!(matches!(window.write(), Err(TrialError::Changed)));
+    assert!(project.tried("table.gltf").is_empty());
+    window.write_over().unwrap();
+    assert_eq!(project.tried("table.gltf"), tinted([7, 8, 9]));
+}
+
+/// Something else wrote the variant while something was tried on it: naming it again does not write over it.
+#[test]
+fn a_variant_changed_by_something_else_is_not_written_over_by_its_own_name() {
+    let project = Project::new();
+    let red = project.keep("table.gltf", "Red");
+    let on_red = project.trials().open_on(&project.opened(), &red).unwrap();
+    on_red.file.give(tinted([7, 8, 9]));
+    on_red.file.write().unwrap();
+    let variants = Variants::of(&project.opened()).unwrap();
+    variants.keep_over(&red, &tinted([4, 5, 6])).unwrap();
+
+    let why = project.refused(&["keep", "table.gltf", "--variant", "Red"], 2);
+    assert!(why.contains("changed by something else"), "{why}");
+    let why = project.refused(
+        &["keep", "table.gltf", "Red", "--variant", "Red", "--replace"],
+        2,
+    );
+    assert!(why.contains("changed by something else"), "{why}");
+    let red = variants.open(&red.file).unwrap();
+    assert_eq!(red.changes, tinted([4, 5, 6]));
+}
+
+/// One layer, `dirt`, over the whole model, of this tint.
+fn layered(tint: [u8; 3]) -> Changes {
+    let dirt = Layer {
+        id: LayerId::new(1).unwrap(),
+        name: "dirt".into(),
+        strength: Share::new(0.5).unwrap(),
+        mask: Mask::Everywhere,
+        settings: Settings {
+            tint: Some(Said::To(Tint(tint))),
+            ..Settings::default()
+        },
+    };
+    let mut changes = Changes::default();
+    let layers = Layers {
+        list: vec![dirt],
+        without: BTreeSet::new(),
+    };
+    changes.put_layers(Target::Model, layers);
+    changes
+}
+
+/// Impossible to do again from a count of layers: the layer is said by its name, with what changed.
+#[test]
+fn a_layer_tried_on_a_variant_is_said_when_it_is_given_up() {
+    let project = Project::new();
+    let variants = Variants::of(&project.opened()).unwrap();
+    let table = project.path("table.gltf");
+    let blue = variants.keep(&table, "Blue", &layered([1, 2, 3])).unwrap();
+    let on_blue = project.trials().open_on(&project.opened(), &blue).unwrap();
+    on_blue.file.give(layered([4, 5, 6]));
+    on_blue.file.write().unwrap();
+
+    let said = project.said(&["reset", "table.gltf", "--variant", "Blue", "--check"]);
+    assert_eq!(said, "to give up: the model: layer `dirt`: tint #040506\n");
+    let told = project.told(&["reset", "table.gltf", "--variant", "Blue"]);
+    assert_eq!(told["action"], "given_up");
+    assert_eq!(
+        told["tried"],
+        json!(["the model: layer `dirt`: tint #040506"])
+    );
+    assert!(
+        project
+            .trials()
+            .list(&project.opened())
+            .unwrap()
+            .models
+            .is_empty()
+    );
+}
+
+/// What the variant says and the trial still says is not given up: only what is added, and what is taken away.
+#[test]
+fn a_setting_added_where_the_variant_says_one_is_said_alone() {
+    let project = Project::new();
+    let blue = project.keep("table.gltf", "Blue");
+    let rough = Some(Said::To(Share::new(0.5).unwrap()));
+    let mut changes = blue.changes.clone();
+    let mut settings = changes.get(&Target::Model);
+    settings.roughness = rough;
+    changes.put(Target::Model, settings);
+    let on_blue = project.trials().open_on(&project.opened(), &blue).unwrap();
+    on_blue.file.give(changes);
+    on_blue.file.write().unwrap();
+    let check = ["reset", "table.gltf", "--variant", "Blue", "--check"];
+    let told = project.told(&check);
+    assert_eq!(told["tried"], json!(["the model: roughness 0.5"]));
+
+    let mut changes = Changes::default();
+    let settings = Settings {
+        roughness: rough,
+        ..Settings::default()
+    };
+    changes.put(Target::Model, settings);
+    on_blue.file.give(changes);
+    on_blue.file.write().unwrap();
+    let told = project.told(&check);
+    assert_eq!(
+        told["tried"],
+        json!([
+            "the model: roughness 0.5",
+            "without the model: tint #010203"
+        ])
+    );
+}
+
+/// What is tried on a variant would stay, on what it said before: it is ended first.
+#[test]
+fn a_variant_with_its_own_trial_is_not_replaced_from_another() {
+    let project = Project::new();
+    let red = project.keep("table.gltf", "Red");
+    let on_red = project.trials().open_on(&project.opened(), &red).unwrap();
+    on_red.file.give(tinted([7, 8, 9]));
+    on_red.file.write().unwrap();
+    project.tries("table.gltf", &tinted([4, 5, 6]));
+
+    let why = project.refused(&["keep", "table.gltf", "Red", "--replace"], 2);
+    assert!(
+        why.contains("something is tried on its variant `Red` too"),
+        "{why}"
+    );
+    let reset = format!("ka variants reset table.gltf --variant {}.toml", red.file);
+    assert!(why.lines().any(|it| it.ends_with(&reset)), "{why}");
+    assert_eq!(project.tried("table.gltf"), tinted([4, 5, 6]));
+    let on_red = project.trials().open_on(&project.opened(), &red).unwrap();
+    assert_eq!(on_red.changes, tinted([7, 8, 9]));
+}
+
+const LAMP: &str = "\
+return ka.model({
+	version = 1,
+	settings = { ka.length('high', 3, { min = 2, max = 6 }) },
+	make = function(s)
+		return ka.part('lamp', { ka.box(0.4, s.high, 0.4):move(0, s.high / 2, 0) })
+	end,
+})
+";
+
+/// Two lamps, each a piece of the assembly.
+const YARD: &str = "\
+local lamp = require('./lamp.kasset')
+return ka.model({
+	version = 1,
+	settings = { ka.length('high', 3, { min = 2, max = 6 }) },
+	make = function(s)
+		local one = lamp:make({ high = s.high })
+		return ka.part('yard', { one:move(-2, 0, 0):named('lamp_1'), one:move(2, 0, 0):named('lamp_2') })
+	end,
+})
+";
+
+impl Project {
+    /// `yard.kasset` and its lamps.
+    fn with_yard(&self) {
+        fs::write(self.path("lamp.kasset"), LAMP).unwrap();
+        fs::write(self.path("yard.kasset"), YARD).unwrap();
+    }
+
+    fn trials_folder(&self) -> PathBuf {
+        let state = state::path(Some(self.home.path().as_os_str()), None).unwrap();
+        state.with_file_name("trials")
+    }
+
+    /// The files of the trials.
+    fn trial_files(&self) -> Vec<PathBuf> {
+        let entries = fs::read_dir(self.trials_folder()).unwrap();
+        let paths = entries.map(|entry| entry.unwrap().path());
+        let paths = paths.filter(|path| path.extension().is_some_and(|it| it == "toml"));
+        paths.collect()
+    }
+}
+
+/// `high` of the assembly, and `high` of its second lamp alone.
+fn higher(yard: f64, lamp: Option<f64>) -> Changes {
+    let mut changes = Changes::default();
+    let mut choices = Choices::default();
+    choices.put("high", Some(Given::Number(yard)), &[]);
+    changes.put_choices(choices);
+    if let Some(lamp) = lamp {
+        let mut tried = PieceTried::default();
+        tried.settings.put("high", Some(Given::Number(lamp)), &[]);
+        changes.put_placed("yard/lamp_2", tried);
+    }
+    changes
+}
+
+/// No variant keeps what is tried on one piece: `keep` leaves it and says so, `reset` gives it up.
+#[test]
+fn what_is_tried_on_single_pieces_stays_after_keep_and_goes_with_reset() {
+    let project = Project::new();
+    project.with_yard();
+    project.tries("yard.kasset", &higher(5.0, Some(4.0)));
+
+    let said = words(&project.said(&["keep", "yard.kasset", "Tall"]));
+    assert_eq!(said[2..], ["still tried: yard/lamp_2: high = 4"]);
+    let variants = Variants::of(&project.opened()).unwrap();
+    let tall = &variants.list().unwrap().variants[0];
+    let tall = variants.open(&tall.file).unwrap();
+    assert_eq!(tall.changes, higher(5.0, None));
+    let left = project.tried("yard.kasset");
+    assert!(left.choices().is_empty());
+    assert_eq!(left.placed().len(), 1);
+
+    // With only pieces tried, nothing is kept.
+    let why = project.refused(&["keep", "yard.kasset", "Low"], 2);
+    assert!(why.contains("only single pieces are tried on it"), "{why}");
+    assert!(why.contains("`ka place`"), "{why}");
+
+    let said = project.said(&["reset", "yard.kasset"]);
+    assert_eq!(said, "given up: yard/lamp_2: high = 4\n");
+    assert!(project.tried("yard.kasset").is_empty());
+
+    // In JSON too.
+    project.tries("yard.kasset", &higher(5.0, Some(4.0)));
+    let told = project.told(&["keep", "yard.kasset", "Taller"]);
+    assert_eq!(told["still_tried"], json!(["yard/lamp_2: high = 4"]));
+    assert_eq!(
+        (&told["copied"], &told["left_out"]),
+        (&json!([]), &json!([]))
+    );
+}
+
+/// Files the person did not name appear in the project: they are said.
+#[test]
+fn keep_says_the_textures_it_copied_in_the_project() {
+    let project = Project::new();
+    let elsewhere = TempDir::new().unwrap();
+    let wood = elsewhere.path().join("wood.png");
+    fs::write(&wood, b"only copied").unwrap();
+    let worn = Worn::chosen(&project.opened(), &wood).unwrap();
+    let mut changes = Changes::default();
+    let settings = Settings {
+        texture: Some(Said::To(worn)),
+        ..Settings::default()
+    };
+    changes.put(Target::Model, settings);
+
+    project.tries("table.gltf", &changes);
+    let told = project.told(&["keep", "table.gltf", "Wood"]);
+    assert_eq!(told["action"], "written");
+    let copied = told["copied"].as_array().unwrap();
+    assert_eq!(copied.len(), 1);
+    let folder = copied[0].as_str().unwrap();
+    assert!(folder.starts_with("kassets/textures/"), "{folder}");
+    assert!(project.path(folder).is_dir(), "{folder}");
+
+    // Another picture, as the same one may not be copied again.
+    let stone = elsewhere.path().join("stone.png");
+    fs::write(&stone, b"copied too").unwrap();
+    let worn = Worn::chosen(&project.opened(), &stone).unwrap();
+    let settings = Settings {
+        texture: Some(Said::To(worn)),
+        ..Settings::default()
+    };
+    changes.put(Target::Model, settings);
+    project.tries("seats/chair.gltf", &changes);
+    let said = project.said(&["keep", "seats/chair.gltf", "Stone"]);
+    let copied = said
+        .lines()
+        .filter(|it| it.starts_with("copied: kassets/textures/"));
+    let copied: Vec<&str> = copied.collect();
+    assert_eq!(copied.len(), 1, "{said}");
+    assert!(copied[0].ends_with('/'), "{said}");
+}
+
+/// What the trial held and was not understood is not kept in the variant: it is said.
+#[test]
+fn keep_says_what_the_trial_held_and_left_out() {
+    let project = Project::new();
+    let mut changes = tinted([1, 2, 3]);
+    let hidden = Settings {
+        hidden: true,
+        ..Settings::default()
+    };
+    changes.put(Target::Object("thing".to_owned()), hidden);
+    project.tries("table.gltf", &changes);
+    let files = project.trial_files();
+    let [file] = &files[..] else {
+        panic!("one trial")
+    };
+    let text = fs::read_to_string(file).unwrap();
+    assert!(text.contains("#010203"), "{text}");
+    fs::write(file, text.replace("#010203", "#01020z")).unwrap();
+
+    let told = project.told(&["keep", "table.gltf", "Thing"]);
+    assert_eq!(told["action"], "written");
+    let left_out = told["left_out"].as_array().unwrap();
+    assert_eq!(left_out.len(), 1, "{left_out:?}");
+    assert!(
+        left_out[0].as_str().unwrap().contains("tint"),
+        "{left_out:?}"
+    );
+}
+
+/// A trial that is not understood is set aside on opening, as the window does: `--check` does not say that
+/// nothing is tried.
+#[test]
+fn check_says_that_a_damaged_trial_cannot_be_read() {
+    let project = Project::new();
+    project.tries("table.gltf", &tinted([1, 2, 3]));
+    let files = project.trial_files();
+    let [file] = &files[..] else {
+        panic!("one trial")
+    };
+    fs::write(file, "not [ a trial").unwrap();
+
+    let output = project.run(&["reset", "table.gltf", "--check"]);
+    let why = text(&output.stderr);
+    assert_eq!(output.status.code(), Some(3), "{why}");
+    assert_eq!(output.stdout, b"");
+    assert!(why.contains("It is set aside"), "{why}");
+    assert!(!why.contains("nothing is tried"), "{why}");
+}
+
+/// Naming the variant that it is tried on: `--variant` alone is the way, before `--replace`.
+#[test]
+fn keep_by_the_name_of_its_own_variant_says_to_give_variant_alone() {
+    let project = Project::new();
+    let red = project.keep("table.gltf", "Red");
+    let on_red = project.trials().open_on(&project.opened(), &red).unwrap();
+    on_red.file.give(tinted([7, 8, 9]));
+    on_red.file.write().unwrap();
+    let why = project.refused(&["keep", "table.gltf", "Red", "--variant", "Red"], 2);
+    assert!(why.contains("give `--variant` alone"), "{why}");
+}
+
+/// `As new`: with a name, what is tried on a variant goes in a new one, and that variant stays as it is.
+#[test]
+fn what_is_tried_on_a_variant_is_kept_in_a_new_one_with_a_name() {
+    let project = Project::new();
+    let red = project.keep("table.gltf", "Red");
+    let on_red = project.trials().open_on(&project.opened(), &red).unwrap();
+    on_red.file.give(tinted([7, 8, 9]));
+    on_red.file.write().unwrap();
+
+    project.said(&["keep", "table.gltf", "Tall", "--variant", "Red"]);
+    let variants = Variants::of(&project.opened()).unwrap();
+    let listed = variants.list().unwrap().variants;
+    let tall = listed.iter().find(|it| it.name == "Tall").unwrap();
+    assert_eq!(
+        variants.open(&tall.file).unwrap().changes,
+        tinted([7, 8, 9])
+    );
+    assert_eq!(variants.open(&red.file).unwrap().changes, tinted([1, 2, 3]));
+    assert!(
+        project
+            .trials()
+            .list(&project.opened())
+            .unwrap()
+            .models
+            .is_empty()
+    );
+}
+
+/// The variant is written first: when the trial cannot be written after it, the variant is taken back.
+#[test]
+fn a_trial_that_cannot_be_written_takes_the_variant_back() {
+    let project = Project::new();
+    let red = project.keep("table.gltf", "Red");
+    let on_red = project.trials().open_on(&project.opened(), &red).unwrap();
+    on_red.file.give(tinted([7, 8, 9]));
+    on_red.file.write().unwrap();
+    project.tries("table.gltf", &tinted([4, 5, 6]));
+    let folder = project.trials_folder();
+    fs::set_permissions(&folder, fs::Permissions::from_mode(0o500)).unwrap();
+
+    // A new one is removed, one written over is as it was, to the byte.
+    project.refused(&["keep", "table.gltf", "Tall"], 3);
+    project.refused(&["keep", "table.gltf", "--variant", "Red"], 3);
+    fs::set_permissions(&folder, fs::Permissions::from_mode(0o700)).unwrap();
+    assert_eq!(project.tried("table.gltf"), tinted([4, 5, 6]));
+    let on_red = project.trials().open_on(&project.opened(), &red).unwrap();
+    assert_eq!(on_red.changes, tinted([7, 8, 9]));
+}
+
+/// What is tried on a model that is not there any more goes to another one with `give`.
+#[test]
+fn keep_on_a_model_that_is_gone_points_at_give() {
+    let project = Project::new();
+    project.tries("stool.gltf", &tinted([1, 2, 3]));
+    let why = project.refused(&["keep", "stool.gltf", "Red"], 2);
+    assert!(why.contains("ka variants give"), "{why}");
+    assert_eq!(project.tried("stool.gltf"), tinted([1, 2, 3]));
+}
+
+/// An agent that reads only JSON is told why nothing was kept.
+#[test]
+fn keep_refused_says_why_in_json() {
+    let project = Project::new();
+    let output = project.run(&["keep", "table.gltf", "Red", "--json"]);
+    assert_eq!(output.status.code(), Some(2));
+    let told = document(&output);
+    assert_eq!(told["error"]["kind"], "usage");
+    let why = told["error"]["message"].as_str().unwrap();
+    assert!(why.contains("nothing is tried on it"), "{why}");
+    assert!(project.files().is_empty());
+}
+
+/// An agent writes a trial without `base`: it is one on the variant as it is, and is kept over it.
+#[test]
+fn a_trial_without_a_base_is_on_the_variant_as_it_is() {
+    let project = Project::new();
+    let red = project.keep("table.gltf", "Red");
+    let on_red = project.trials().open_on(&project.opened(), &red).unwrap();
+    on_red.file.give(tinted([7, 8, 9]));
+    on_red.file.write().unwrap();
+    let files = project.trial_files();
+    let [file] = &files[..] else {
+        panic!("one trial");
+    };
+    let text = fs::read_to_string(file).unwrap();
+    let without: Vec<&str> = text.lines().filter(|it| !it.starts_with("base")).collect();
+    assert_ne!(without.len(), text.lines().count(), "{text}");
+    fs::write(file, without.join("\n")).unwrap();
+
+    project.said(&["keep", "table.gltf", "--variant", "Red"]);
+    let variants = Variants::of(&project.opened()).unwrap();
+    assert_eq!(variants.open(&red.file).unwrap().changes, tinted([7, 8, 9]));
+    assert!(project.trial_files().is_empty());
+}
+
+/// A name is found as it is compared when a variant is made: without its accents and capitals.
+#[test]
+fn a_variant_is_found_by_its_name_without_accents() {
+    let project = Project::new();
+    project.keep("table.gltf", "Tall");
+    project.keep("table.gltf", "ÉTÉ 2");
+    let summer = project.keep("table.gltf", "Été");
+    let on_summer = project
+        .trials()
+        .open_on(&project.opened(), &summer)
+        .unwrap();
+    on_summer.file.give(tinted([7, 8, 9]));
+    on_summer.file.write().unwrap();
+
+    let told = project.told(&["reset", "table.gltf", "--variant", "ete", "--check"]);
+    assert_eq!(told["action"], "checked");
+    assert_eq!(told["variant"], format!("{}.toml", summer.file));
+    let why = project.refused(&["reset", "table.gltf", "--variant", "ete 3"], 2);
+    assert!(why.contains("no variant `ete 3`"), "{why}");
+}
+
+/// A setting that the script does not have any more is kept, and said at once: it changes nothing.
+#[test]
+fn keep_says_the_settings_that_are_gone() {
+    let project = Project::new();
+    project.with_yard();
+    let mut choices = Choices::default();
+    choices.put("high", Some(Given::Number(4.0)), &[]);
+    choices.put("arm", Some(Given::Switch(true)), &[]);
+    let mut changes = Changes::default();
+    changes.put_choices(choices);
+    project.tries("lamp.kasset", &changes);
+
+    let said = words(&project.said(&["keep", "lamp.kasset", "Tall"]));
+    assert_eq!(said[2..], ["not a setting of the script: arm = true"]);
+}
+
+/// `--replace` says what the variant said before, as `reset` says what it gives up.
+#[test]
+fn a_variant_that_is_replaced_is_said_as_it_was() {
+    let project = Project::new();
+    project.keep("table.gltf", "Red");
+    project.tries("table.gltf", &tinted([4, 5, 6]));
+    let said = words(&project.said(&["keep", "table.gltf", "red", "--replace"]));
+    assert_eq!(said[2..], ["it said: the model: tint #010203"]);
+
+    project.tries("table.gltf", &tinted([7, 8, 9]));
+    let told = project.told(&["keep", "table.gltf", "red", "--replace"]);
+    assert_eq!(told["replaced"], json!(["the model: tint #040506"]));
+    project.tries("table.gltf", &tinted([1, 2, 3]));
+    let told = project.told(&["keep", "table.gltf", "Blue"]);
+    assert_eq!(told["replaced"], json!([]));
+}
+
+/// A disk that refuses the variant is said with the folder it refuses.
+#[test]
+fn a_folder_that_cannot_be_written_is_named() {
+    let project = Project::new();
+    project.tries("table.gltf", &tinted([1, 2, 3]));
+    let folder = project.path("kassets/variants");
+    fs::set_permissions(&folder, fs::Permissions::from_mode(0o500)).unwrap();
+    let why = project.refused(&["keep", "table.gltf", "Red"], 3);
+    fs::set_permissions(&folder, fs::Permissions::from_mode(0o700)).unwrap();
+    assert!(why.contains("kassets/variants: the disk refuses"), "{why}");
+    assert_eq!(project.tried("table.gltf"), tinted([1, 2, 3]));
+}
+
+/// The file of a variant goes, by Git for instance: what was tried on it becomes what is tried on the model, and
+/// it is said, with how it ends. Once the model has its own, both are said.
+#[test]
+fn what_was_tried_on_a_variant_that_went_away_is_said() {
+    let project = Project::new();
+    let tall = project.keep("table.gltf", "Tall");
+    let on_tall = project.trials().open_on(&project.opened(), &tall).unwrap();
+    on_tall.file.give(tinted([7, 8, 9]));
+    on_tall.file.write().unwrap();
+    let file = project.path(&format!("kassets/variants/{}.toml", tall.file));
+    fs::remove_file(file).unwrap();
+
+    let output = project.run(&["reset", "table.gltf", "--check"]);
+    assert_eq!(output.status.code(), Some(0));
+    assert_eq!(
+        text(&output.stdout),
+        "to give up: the model: tint #070809\n"
+    );
+    let warned = text(&output.stderr);
+    assert!(
+        warned.contains(&format!("its variant {}.toml", tall.file)),
+        "{warned}"
+    );
+    assert!(warned.contains("ka variants reset table.gltf"), "{warned}");
+    let binary = Path::new(env!("CARGO_BIN_EXE_kassets"));
+    let mut inspect = command(binary, &project.path(""), &project.home);
+    let output = inspect
+        .args(["inspect", "table.gltf", "--trial"])
+        .output()
+        .unwrap();
+    assert_eq!(output.status.code(), Some(0), "{}", text(&output.stderr));
+    let warned = text(&output.stderr);
+    assert!(warned.contains("which is not there any more"), "{warned}");
+
+    // The model has its own: it is the one that is ended first, and the other is said with what it holds.
+    project.tries("table.gltf", &tinted([1, 2, 3]));
+    let output = project.run(&["reset", "table.gltf"]);
+    assert_eq!(text(&output.stdout), "given up: the model: tint #010203\n");
+    let warned = text(&output.stderr);
+    assert!(warned.contains("tint #070809"), "{warned}");
+    let output = project.run(&["reset", "table.gltf"]);
+    assert_eq!(text(&output.stdout), "given up: the model: tint #070809\n");
+    assert!(project.trial_files().is_empty());
 }

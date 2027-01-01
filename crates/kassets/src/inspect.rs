@@ -16,17 +16,17 @@ use kassets_core::facts::{
 };
 use kassets_core::fixings::{self, Cut, FixingFacts, Near};
 use kassets_core::folder::FolderError;
-use kassets_core::glam::{DMat2, DVec2};
+use kassets_core::glam::{DMat2, DVec2, DVec3};
 use kassets_core::layout::{Picture, Signs, Texels};
 use kassets_core::made_of::{MadeOf, ModelKind, PartKind, own_identity};
 use kassets_core::matters;
-use kassets_core::model::Material;
+use kassets_core::model::{Material, Surface};
 use kassets_core::project;
 use kassets_core::ropes::{self, RopeFacts};
 use kassets_core::same::Same;
 use kassets_core::scripts::{self, is_script};
 use kassets_core::sizes::Correction;
-use kassets_core::solids::{Detail, grouped};
+use kassets_core::solids::{Detail, Resting, Unrested, grouped, rests, too_many_at_one_place};
 use kassets_core::threads::cores;
 use kassets_core::times;
 use kassets_core::{Finding, FindingKind, Folder, Limits, Model, Reading, read_model, zones};
@@ -114,6 +114,15 @@ struct Inspection {
     has_fixings: bool,
     /// Where the pieces stopped being counted. None when they all were, or when it was not asked.
     pieces_stopped: Option<PiecesStopped>,
+    /// What the pieces of two parts rest on, once they are all counted.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    rests: Vec<RestFacts>,
+    /// What goes too deep into another part to rest on it, then.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    sunk: Option<SunkFacts>,
+    /// What nearly touches another part, and rests on nothing, then.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    near: Option<NearFacts>,
     #[serde(flatten)]
     facts: Facts,
     /// On a graphics card.
@@ -167,6 +176,48 @@ struct PiecesStopped {
     at: String,
     why: String,
 }
+
+/// What the pieces of two parts rest on, as a build says it: described in `docs/cli.md`.
+#[derive(Serialize)]
+struct RestFacts {
+    /// The paths of the two parts, the first one first.
+    between: [String; 2],
+    pieces: Vec<RestRow>,
+}
+
+/// The two parts whose pieces go too deep into each other to rest: described in `docs/cli.md`.
+#[derive(Serialize)]
+struct SunkFacts {
+    /// How many two parts.
+    count: usize,
+    /// The paths of the two that go the deepest, the first one first.
+    deepest: [String; 2],
+    /// How deep, in metres.
+    depth: f64,
+}
+
+/// The two parts whose pieces nearly touch and rest on nothing: described in `docs/cli.md`.
+#[derive(Serialize)]
+struct NearFacts {
+    /// How many two parts.
+    count: usize,
+    /// The paths of the two that are the nearest, the first one first.
+    nearest: [String; 2],
+    /// How far apart, in metres.
+    gap: f64,
+}
+
+/// What the pieces of two parts rest on, what goes too deep to rest, and what nearly touches.
+#[derive(Default)]
+struct Rests {
+    rests: Vec<RestFacts>,
+    sunk: Option<SunkFacts>,
+    near: Option<NearFacts>,
+}
+
+/// Two pieces: their numbers in their parts, the area, the centre and the direction from the first to the second, in
+/// the space of the first part.
+type RestRow = (u32, u32, f64, f64, f64, f64, f64, f64, f64);
 
 /// A movement that a script declares.
 #[derive(Serialize)]
@@ -576,7 +627,7 @@ fn inspect(asked: &Asked, noting: bool, breaking: bool) -> Result<Inspection, Fa
         facts.findings.extend(found);
         is_on
     });
-    let mut pieces_stopped = None;
+    let (mut pieces_stopped, mut rests) = (None, Rests::default());
     if breaking {
         // As a build does: nobody chose.
         let mut findings = facts.findings.iter();
@@ -587,7 +638,8 @@ fn inspect(asked: &Asked, noting: bool, breaking: bool) -> Result<Inspection, Fa
         {
             let changed = (&opened.changes, became.as_deref());
             let into = (&mut facts.parts[..], &mut fixings[..], &mut facts.findings);
-            pieces_stopped = count_pieces(script, run_with, &opened.folder, changed, into)?;
+            let rested = count_pieces(script, run_with, &opened.folder, changed, into)?;
+            (pieces_stopped, rests) = rested;
             let others = fixings.iter().filter(|it| !is_said(it));
             facts
                 .findings
@@ -624,6 +676,9 @@ fn inspect(asked: &Asked, noting: bool, breaking: bool) -> Result<Inspection, Fa
         ropes,
         has_fixings,
         pieces_stopped,
+        rests: rests.rests,
+        sunk: rests.sunk,
+        near: rests.near,
         facts,
         memory_bytes,
         variants: of_model.variants,
@@ -784,15 +839,15 @@ fn ropes_of(
 
 /// Breaks the parts of a script, and says of each what it gives. The script is run again with the shapes of
 /// those parts, which a model does not keep. `became` is what each part is now, once the changes are put on it.
-/// All of them have one limit: it gives where it stopped. The fixings get the pieces that carry them, or `findings`
-/// says why they do not.
+/// All of them have one limit: it gives where it stopped, and what the pieces of two parts rest on when it did not. The
+/// fixings get the pieces that carry them, or `findings` says why they do not.
 fn count_pieces(
     script: &Script,
     run_with: &kassets_script::Asked,
     folder: &Folder,
     (changes, became): (&Changes, Option<&[Option<usize>]>),
     (parts, fixings, findings): (&mut [PartFacts], &mut [FixingFacts], &mut Vec<Finding>),
-) -> Result<Option<PiecesStopped>, Failure> {
+) -> Result<(Option<PiecesStopped>, Rests), Failure> {
     let asked = kassets_script::Asked {
         breaks: true,
         ..run_with.clone()
@@ -823,6 +878,9 @@ fn count_pieces(
     let (mut together, mut stopped) = (Together::keeping(kept_pieces::kept()), None);
     let to_break = all.parts.iter().flatten().filter(|it| it.is_ok()).count();
     let mut done = 0;
+    // The envelopes of each break, and the parts that have pieces with their breaks, in their order.
+    let mut envelopes: HashMap<usize, Vec<Surface>> = HashMap::new();
+    let mut broken_parts: Vec<(usize, usize, usize)> = Vec::new();
     // The parts that are broken where they are counted are in it, and say what was taken from the cache too.
     times::spent(times::PIECES, || {
         // Those of the parts that the changes took away too: they are few, and say nothing of the others.
@@ -833,6 +891,7 @@ fn count_pieces(
                 continue;
             };
             let part = &mut parts[now];
+            let at = asked.as_ref().ok().map(|own| own.at);
             part.pieces = Some(match asked {
                 Err(why) => PiecesFacts {
                     why: Some(why),
@@ -854,6 +913,8 @@ fn count_pieces(
                         let said = match together.pieces_ahead(&mut ahead, own.at, &|| true) {
                             Ok(broken) => {
                                 done += 1;
+                                let all = broken.pieces.iter().map(|it| it.envelope.clone());
+                                envelopes.insert(own.at, all.collect());
                                 if on_fixings.contains(&own.at) {
                                     near.extend(
                                         Near::of_broken(&broken).ok().map(|it| (own.at, it)),
@@ -909,6 +970,10 @@ fn count_pieces(
                     }
                 },
             });
+            let has_pieces = part.pieces.as_ref().is_some_and(|it| it.count.is_some());
+            if let Some(at) = at.filter(|_| has_pieces) {
+                broken_parts.push((before, now, at));
+            }
         }
     });
     let (mut work, mut is_cut) = (fixings::work_on(near.values()), false);
@@ -936,7 +1001,111 @@ fn count_pieces(
         let what = fixings::no_carriers(fixings.len());
         findings.push(Finding::new(FindingKind::NotRead, "pieces", what));
     }
-    Ok(stopped)
+    // A leaf is hung a few millimetres from its post: two parts that a fixing holds are not said to nearly touch.
+    let joined = made.made_of.fixings.iter();
+    let joined = joined.filter_map(|fixing| match fixing.ends.all() {
+        [one, other] => Some([one.part.min(other.part), one.part.max(other.part)]),
+        _ => None,
+    });
+    let joined: HashSet<[usize; 2]> = joined.collect();
+    let rests = match stopped {
+        None => rests_of(model, &broken_parts, &envelopes, &joined, parts, findings),
+        Some(_) => Rests::default(),
+    };
+    Ok((stopped, rests))
+}
+
+/// What the pieces of two parts rest on, as a build finds it, in the whole model: each occurrence of a model has its
+/// own. `broken` has the parts that have pieces, in their order, each as it is in `model` and in `parts`, with its
+/// break. What takes too long is said in `findings`. `joined` has the parts of `model` that a fixing holds together,
+/// the lower first.
+fn rests_of(
+    model: &Model,
+    broken: &[(usize, usize, usize)],
+    envelopes: &HashMap<usize, Vec<Surface>>,
+    joined: &HashSet<[usize; 2]>,
+    parts: &[PartFacts],
+    findings: &mut Vec<Finding>,
+) -> Rests {
+    let (mut resting, mut of_piece) = (Vec::new(), Vec::new());
+    for (rank, &(part, _, at)) in (0_u32..).zip(broken) {
+        let into = model.parts[part].world.as_dmat4();
+        for (number, envelope) in (0_u32..).zip(envelopes.get(&at).into_iter().flatten()) {
+            resting.push(Resting {
+                envelope,
+                into,
+                part: rank,
+                group: rank,
+            });
+            of_piece.push((rank, number));
+        }
+    }
+    let path = |rank: u32| parts[broken[rank as usize].1].path.as_str();
+    let found = match rests(&resting, true, &|| true) {
+        Ok(found) => found,
+        Err(Unrested::TooLong(most)) => {
+            let what = too_many_at_one_place(most.map(|two| two.map(path)));
+            findings.push(Finding::new(FindingKind::NotRead, "pieces", what));
+            return Rests::default();
+        }
+        Err(Unrested::Stopped) => return Rests::default(),
+    };
+    let said = |it: f64| (it * 1e6).round() / 1e6 + 0.0;
+    let mut rows: BTreeMap<[u32; 2], Vec<RestRow>> = BTreeMap::new();
+    for touch in found.touches {
+        let [(one, piece), (other, its_piece)] = touch.pieces.map(|it| of_piece[it as usize]);
+        let back = model.parts[broken[one as usize].0]
+            .world
+            .as_dmat4()
+            .inverse();
+        let centre = back.transform_point3(DVec3::from_array(touch.centre));
+        let way = back.transform_vector3(DVec3::from_array(touch.way));
+        let [x, y, z] = centre.to_array().map(said);
+        let [a, b, c] = way.normalize_or_zero().to_array().map(said);
+        let row = (piece, its_piece, said(touch.area), x, y, z, a, b, c);
+        rows.entry([one, other]).or_default().push(row);
+    }
+    let rests = rows.into_iter().map(|([one, other], pieces)| RestFacts {
+        between: [one, other].map(|rank| path(rank).to_owned()),
+        pieces,
+    });
+    // The first of those that are as deep, in the order of the parts.
+    let deepest =
+        found.sunk.iter().fold(
+            None,
+            |best: Option<(&[u32; 2], f64)>, (two, &depth)| match best {
+                Some((_, most)) if most >= depth => best,
+                _ => Some((two, depth)),
+            },
+        );
+    let sunk = deepest.map(|(two, depth)| SunkFacts {
+        count: found.sunk.len(),
+        deepest: two.map(|rank| path(rank).to_owned()),
+        depth: said(depth),
+    });
+    let of_model = |rank: u32| broken[rank as usize].0;
+    let nearly = found.nearly.iter().filter(|&(two, _)| {
+        let [one, other] = two.map(of_model);
+        !joined.contains(&[one.min(other), one.max(other)])
+    });
+    // The first of those that are as near, in the order of the parts.
+    let nearest = nearly.clone().fold(
+        None,
+        |best: Option<(&[u32; 2], f64)>, (two, &gap)| match best {
+            Some((_, least)) if least <= gap => best,
+            _ => Some((two, gap)),
+        },
+    );
+    let near = nearest.map(|(two, gap)| NearFacts {
+        count: nearly.count(),
+        nearest: two.map(|rank| path(rank).to_owned()),
+        gap: said(gap),
+    });
+    Rests {
+        rests: rests.collect(),
+        sunk,
+        near,
+    }
 }
 
 /// Refuses a file that is meant to be a model and is not named so: nothing reads it as the model it was
@@ -1080,6 +1249,44 @@ fn text(inspection: &Inspection) -> String {
                 shown(why)
             ),
         });
+    }
+    if !inspection.rests.is_empty() {
+        let rows: usize = inspection.rests.iter().map(|it| it.pieces.len()).sum();
+        lines.push(format!(
+            "rests      {}, between the pieces of {} two parts",
+            grouped(rows as u64),
+            grouped(inspection.rests.len() as u64)
+        ));
+    }
+    if let Some(SunkFacts {
+        count,
+        deepest: [one, other],
+        depth,
+    }) = &inspection.sunk
+    {
+        lines.push(format!(
+            "sunk       {} two parts go too deep into each other to rest, the deepest {} and {}, \
+             {} mm in",
+            grouped(*count as u64),
+            shown(one),
+            shown(other),
+            (depth * 1e4).round() / 10.0
+        ));
+    }
+    if let Some(NearFacts {
+        count,
+        nearest: [one, other],
+        gap,
+    }) = &inspection.near
+    {
+        lines.push(format!(
+            "near       {} two parts nearly touch and rest on nothing, the nearest {} and {}, \
+             {} mm apart",
+            grouped(*count as u64),
+            shown(one),
+            shown(other),
+            (gap * 1e4).round() / 10.0
+        ));
     }
 
     // Without a line in the project, a warning says it.

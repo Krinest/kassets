@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 use std::slice;
 
 use clap::Args;
-use kassets_core::changes::{Changes, Giving, Known, PieceTried, Places, Target};
+use kassets_core::changes::{Changes, Giving, Known, Places, Target};
 use kassets_core::exports::Numbers;
 use kassets_core::scripts::is_script;
 use kassets_core::solids::grouped;
@@ -20,12 +20,13 @@ use kassets_script::{Instead, Made, Setting, Sleeping, Unmet, Untried, nearest};
 use serde::Serialize;
 
 use crate::asked::{Asked, Making};
+use crate::ending;
 use crate::inspect;
 use crate::named::{ENDING, typed_path};
 use crate::output::{self, Code, Failure, shown};
-use crate::script::{Script, typed};
+use crate::script::Script;
 use crate::size::gone;
-use crate::tried::{kept_in_words, set_in_words};
+use crate::tried::{About, changed_in_words};
 use crate::variants::{Listing, Part, Project, Unread, failed, lost_of, trials, warn};
 
 #[derive(Args)]
@@ -96,6 +97,10 @@ pub fn run(asked: &Give, project: &Project, json: bool) -> Result<Code, Failure>
         Holder::Trial(_) => None,
     });
     let files: Vec<String> = kept.collect();
+    let how = match given.stayed.is_empty() {
+        true => Vec::new(),
+        false => how_to_end(project, &model, &given.stayed),
+    };
     let done = Done {
         action: match given.holders.is_empty() {
             true => "unchanged",
@@ -114,7 +119,10 @@ pub fn run(asked: &Give, project: &Project, json: bool) -> Result<Code, Failure>
             "what was tried on {} stays with the one that is gone: this one has its own",
             on(&given.stayed)
         );
-        output::message_line("warning", Some(&done.model), Some("trial"), &what);
+        // The commands each on a line, where they are pasted from.
+        for line in [what].into_iter().chain(how) {
+            output::message_line("warning", Some(&done.model), Some("trial"), &line);
+        }
     }
     if json {
         return Ok(output::print_document(&done, Code::Done));
@@ -193,12 +201,15 @@ impl Give {
         let given = given.map_err(refused)?;
         if given.holders.is_empty() && !given.stayed.is_empty() {
             let what = format!(
-                "something is tried on {} already: end it in the window, with `Keep` or by undoing it, \
-                 then give again",
+                "something is tried on {} already: keep it or give it up, then give again",
                 on(&given.stayed)
             );
+            let how = how_to_end(project, &to, &given.stayed);
             let to = project.by_folder(to);
-            return Err(Failure::usage_of(Path::new(&to), what));
+            let lines: Vec<String> = [what].into_iter().chain(how).collect();
+            // The commands each on a line of the error output, where they are pasted from.
+            let failure = Failure::usage_of(Path::new(&to), lines.join(". "));
+            return Err(failure.said_by(lines));
         }
         for (file, why) in given.unread.iter().filter(|(file, _)| is_trial(file)) {
             let file = file.to_string_lossy();
@@ -480,35 +491,40 @@ fn why_unmet<'a>(mut settings: impl Iterator<Item = &'a Setting>, unmet: &Unmet)
 
 /// Each thing that is tried, as `inspect` and `place` tell them, and why it waits when it does.
 fn in_words(changes: &Changes, waits: &Waits) -> Vec<(String, Option<String>)> {
-    let mut all = Vec::new();
-    for (name, value) in changes.choices().iter() {
-        let what = format!("{name} = {}", typed(value));
-        all.push((what, waits.settings.get(name).cloned()));
-    }
-    for (key, tried) in changes.placed() {
-        let mut add = |what: String, setting: Option<&str>| {
-            let of_it = (key.clone(), setting.map(str::to_owned));
-            let why = waits.of_pieces.get(&of_it);
-            let why = why.or_else(|| waits.pieces.get(key));
-            all.push((format!("{key}: {what}"), why.cloned()));
+    let all = changed_in_words(&Changes::default(), changes).into_iter();
+    let all = all.map(|(about, what)| {
+        let why = match about {
+            About::Setting(name) => waits.settings.get(&name),
+            About::Piece(key, setting) => {
+                let why = waits.of_pieces.get(&(key.clone(), setting));
+                why.or_else(|| waits.pieces.get(&key))
+            }
+            About::Place(target) => waits.places.get(&target),
         };
-        for (name, value) in tried.settings.iter() {
-            add(format!("{name} = {}", typed(value)), Some(name));
-        }
-        let variant = kept_in_words(&PieceTried::from(tried.variant.clone()));
-        if !variant.is_empty() {
-            add(variant, None);
-        }
+        (what, why.cloned())
+    });
+    all.collect()
+}
+
+/// The commands that end what is tried on `to` already, a line each. One of a variant that it does not have
+/// is ended in the window: `--variant` would not find it.
+fn how_to_end(project: &Project, to: &Path, stayed: &[Option<String>]) -> Vec<String> {
+    let listed = project.variants.of_model(to).map(|it| it.variants);
+    let variants = listed.unwrap_or_default();
+    let has = |trial: &Option<String>| {
+        let mut files = variants.iter().map(|it| &it.file);
+        trial.as_ref().is_none_or(|file| files.any(|it| it == file))
+    };
+    let (ended, left): (Vec<_>, Vec<_>) = stayed.iter().cloned().partition(has);
+    let said = project.by_folder(to.to_owned());
+    let mut lines = ending::commands(project, Path::new(&said), &ended);
+    if !left.is_empty() {
+        lines.push(format!(
+            "what is tried on {} is ended in the window: this one does not have that variant",
+            on(&left)
+        ));
     }
-    for (target, set) in changes.iter() {
-        let place = Part::from(target).words();
-        let what = match set_in_words(set, &changes.layers(target)).as_str() {
-            "" => place,
-            set => format!("{place}: {set}"),
-        };
-        all.push((what, waits.places.get(target).cloned()));
-    }
-    all
+    lines
 }
 
 /// What some trials are on, in words.
@@ -615,7 +631,7 @@ fn lost(project: &Project, trials: &Trials, variants: &[Summary], to: &Path) -> 
 }
 
 /// The real path of a model, there or not.
-fn real_of(model: &Path) -> Result<PathBuf, Failure> {
+pub(crate) fn real_of(model: &Path) -> Result<PathBuf, Failure> {
     let real = fs::canonicalize(model);
     real.or_else(|error| gone(model).ok_or(error))
         .map_err(|error| Failure::unreadable(model, error.to_string()))

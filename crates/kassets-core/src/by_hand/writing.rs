@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use toml_edit::{Array, ArrayOfTables, DocumentMut, InlineTable, Item, RawString, Table, Value};
 
 use super::{
-    AT, GONE, KEY, MEANT, MODEL, PLACED, SAID, SETTINGS, TURN, VARIANT, VERSION, WAS, is_word,
+    AIR, AT, GONE, KEY, MEANT, MODEL, PLACED, SAID, SETTINGS, TURN, VARIANT, VERSION, WAS, is_word,
     number, piece, place,
 };
 use crate::Folder;
@@ -200,10 +200,17 @@ fn table_of(tables: &[Table], key: &str) -> Option<usize> {
     found.or_else(|| tables.iter().position(|table| is_of(table, key)))
 }
 
-/// Whether a table says something else than a place: any other key, or a comment on it.
+/// Whether a table says something else than a place: any other key, or a comment on it. The movements that are right
+/// so are of its place, as [`stays_meant`] says.
 fn says_more(table: &Table) -> bool {
     let is_place = |name: &str| [KEY, AT, TURN, WAS, GONE].contains(&name);
-    let has_more = table.iter().any(|(name, _)| !is_place(name));
+    let is_more = |(name, item): (&str, &Item)| match name {
+        MEANT => item
+            .as_array()
+            .is_none_or(|all| all.iter().any(stays_meant)),
+        name => !is_place(name),
+    };
+    let has_more = table.iter().any(is_more);
     let key = table.get(KEY).and_then(Item::as_value);
     let beside = [
         table.decor().suffix(),
@@ -212,6 +219,13 @@ fn says_more(table: &Table) -> bool {
     has_more
         || !parted(&above(table)).1.trim().is_empty()
         || beside.into_iter().any(|it| said(it).contains('#'))
+}
+
+/// Whether what is right so still is once the piece is back where its script puts it: the path of what it meets, or
+/// that it meets nothing. Not the name of a movement, which the piece goes along again there.
+fn stays_meant(word: &Value) -> bool {
+    word.as_str()
+        .is_none_or(|word| word.contains('/') || word == AIR)
 }
 
 /// What a text has in the place of the paths that a piece may meet and that is none, as it is written:
@@ -269,6 +283,12 @@ fn change(table: &mut Table, gesture: &Gesture) {
         Gesture::Returns { was } => {
             for name in [GONE, AT] {
                 table.remove(name);
+            }
+            if let Some(all) = table.get_mut(MEANT).and_then(Item::as_array_mut)
+                && take_out(all, |word| !stays_meant(word))
+                && all.is_empty()
+            {
+                table.remove(MEANT);
             }
             let is_turned = number(table.get(TURN).and_then(Item::as_value)) != Some(0.0);
             // A table that says nothing of its piece is not read.
@@ -1112,6 +1132,29 @@ turn = 1.50e1
         // One without a table has nothing to lose.
         let returns = Gesture::Returns { was: None };
         assert_eq!(done(TEXT, "yard/crate_5", &returns), TEXT);
+    }
+
+    #[test]
+    fn a_piece_back_where_its_script_puts_it_has_no_table() {
+        let text =
+            |table: &str| format!("version = 1\n\n[[placed]]\nkey = \"yard/rider\"\n{table}");
+        let returns =
+            |table: &str| done(&text(table), "yard/rider", &Gesture::Returns { was: None });
+        // It goes along the movement again: that it does not was right of its other place alone.
+        let meant = "meant = [\"roll\"]\n";
+        let moved = format!("at = [0, 0, 0.2]\n{meant}turn = 0\n");
+        assert_eq!(returns(&moved), "version = 1\n");
+        assert_eq!(returns(&format!("{meant}turn = 0\n")), "version = 1\n");
+        // What it meets is right there too.
+        let both = text("meant = [\"roll\", \"yard/slab\"]\nturn = 0\n");
+        let left = done(&both, "yard/rider", &Gesture::Returns { was: None });
+        assert!(
+            left.contains("\"yard/slab\"]") && !left.contains("roll"),
+            "{left}"
+        );
+        // What it is made with stays, without the movement.
+        let made = "settings = { high = 4 }\n";
+        assert_eq!(returns(&format!("{made}meant = [\"roll\"]\n")), text(made));
     }
 
     #[test]
