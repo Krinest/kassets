@@ -47,6 +47,9 @@ struct Held {
     bytes: u64,
     entries: u64,
     written: u32,
+    /// The entries that found no room since they were counted, and the bytes of the first one.
+    refused: u32,
+    too_large: u64,
 }
 
 impl Store {
@@ -133,11 +136,14 @@ impl Store {
             return false;
         }
         let file = self.file(key);
+        let replaced = fs::symlink_metadata(&file).ok().filter(|it| it.is_file());
+        if replaced.is_none() && self.is_full(size) {
+            return false;
+        }
         // First: a folder that cannot be written is not counted for nothing.
         let Ok(beside) = self.beside(&file, &whole) else {
             return false;
         };
-        let replaced = fs::symlink_metadata(&file).ok().filter(|it| it.is_file());
         let kept =
             self.make_room(size, replaced.map(|it| it.len())) && fs::rename(&beside, &file).is_ok();
         if !kept {
@@ -176,6 +182,20 @@ impl Store {
         }
     }
 
+    /// Whether there was no room for one of so many bytes when they were last counted, as all of them were used today:
+    /// it is then neither written nor are they counted again for it, but once in a while.
+    fn is_full(&self, size: u64) -> bool {
+        let mut held = self.held.lock().unwrap_or_else(PoisonError::into_inner);
+        let Some(held) = held
+            .as_mut()
+            .filter(|held| held.refused > 0 && size >= held.too_large)
+        else {
+            return false;
+        };
+        held.refused += 1;
+        held.refused <= COUNTED_EVERY
+    }
+
     /// Whether an entry of so many bytes more stays within the limits, once the oldest used have gone. It
     /// may take the place of one of `replaced` bytes, which then goes.
     fn make_room(&self, size: u64, replaced: Option<u64>) -> bool {
@@ -194,12 +214,15 @@ impl Store {
                 bytes,
                 entries,
                 written: 0,
+                refused: 0,
+                too_large: 0,
             });
         }
         let Some(held) = held.as_mut() else {
             return false;
         };
         if !is_within(held) {
+            (held.refused, held.too_large) = (1, size);
             return false;
         }
         held.bytes = held.bytes.saturating_sub(gone) + size;

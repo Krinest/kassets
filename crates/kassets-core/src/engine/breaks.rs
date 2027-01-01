@@ -402,15 +402,17 @@ impl Together {
     ) -> Result<(BrokenPart, Drawn), Unbroken> {
         let before = self.left.clone();
         let kept = self.kept.as_deref();
-        let entry = kept.and_then(|kept| kept.entry(own, go_on));
+        let mut entry = kept.and_then(|kept| kept.entry(own, go_on));
         // What the pieces that are kept took does not fit: broken here, it would be refused. Only the sentence of
         // the last one that is too much alone needs it.
         let is_past = entry.as_ref().is_some_and(|entry| entry.is_past(&before));
         let why = match is_past && self.heavy < Self::MOST_HEAVY && before != self.whole {
             true => None,
             false => {
-                let (made, is_found) = own.drawn_with(&mut self.left, go_on, kept.zip(entry));
-                if is_found {
+                let kept = kept.zip(entry.take());
+                let (made, is_found) = own.drawn_with(&mut self.left, go_on, kept);
+                // One that is refused here is tried alone, and counted there.
+                if is_found && !made.as_ref().is_err_and(|why| why.over_budget) {
                     times::kept_pieces(1);
                 }
                 self.found += usize::from(is_found && made.is_ok());
@@ -435,7 +437,10 @@ impl Together {
         let alone = match why {
             Some(why) if self.left == self.whole => why,
             _ => {
-                let (made, is_found) = own.drawn_kept(&mut self.whole.clone(), go_on, kept);
+                // Read already, when that told that it does not fit.
+                let entry = entry.or_else(|| kept.and_then(|kept| kept.entry(own, go_on)));
+                let whole = &mut self.whole.clone();
+                let (made, is_found) = own.drawn_with(whole, go_on, kept.zip(entry));
                 if is_found {
                     times::kept_pieces(1);
                 }
@@ -701,14 +706,17 @@ impl KeptPieces {
         if cells.sum::<f64>() > MOST_CELLS || own.weight() < Self::LEAST {
             return None;
         }
+        if !go_on() {
+            return None;
+        }
         let key = self.key(own);
-        let mut held = 0;
+        let mut held = Reading(self, 0);
         let room = |size: u64| {
-            let mut reading = self.reading.lock().unwrap_or_else(PoisonError::into_inner);
+            let mut reading = self.reading();
             let is_room = *reading + size <= Self::LARGEST;
             if is_room {
                 *reading += size;
-                held = size;
+                held.1 = size;
             }
             is_room
         };
@@ -717,8 +725,12 @@ impl KeptPieces {
         let kept = bytes
             .filter(|_| go_on())
             .and_then(|bytes| Self::read(&bytes, own, go_on));
-        *self.reading.lock().unwrap_or_else(PoisonError::into_inner) -= held;
+        drop(held);
         Some(Entry { key, kept })
+    }
+
+    fn reading(&self) -> MutexGuard<'_, u64> {
+        self.reading.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
     /// What an entry holds, as hostile as any file: its pieces, or the words of why it gives none, which are text
@@ -775,6 +787,15 @@ impl KeptPieces {
 /// budget had.
 type Kept = (Result<BrokenPart, String>, Budget, u64);
 
+/// The bytes of an entry that is being read, given back once it is, or once reading it panicked.
+struct Reading<'k>(&'k KeptPieces, u64);
+
+impl Drop for Reading<'_> {
+    fn drop(&mut self) {
+        *self.0.reading() -= self.1;
+    }
+}
+
 /// What the cache of the user holds for a break.
 struct Entry {
     key: Vec<u8>,
@@ -785,15 +806,16 @@ impl Entry {
     /// What breaking it with `budget` would give, when it is what is kept: what breaking it took is then taken from
     /// the budget, and from the pool of those that are broken at once.
     fn found(&mut self, budget: &mut Budget) -> Option<Result<BrokenPart, Refusal>> {
-        let (_, taken, bound) = self.kept.as_ref()?;
+        // Taken out: what is not used is let go of before the break that follows.
+        let (kept, taken, bound) = self.kept.take()?;
         // With more looks than it had, one that ran out of them would not, and its volume would be another.
-        if budget.looks > *bound {
+        if budget.looks > bound {
             return None;
         }
-        if !budget.take_again(taken) {
+        if !budget.take_again(&taken) {
             // The others that are broken at once took it: breaking it would be refused for them too, or go on
             // with what they give back meanwhile, and the pool is refused again once they end.
-            let is_pooled = holds(budget, taken);
+            let is_pooled = holds(budget, &taken);
             return is_pooled.then(|| {
                 Err(Refusal {
                     what: "the others that are made at once took what is left".to_owned(),
@@ -801,7 +823,6 @@ impl Entry {
                 })
             });
         }
-        let (kept, ..) = self.kept.take()?;
         Some(kept.map_err(|what| Refusal {
             what,
             over_budget: false,
