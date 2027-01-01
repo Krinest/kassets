@@ -3341,11 +3341,12 @@ end })
 #[test]
 fn the_pieces_read_back_write_the_same_bytes() {
     let workshop = Workshop::with_yard(KEPT);
-    // What a command says, and how many parts its time says that it took from the cache.
-    let said = |args: &[&str]| {
+    // What a command says with the cache of `cache`, and how many parts its time says that it took from there.
+    let said = |args: &[&str], cache: &Path| {
         let binary = Path::new(env!("CARGO_BIN_EXE_kassets"));
         let mut command = command(binary, workshop.project.path(), &workshop.home);
         let output = command
+            .env("XDG_CACHE_HOME", cache)
             .env("KASSETS_TIMES", "1")
             .args(args)
             .output()
@@ -3362,7 +3363,8 @@ fn the_pieces_read_back_write_the_same_bytes() {
         (text(&output.stdout), kept.sum::<usize>())
     };
     let built = || {
-        let (said, kept) = said(&["export", "yard.kasset", "--engine", "--json"]);
+        let args = ["export", "yard.kasset", "--engine", "--json"];
+        let (said, kept) = said(&args, workshop.home.path());
         let files = workshop.files();
         fs::remove_dir_all(workshop.at("kassets")).unwrap();
         (said, files, kept)
@@ -3376,14 +3378,19 @@ fn the_pieces_read_back_write_the_same_bytes() {
     assert_eq!(again, first);
     assert!(files_again == files);
 
-    // The two commands take what the build kept, and say the same each time.
+    // The two commands take what the build kept, and say and draw what they do with an empty cache.
     let inspected = ["inspect", "yard.kasset", "--pieces", "--json"];
     let drawn = "render yard.kasset --broken 0.5 --driver software --size 64x64 --light inside \
                  --background transparent --output out.png --force --json";
     let drawn: Vec<&str> = drawn.split(' ').collect();
+    let picture = || fs::read(workshop.at("out.png")).ok();
     for args in [&inspected[..], &drawn[..]] {
-        let (one, kept) = said(args);
-        assert_eq!(kept, 2, "{args:?}");
-        assert_eq!(said(args), (one, 2), "{args:?}");
+        let empty = TempDir::new().unwrap();
+        let (broken, kept) = said(args, empty.path());
+        assert_eq!(kept, 0, "{args:?}");
+        let cold = picture();
+        assert_eq!(said(args, workshop.home.path()), (broken, 2), "{args:?}");
+        assert!(picture() == cold, "{args:?}");
     }
+    assert!(picture().is_some());
 }

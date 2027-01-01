@@ -9,7 +9,7 @@ use kassets_core::user_cache::Store;
 use crate::kept_motions;
 
 /// Those of the cache of the user, one for all the models of a command, which count its bytes once. None
-/// without a home, or a program whose file can be told from another.
+/// without a home, or when the file of the program cannot be asked.
 pub fn kept() -> Option<Arc<KeptPieces>> {
     static KEPT: OnceLock<Option<Arc<KeptPieces>>> = OnceLock::new();
     let kept = KEPT.get_or_init(|| {

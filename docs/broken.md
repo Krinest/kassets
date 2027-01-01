@@ -164,13 +164,15 @@ shows](window.md#what-a-model-breaks-into) in pieces is broken as it was: it nei
   sentences are those of a command without the cache, on one core as on sixteen. Nothing is kept of a part that is
   refused, stopped or too much for the limit.
 - **A part that is broken in some milliseconds is not kept**: its triangles and 20 for each cell are 2,000 at least,
-  about a hundred cells.
+  about a hundred cells. Nor is one of more cells than are made, which is refused at once.
 - **The cache may be deleted at any time.** An entry that is cut, changed, of another version or too large is as if it
   was not there, and is written again. An entry is written beside, then put in its place, so two commands at once
   keep one or the other whole. A folder that cannot be written, or a disk that is full, keeps nothing, silently.
 - **2 GiB at most**, the last used kept first, as [the thumbnails](thumbnails.md#where-they-are-kept) are: past it, the
-  ones used the longest ago go, down to nine tenths. An entry is 256 MiB at most. It holds the triangles of each bit of
-  each piece as they are made, some 220 bytes for each, by estimate: about a megabyte for a wall of 192 pieces, and some
-  100 MB for the largest part that the limit lets a command break, some 500,000 triangles of pieces.
-- **What it costs**: a number of the shapes of each part, and a file to read for each, whose SHA-256 is checked, on the
-  cores that break the parts. What is made is written on the core that broke it.
+  ones used the longest ago go, down to nine tenths, but never one used the same day: the new one is not kept then. An
+  entry is 256 MiB at most. It holds the triangles of each bit of each piece as they are made, some 220 bytes for each,
+  by estimate: about a megabyte for a wall of 192 pieces, and some 100 MB for the largest part that the limit lets a
+  command break, some 500,000 triangles of pieces.
+- **What it costs**: a number of the shapes of each part, made once for a shape that several share, and a file to read
+  for each, whose SHA-256 is checked, on the cores that break the parts. What is made is written on the core that broke
+  it.
