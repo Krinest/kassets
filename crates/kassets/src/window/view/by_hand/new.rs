@@ -356,6 +356,11 @@ impl ModelView {
         new.map(|new| new.name.clone()).unwrap_or_default()
     }
 
+    /// The name of the model that is being put down, if there is one.
+    pub(in crate::window::view) fn new_piece_name(&self) -> Option<SharedString> {
+        Some(self.by_hand.new.as_ref()?.name.clone())
+    }
+
     fn refuse_new(&mut self, why: SharedString, cx: &mut Context<Self>) {
         self.give_up_new(cx);
         self.say_by_hand(why, None, cx);

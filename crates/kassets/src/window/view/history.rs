@@ -2,7 +2,7 @@
 //! it was opened for as long as something holds it.
 
 use gpui_design_system::motion::HOVER;
-use gpui_design_system::{Button, Icon, fade, palette};
+use gpui_design_system::{Button, Icon, Toast, fade, palette, toast};
 use gpui_kit::{
     AnyElement, App, Context, Div, FocusHandle, IntoElement, KeyDownEvent, KeyUpEvent,
     ParentElement, Pixels, Styled, Window, div, px,
@@ -57,7 +57,13 @@ impl ModelView {
         if self.travel_in_zone(way == Way::Undo, cx) {
             return true;
         }
+        let led = self.new_piece_name();
         if self.give_piece_back(cx) {
+            // As for what else is undone: it says which one it took back.
+            if let Some(name) = led {
+                let said = Toast::notice(format!("{name} is taken back"));
+                toast(said.keyed("new-piece-taken-back"), cx);
+            }
             return true;
         }
         let is_at_hand = self.has_panel() || self.tab != LIBRARY;
