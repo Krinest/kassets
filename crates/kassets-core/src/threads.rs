@@ -42,7 +42,7 @@ pub fn cores() -> usize {
 pub fn spare() -> Option<Core> {
     let all = cores();
     let more = |busy: usize| (busy < all).then_some(busy + 1);
-    let taken = BUSY.fetch_update(Ordering::Relaxed, Ordering::Relaxed, more);
+    let taken = BUSY.try_update(Ordering::Relaxed, Ordering::Relaxed, more);
     taken.ok().map(|_| Core { is_counted: true })
 }
 

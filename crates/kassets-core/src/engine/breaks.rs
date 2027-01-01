@@ -529,7 +529,7 @@ impl Dealing<'_, '_> {
                 state.free.triangles += given.triangles - kept.triangles;
                 state.free.bytes += given.bytes - kept.bytes;
             }
-            let done = is_kept.then(|| Done { made, taken });
+            let done = is_kept.then_some(Done { made, taken });
             self.done.lock().unwrap_or_else(PoisonError::into_inner)[at] = done;
         }
     }
