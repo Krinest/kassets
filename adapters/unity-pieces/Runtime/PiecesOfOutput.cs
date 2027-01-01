@@ -18,6 +18,9 @@ namespace Kassets
         // Empty when its script says nothing of what holds its parts, and never null: given here, a file that was written
         // before there were any has it empty too.
         public FixingOfOutput[] fixings = new FixingOfOutput[0];
+        // The same: the pieces of two parts that rest on one another, as a block on the course below. Between two models, in the
+        // file of what places both.
+        public RestOfOutput[] rests = new RestOfOutput[0];
         // The same: the parts that only pull, and what they are tied to.
         public RopeOfOutput[] ropes = new RopeOfOutput[0];
         public TieOfOutput[] ties = new TieOfOutput[0];

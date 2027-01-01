@@ -86,5 +86,94 @@ namespace Kassets.Tests
             Check.Equal(count + 1, stand.Count, "all of it stands");
             Check.That(asked.Times <= 5 * (count + 1), "a few times for each fixing, and not " + asked.Times);
         }
+
+        static PiecesThatTouch Touch(int first, int second, float x, float y, float z = 0) =>
+            new PiecesThatTouch { first = first, second = second, area = 0.05f, direction = new UnityEngine.Vector3(x, y, z) };
+
+        static RestOfOutput Rests(string under, string over, params PiecesThatTouch[] pieces) =>
+            new RestOfOutput { between = new[] { new PartOfRest { path = under }, new PartOfRest { path = over } }, pieces = pieces };
+
+        static PartInPieces Course(string path, int count) => new PartInPieces
+        {
+            path = path,
+            pieces = new PieceOfPart[count],
+            contacts = Enumerable.Range(0, count - 1).Select(i => Contact(i, i + 1)).ToArray(),
+        };
+
+        // Two courses of three blocks, the upper one tied to the lower one at its ends, and a cap on the block between the ties,
+        // that nothing ties. The foot holds the lower course at its ends.
+        static PiecesOfOutput Wall() => new PiecesOfOutput
+        {
+            parts = new[] { Course("course_0", 3), Course("course_1", 3), Course("cap", 1) },
+            fixings = new[]
+            {
+                Anchor("foot_left", End("course_0", 0)), Anchor("foot_right", End("course_0", 2)),
+                Between("tie_left", End("course_0", 0), End("course_1", 0)), Between("tie_right", End("course_0", 2), End("course_1", 2)),
+            },
+            rests = new[] { Rests("course_0", "course_1", Touch(0, 0, 0, 1), Touch(1, 1, 0, 1), Touch(2, 2, 0, 1)), Rests("course_1", "cap", Touch(1, 0, 0, 1)) },
+        };
+
+        static UnityEngine.Vector3 AsIs(string part, UnityEngine.Vector3 direction) => direction;
+
+        static string Groups(IEnumerable<(string part, int group)> stand) => Said(stand.Select(s => s.part + " " + s.group));
+
+        public static void a_block_that_rests_stands_in_standing_groups()
+        {
+            var held = Wall();
+            var gone = new HashSet<string>();
+            // The two blocks of the ties go, and the one between them lies on the course below.
+            HeldPart.TakeOff(held, "course_1", new[] { 0, 2 }, gone);
+            var broken = new Dictionary<string, List<HashSet<int>>> { ["course_1"] = HeldPart.Groups(held.parts[1], new[] { 1 }) };
+            Check.Equal("course_0 0", Groups(HeldPart.StandingGroups(held, gone, broken)), "without the world, as before: nothing ties it");
+            Check.Equal("cap 0,course_0 0,course_1 0", Groups(HeldPart.StandingGroups(held, gone, broken, null, AsIs)), "it lies on what stands, and the cap on it");
+
+            // What was under it goes: it falls, and takes the cap with it.
+            broken["course_0"] = HeldPart.Groups(held.parts[0], new[] { 0, 2 });
+            Check.Equal("course_0 0,course_0 1", Groups(HeldPart.StandingGroups(held, gone, broken, null, AsIs)), "what bore them is gone");
+        }
+
+        public static void a_rest_holds_nothing_aside_nor_up()
+        {
+            var held = Wall();
+            var gone = new HashSet<string>();
+            HeldPart.TakeOff(held, "course_1", new[] { 0, 2 }, gone);
+            var broken = new Dictionary<string, List<HashSet<int>>> { ["course_1"] = HeldPart.Groups(held.parts[1], new[] { 1 }) };
+            // The wall upside down: the block hangs under the course, which does not hold it.
+            Check.Equal("course_0 0", Groups(HeldPart.StandingGroups(held, gone, broken, null, (part, d) => new UnityEngine.Vector3(d.x, -d.y, d.z))), "upside down");
+            // What lies on it does not hold it either, even when it stands.
+            broken["course_0"] = HeldPart.Groups(held.parts[0], new[] { 0, 2 });
+            Check.Equal("cap 0,course_0 0,course_0 1", Groups(HeldPart.StandingGroups(held, gone, broken, new[] { ("cap", 0) }, AsIs)), "the cap holds nothing up");
+
+            // A roof on a floor that the ground holds, at an angle from upright, and the same given from the roof, downward: a rest
+            // of 50 degrees bears it, one of 70 does not. The roof never makes one body of the two.
+            foreach (var (degrees, stands) in new[] { (0, true), (50, true), (70, false), (90, false) })
+            {
+                var (sin, cos) = ((float)System.Math.Sin(degrees * System.Math.PI / 180), (float)System.Math.Cos(degrees * System.Math.PI / 180));
+                foreach (var rest in new[] { Rests("floor", "roof", Touch(0, 0, sin, cos)), Rests("roof", "floor", Touch(0, 0, -sin, -cos)) })
+                {
+                    var roof = new PiecesOfOutput { parts = new PartInPieces[0], fixings = new[] { Anchor("ground", End("floor", 0)) }, rests = new[] { rest } };
+                    Check.Equal(stands ? "floor 0,roof 0" : "floor 0", Groups(HeldPart.StandingGroups(roof, new HashSet<string>(), new Dictionary<string, List<HashSet<int>>>(), null, AsIs)),
+                        degrees + " degrees, from " + rest.between[0].path);
+                }
+            }
+            var hanging = new PiecesOfOutput { parts = new PartInPieces[0], fixings = new[] { Anchor("hook", End("roof", 0)) }, rests = new[] { Rests("floor", "roof", Touch(0, 0, 0, 1)) } };
+            Check.Equal("roof 0", Groups(HeldPart.StandingGroups(hanging, new HashSet<string>(), new Dictionary<string, List<HashSet<int>>>(), null, AsIs)), "a floor under a roof that hangs falls");
+        }
+
+        public static void a_long_pile_is_gone_through_once()
+        {
+            // Given from its top, so that each one waits for the one under it.
+            const int count = 300;
+            var held = new PiecesOfOutput
+            {
+                parts = new PartInPieces[0],
+                fixings = new[] { Anchor("ground", End("block_0")) },
+                rests = Enumerable.Range(0, count).Reverse().Select(i => Rests("block_" + i, "block_" + (i + 1), Touch(0, 0, 0, 1))).ToArray(),
+            };
+            var asked = new Counted();
+            var stand = HeldPart.StandingGroups(held, new HashSet<string>(), asked, null, AsIs);
+            Check.Equal(count + 1, stand.Count, "all of it stands");
+            Check.That(asked.Times <= 5 * (count + 1), "a few times for each rest, and not " + asked.Times);
+        }
     }
 }

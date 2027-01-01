@@ -400,7 +400,7 @@ version that the first one does not know is as if it were not there.
 
 | | |
 |---|---|
-| `<generated>/Pieces/<name>.asset`, a `PiecesOfOutput` | The pieces of one output, whatever places it. Its `guid` is derived from its output. It is written whole when they change, or the materials, [the matter](#what-a-part-is-made-of) or the name of a part, or [what holds two](#what-holds-two-parts), and otherwise it is not written, and the file of the build is not read |
+| `<generated>/Pieces/<name>.asset`, a `PiecesOfOutput` | The pieces of one output, whatever places it. Its `guid` is derived from its output. It is written whole when they change, or the materials, [the matter](#what-a-part-is-made-of) or the name of a part, or [what holds two](#what-holds-two-parts), or [what rests on what](#what-rests-on-another-part), and otherwise it is not written, and the file of the build is not read |
 | `HasPieces`, on the root of the base | It names that file, brings it in the player, and does nothing. The variant shows it, and is not written |
 
 **`HasPieces` is on what has such a file, and not on what only places it**: in a yard, on the root of its crate and of its wall. From what
@@ -513,6 +513,43 @@ foreach (var fixing in GetComponent<HasPieces>().pieces.fixings) …
 - **A fixing that does not hold is not there**, and each export says it with [the reason that the build
   gives](fixings.md#what-is-left-out). One that a game has, and that the build has no more, is asked for as [pieces that
   go](#the-pieces-of-what-is-broken): the first three by their names, and how many more.
+
+### What rests on another part
+
+The build says [which pieces of two parts that both break touch](pieces.md#what-rests-on-another-part), as a block on the
+course below. It is in the same file, in `rests` of its `PiecesOfOutput`, **empty when nothing rests, and never `null`**.
+Between two models, as a crate on the slab of a yard, it is in the file of what places both, as a fixing is.
+
+```csharp
+var held = GetComponent<HasPieces>().pieces;
+// The object of each part that a rest is in the space of, found once.
+var objects = held.rests.Select(rest => rest.between[0].path).Distinct()
+    .ToDictionary(path => path, path => path.Length == 0 ? transform : transform.Find(path));
+// After a blow, with the groups of each part that lost pieces (HeldPart.Groups) and the fixings that went.
+var stand = HeldPart.StandingGroups(held, gone, broken, null, (part, direction) => objects[part].TransformVector(direction));
+```
+
+| | |
+|---|---|
+| `between` | The two parts, the first one first in the order of the nodes: `ids`, `path` and `madeFrom` as those of [an end of a fixing](#what-holds-two-parts). The pieces are those of the closest `HasPieces` from the object of the part up |
+| `pieces` | A row for each two pieces that touch: `first` in the first part, `second` in the second, the `area` in square metres as placed, then the `centre` and the `direction` from the first piece to the second, **both in the space of the object of the first part**, in the axes of Unity, in a mirror too |
+
+- **Every direction is there**: the package filters nothing, since only the game knows where up is once the model is
+  placed, turned or moved. Ask when it counts: `TransformVector` on the object of the first part, then `normalized`, for
+  a part whose three sizes differ too.
+- **A rest holds nothing aside nor up**, and is no joint: the package puts nothing on any object for it. The sample **Free a
+  part** takes it in `StandingGroups`, given `inWorld`, a direction of a part in the world, as `TransformVector` gives it: a group
+  that lies on a group that stands stands too, and what lies on it, and so on. **"Lies on" is
+  `HeldPart.Upright`**: the direction from the lower piece to the upper one is 60 degrees from upright at most, its `y`
+  above 0.5. A roof of 45 degrees lies on its walls; a block against the side of a wall does not. Change it in the copy. It
+  never makes one body of two groups: a crate that is hit does not pull up the ones on it, and the one under a crate that is
+  known to stand does not stand by it. What falls takes away what it bore at the next call.
+- **What it costs**: `StandingGroups` goes through each fixing and each row once, asks `inWorld` once for each row, and
+  makes the one table of what is beside what that it made for the fixings, larger by a row for each: a wall of 1,000
+  rows is a table of 1,000 more entries at each call. No collider, no body. Ask it after a blow, not in each frame, and
+  have `inWorld` find the objects once, not with `Transform.Find` at each row.
+- **What names the pieces of another build is refused whole**, as a fixing is: the numbers would be those of other pieces.
+- A build without `rests` gives the same file as before, and the export does not write again one that it made.
 
 ### The ropes
 
@@ -735,7 +772,6 @@ written. With `-kassetsMost 0.5`, it is 1 when more than 0.5 % differs.
 
 ## Not there yet
 
-- [What rests on another part](pieces.md#what-rests-on-another-part), `rests` in the description of an output: the package does not read it yet.
 - What the sample **Hang a rope** costs in a player: it was not measured. Its joint was tested by its numbers, not by a body that falls.
   To try it in play: hang a lamp that has a `Rigidbody`, wait until it sleeps, then `LetGo` or `Cut`. It is to fall at once.
 - The tangents of the pieces: the game has Unity compute them. A test compares them with those of the intact mesh, in a
@@ -807,7 +843,9 @@ From the trials of the first package, in Unity 6000.5 and 6000.7, with the built
   Break a pane from the package, as the Package Manager gives it, and break a pane of 1 × 1.2 m and the window of a shed of
   five corners, one going in, by 1,000 blows. Those of #651, on the ropes, are on `Data~/tied`, a mast, a street and a quay
   that `Data~/make.sh tied` makes: they compile the sample Hang a rope from the package, and give it its time by `Step`,
-  without a game that is played. Those of #671, on the matters, are on `Data~/broken`, whose steps are of a matter and do not break.
+  without a game that is played. Those of #671, on the matters, are on `Data~/broken`, whose steps are of a matter and do not break. Those of #698, on what rests on another part, are on
+  `Data~/held`, whose build has none: each test writes one in the description of the yard, with the numbers of a contact
+  that the file of the pieces has, and `tools/adapters.sh` runs the reading and the sample **Free a part** on them.
   They ran in 6000.7.1f1, with the built-in pipeline for the project of the first package alone, and with URP 17.7
   for the one that has both. Those of #397, on the outline, want a graphics card; the one that is on two pictures of
   Kassets wants `Data~/outline`, which `Data~/make.sh outline` makes. They ran in both, on Linux with OpenGL and with Vulkan. The
