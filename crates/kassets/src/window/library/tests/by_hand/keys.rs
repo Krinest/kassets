@@ -238,7 +238,13 @@ fn g_in_a_tab_is_place_wherever_the_keyboard_is(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 fn g_in_the_library_is_still_the_grid(cx: &mut TestAppContext) {
     let (mut bench, _) = yard_with(None, cx);
+    // The grid needs pictures, which the library of this bench has not: it is given the one they give.
+    let with_grid = |library: &mut Library, _: &mut Context<Library>| {
+        library.widths = crate::window::widths::Widths::new(true);
+    };
+    bench.library.update(&mut bench.cx, with_grid);
     bench.press("ctrl-tab");
+    assert_eq!(bench.tabs().1, 0);
     let is_grid = |bench: &Bench| bench.read(|library| library.widths.is_grid());
     bench.press("g");
     assert!(is_grid(&bench) && !is_placing(&bench));
