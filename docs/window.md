@@ -1346,6 +1346,10 @@ it. The script is not touched, but for the line that asks for that text, the fir
 - **What is dragged follows the pointer, and rests on what is under its middle and looks up**: the ground, a slab, the lid
   of another crate. Nobody has to think of a height. [The ground](assemblies.md#what-a-piece-put-by-hand-meets) is as low as
   the model, which no hand lowers. Seen from under 10° over the ground, a piece moves across only.
+- **Brought to the side of something, a wall or a crate that hides the place, a piece stands against it**, and none of
+  it goes in: turned, by its corner. It slides along that side, and does not jump as the pointer goes from the floor up
+  to it. Only its own shape is looked at, not what goes with it. Where another side is behind it, nearer than it is wide,
+  it is where the pointer is. What it is lined up with does not pull it into that side.
 - **A piece that is held stays under the pointer when the camera moves**: by the wheel, by a view, or as the panel comes or
   goes. One that follows the pointer without a button waits while a button moves the camera, and comes once it is
   released.

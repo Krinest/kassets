@@ -5,6 +5,9 @@
 //! from there to the middle of the foot of the piece where it rests: where that line lands is where
 //! the foot goes, and the first pixel moves nothing aside.
 //!
+//! A line that meets a side, or lands before one that is nearer than the piece reaches, puts the piece
+//! against that side: its way is the same from the floor to the side, and none of it goes in.
+//!
 //! The meshes have [trees](Trees) of boxes, once for a model; a [gesture](Slide) has one of the parts
 //! around its piece. A line then looks at some hundreds of boxes, however large the model is.
 
@@ -28,7 +31,7 @@ const LOW: f64 = 0.173_648_177_666_930_33;
 /// The least that a face looks up to hold a piece: the cosine of 60 degrees.
 pub(super) const LOOKS_UP: f64 = 0.5;
 
-/// How far before a wall, in metres, a piece goes down along it.
+/// How far before a wall, in metres, a piece goes down along it when there is no room for it there.
 const BEFORE: f64 = 1e-3;
 
 /// How much nearer than the piece something is before it, in metres.
@@ -492,8 +495,14 @@ pub struct Slide {
     /// what goes with it, that box goes down to the foot of all that.
     foot: DVec3,
     half: f64,
+    /// The parts of the piece as it was taken: it is not turned meanwhile. What goes with it is not there.
+    shape: Vec<Placed>,
+    /// How far it goes on the ground from the middle of its foot, at most.
+    round: f64,
     /// Where that foot is now.
     now: DVec3,
+    /// The way on the ground out of the side that it was put against, when it was.
+    against: Option<DVec3>,
     /// What the text said, and from a way in the model to the same one there.
     at: [f64; 3],
     back: DMat3,
@@ -507,8 +516,9 @@ struct Met {
     /// Its place among them.
     other: usize,
     point: DVec3,
-    /// How much what is met there looks up, from 0 to 1: under 0, it looks down. It is seen from the side
-    /// that the line comes from.
+    /// The way that what is met there looks, seen from the side that the line comes from.
+    normal: DVec3,
+    /// How much it looks up, from 0 to 1: under 0, it looks down.
     up: f64,
 }
 
@@ -563,7 +573,10 @@ impl Slide {
             shift: DVec3::ZERO,
             foot: middle.with_y(min.y),
             half: middle.y - min.y,
+            shape: own,
+            round: (max - min).with_y(0.0).length() / 2.0,
             now: middle,
+            against: None,
             at,
             back,
             #[cfg(test)]
@@ -584,7 +597,7 @@ impl Slide {
             (rest, under) = slide.fall(middle);
         }
         slide.now = rest;
-        let far = slide.taken(&own, line);
+        let far = slide.taken(&slide.shape, line);
         slide.shift = rest - (line.0 + line.1 * far);
         // Seen over what is before it, a piece is not put on that at once.
         let line = (line.0 + slide.shift, line.1);
@@ -624,12 +637,23 @@ impl Slide {
             nearest.met.is_some()
         });
         self.before = before;
-        self.now = match along.y > -LOW {
-            true => self.aside(line),
+        (self.now, self.against) = match along.y > -LOW {
+            true => (self.aside(line), None),
             false => self.land(line),
         };
         let by = self.back * (self.now - self.foot);
         to_millimetre((DVec3::from_array(self.at) + by).to_array())
+    }
+
+    /// Whether the piece would go into the side that the last line put it against, once at `at`: a place that
+    /// lines it up with something else.
+    pub fn goes_into(&self, at: [f64; 3]) -> bool {
+        let Some(out) = self.against else {
+            return false;
+        };
+        let by = self.back.inverse() * (DVec3::from_array(at) - DVec3::from_array(self.at));
+        // The place that the text says is rounded to the millimetre.
+        (self.foot + by - self.now).dot(out) < -LET
     }
 
     /// The same place, at the height where the piece rests there: once it is lined up, its middle may be past
@@ -641,15 +665,62 @@ impl Slide {
         to_millimetre((at + self.back * (rest - foot)).to_array())
     }
 
-    /// Where a line that goes down lands.
-    fn land(&self, line: Line) -> DVec3 {
+    /// Where a line that goes down lands, and the way out of the side that the piece is then against.
+    fn land(&self, line: Line) -> (DVec3, Option<DVec3>) {
         let (from, along) = line;
         let to_ground = ((self.ground - from.y) / along.y).max(0.0);
-        match self.meet(line, to_ground) {
+        let rest = match self.meet(line, to_ground) {
             None => (from + along * to_ground).with_y(self.ground),
             Some(met) if met.up >= LOOKS_UP => met.point,
-            Some(met) => self.fall(met.point - along * BEFORE).0,
+            Some(met) => {
+                return match self.against(met.point, &met) {
+                    Some((at, out)) => (self.fall(at).0, Some(out)),
+                    None => (self.fall(met.point - along * BEFORE).0, None),
+                };
+            }
+        };
+        self.before_side(rest, along)
+    }
+
+    /// Where a piece that rests at `rest` goes when a side ahead of it, along the line, is nearer than it
+    /// reaches: against that side, as when the line meets it, for its way not to jump there.
+    fn before_side(&self, rest: DVec3, along: DVec3) -> (DVec3, Option<DVec3>) {
+        let ahead = along.with_y(0.0).normalize_or_zero();
+        if ahead == DVec3::ZERO {
+            return (rest, None);
         }
+        // Over what it rests on: the floor is no side.
+        let side = self.meet((rest + DVec3::Y * LET, ahead), self.round);
+        let side = side.filter(|side| side.up < LOOKS_UP);
+        match side.and_then(|side| self.against(rest, &side)) {
+            Some((at, out)) if at != rest => (self.fall(at + DVec3::Y * self.half).0, Some(out)),
+            _ => (rest, None),
+        }
+    }
+
+    /// Where the foot goes from `at` to stand against the side that is met, along the ground: it is kept
+    /// where it is when it does not reach that side. And the way out of that side. None when the side looks
+    /// straight up or down, or when something else is behind the piece nearer than it is wide.
+    fn against(&self, at: DVec3, side: &Met) -> Option<(DVec3, DVec3)> {
+        let out = side.normal.with_y(0.0).normalize_or_zero();
+        if out == DVec3::ZERO {
+            return None;
+        }
+        let reach = self.reach(-out);
+        let off = reach - (at - side.point).dot(out);
+        if off <= 0.0 {
+            return Some((at, out));
+        }
+        // Over the floor at the foot of the side, which a line along it would meet.
+        let from = side.point + out * BEFORE + DVec3::Y * LET;
+        let is_room = self.meet((from, out), reach + self.reach(out)).is_none();
+        is_room.then_some((at + out * off, out))
+    }
+
+    /// How far the piece goes from the middle of its foot along a way on the ground, by its points.
+    fn reach(&self, way: DVec3) -> f64 {
+        let all = self.shape.iter().map(|part| self.trees.reach(part, way));
+        all.fold(f64::NEG_INFINITY, f64::max) - self.foot.dot(way)
     }
 
     /// Where a line that is low leads: across what is looked at, as far from the eye as before.
@@ -705,14 +776,16 @@ impl Slide {
         let [a, b, c] = corners.map(|it| part.world.transform_point3(it));
         let normal = (b - a).cross(c - a).normalize_or_zero();
         let (from, along) = line;
+        let normal = if normal.dot(along) > 0.0 {
+            -normal
+        } else {
+            normal
+        };
         Some(Met {
             other,
             point: from + along * nearest.far,
-            up: if normal.dot(along) > 0.0 {
-                -normal.y
-            } else {
-                normal.y
-            },
+            normal,
+            up: normal.y,
         })
     }
 }
