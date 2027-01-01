@@ -281,6 +281,8 @@ pub struct Meets {
     pub refused: Option<String>,
     /// Those that are asked for and that it may meet: some of what moves was not looked at.
     pub not_known: Vec<String>,
+    /// The movements of the script that move it, or what holds it: it goes along them.
+    pub along: Vec<String>,
 }
 
 /// The looks of one piece at most: each one that finds what it meets frees what comes after it on the way.
@@ -304,6 +306,7 @@ pub fn met_by(
             words: Vec::new(),
             refused: asked.first().cloned(),
             not_known: Vec::new(),
+            along: Vec::new(),
         });
     };
     let facts = script.facts(made)?;
@@ -314,6 +317,10 @@ pub fn met_by(
         rest: model.parts.clone(),
         movements,
     });
+    let part = facts.parts.iter().position(|it| it.path == key);
+    let movements = own.iter().flat_map(|it| &it.movements);
+    let along = movements.filter(|it| part.is_some_and(|part| meets::goes_along(model, it, part)));
+    let along: Vec<String> = along.map(|it| it.name.clone()).collect();
     let placed = OfPlacedModels::of(script, (model, made_of), longest);
     let moved = placed.moved(own.as_ref(), has_unknown, &[]);
     let place = format!("{}:{}", put.file, put.line);
@@ -374,6 +381,7 @@ pub fn met_by(
         refused: refused.cloned(),
         not_known: if is_whole { Vec::new() } else { unknown },
         words,
+        along,
     })
 }
 

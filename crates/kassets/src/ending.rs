@@ -1,10 +1,12 @@
 //! `ka variants keep` and `ka variants reset`: what is tried on a model ends as `Keep` ends it in the window, or as
 //! `All as opened` and `All as kept` do.
 
+use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
 use clap::Args;
 use kassets_core::changes::Changes;
+use kassets_core::scripts::is_script;
 use kassets_core::trials::{Opened, TrialError, Trials};
 use kassets_core::variants::{VARIANTS, Variant, VariantError, folded, name_of};
 use serde::Serialize;
@@ -13,7 +15,8 @@ use crate::asked::{self, Asked, Making};
 use crate::giving::real_of;
 use crate::named::{ENDING, typed_path, word};
 use crate::output::{self, Code, Failure, shown};
-use crate::tried::changed_in_words;
+use crate::script::Script;
+use crate::tried::{About, changed_in_words};
 use crate::variants::{self, Listing, Project, failed, trials, warn};
 
 #[derive(Args)]
@@ -74,6 +77,10 @@ pub struct Besides {
     still_tried: Vec<String>,
     /// What the trial held and was not understood, as its warnings say it: the variant does not keep it.
     left_out: Vec<String>,
+    /// What the variant that was written over said before, in words. Empty without `--replace`.
+    replaced: Vec<String>,
+    /// The settings that the variant keeps and its script does not have any more, in words.
+    not_in_script: Vec<String>,
 }
 
 impl Besides {
@@ -85,7 +92,11 @@ impl Besides {
             .map(|it| format!("copied: {}/\n", shown(it)));
         let tried = self.still_tried.iter();
         let tried = tried.map(|it| format!("still tried: {}\n", shown(it)));
-        copied.chain(tried).collect()
+        let replaced = self.replaced.iter();
+        let replaced = replaced.map(|it| format!("it said: {}\n", shown(it)));
+        let gone = self.not_in_script.iter();
+        let gone = gone.map(|it| format!("not a setting of the script: {}\n", shown(it)));
+        replaced.chain(gone).chain(copied).chain(tried).collect()
     }
 }
 
@@ -113,13 +124,13 @@ impl Trial {
         let variant =
             variant.map(|given| variants::named(folder, model, &real, given, "--variant"));
         let variant = variant.transpose()?;
-        let opened = match &variant {
-            Some(variant) => trials.open_on(folder, variant),
-            None => trials.open(folder, &real),
-        };
-        let opened = opened.map_err(|why| Failure::unreadable(model, why.to_string()))?;
         let said = model.to_string_lossy();
         let warn = |what: &str| output::message_line("warning", Some(&said), Some("trial"), what);
+        let opened = match &variant {
+            Some(variant) => trials.open_on(folder, variant),
+            None => variants::trial_of_model(&trials, folder, (model, &real), warn),
+        };
+        let opened = opened.map_err(|why| Failure::unreadable(model, why.to_string()))?;
         if let Some(aside) = &opened.set_aside {
             let what = format!("{}. It is set aside: {}", aside.why, aside.file.display());
             // What `--check` was to look at cannot be read: it is not said to be nothing.
@@ -205,6 +216,26 @@ impl Trial {
 
 fn unwritten(model: &Path, why: &TrialError) -> Failure {
     Failure::of_kind(Code::Unreadable, "unwritable", Some(model), why.to_string())
+}
+
+/// The settings that the script of a model does not have any more, by their names. None are known of a file,
+/// nor of a script that does not run: `ka validate` says them then.
+fn not_in_script(model: &Path, changes: &Changes) -> BTreeSet<String> {
+    if changes.choices().is_empty() || !is_script(model) {
+        return BTreeSet::new();
+    }
+    let Ok(script) = Script::named(model, None) else {
+        return BTreeSet::new();
+    };
+    let asked = kassets_script::Asked {
+        kept: changes.choices().clone(),
+        ..kassets_script::Asked::default()
+    };
+    let Ok((made, _)) = script.run(&asked) else {
+        return BTreeSet::new();
+    };
+    let gone = made.unmet.into_iter().filter(|it| it.used.is_none());
+    gone.map(|it| it.name).collect()
 }
 
 /// The variant that was written, and what was done besides.
@@ -301,7 +332,15 @@ pub fn keep(asked: &Keep, project: &Project) -> Result<(Variant, Besides), Failu
             }
         }
     };
-    let kept = kept.map_err(|why| failed(model, &why, "unwritable"))?;
+    let kept = kept.map_err(|why| match why {
+        // Where it is refused, as the model is named.
+        VariantError::Io(_) => {
+            let folder = project.by_folder(all.root().join(VARIANTS));
+            let what = format!("{folder}: {why}");
+            Failure::of_kind(Code::Unreadable, "unwritable", Some(model), what)
+        }
+        why => failed(model, &why, "unwritable"),
+    })?;
 
     // What is tried on single pieces stays where it was tried: no variant keeps it.
     let is_over_its_own = before.as_ref().zip(trial.variant.as_ref());
@@ -334,10 +373,22 @@ pub fn keep(asked: &Keep, project: &Project) -> Result<(Variant, Besides), Failu
     });
     let pieces = Changes::default().with_placed(&placed);
     let still_tried = changed_in_words(&Changes::default(), &pieces).into_iter();
+    let replaced = match (asked.replace, &before) {
+        (true, Some(before)) => changed_in_words(&Changes::default(), &before.changes),
+        _ => Vec::new(),
+    };
+    let gone = not_in_script(model, &changes);
+    let kept_words = changed_in_words(&Changes::default(), &changes).into_iter();
+    let not_in_script = kept_words.filter_map(|(about, what)| match about {
+        About::Setting(name) if gone.contains(&name) => Some(what),
+        _ => None,
+    });
     let besides = Besides {
         copied: copied.collect(),
         still_tried: still_tried.map(|(_, what)| what).collect(),
         left_out: trial.opened.wrong.iter().map(ToString::to_string).collect(),
+        replaced: replaced.into_iter().map(|(_, what)| what).collect(),
+        not_in_script: not_in_script.collect(),
     };
     Ok((kept, besides))
 }

@@ -1564,6 +1564,9 @@ impl<'a> Assembly<'a> {
         let not = match first.as_str() {
             // Nor is it said of one that is alone, or that draws nothing.
             AIR => format!("ka validate does not say that {name} touches nothing"),
+            word if met.along.iter().any(|it| it == word) => {
+                format!("{name} goes along the movement {word:?}")
+            }
             word => format!("{name} neither goes through nor is in the way of {word:?}"),
         };
         let words = met.words.iter().map(|it| format!("{it:?}"));

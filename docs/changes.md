@@ -399,7 +399,8 @@ base = "0f3a…"
   variant changes nothing. Without this line, the trial is one of the model as opened. All those
   written before the variants are.
 - **`base` is a number made from the changes of the variant when the trial began** (SHA-256 of their
-  text, without what is not known, the settings of a script by their names). When the variant says something else, somebody has changed it: it
+  text, without what is not known, the settings of a script by their names). Without it, as an agent writes a trial, it
+  is one on the variant as it is now. When the variant says something else, somebody has changed it: it
   is said, and it stays said until the trial is taken away, or the variant says the first thing again. Another name, or a comment, is no change.
   When nothing else than single pieces is tried, which the same number tells, nothing is said: the trial is what the
   variant says now, with its pieces.

@@ -15,8 +15,8 @@ use kassets_core::project;
 use kassets_core::references::{REFERENCES, References};
 use kassets_core::scripts::{SCRIPT, is_helper, is_luau};
 use kassets_core::solids::grouped;
-use kassets_core::trials::{self, Trials};
-use kassets_core::variants::{Summary, VARIANTS, Variant, VariantError, Variants};
+use kassets_core::trials::{self, Opened, TrialError, Trials};
+use kassets_core::variants::{Summary, VARIANTS, Variant, VariantError, Variants, folded};
 use kassets_core::zones::{self, Unfound};
 use kassets_core::{Finding, FindingKind, Folder, Model, facts, state};
 use kassets_render::thumbnails::Stamp;
@@ -30,6 +30,7 @@ use crate::named::{
     ENDING, is_file, leads_to, listing, matching, some_of, typed, typed_path, word,
 };
 use crate::output::{self, Code, Failure, shown};
+use crate::tried::changed_in_words;
 use crate::validate::listable;
 
 #[derive(Args)]
@@ -79,6 +80,53 @@ pub fn trials() -> Option<Trials> {
         env::var_os("HOME").as_deref(),
     );
     state.map(|state| Trials::beside(&state))
+}
+
+/// The trial of a model as opened, for a command. When the model has none, the trial of one of its variants that
+/// is not there any more becomes it, as `docs/changes.md` says; the others wait for the one of the model to end.
+/// Each is told to `say`, in a line, with how it ends. `model` is as it was given.
+pub fn trial_of_model(
+    trials: &Trials,
+    folder: &Folder,
+    (model, real): (&Path, &Path),
+    say: impl Fn(&str),
+) -> Result<Opened, TrialError> {
+    let mut opened = trials.open(folder, real)?;
+    // When they cannot be read, none is known to be left.
+    let listed = trials.list(folder).unwrap_or_default();
+    let of_model = listed.of(real);
+    let mut has_own = of_model.iter().any(|it| it.variant.is_none());
+    let left = of_model.iter().filter_map(|it| it.variant.as_ref());
+    for variant in left.filter(|it| !it.is_there) {
+        let file = &variant.file;
+        let on_left = trials.open_left(folder, real, file)?;
+        if let Some(aside) = &on_left.set_aside {
+            say(&format!(
+                "{}. It is set aside: {}",
+                aside.why,
+                aside.file.display()
+            ));
+            continue;
+        }
+        let model = typed_path(model);
+        if !has_own {
+            has_own = true;
+            say(&format!(
+                "what is tried on it is what was tried on its variant {file}{ENDING}, which is not there any \
+                 more: ka variants keep {model} <name> keeps it, ka variants reset {model} gives it up"
+            ));
+            opened = on_left;
+            continue;
+        }
+        let all = changed_in_words(&Changes::default(), &on_left.changes).into_iter();
+        let all: Vec<String> = all.map(|(_, what)| what).collect();
+        say(&format!(
+            "what was tried on its variant {file}{ENDING}, which is not there any more, is what is tried on it \
+             once this is kept or given up: {}",
+            all.join("; ")
+        ));
+    }
+    Ok(opened)
 }
 
 /// The trials of the models of a folder. When they cannot be read, it is said.
@@ -538,7 +586,16 @@ pub fn named(
     let refused = |why: VariantError| not_understood(model, why.to_string());
     let variants = Variants::of(folder).map_err(refused)?;
     let listed = variants.of_model(real).map_err(refused)?;
-    let found = matching(&listed.variants, given, |it| (&it.file, &it.name));
+    let mut found = matching(&listed.variants, given, |it| (&it.file, &it.name));
+    if found.is_empty() {
+        // As names are compared when a variant is made, once none is the very one.
+        let name = folded(given.trim());
+        let alike = listed.variants.iter().filter(|it| folded(&it.name) == name);
+        let alike: Vec<&Summary> = alike.collect();
+        if alike.len() == 1 {
+            found = alike;
+        }
+    }
     match found[..] {
         [one] => variants.open(&one.file).map_err(|why| {
             let what = format!("the variant {}{ENDING}: {why}", one.file);

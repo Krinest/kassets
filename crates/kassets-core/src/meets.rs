@@ -30,6 +30,7 @@
 
 mod on_the_way;
 
+use std::cell::OnceCell;
 use std::collections::{HashMap, HashSet};
 use std::iter;
 use std::mem;
@@ -49,9 +50,11 @@ use crate::by_hand::standing::Puts;
 use crate::by_hand::{AIR, MOST_SAID};
 use crate::conflicts::{MOST_TRIANGLES, ROUNDED, SAME_PLANE};
 use crate::declared::quoted;
+use crate::engine::Moving;
 use crate::facts::Facts;
 use crate::masks::space::Triangle;
 use crate::model::{Bounds, Mesh, Model, Surface};
+use crate::motions::Noted;
 use crate::report::{Finding, FindingKind};
 use crate::shape::{Groups, NONE, joined};
 use crate::solids::grouped;
@@ -116,6 +119,87 @@ pub struct OnTheWay {
     pub movement: String,
     /// In seconds from its start.
     pub from: f64,
+}
+
+/// How far apart the moments are at which a piece is looked for over what holds it up, in seconds: as they are said.
+const MOMENT: f64 = 0.1;
+
+/// The moments of one movement at which it is looked for, at most.
+const MOST_MOMENTS: f64 = 100.0;
+
+/// The movements of the script itself that take away what a piece that a hand put stands on, as it does not go
+/// along them: the name of each, the first part that it stood on, and from when nothing holds it up, in
+/// seconds. It stands on what looks up within what is let through under the middle of its foot, at rest; what does
+/// not move with the movement holds it up all along. `boxes` has those of the parts at rest, found once for all the
+/// pieces.
+fn left_behind<'a>(
+    model: &Model,
+    boxes: &OnceCell<Vec<Option<Bounds>>>,
+    piece: &Body,
+    movements: &[&'a Moving],
+) -> Vec<(&'a str, usize, f64)> {
+    let bounds = piece.bounds(When::Now).filter(|_| !movements.is_empty());
+    let Some(bounds) = bounds else {
+        return Vec::new();
+    };
+    let foot = ((bounds.min + bounds.max) / 2.0).with_y(bounds.min.y);
+    let around = |part: usize, world: &Mat4| {
+        let mesh = model.parts[part].mesh.map(|mesh| &model.meshes[mesh]);
+        mesh.and_then(|mesh| mesh.bounds_at(world))
+    };
+    let boxes = boxes.get_or_init(|| {
+        let parts = model.parts.iter().enumerate();
+        parts.map(|(part, it)| around(part, &it.world)).collect()
+    });
+    let others = (0..model.parts.len()).filter(|part| !piece.parts.contains(part));
+    let under = others.filter(|&part| boxes[part].is_some_and(|it| holds_up(&it, foot)));
+    let under: Vec<usize> = under.collect();
+    let mut behind = Vec::new();
+    for &moving in movements {
+        let goes = |part: usize| goes_along(model, moving, part);
+        if under.is_empty() || goes(piece.part) || !under.iter().all(|&it| goes(it)) {
+            continue;
+        }
+        let length = moving.noted.seconds();
+        let steps = (f64::from(length) / MOMENT).ceil().clamp(1.0, MOST_MOMENTS) as usize;
+        let moments = (1..=steps).map(|step| length * step as f32 / steps as f32);
+        let mut gone = moments.filter(|&seconds| {
+            let worlds = worlds_at(model, &moving.noted, seconds);
+            let mut now = under.iter().map(|&part| around(part, &worlds[part]));
+            !now.any(|it| it.is_some_and(|it| holds_up(&it, foot)))
+        });
+        if let Some(from) = gone.next() {
+            behind.push((moving.name.as_str(), under[0], f64::from(from)));
+        }
+    }
+    behind
+}
+
+/// Whether a box holds up a foot: its top is at the foot, within what is let through, and it is under it.
+fn holds_up(around: &Bounds, foot: Vec3) -> bool {
+    let is_within = |low: f32, high: f32, at: f32| (low..=high).contains(&at);
+    (f64::from(around.max.y) - f64::from(foot.y)).abs() <= LET
+        && is_within(around.min.x, around.max.x, foot.x)
+        && is_within(around.min.z, around.max.z, foot.z)
+}
+
+/// Where each part is at a moment of a movement of the script itself.
+fn worlds_at(model: &Model, noted: &Noted, seconds: f32) -> Vec<Mat4> {
+    let places: HashMap<usize, Mat4> = noted.at(seconds).collect();
+    let mut worlds: Vec<Mat4> = Vec::with_capacity(model.parts.len());
+    for (part, it) in model.parts.iter().enumerate() {
+        let local = places.get(&part).copied().unwrap_or(it.local);
+        let above = it.parent.map_or(Mat4::IDENTITY, |parent| worlds[parent]);
+        worlds.push(above * local);
+    }
+    worlds
+}
+
+/// Whether a movement moves this part, or what holds it: a piece that it carries goes along it.
+pub fn goes_along(model: &Model, moving: &Moving, part: usize) -> bool {
+    let moved: HashSet<usize> = moving.noted.tracks.iter().map(|it| it.part).collect();
+    let mut holders = iter::successors(Some(part), |it| model.parts.get(*it)?.parent);
+    holders.any(|it| moved.contains(&it))
 }
 
 /// What the pieces that a hand put go through, those that touch nothing and those that are in the way of
@@ -328,11 +412,13 @@ fn said(
     }
     // The movements of the script itself that would take each piece elsewhere.
     let own_moves = moved.iter().filter(|it| it.part == 0);
-    let mut left: HashMap<&str, Vec<&str>> = HashMap::new();
-    for moving in own_moves
+    let own_moves: Vec<&Moving> = own_moves
         .flat_map(|it| it.moves)
         .flat_map(|it| &it.movements)
-    {
+        .collect();
+    let boxes = OnceCell::new();
+    let mut left: HashMap<&str, Vec<&str>> = HashMap::new();
+    for moving in own_moves.iter().copied() {
         for part in &moving.noted.stays {
             left.entry(path_of(*part)).or_default().push(&moving.name);
         }
@@ -404,6 +490,26 @@ fn said(
             let what = stays_said(name, movement);
             say(FindingKind::OutOfMotion, what, at_rest(movement));
         }
+        // What the script itself puts so is its own doing.
+        let by_hand = own[rank].filter(|body| {
+            let body = &space.bodies[*body];
+            body.is_moved || body.is_added || space.homes.is_none()
+        });
+        let behind = by_hand.map_or_else(Vec::new, |body| {
+            left_behind(model, &boxes, &space.bodies[body], &own_moves)
+        });
+        for &(movement, under, from) in &behind {
+            if meant[rank].contains(movement) || left.contains(&movement) {
+                continue;
+            }
+            let what = format!(
+                "{name} stands on {:?}, which the movement {movement:?} takes away from under it from {} s: \
+                 put it in the model of what carries it",
+                path_of(under),
+                tenths(from)
+            );
+            say(FindingKind::OutOfMotion, what, at_rest(movement));
+        }
         // A movement that was not looked at may be what a word is for.
         let is_unknown = rank >= on_the_way.len() && !moved.is_empty();
         let may_be_of_use = |word: &str| {
@@ -423,9 +529,15 @@ fn said(
             let mut paths = paths.iter();
             paths.find(|it| is_in(it, word) || is_in(word, it))
         };
+        let part = own[rank].map(|body| space.bodies[body].part);
+        let is_along = |word: &str| {
+            let mut of_word = own_moves.iter().filter(|it| it.name == word);
+            part.is_some_and(|part| of_word.any(|it| goes_along(model, it, part)))
+        };
         for word in piece.meant.iter().filter(|_| tells_useless) {
             let what = match word.as_str() {
                 word if left.contains(&word) => continue,
+                word if behind.iter().any(|it| it.0 == word) => continue,
                 AIR if met.touches => {
                     format!(
                         "`meant` says {AIR:?}, and {name} touches something: it changes nothing"
@@ -433,6 +545,10 @@ fn said(
                 }
                 AIR => continue,
                 word if through.contains(word) || of_use[rank].contains(word) => continue,
+                word if is_along(word) => format!(
+                    "`meant` names the movement {}, which {name} goes along: it changes nothing",
+                    quoted(word)
+                ),
                 word if may_be_of_use(word) => continue,
                 word => match near(word) {
                     Some(path) => format!(
