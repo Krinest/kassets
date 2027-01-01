@@ -6,6 +6,7 @@ use std::borrow::{Borrow, Cow};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::f64::consts::{E, FRAC_1_SQRT_2};
 use std::fmt;
+use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
@@ -19,7 +20,7 @@ use kassets_core::times;
 
 use crate::settings::Given;
 use crate::words::plain;
-use crate::{Asked, Made, ScriptError, ScriptErrorKind, Stop};
+use crate::{Asked, Files, Made, ScriptError, ScriptErrorKind, Stop};
 
 /// How far, in metres, a corner of a part may be from where the script puts it, between two moments
 /// that are noted: as far as a round shape is from its true curve in the light detail.
@@ -109,11 +110,9 @@ pub struct Runs {
     is_weighed: bool,
     /// By setting, then by the bits of its value: what the noting reads of a run, and not its model, of
     /// which a thousand would not fit.
-    seen: HashMap<String, HashMap<u64, Probe>>,
-    /// The places of parts that `seen` holds.
+    seen: HashMap<String, HashMap<u64, Ran>>,
+    /// The places of parts that `seen` holds, and the files that its runs read.
     places: usize,
-    /// How long the movements that it served took to be noted, added up.
-    took: Duration,
 }
 
 impl Runs {
@@ -131,15 +130,7 @@ impl Runs {
             is_weighed: false,
             seen: HashMap::new(),
             places: 0,
-            took: Duration::ZERO,
         }
-    }
-
-    /// Adds how long a movement took to be noted with them, and gives how long all those that they served took: one
-    /// that read what another one ran took a moment, and would take as long as it without it.
-    pub fn served(&mut self, noting: Duration) -> Duration {
-        self.took += noting;
-        self.took
     }
 
     /// How many go at once now: as many as what they may hold allows at the weight of the heaviest, and fewer
@@ -156,6 +147,9 @@ impl Runs {
 
 /// What a run gave, as the noting reads it.
 type Probe = Result<Seen, Fault>;
+
+/// What a run gave, with the files that it read: a movement that takes what it gave was made from them too.
+type Ran = (Probe, Arc<Files>);
 
 /// A run that gives a model whose parts may have other places.
 struct Seen {
@@ -197,6 +191,22 @@ pub fn note(
     runs: &mut Runs,
     run: impl Fn(&Asked) -> Result<Made, ScriptError> + Sync,
 ) -> Result<Noted, Unnoted> {
+    let run = |asked: &Asked| run(asked).map(|made| (made, Files::default()));
+    let (noted, _, _) = note_reading(motion, rest, asked, stop, runs, run)?;
+    Ok(noted)
+}
+
+/// The same, where `run` gives the files that it read too, with the files of the runs that the movement took,
+/// those that another movement ran included, and no other, and their work added up: what it would read, and
+/// cost, alone.
+pub fn note_reading(
+    motion: &Motion,
+    rest: &Made,
+    asked: &Asked,
+    stop: &Stop,
+    runs: &mut Runs,
+    run: impl Fn(&Asked) -> Result<(Made, Files), ScriptError> + Sync,
+) -> Result<(Noted, Files, Duration), Unnoted> {
     let mut asked = asked.clone();
     // What is typed comes over all the rest.
     asked.typed.remove(&motion.setting);
@@ -224,6 +234,7 @@ pub fn note(
         rest,
         stop,
         seen: runs.seen.remove(&motion.setting).unwrap_or_default(),
+        read: Files::default(),
         spent: Duration::ZERO,
         corners: &corners,
         worst: None,
@@ -255,15 +266,18 @@ pub fn note(
                     .insert(motion.setting.clone(), Given::Number(value));
                 match run(&asked) {
                     Err(error) if error.kind == ScriptErrorKind::Stopped => None,
-                    Err(error) => Some((Err(Fault::Run(error)), None)),
+                    Err(error) => Some((Err(Fault::Run(error)), None, Arc::default())),
                     // Let go of at once: the others of the wave may be as large.
-                    Ok(made) => Some((probe(rest, &placed, &made), Some(held(&made)))),
+                    Ok((made, files)) => {
+                        let probe = probe(rest, &placed, &made);
+                        Some((probe, Some(held(&made)), Arc::new(files)))
+                    }
                 }
             });
             (gave, began.elapsed())
         };
-        let is_fault = |(gave, _): &(Option<(Probe, _)>, _)| {
-            gave.as_ref().is_some_and(|(probe, _)| probe.is_err())
+        let is_fault = |(gave, _): &(Option<(Probe, _, _)>, _)| {
+            gave.as_ref().is_some_and(|(probe, _, _)| probe.is_err())
         };
         let done = until_fault(wave, cores, runs_of, is_fault);
         count += done.len();
@@ -271,7 +285,7 @@ pub fn note(
         let mut is_stopped = false;
         for (value, (gave, _)) in done {
             // What was stopped gives nothing to keep: the stop is for all the runs of the movement.
-            let Some((probe, held)) = gave else {
+            let Some((probe, held, files)) = gave else {
                 is_stopped = true;
                 continue;
             };
@@ -281,7 +295,8 @@ pub fn note(
                 runs.is_weighed = true;
             }
             runs.places += probe.as_ref().map_or(0, |seen| seen.moved.len());
-            noting.seen.insert(value.to_bits(), probe);
+            runs.places += files.read().count() + files.missing.len();
+            noting.seen.insert(value.to_bits(), (probe, files));
         }
         if is_stopped {
             break Err(Unnoted::Stopped);
@@ -289,7 +304,7 @@ pub fn note(
     };
     // A run that was not started, or took too long, says what happened to it, not what the value gives: another
     // movement runs it again.
-    noting.seen.retain(|_, probe| match probe {
+    noting.seen.retain(|_, (probe, _)| match probe {
         Err(Fault::Run(error)) => !matches!(
             error.kind,
             ScriptErrorKind::NotRun | ScriptErrorKind::TooLong
@@ -303,7 +318,7 @@ pub fn note(
         runs.seen.clear();
         runs.places = 0;
     }
-    noted
+    Ok((noted?, noting.read, noting.spent))
 }
 
 /// Does each of `wave` on this thread and on `cores`, and gives what each gave, in their order. The first that
@@ -463,7 +478,9 @@ struct Noting<'a> {
     rest: &'a Made,
     stop: &'a Stop,
     /// What the runs gave, by the bits of the value.
-    seen: HashMap<u64, Probe>,
+    seen: HashMap<u64, Ran>,
+    /// What the runs that it took read.
+    read: Files,
     /// The time of the runs it read, without what they wait for: the models that are looked at go first.
     /// Added up as they are read, whatever thread ran them and when: it is what the movement costs, the
     /// same with more cores.
@@ -569,9 +586,10 @@ impl Noting<'_> {
             )));
         }
         let value = self.up.value_at(along);
-        let Some(probe) = self.seen.get(&value.to_bits()) else {
+        let Some((probe, files)) = self.seen.get(&value.to_bits()) else {
             return Ok(None);
         };
+        self.read.also(files);
         let seen = match probe {
             Ok(seen) => seen,
             Err(Fault::Run(error)) => {
@@ -791,7 +809,7 @@ impl Noting<'_> {
         gone: &mut BTreeSet<usize>,
     ) -> Result<Option<Moment>, ()> {
         let value = self.up.value_at(along);
-        match self.seen.get(&value.to_bits()) {
+        match self.seen.get(&value.to_bits()).map(|(probe, _)| probe) {
             None => {
                 if !wanted.contains(&value) {
                     wanted.push(value);
@@ -1214,13 +1232,42 @@ mod tests {
         return ka.part('yard', all)
     end })";
 
+    /// A hatch and its way back, which runs nothing that the first one did not.
+    const HATCH: &str = "return ka.model({ version = 1,
+        settings = { ka.angle('open', 0, { min = 0, max = 90 }) },
+        motions = {
+            ka.motion('open', 'open', 0, 90, { seconds = 1 }),
+            ka.motion('close', 'open', 90, 0, { seconds = 1 }),
+        },
+        make = function(s)
+            local lid = ka.part('lid', { ka.box(1, 0.04, 1):move(0, 0, 0.5) }):turn('x', -s.open)
+            return ka.part('hatch', { ka.part('frame', { ka.box(1.1, 0.3, 0.05) }), lid })
+        end })";
+
     #[test]
-    fn a_movement_that_reads_the_runs_of_another_took_what_they_took() {
-        let mut runs = Runs::shared(16, 4);
-        assert_eq!(runs.served(Duration::from_secs(3)), Duration::from_secs(3));
-        // It read all that the first one ran.
-        let both = runs.served(Duration::from_millis(20));
-        assert_eq!(both, Duration::from_millis(3020));
+    fn a_movement_costs_the_work_of_the_runs_that_it_took() {
+        let around = tempfile::tempdir().unwrap();
+        fs::write(around.path().join("hatch.kasset"), HATCH).unwrap();
+        let folder = Folder::open(around.path()).unwrap();
+        let script = Runnable::named(&folder, &folder.root().join("hatch.kasset")).unwrap();
+        let (asked, limits, stop) = (Asked::default(), Limits::default(), Stop::default());
+        let rest = model(&script, &asked, &limits, &stop, &mut Files::default()).unwrap();
+        let ran = AtomicUsize::new(0);
+        let run = |asked: &Asked| -> Result<(Made, Files), ScriptError> {
+            ran.fetch_add(1, Ordering::Relaxed);
+            let mut files = Files::default();
+            let made = model(&script, asked, &limits, &stop, &mut files)?;
+            Ok((made, files))
+        };
+        let runs = &mut Runs::new(1);
+        let (_, _, open) = note_reading(&rest.motions[0], &rest, &asked, &stop, runs, run).unwrap();
+        let first = ran.load(Ordering::Relaxed);
+        let (_, _, close) =
+            note_reading(&rest.motions[1], &rest, &asked, &stop, runs, run).unwrap();
+        // The way back ran nothing, and would cost as much alone.
+        assert_eq!(ran.load(Ordering::Relaxed), first);
+        assert!(open > Duration::ZERO);
+        assert_eq!(close, open);
     }
 
     #[test]

@@ -22,7 +22,13 @@ use sha2::{Digest, Sha256};
 use crate::trust::flags;
 
 const MAGIC: &[u8] = b"kassets entry\n";
-/// An entry is marked as used at most this often, so that reading writes almost nothing.
+/// What was used this recently is the work of now, which no new entry takes the place of: a command, and the one
+/// after it. What was made before, even the same day, makes room.
+const RECENT: Duration = Duration::from_secs(10 * 60);
+/// An entry is marked as used at most this often, so that reading writes almost nothing: well within [`RECENT`],
+/// so that what a command takes is still the work of now for the next one.
+const MARKED: Duration = Duration::from_secs(5 * 60);
+/// What is being written is left that long: a command may be slow, or stopped. A date further to come is a mistake.
 const DAY: Duration = Duration::from_secs(24 * 60 * 60);
 /// What other commands wrote is counted at least each time this many entries were written.
 const COUNTED_EVERY: u32 = 256;
@@ -116,7 +122,7 @@ impl Store {
         bytes.drain(..at);
         let now = (self.clock)();
         let used = about.modified().unwrap_or(UNIX_EPOCH);
-        if now.duration_since(used).is_ok_and(|since| since > DAY) {
+        if now.duration_since(used).is_ok_and(|since| since > MARKED) {
             // Without it, the entry only goes sooner.
             let _ = file.set_modified(now);
         }
@@ -182,8 +188,8 @@ impl Store {
         }
     }
 
-    /// Whether there was no room for one of so many bytes when they were last counted, as all of them were used today:
-    /// it is then neither written nor are they counted again for it, but once in a while.
+    /// Whether there was no room for one of so many bytes when they were last counted, as all of them were used in the
+    /// last minutes: it is then neither written nor are they counted again for it, but once in a while.
     fn is_full(&self, size: u64) -> bool {
         let mut held = self.held.lock().unwrap_or_else(PoisonError::into_inner);
         let Some(held) = held
@@ -275,9 +281,9 @@ impl Store {
             let wanted = self.limit - self.limit / 10;
             let most = self.most - self.most / 10;
             for (used, bytes, file) in files {
-                // Used today: the work of now, which a new entry is not worth. It is not kept.
-                let is_today = now.duration_since(used).is_ok_and(|since| since < DAY);
-                if held + size <= wanted && entries < most || is_today {
+                // The work of now, which a new entry is not worth. It is not kept.
+                let is_recent = now.duration_since(used).is_ok_and(|since| since < RECENT);
+                if held + size <= wanted && entries < most || is_recent {
                     break;
                 }
                 if fs::remove_file(file).is_ok() {
@@ -406,7 +412,7 @@ mod tests {
             assert!(count(&store.folder) <= 10, "{at}");
         }
         assert!(store.find(&key(29), |_| true).is_some());
-        // What was used today is not taken away for a new one.
+        // What was used in the last minutes is not taken away for a new one.
         for at in 30..50 {
             store.keep(&key(at), b"moves");
         }
@@ -423,11 +429,22 @@ mod tests {
         assert!(two.find(&key(0), |_| true).is_some(), "the first one stays");
     }
 
+    /// A clock that goes on by minutes when it is told to.
+    fn at_minutes(minutes: &Arc<AtomicU64>) -> impl Fn() -> SystemTime + Send + Sync + 'static {
+        let minutes = Arc::clone(minutes);
+        move || UNIX_EPOCH + Duration::from_secs((1 << 30) + 60 * minutes.load(Ordering::Relaxed))
+    }
+
     #[test]
-    fn an_entry_is_marked_as_used_once_a_day() {
+    fn an_entry_is_marked_as_used_once_in_some_minutes() {
         let folder = tempfile::tempdir().unwrap();
-        let (days, clock) = by_days();
-        let store = Store::new(folder.path().join("kind"), 1, (10_000, 2_000), clock);
+        let minutes = Arc::new(AtomicU64::new(0));
+        let store = Store::new(
+            folder.path().join("kind"),
+            1,
+            (10_000, 2_000),
+            at_minutes(&minutes),
+        );
         assert!(store.keep(b"key", b"moves"));
         let date = || {
             fs::metadata(store.file(b"key"))
@@ -436,11 +453,66 @@ mod tests {
                 .unwrap()
         };
         let written = date();
+        minutes.fetch_add(2, Ordering::Relaxed);
         assert!(store.find(b"key", |_| true).is_some());
-        assert_eq!(date(), written, "the same day, nothing is written");
-        days.fetch_add(2, Ordering::Relaxed);
+        assert_eq!(date(), written, "a moment later, nothing is written");
+        minutes.fetch_add(6, Ordering::Relaxed);
         assert!(store.find(b"key", |_| true).is_some());
         assert_eq!(date(), (store.clock)());
+    }
+
+    #[test]
+    fn a_project_of_a_third_of_the_cache_changed_six_times_is_always_kept() {
+        let folder = tempfile::tempdir().unwrap();
+        let minutes = Arc::new(AtomicU64::new(0));
+        // Some 1,065 bytes an entry: 30 of them fit.
+        let (limits, bytes) = ((33_000, 2_000), vec![7; 1_000]);
+        for change in 0..6 {
+            // An afternoon: each change some minutes after the one before, all the same day.
+            minutes.fetch_add(20, Ordering::Relaxed);
+            let store = Store::new(folder.path().join("kind"), 1, limits, at_minutes(&minutes));
+            let key = |part: usize| format!("change {change} part {part}").into_bytes();
+            for part in 0..10 {
+                assert!(store.keep(&key(part), &bytes), "{change}: {part}");
+            }
+            for part in 0..10 {
+                let found = store.find(&key(part), |_| true);
+                assert!(found.is_some(), "{change}: {part}");
+            }
+            assert!(held(&store.folder) <= limits.0, "{change}");
+        }
+    }
+
+    #[test]
+    fn a_project_larger_than_the_cache_takes_the_same_entries_each_time() {
+        let folder = tempfile::tempdir().unwrap();
+        let minutes = Arc::new(AtomicU64::new(0));
+        let (limits, bytes) = ((33_000, 2_000), vec![7; 1_000]);
+        let key = |part: usize| format!("part {part}").into_bytes();
+        let mut first = Vec::new();
+        for asked in 0..3 {
+            // An hour after the one before: nothing of it is of the last minutes.
+            minutes.fetch_add(60, Ordering::Relaxed);
+            let store = Store::new(folder.path().join("kind"), 1, limits, at_minutes(&minutes));
+            // As a build asks for its parts: one that is not found is made and kept.
+            let found: Vec<bool> = (0..40)
+                .map(|part| {
+                    let is_found = store.find(&key(part), |_| true).is_some();
+                    if !is_found {
+                        store.keep(&key(part), &bytes);
+                    }
+                    is_found
+                })
+                .collect();
+            match asked {
+                0 => assert!(!found.contains(&true)),
+                1 => first = found,
+                _ => assert_eq!(found, first),
+            }
+        }
+        // What fits, but for the tenth that is freed at once.
+        let taken = first.iter().filter(|it| **it).count();
+        assert!((27..40).contains(&taken), "{taken}");
     }
 
     #[test]

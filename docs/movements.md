@@ -157,22 +157,25 @@ one](#what-the-next-command-takes).
 once they know that nothing it was made from changed. The model at rest is run all the same: it takes a moment.
 
 - **It is kept for what was asked**: the script, the movement, the settings, the detail, the variant, what is tried on
-  its pieces, and the version of Kassets. A build runs the values on a grid of [its own](engine.md), so after
-  `ka validate` it notes a movement once more, then takes it.
+  its pieces, the version of Kassets, and the path of the project: a folder that is renamed or copied notes its
+  movements again, and finds them once it is back. A build runs the values on a grid of [its own](engine.md), so
+  after `ka validate` it notes a movement once more, then takes it.
 - **It is taken only when it is proven, never guessed**: each file that the runs read, scripts, textures, variants and
-  texts of places given by hand, has the content it had; each file that they looked for and did not find is still not
-  there; and the model at rest has the parts that move, under the same paths. A movement whose files changed while it
-  was noted is not kept.
+  texts of places given by hand, has the content it had, those of the runs that another movement made for it too;
+  each file that they looked for and did not find is still not there; each link of the project that they went through
+  to a file, or to a folder on its way, leads where it led; and the model at rest has the parts that move, under the
+  same paths. A movement whose files changed while it was noted is not kept.
 - **What cannot be proven is not kept**: a script that places a file with `ka.file`, that looks for its pictures by
   name in a folder that it does not list, or for a variant or a text of places that is not there, or for more than a
   thousand files that are not there. Nor one that finds a folder where it looked for a file, or that follows a link out
   of the project. Nor a movement that is refused, one of a text that is not saved, nor one that is noted in a moment:
-  in less than 50 ms, or in less time than its files take to read.
+  in less than 50 ms of work, its runs added up with those that another movement made for it, or in less time than
+  its files take to read: the work, and not the time on the wall, so that a machine with more cores keeps what another
+  keeps.
 - **A project that is not trusted gets nothing**: its scripts run as they would without a cache.
-- **What is not proven**: a link in the project turned to another file that only the runs of the movement read; the
-  text of an error that a script catches, which may say what is not in its files, as the variants of another model;
-  and, on a disk whose dates are coarse, as FAT, or on a network share, a file written again to as many bytes within
-  one tick of its clock.
+- **What is not proven**: the text of an error that a script catches, which may say what is not in its files, as the
+  variants of another model; and, on a disk whose dates are coarse, as FAT, or on a network share, a file written
+  again to as many bytes within one tick of its clock.
 - [The window](#a-moment-without-the-script) notes as it did: it neither takes nor keeps.
 
 ## On the command line

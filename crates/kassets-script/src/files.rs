@@ -5,6 +5,8 @@ use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
+use kassets_core::Folder;
+
 /// A script may look for names without end.
 const MOST_MISSING: usize = 1_000;
 
@@ -30,6 +32,9 @@ pub struct Files {
     pub project: Option<PathBuf>,
     /// Scripts, textures, variants and files that were not found: the script may be right once they come.
     pub missing: Vec<PathBuf>,
+    /// The links of the project met on the way to the scripts, textures, variants and placed texts that were
+    /// found, with where each led: the same path reads another file once one leads elsewhere.
+    pub links: Vec<(PathBuf, PathBuf)>,
     /// How the scripts, textures, variants and placed texts were on the disk as they were read: None for
     /// one that a run saw otherwise than another, or that was not a plain file.
     pub stamps: Vec<(PathBuf, Option<Stamp>)>,
@@ -121,6 +126,9 @@ impl Files {
                 add(&mut self.missing, file);
             }
         }
+        for link in &other.links {
+            add_link(&mut self.links, link.clone());
+        }
         for (file, stamp) in &other.stamps {
             put_stamp(&mut self.stamps, file, *stamp);
         }
@@ -167,6 +175,15 @@ impl Used {
         put_stamp(&mut files.stamps, path, stamp);
     }
 
+    /// Before what was found by `whole`, the path that was written, is read.
+    pub fn way(&self, folder: &Folder, whole: &Path) {
+        let links = folder.links_to(whole);
+        let mut files = self.lock();
+        for link in links {
+            add_link(&mut files.links, link);
+        }
+    }
+
     pub fn project(&self, path: &Path) {
         self.lock().project = Some(path.to_owned());
     }
@@ -191,6 +208,12 @@ impl Used {
 fn add(files: &mut Vec<PathBuf>, path: &Path) {
     if !files.iter().any(|known| known == path) {
         files.push(path.to_owned());
+    }
+}
+
+fn add_link(links: &mut Vec<(PathBuf, PathBuf)>, link: (PathBuf, PathBuf)) {
+    if !links.contains(&link) {
+        links.push(link);
     }
 }
 

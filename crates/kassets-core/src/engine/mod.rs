@@ -977,7 +977,8 @@ impl<'a> Building<'a> {
         let mut together = Together::keeping(ran.kept.clone());
         let all = breaking.iter().map(|part| &part.made).collect();
         let mut ahead = together.ahead(all, ran.go_on, ran.threads);
-        let mut done = 0;
+        // Those that gave pieces, and those of them whose pieces are worth keeping.
+        let (mut done, mut worth) = (0, 0);
         // By what is said of those that are in several, or that hardly break: the first of them, and how many.
         let mut several_ones: BTreeMap<String, (String, usize)> = BTreeMap::new();
         // Those that the output has inside alone: no variant changes them.
@@ -1004,6 +1005,7 @@ impl<'a> Building<'a> {
                 }
             };
             done += 1;
+            worth += usize::from(KeptPieces::is_worth(&part.made));
             let several = in_several(&broken).map(|it| format!("is {it}"));
             for said in several.into_iter().chain(hardly_breaks(&broken)) {
                 let first = several_ones.entry(said);
@@ -1043,7 +1045,8 @@ impl<'a> Building<'a> {
                 in_places(format!("the part {path} {several}"), count)
             }));
         work.pieces_kept = together.found();
-        work.broken = done.saturating_sub(work.pieces_kept);
+        // One that is broken in a moment is never kept: broken again at each build, it is not said.
+        work.broken = worth.saturating_sub(work.pieces_kept);
         Ok((!pieces.is_empty()).then(|| pieces.bytes()))
     }
 

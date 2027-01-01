@@ -412,8 +412,8 @@ impl Together {
                 let kept = kept.zip(entry.take());
                 let (made, is_found) = own.drawn_with(&mut self.left, go_on, kept);
                 // One that is refused here is tried alone, and counted there.
-                if is_found && !made.as_ref().is_err_and(|why| why.over_budget) {
-                    times::kept_pieces(1);
+                if !made.as_ref().is_err_and(|why| why.over_budget) {
+                    times::pieces_of_part(is_found);
                 }
                 self.found += usize::from(is_found && made.is_ok());
                 match made {
@@ -441,9 +441,7 @@ impl Together {
                 let entry = entry.or_else(|| kept.and_then(|kept| kept.entry(own, go_on)));
                 let whole = &mut self.whole.clone();
                 let (made, is_found) = own.drawn_with(whole, go_on, kept.zip(entry));
-                if is_found {
-                    times::kept_pieces(1);
-                }
+                times::pieces_of_part(is_found);
                 match made {
                     Ok(_) => return Err(Unbroken::Together),
                     Err(_) if !go_on() => return Err(Unbroken::Stopped),
@@ -563,9 +561,7 @@ impl Together {
                 made, taken, found, ..
             }) if holds(&self.left, &taken) => {
                 self.left = less(&self.left, &taken);
-                if found {
-                    times::kept_pieces(1);
-                }
+                times::pieces_of_part(found);
                 self.found += usize::from(found && made.is_ok());
                 return match made {
                     Ok(made) => Ok(made),
@@ -661,6 +657,17 @@ impl KeptPieces {
     /// and it is neither looked for nor kept. About a hundred cells.
     const LEAST: f64 = 2_000.0;
 
+    /// Whether a part is worth an entry: not one that is broken in some milliseconds, whose pieces are never kept.
+    pub(super) fn is_worth(own: &Break) -> bool {
+        let pieces = Pieces {
+            size: own.size,
+            into: own.into,
+        };
+        let cells = own.shapes.iter().map(|shape| shape.cell_count(pieces));
+        // More are refused before anything is made: its key would be made for nothing.
+        cells.sum::<f64>() <= MOST_CELLS && own.weight() >= Self::LEAST
+    }
+
     /// Those of `folder`, for the build of Kassets that `program` tells.
     pub fn new(folder: PathBuf, program: Vec<u8>) -> Self {
         let sizes = (Self::LIMIT, Self::LARGEST);
@@ -697,16 +704,7 @@ impl KeptPieces {
     /// Its entry, read. None for one that is not worth one. Nothing is kept for it when `go_on` says to stop, or when
     /// others are read meanwhile that leave no room for it: it is broken, which the pool counts.
     fn entry(&self, own: &Break, go_on: &dyn Fn() -> bool) -> Option<Entry> {
-        let pieces = Pieces {
-            size: own.size,
-            into: own.into,
-        };
-        let cells = own.shapes.iter().map(|shape| shape.cell_count(pieces));
-        // More are refused before anything is made: its key would be made for nothing.
-        if cells.sum::<f64>() > MOST_CELLS || own.weight() < Self::LEAST {
-            return None;
-        }
-        if !go_on() {
+        if !Self::is_worth(own) || !go_on() {
             return None;
         }
         let key = self.key(own);

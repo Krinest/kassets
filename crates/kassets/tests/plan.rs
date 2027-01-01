@@ -1342,6 +1342,33 @@ fn stone_wall(long: &str) -> String {
 }
 
 #[test]
+fn a_part_broken_in_a_moment_is_not_said_to_be_broken_again() {
+    let rules = "[modules]\ndestruction = true\n\n[engine.models]\n\"place.kasset\" = \"always\"\n";
+    // A wall, whose pieces are kept, and a post, broken in a moment, whose pieces never are.
+    let place = "local stone = ka.matter('stone', { pieces = 0.2 })\n\
+                 return ka.model({ version = 1, make = function()\n\
+                 \treturn ka.part('place', {\n\
+                 \t\tka.part('wall', { ka.box(3, 2, 0.2) }),\n\
+                 \t\tka.part('post', { ka.box(0.3, 0.6, 0.3) }):move(2, 0, 0),\n\
+                 \t}, { matter = stone })\n\
+                 end })\n";
+    let workshop = Workshop::with(&[("kassets.toml", rules), ("place.kasset", place)]);
+    // Its parts broken and kept.
+    let ran = || {
+        let plan = workshop.plan(0);
+        let outputs = plan["outputs"].as_array().unwrap();
+        let place = outputs.iter().find(|it| it["id"] == "place").unwrap();
+        ["broken", "pieces_kept"].map(|key| place["ran"][key].as_u64().unwrap())
+    };
+    assert_eq!(ran(), [1, 0]);
+    // The wall is taken; the post is broken again, as at each build.
+    let said = text(&workshop.run(&["export", "--all", "--plan"]).stdout);
+    assert!(said.contains("pieces kept: place\n"), "{said}");
+    assert!(!said.contains("pieces broken"), "{said}");
+    assert_eq!(ran(), [0, 1]);
+}
+
+#[test]
 fn the_plan_says_what_ran() {
     let rules = "[modules]\ndestruction = true\n\n[engine.models]\n\
                  \"door.kasset\" = \"always\"\n\"wall.kasset\" = \"always\"\n";
