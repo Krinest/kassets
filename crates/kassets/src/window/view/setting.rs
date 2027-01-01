@@ -480,6 +480,13 @@ impl ModelView {
         let keyed = held.and_then(|rank| settings.chosen.get(rank));
         let keyed = keyed.map(|it| SharedString::from(it.setting.name.clone()));
         if keyed != self.deciding.keyed {
+            // A slider does not say where it is to what scrolls it: the line of one that the Tab key went to is
+            // brought in sight, and what is after it is then drawn for the next stop.
+            let top = held.and_then(|rank| settings.top_of(rank));
+            if let Some(top) = top.filter(|_| window.last_input_was_keyboard()) {
+                self.sections
+                    .bring(Section::Settings, (top, top + LINE), cx);
+            }
             self.deciding.keyed = keyed;
             cx.emit(WantMotions);
         }
