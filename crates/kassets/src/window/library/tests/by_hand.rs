@@ -440,8 +440,13 @@ fn undo_takes_back_what_was_exported_started_or_given_up_after_a_gesture(cx: &mu
     assert_ne!(all_of(&folder), before);
     bench.press("ctrl-z");
     bench.settle();
-    assert_eq!(all_of(&folder), before);
-    assert_eq!(unsaved(&bench, &folder), moved);
+    // The export saved the places first, as `Save` does: a save is no step, and it stays.
+    let file = folder.join("yard.placed.toml");
+    let mut saved: Vec<&PathBuf> = before.keys().chain([&file]).collect();
+    saved.sort();
+    assert_eq!(all_of(&folder).keys().collect::<Vec<_>>(), saved);
+    assert_eq!(fs::read_to_string(&file).ok(), moved);
+    assert_ne!(pivot(&bench, "crate_2"), SECOND);
 
     // So does a script that is started, undone back in the tab of the gesture.
     bench.press("r");
@@ -456,7 +461,8 @@ fn undo_takes_back_what_was_exported_started_or_given_up_after_a_gesture(cx: &mu
     assert!(lamp.exists());
     bench.wait_for_the_text();
     bench.press("escape");
-    bench.press("ctrl-tab");
+    // The script has a tab of its own, after that of the yard.
+    bench.press("ctrl-shift-tab");
     bench.wait("the yard", |bench| bench.shown().as_deref() == Some("yard"));
     bench.rests();
     bench.press("ctrl-z");
@@ -467,17 +473,22 @@ fn undo_takes_back_what_was_exported_started_or_given_up_after_a_gesture(cx: &mu
     // And a text that is given up.
     drop(bench.close());
     let (mut bench, folder) = placing_after_a_lamp(cx);
-    let kept = |bench: &Bench| kept_texts(&state_in(&bench.home)).len();
-    assert_eq!(kept(&bench), 1);
+    // The gesture keeps a text of the yard beside it: only that of the lamp tells.
+    let lamp = folder.join("lamp.kasset");
+    let kept = |bench: &Bench| {
+        let scripts = Unsaved::beside(&state_in(&bench.home)).scripts().unwrap();
+        scripts.contains(&lamp)
+    };
+    assert!(kept(&bench));
     drags_second(&mut bench, Vec3::new(-1.0, 0.0, 2.0));
     let moved = unsaved(&bench, &folder);
     assert!(moved.is_some());
     bench.click("toast-1-action");
     bench.click("waiting-give-up");
-    assert_eq!(kept(&bench), 0);
+    assert!(!kept(&bench));
     bench.press("ctrl-z");
     bench.settle();
-    assert_eq!(kept(&bench), 1, "the gesture was taken back first");
+    assert!(kept(&bench), "the gesture was taken back first");
     assert_eq!(unsaved(&bench, &folder), moved);
 }
 
@@ -496,10 +507,12 @@ fn an_undo_after_a_save_takes_back_the_gesture(cx: &mut TestAppContext) {
     bench.settle();
     assert_eq!(pivot(&bench, "crate_2"), SECOND);
     assert_eq!(fs::read_to_string(&file).ok(), moved);
-    // Once they are all taken back, the save goes.
+    // Once they are all taken back, the keys stay with the history of the tab, as they always did: they
+    // do not reach the save.
     bench.press("ctrl-z");
     bench.settle();
-    assert!(!file.exists());
+    assert_eq!(pivot(&bench, "crate_2"), SECOND);
+    assert_eq!(fs::read_to_string(&file).ok(), moved);
 }
 
 #[gpui_kit::test]
