@@ -1399,8 +1399,9 @@ place](assemblies.md#other-settings-tried-on-one), under the hand, and all the r
   lamp.kasset any more`, and is counted with the others: its arrow takes it out.
 - **The line for the script is under it**, for who wants it there,
   `lamp:make({ high = 4 }, { variant = "worn-2k4p" })`, with a button that copies it and the place where it goes. The
-  message of the copy says when that line of the script places others too: the piece then needs a line of its own. The value
-  is the one that is seen: `s.high` is to be put back by hand.
+  model has the name that the script gives it on that line, the word before its one `:make`: where there is none, the line
+  starts at `:make`, and says to put the name before it. The message of the copy says when that line of the script places
+  others too: the piece then needs a line of its own. The value is the one that is seen: `s.high` is to be put back by hand.
 - **`Keep` keeps the rest**, and what is tried on a piece is still tried, on the variant that is then worn. The message
   says it. With nothing else that is tried, there is no `Keep`. Kept over a variant that has pieces tried, both go on
   there, that of what is kept where a piece is in both, and `Undo` gives each back to where it was.
@@ -1438,7 +1439,7 @@ it. The script is not touched, but for the line that asks for that text, the fir
 | Turn it, or several around the mean of their pivots | The handle of the ring at the foot, by 5° | R, by 15°; Alt R, the other way |
 | Take away what is chosen | `Take away`, in the panel | Delete |
 | Put one more model down | `Put down`, in the bar, or in the panel with nothing chosen; then a click | Tab to `Put down`, then Enter, and the same in its list. ← → ↑ ↓ move it, by 10 cm, or by 1 cm with Alt; Enter puts it down |
-| Repeat what is chosen | `Repeat`, in the panel: how many, how far apart, and which way | Ctrl D: one more, against it, along X; again, one more after that. Tab to the fields, and to `Along X` or `Along Z`, then Enter |
+| Repeat what is chosen | `Repeat`, in the panel: how many, how far apart, and which way | Ctrl D: one more, against it, along X; again, one more after that, once the one before is made. Tab to the fields, and to `Along X` or `Along Z`, then Enter |
 | Give up what is held, or what is not put down yet | | Escape: it is where it was, or is not there |
 | Where its script puts it | The arrow beside `Place`, in the panel | Tab to it, then Enter |
 | Put back one that was taken away | `Put it back`, in the panel | Tab to it, then Enter |
