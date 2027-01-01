@@ -24,6 +24,7 @@ use kassets_core::changes::Choices;
 use kassets_core::made_of::ModelKind;
 
 use super::super::ModelView;
+use super::Asked;
 use super::beside::bounds_of;
 use super::hand::COMING;
 use crate::window::view::Offer;
@@ -167,6 +168,8 @@ impl ModelView {
     /// A model of the list is chosen: it is there once it is [read](Self::new_is_read), and its script has run.
     fn choose_new(&mut self, name: SharedString, file: SharedString, cx: &mut Context<Self>) {
         self.give_piece_back(cx);
+        // A key that waited for other pieces would be for this one.
+        self.by_hand.waiting.clear();
         if !self.by_hand.is_on {
             self.turn_place(cx);
         }
@@ -370,6 +373,7 @@ impl ModelView {
             self.by_hand.asks = draft;
         }
         self.by_hand.held.take_if(|held| held.is_new);
+        self.by_hand.waiting.retain(|(keys, _)| keys.is_some());
         self.by_hand.told.hush();
         cx.emit(PutDown::End);
         cx.notify();
@@ -390,17 +394,56 @@ impl ModelView {
             // The script may have run since the last image, or have failed.
             self.settle_new(cx);
         }
-        match self.by_hand.held.is_some() {
-            true => {
-                // The pointer may not have moved since the piece came, nor since the camera did.
-                if let Some((at, is_free)) = click {
-                    self.lead_piece(at, is_free);
-                }
-                self.put_down(cx);
-            }
-            false => self.say_new_comes(click.map(|(at, _)| at), cx),
+        let at = click.map(|(at, _)| at);
+        if !self.waits_for_new(Asked::Press(click), false, at, cx) {
+            self.put_new(click, cx);
         }
         true
+    }
+
+    /// While one more is being made, or what was asked of it before still waits, what is asked now waits too: it is
+    /// done in its order once the piece follows the pointer. A key that is held goes on, and is not kept again.
+    /// Whether it waits.
+    pub(super) fn waits_for_new(
+        &mut self,
+        asked: Asked,
+        is_held: bool,
+        at: Option<Point<Pixels>>,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let is_before = self.by_hand.waiting.iter().any(|(keys, _)| keys.is_none());
+        if self.is_new_held() && !is_before {
+            return false;
+        }
+        if !is_held {
+            self.by_hand.waiting.push((None, asked));
+            self.say_new_comes(at, cx);
+        }
+        true
+    }
+
+    /// What waited for one more that was being made, now that it follows the pointer. A click puts it down where the
+    /// pointer was then, when the picture is still there: its box was not known before. Otherwise it follows the
+    /// pointer.
+    pub(super) fn do_for_new(&mut self, asked: Asked, cx: &mut Context<Self>) {
+        match asked {
+            Asked::Key(pressed) => self.move_new(&pressed, cx),
+            Asked::Press(Some((at, _))) if !self.is_under(at) => {}
+            Asked::Press(click) => self.put_new(click, cx),
+        }
+    }
+
+    /// Whether the picture is still under a place of the window.
+    fn is_under(&self, at: Point<Pixels>) -> bool {
+        self.hand.picture.contains(&at) && self.line_under(at).is_some()
+    }
+
+    fn put_new(&mut self, click: Option<(Point<Pixels>, bool)>, cx: &mut Context<Self>) {
+        // The pointer may not have moved since the piece came, nor since the camera did.
+        if let Some((at, is_free)) = click {
+            self.lead_piece(at, is_free);
+        }
+        self.put_down(cx);
     }
 
     fn put_down(&mut self, cx: &mut Context<Self>) {
@@ -409,6 +452,12 @@ impl ModelView {
             return;
         };
         self.by_hand.told.hush();
+        // The keys that waited for it are for the piece that it is now. Another click would put it down twice.
+        let waiting = &mut self.by_hand.waiting;
+        waiting.retain(|(keys, asked)| keys.is_some() || matches!(asked, Asked::Key(_)));
+        for (keys, _) in waiting.iter_mut().filter(|(keys, _)| keys.is_none()) {
+            *keys = Some(vec![made.key.clone()]);
+        }
         let mut gesture = made.gesture;
         if let Gesture::Adds { at, .. } = &mut gesture {
             *at = to_millimetre(held.now.0);

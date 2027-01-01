@@ -1624,6 +1624,8 @@ it. The script is not touched, but for the line that asks for that text, the fir
   a letter that is typed is for it, and not for the picture: R turns nothing. In a short list it goes to the next
   name that begins with what was typed in the last second, and a long one has a field for it. The one that is chosen
   is made away from the window, then follows the pointer as a piece that is dragged, until a click. Escape gives it up.
+  What is asked of it while it is made is done once it is there, in its order: a click puts it down where the pointer
+  was, and the keys that come after it are for the piece that it put down.
   Without a pointer, it comes in the middle of the picture. It then stays there, or where an arrow moves it, when the
   camera moves, until the pointer does. Enter puts it down where it is seen.
   The model is put down as it is written.
