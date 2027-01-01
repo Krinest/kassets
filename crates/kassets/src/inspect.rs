@@ -121,6 +121,9 @@ struct Inspection {
     /// What goes too deep into another part to rest on it, then.
     #[serde(skip_serializing_if = "Option::is_none")]
     sunk: Option<SunkFacts>,
+    /// What nearly touches another part, and rests on nothing, then.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    near: Option<NearFacts>,
     #[serde(flatten)]
     facts: Facts,
     /// On a graphics card.
@@ -194,11 +197,23 @@ struct SunkFacts {
     depth: f64,
 }
 
-/// What the pieces of two parts rest on, and what goes too deep to rest.
+/// The two parts whose pieces nearly touch and rest on nothing: described in `docs/cli.md`.
+#[derive(Serialize)]
+struct NearFacts {
+    /// How many two parts.
+    count: usize,
+    /// The paths of the two that are the nearest, the first one first.
+    nearest: [String; 2],
+    /// How far apart, in metres.
+    gap: f64,
+}
+
+/// What the pieces of two parts rest on, what goes too deep to rest, and what nearly touches.
 #[derive(Default)]
 struct Rests {
     rests: Vec<RestFacts>,
     sunk: Option<SunkFacts>,
+    near: Option<NearFacts>,
 }
 
 /// Two pieces: their numbers in their parts, the area, the centre and the direction from the first to the second, in
@@ -664,6 +679,7 @@ fn inspect(asked: &Asked, noting: bool, breaking: bool) -> Result<Inspection, Fa
         pieces_stopped,
         rests: rests.rests,
         sunk: rests.sunk,
+        near: rests.near,
         facts,
         memory_bytes,
         variants: of_model.variants,
@@ -1001,7 +1017,13 @@ fn count_pieces(
         findings.push(Finding::new(FindingKind::NotRead, "pieces", what));
     }
     let rests = match stopped {
-        None => rests_of(model, &broken_parts, &envelopes, parts, findings),
+        None => rests_of(
+            (model, &made.made_of),
+            &broken_parts,
+            &envelopes,
+            parts,
+            findings,
+        ),
         Some(_) => Rests::default(),
     };
     Ok((stopped, rests))
@@ -1011,7 +1033,7 @@ fn count_pieces(
 /// own. `broken` has the parts that have pieces, in their order, each as it is in `model` and in `parts`, with its
 /// break. What takes too long is said in `findings`.
 fn rests_of(
-    model: &Model,
+    (model, made_of): (&Model, &MadeOf),
     broken: &[(usize, usize, usize)],
     envelopes: &HashMap<usize, Vec<Surface>>,
     parts: &[PartFacts],
@@ -1023,7 +1045,7 @@ fn rests_of(
     });
     let given: Vec<(usize, Vec<&Surface>)> = given.collect();
     let path = |rank: u32| parts[broken[rank as usize].1].path.as_str();
-    let found = match resting::of(model, &given, &|| true) {
+    let found = match resting::of((model, made_of), &given, &|| true) {
         Ok(found) => found,
         Err(Unrested::TooLong(most)) => {
             let what = too_many_at_one_place(most.map(|two| two.map(path)));
@@ -1055,9 +1077,15 @@ fn rests_of(
         deepest: two.map(|rank| path(rank).to_owned()),
         depth: said(depth),
     });
+    let near = found.nearest().map(|(two, gap)| NearFacts {
+        count: found.nearly.len(),
+        nearest: two.map(|rank| path(rank).to_owned()),
+        gap: said(gap),
+    });
     Rests {
         rests: rests.collect(),
         sunk,
+        near,
     }
 }
 
@@ -1216,6 +1244,15 @@ fn text(inspection: &Inspection) -> String {
     {
         let said = resting::sunk_said(*count, [one.as_str(), other.as_str()], *depth);
         lines.push(format!("sunk       {said}"));
+    }
+    if let Some(NearFacts {
+        count,
+        nearest: [one, other],
+        gap,
+    }) = &inspection.near
+    {
+        let said = resting::near_said(*count, [one.as_str(), other.as_str()], *gap);
+        lines.push(format!("near       {said}"));
     }
 
     // Without a line in the project, a warning says it.

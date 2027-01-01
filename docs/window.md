@@ -633,7 +633,7 @@ They are drawn in place of the model: with its cracks, then away from each other
   through each other into a piece that is most of it.
 - **[What the pieces of two parts rest on](pieces.md#what-rests-on-another-part) is said once all the pieces are made**,
   in the words of [`ka inspect --pieces`](cli.md#inspect): for the whole model, how many two pieces rest, of how many two
-  parts, then how many two parts go too deep into each other to rest, with the deepest two. When it takes too long, the
+  parts, then how many two parts go too deep into each other to rest, with the deepest two, and how many nearly touch, with the nearest two. When it takes too long, the
   sentence of the command says so. For a part, each part that its pieces rest on, `under it`, that rests on them, `on it`,
   or that they touch level, `beside it`, with how many of its own pieces do, in the order of the parts: a click chooses
   it. 12 are listed at most, then how many more. On means that the way from a piece to the other goes up in the model as

@@ -3,7 +3,7 @@
 #[allow(dead_code)]
 mod common;
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Output;
@@ -345,13 +345,16 @@ fn up(rows: &[Row]) -> f64 {
         .sum()
 }
 
-/// What `ka inspect --pieces` says of what goes too deep to rest: in `--json`, and its line.
-fn sunk(yard: &Yard, model: &str) -> (Value, Option<String>) {
+/// What `ka inspect --pieces` says of what goes too deep to rest, `sunk`, or of what nearly touches, `near`: in
+/// `--json`, and its line.
+fn inspected(yard: &Yard, model: &str, field: &str) -> (Value, Option<String>) {
     let output = yard.run(None, &["inspect", model, "--pieces", "--json"]);
     assert_eq!(output.status.code(), Some(0));
-    let said = document(&output)["sunk"].clone();
+    let said = document(&output)[field].clone();
     let page = text(&yard.run(None, &["inspect", model, "--pieces"]).stdout);
-    let line = page.lines().find(|line| line.starts_with("sunk "));
+    let line = page
+        .lines()
+        .find(|line| line.starts_with(&format!("{field} ")));
     (said, line.map(str::to_owned))
 }
 
@@ -374,7 +377,7 @@ fn a_block_sunk_up_to_25_mm_rests_on_the_one_below() {
     yard.builds("wall.kasset");
     let rests = rests_of(&yard.output("wall"));
     assert!(rests.iter().all(|(_, rows)| up(rows) == 0.0), "{rests:#?}");
-    let (said, line) = sunk(&yard, "wall.kasset");
+    let (said, line) = inspected(&yard, "wall.kasset", "sunk");
     assert_eq!(said["count"], 1, "{said}");
     assert_eq!(said["deepest"], json!(["wall/course_0", "wall/course_1"]));
     let depth = said["depth"].as_f64().unwrap();
@@ -399,7 +402,7 @@ end })
     let yard = Yard::new(&[("house.kasset", house)]);
     let built = yard.builds("house.kasset");
     assert!(!built.to_string().contains("deep"), "{built:#}");
-    let (said, line) = sunk(&yard, "house.kasset");
+    let (said, line) = inspected(&yard, "house.kasset", "sunk");
     assert_eq!(
         said["deepest"],
         json!(["house/wall", "house/beam"]),
@@ -738,4 +741,136 @@ end })
     assert!(paths[1].to_string().contains("top"), "{paths:?}");
     assert!((up(rows) - 0.25).abs() < 0.0025, "{rows:#?}");
     assert!(rows.iter().all(|row| (row.centre[1] - 0.25).abs() < 0.001));
+}
+
+#[test]
+fn two_parts_that_nearly_touch_are_said_with_their_gap() {
+    // A course laid 2 mm too high rests on nothing, and falls in a game: the build says nothing of it.
+    let yard = Yard::new(&[("wall.kasset", &wall(2, 0.002, BROKEN))]);
+    yard.builds("wall.kasset");
+    assert_eq!(yard.output("wall")["rests"], Value::Null);
+    let (said, line) = inspected(&yard, "wall.kasset", "near");
+    assert_eq!(said["count"], 1, "{said}");
+    assert_eq!(said["nearest"], json!(["wall/course_0", "wall/course_1"]));
+    let gap = said["gap"].as_f64().unwrap();
+    assert!((gap - 0.002).abs() < 1e-5, "{gap}");
+    let wanted = "near       1 two parts nearly touch and rest on nothing, the nearest wall/course_0 and \
+                  wall/course_1, 2 mm apart";
+    assert_eq!(line.unwrap_or_default().trim_end(), wanted);
+
+    // Resting, or further than 5 mm, nothing is said.
+    for gap in [0.0009, 0.006] {
+        yard.put("wall.kasset", &wall(2, gap, BROKEN));
+        let (said, line) = inspected(&yard, "wall.kasset", "near");
+        assert_eq!(said, Value::Null, "{gap}");
+        assert_eq!(line, None, "{gap}");
+    }
+}
+
+#[test]
+fn two_parts_that_rest_elsewhere_are_not_said_near() {
+    // The upper course is of two blocks: one lies on the course below, the other is 2 mm over it.
+    let wall = "\
+local concrete = ka.matter('concrete', { pieces = 0.2 })
+return ka.model({ version = 1, make = function()
+	return ka.part('wall', {
+		ka.part('course_0', { ka.box(1, 0.25, 0.25) }, { matter = concrete }):move(0, 0.125, 0),
+		ka.part('course_1', {
+			ka.box(0.5, 0.25, 0.25):move(-0.25, 0, 0),
+			ka.box(0.5, 0.25, 0.25):move(0.25, 0.002, 0),
+		}, { matter = concrete }):move(0, 0.375, 0),
+	})
+end })
+";
+    let yard = Yard::new(&[("wall.kasset", wall)]);
+    yard.builds("wall.kasset");
+    assert_eq!(rests_of(&yard.output("wall")).len(), 1);
+    let (said, _) = inspected(&yard, "wall.kasset", "near");
+    assert_eq!(said, Value::Null);
+
+    // A leaf hung 3 mm from its post is held there by its hinge.
+    let gate = |hinge: &str| {
+        format!(
+            "\
+local timber = ka.matter('timber', {{ pieces = 0.2 }})
+return ka.model({{ version = 1, make = function()
+	local post = ka.part('post', {{ ka.box(0.12, 1.4, 0.12) }}, {{ matter = timber }})
+	local leaf = ka.part('leaf', {{ ka.box(1, 1, 0.04):move(0.5, 0, 0) }}, {{ matter = timber }})
+	return ka.part('gate', {{
+		post:move(0, 0.7, 0),
+		leaf:move(0.063, 0.7, 0),
+		{hinge}
+	}})
+end }})
+"
+        )
+    };
+    let hinge = "ka.point('hinge', { role = 'hinge' }):holds('post', 'leaf'):move(0.0615, 1.1, 0),";
+    yard.put("gate.kasset", &gate(""));
+    let (said, _) = inspected(&yard, "gate.kasset", "near");
+    assert_eq!(said["nearest"], json!(["gate/post", "gate/leaf"]), "{said}");
+    let gap = said["gap"].as_f64().unwrap();
+    assert!((gap - 0.003).abs() < 1e-5, "{gap}");
+    yard.put("gate.kasset", &gate(hinge));
+    let (said, _) = inspected(&yard, "gate.kasset", "near");
+    assert_eq!(said, Value::Null);
+}
+
+#[test]
+fn a_lintel_rests_on_both_ends_alike() {
+    // Each block goes 0.5 mm into the next one of its course: the first of two keeps what they share, so the outer block
+    // on the left keeps a strip under the end of the lintel, and the inner one on the right.
+    let door = r##"--!strict
+-- lintel.kasset: a lintel on two courses of blocks, each block 0.5 mm into the next one of its course.
+local stone = ka.material("sandstone", { tint = "#c8b48a" })
+local blocks = ka.matter("stone", { pieces = 3 })
+local lumps = ka.matter("stone_lumps", { pieces = 0.12 })
+local E = 0.0005
+
+local function block(a: number, b: number): Thing
+	return ka.box(b - a + 2 * E, 0.25, 0.2):move((a + b) / 2, 0.125, 0):paint(stone)
+end
+
+return ka.model({
+	version = 1,
+	make = function()
+		return ka.part("door", {
+			ka.part("course", { block(-1.0, -0.6), block(-0.6, -0.4), block(0.4, 0.6), block(0.6, 1.0) }, { matter = blocks }),
+			ka.part("lintel", { ka.box(1.2, 0.25, 0.2):move(0, 0.375, 0):paint(stone) }, { matter = lumps }),
+		})
+	end,
+})
+"##;
+    let yard = "\
+local door = require('./lintel.kasset')
+return ka.model({ version = 1, make = function()
+	return ka.part('yard', {
+		door:make():named('plain'),
+		door:make():mirror('x'):move(3, 0, 0):named('turned'),
+	})
+end })
+";
+    let yard = Yard::new(&[("lintel.kasset", door), ("yard.kasset", yard)]);
+    yard.builds("yard.kasset");
+    for id in ["lintel", "lintel~mirrored"] {
+        let rests = rests_of(&yard.output(id));
+        assert_eq!(rests.len(), 1, "{id}: {rests:#?}");
+        let (paths, rows) = &rests[0];
+        assert_eq!(paths, &[json!(["course"]), json!(["lintel"])], "{id}");
+        // Each end stands on one block, the inner one, by as much.
+        let mut pieces: [BTreeSet<usize>; 2] = Default::default();
+        let mut areas = [0.0; 2];
+        for row in rows {
+            assert!(is_up(row), "{id}: {row:?}");
+            let side = usize::from(row.centre[0] > 0.0);
+            pieces[side].insert(row.pieces[0]);
+            areas[side] += row.area;
+        }
+        for piece in pieces.iter().flatten() {
+            let [from, to] = yard.envelope_box(id, "course", *piece);
+            assert!(to[0] - from[0] < 0.25, "{id}: {piece} {from:?} {to:?}");
+        }
+        assert_eq!(pieces.map(|it| it.len()), [1, 1], "{id}: {rows:#?}");
+        assert!((areas[0] - areas[1]).abs() < 0.0002, "{id}: {areas:?}");
+    }
 }

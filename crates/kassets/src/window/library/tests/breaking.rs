@@ -1008,7 +1008,8 @@ fn the_pieces_section_says_what_rests_as_inspect(cx: &mut TestAppContext) {
     );
     assert_eq!(bench.label("pieces-rests"), format!("Rests: {said}"));
     assert_eq!(inspected(&file, "sunk"), None);
-    assert!(!bench.sees("pieces-sunk") && !bench.sees("pieces-rests-unread"));
+    assert!(!bench.sees("pieces-sunk") && !bench.sees("pieces-near"));
+    assert!(!bench.sees("pieces-rests-unread"));
 }
 
 #[gpui_kit::test]
@@ -1060,6 +1061,28 @@ end })
     );
     assert!(said.ends_with(" mm in"), "{said}");
     assert_eq!(bench.label("pieces-sunk"), format!("{said}."));
+}
+
+#[gpui_kit::test]
+fn parts_that_nearly_touch_are_said_with_the_nearest(cx: &mut TestAppContext) {
+    // A block 2 mm over the one below, and a leaf 3 mm from its post, which a hinge holds.
+    let wall = "\
+local concrete = ka.matter('concrete', { pieces = 0.3 })
+return ka.model({ version = 1, make = function()
+return ka.part('wall', {
+ka.part('low', { ka.box(1, 0.5, 0.5):move(0, 0.25, 0) }, { matter = concrete }),
+ka.part('high', { ka.box(1, 0.5, 0.5):move(0, 0.752, 0) }, { matter = concrete }),
+ka.part('leaf', { ka.box(1, 0.5, 0.5):move(1.003, 0.25, 0) }, { matter = concrete }),
+ka.point('hinge'):holds('low', 'leaf'):move(0.5, 0.25, 0) })
+end })
+";
+    let (mut bench, folder) = of_script(wall, ON, cx);
+    bench.breaks();
+    bench.waits_for_rests();
+    let said = inspected(&folder.join("yard.kasset"), "near").expect("the block is too high");
+    assert!(said.starts_with("1 two parts nearly touch"), "{said}");
+    assert!(said.ends_with(", 2 mm apart"), "{said}");
+    assert_eq!(bench.label("pieces-near"), format!("{said}."));
 }
 
 #[gpui_kit::test]

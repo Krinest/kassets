@@ -115,6 +115,8 @@ struct Rests {
     /// How many two parts go too deep into each other to rest, the two that go the deepest, by their places in the
     /// model, and how deep, in metres.
     sunk: Option<(usize, [usize; 2], f64)>,
+    /// The same of those that nearly touch, with the nearest two and their gap.
+    near: Option<(usize, [usize; 2], f64)>,
     /// For each part, the others that its pieces rest on, or that rest on them, with how many of its own pieces do, in
     /// the order of the parts.
     of_part: HashMap<usize, Vec<(usize, Lying, usize)>>,
@@ -569,7 +571,7 @@ impl Breaking {
 
 /// What the pieces of two parts rest on, once they are all made. None once it is not wanted.
 fn rests_of(
-    model: &kassets_core::Model,
+    (model, made_of): (&kassets_core::Model, &MadeOf),
     told: &Told,
     is_wanted: &Wish,
 ) -> Option<Result<Rests, TooLong>> {
@@ -582,7 +584,7 @@ fn rests_of(
     });
     let broken: Vec<(usize, Vec<&Surface>)> = broken.collect();
     let part = |rank: u32| broken[rank as usize].0;
-    let found = match resting::of(model, &broken, &|| is_wanted.is_there()) {
+    let found = match resting::of((model, made_of), &broken, &|| is_wanted.is_there()) {
         Ok(found) => found,
         Err(Unrested::Stopped) => return None,
         Err(Unrested::TooLong(most)) => return Some(Err(most.map(|two| two.map(part)))),
@@ -619,9 +621,13 @@ fn rests_of(
     let sunk = found
         .deepest()
         .map(|(two, depth)| (found.sunk.len(), two.map(part), depth));
+    let near = found
+        .nearest()
+        .map(|(two, gap)| (found.nearly.len(), two.map(part), gap));
     Some(Ok(Rests {
         counts: found.counts(),
         sunk,
+        near,
         of_part,
     }))
 }
@@ -1261,7 +1267,9 @@ impl ModelView {
         };
         let is_wanted = Wish::default();
         let still = is_wanted.clone();
-        let found = cx.background_spawn(async move { rests_of(&read.model, &told, &still) });
+        let found = cx.background_spawn(async move {
+            rests_of((&*read.model, &*read.script.made_of), &told, &still)
+        });
         let task = cx.spawn(async move |view, cx| {
             let Some(found) = found.await else {
                 return;
@@ -1581,6 +1589,10 @@ impl ModelView {
         if let Some((count, two, depth)) = rests.sunk {
             let sunk = resting::sunk_said(count, two.map(path), depth);
             said.push(says("pieces-sunk", &sunk, cx));
+        }
+        if let Some((count, two, gap)) = rests.near {
+            let near = resting::near_said(count, two.map(path), gap);
+            said.push(says("pieces-near", &near, cx));
         }
         said
     }

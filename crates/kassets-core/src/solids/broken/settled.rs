@@ -8,7 +8,7 @@
 //! All goes by the ranks of the pieces, in 64 bits, so every machine finds the same.
 
 use std::cell::Cell;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use glam::{DMat4, DVec3, Vec3};
 
@@ -228,7 +228,7 @@ fn touches_of(loose: &[Loose], asked: &Asked) -> Result<Vec<Touch>, NotConvex> {
         // However deep, as what goes into another shape is cut there.
         let ways = ways_out(two, asked)?;
         if let Some((_, way)) = shallowest(&ways).filter(|&(into, _)| into >= -TOUCH) {
-            touches.extend(touch(pair, two, way, asked)?);
+            touches.extend(touch(pair, two, way, TOUCH, asked)?.map(|(it, _)| it));
         }
     }
     Ok(touches)
@@ -251,16 +251,17 @@ fn shallowest(ways: &[(f64, DVec3)]) -> Option<(f64, DVec3)> {
     ways.iter().copied().min_by_key(|&(into, _)| in_steps(into))
 }
 
-/// What two pieces share once one is brought a [`TOUCH`] nearer along a way, across the plane of the other one:
-/// its area is seen along that way.
+/// What two pieces share once one is brought `by` nearer along a way, across the plane of the other one: its area is
+/// seen along that way. With what is shared.
 fn touch(
     pair: [usize; 2],
     [one, other]: [&Hull; 2],
     way: DVec3,
+    by: f64,
     asked: &Asked,
-) -> Result<Option<Touch>, NotConvex> {
+) -> Result<Option<(Touch, Hull)>, NotConvex> {
     let nearer = other.planes.iter();
-    let nearer = nearer.map(|&(side, far)| (side, far - side.dot(way) * TOUCH));
+    let nearer = nearer.map(|&(side, far)| (side, far - side.dot(way) * by));
     let Some(shared) = one.within(nearer, asked)? else {
         return Ok(None);
     };
@@ -271,13 +272,14 @@ fn touch(
     });
     let area = twice.sum::<f64>() / 2.0;
     // Back by a half of what it was brought nearer: half way between the two faces.
-    let centre = shared.measure().centre + way * (TOUCH / 2.0);
-    Ok((area > LEAST_AREA).then(|| Touch {
+    let centre = shared.measure().centre + way * (by / 2.0);
+    let found = Touch {
         pieces: pair.map(|at| at as u32),
         area,
         centre: centre.to_array(),
         way: way.to_array(),
-    }))
+    };
+    Ok((area > LEAST_AREA).then_some((found, shared)))
 }
 
 /// Two pieces of two parts that go deeper into each other than this, in metres, rest on nothing. A course laid in its
@@ -291,6 +293,13 @@ const SUNK: f64 = 0.025;
 const DEEPER: f64 = 3.0;
 /// The cosine of 30 degrees: a way nearer to the shallowest one is the same way out, over a bevel or a slope.
 const ASIDE: f64 = 0.866_025;
+/// A rest narrower than this, in metres, is none where one of its two pieces rests by a wider one on the part of the
+/// other: it is then the strip that two pieces of that part go into each other by, which the first of them keeps, so
+/// a lintel over such strips would stand on one at one end only. A thing as narrow that rests by nothing else keeps it.
+const NARROW: f64 = 0.002;
+/// Two pieces of two parts further apart than a [`TOUCH`] and up to this, in metres, nearly touch: a block laid a
+/// millimetre or two too high, which rests on nothing.
+const NEAR: f64 = 0.005;
 
 /// Whether two pieces of two parts, whose shallowest way out of each other is `into` deep along `way`, one of
 /// `ways`, rest on each other: see [`SUNK`].
@@ -323,6 +332,9 @@ pub struct Rested {
     /// For each two parts whose pieces go too deep into each other to rest, the lower first, how deep the deepest
     /// two of them go, in metres: see [`SUNK`].
     pub sunk: BTreeMap<[u32; 2], f64>,
+    /// For each two parts whose pieces nearly touch, and that neither rest on each other nor are sunk, the lower first,
+    /// how far apart the nearest two of them are, in metres: see [`NEAR`]. Empty unless it was asked for.
+    pub nearly: BTreeMap<[u32; 2], f64>,
 }
 
 /// Why nothing is said of what rests on what.
@@ -342,13 +354,19 @@ const MOST_RESTING: u64 = 2_000_000_000;
 
 /// What the pieces of two groups share where they touch, as across two shapes of one part. Two that go
 /// into each other rest only as [`SUNK`] says: the shallowest way out of each other may be a guess, as along a beam
-/// that is sunk in a wall.
-pub fn rests(pieces: &[Resting], go_on: &dyn Fn() -> bool) -> Result<Rested, Unrested> {
+/// that is sunk in a wall. `nearly` asks for what [nearly touches](Rested::nearly) too: a build does not, and pays
+/// nothing for it.
+pub fn rests(
+    pieces: &[Resting],
+    nearly: bool,
+    go_on: &dyn Fn() -> bool,
+) -> Result<Rested, Unrested> {
     let triangles = pieces.iter().map(|it| it.envelope.triangles.len() as u64);
     let looks = triangles.sum::<u64>().saturating_mul(RESTING_BY_TRIANGLE);
     let asked = Asked::new(RESTING.saturating_add(looks).min(MOST_RESTING), go_on);
     let mut near: BTreeMap<[u32; 2], u64> = BTreeMap::new();
-    let found = rests_of(pieces, &asked, &mut near);
+    let reach = if nearly { NEAR } else { TOUCH };
+    let found = rests_of(pieces, reach, &asked, &mut near);
     found.map_err(|_| match asked.left() {
         Some(_) => Unrested::Stopped,
         // The first of those that are as often near, in the order of the parts.
@@ -379,9 +397,11 @@ pub fn too_many_at_one_place(names: Option<[&str; 2]>) -> String {
     )
 }
 
-/// The same. `near` counts the pieces of each two parts whose boxes are looked at and near.
+/// The same, with what nearly touches when `reach` is more than a [`TOUCH`]. `near` counts the pieces of each two
+/// parts whose boxes are looked at and near.
 fn rests_of(
     pieces: &[Resting],
+    reach: f64,
     asked: &Asked,
     near: &mut BTreeMap<[u32; 2], u64>,
 ) -> Result<Rested, NotConvex> {
@@ -394,7 +414,7 @@ fn rests_of(
     // Made once a piece is near another one: most of them are far from all the others.
     let mut hulls: Vec<Option<Hull>> = Vec::new();
     hulls.resize_with(pieces.len(), || None);
-    let (mut touches, mut sunk) = (Vec::new(), BTreeMap::new());
+    let (mut touches, mut sunk, mut nearly) = (Vec::new(), BTreeMap::new(), BTreeMap::new());
     // Each two are touched as soon as they are found: a list of them could take more than the looks.
     for (at, &one) in order.iter().enumerate() {
         asked.goes_on()?;
@@ -402,11 +422,11 @@ fn rests_of(
         for &other in &order[at + 1..] {
             asked.take(1)?;
             let [from, to] = boxes[other];
-            if from[along] > high[along] + TOUCH {
+            if from[along] > high[along] + reach {
                 break;
             }
             let gap = (from - high).max(low - to).max_element();
-            if gap > TOUCH || pieces[one].group == pieces[other].group {
+            if gap > reach || pieces[one].group == pieces[other].group {
                 continue;
             }
             let pair = [one.min(other), one.max(other)];
@@ -423,21 +443,60 @@ fn rests_of(
                 continue;
             };
             let ways = ways_out([first, second], asked)?;
-            let Some((into, way)) = shallowest(&ways).filter(|&(into, _)| into >= -TOUCH) else {
+            let Some((into, way)) = shallowest(&ways).filter(|&(into, _)| into >= -reach) else {
                 continue;
             };
+            if into < -TOUCH {
+                // Brought together, they would share what a rest does: not two corners that pass each other.
+                if touch(pair, [first, second], way, TOUCH - into, asked)?.is_some() {
+                    let nearest = nearly.entry(parts).or_insert(-into);
+                    *nearest = f64::min(*nearest, -into);
+                }
+                continue;
+            }
             if !rests_so(&ways, (into, way)) {
                 let deepest = sunk.entry(parts).or_insert(into);
                 *deepest = f64::max(*deepest, into);
                 continue;
             }
-            touches.extend(touch(pair, [first, second], way, asked)?);
+            if let Some((found, shared)) = touch(pair, [first, second], way, TOUCH, asked)? {
+                let is_narrow = found.area < NARROW * shared.length(way, asked)?;
+                touches.push((found, is_narrow));
+            }
         }
         // Those after it begin beyond where it does: it is never looked at again.
         hulls[one] = None;
     }
+    let part_of = |piece: u32| pieces[piece as usize].part;
+    // Each piece with a part that it rests on by more than a strip.
+    let wide = touches.iter().filter(|(_, is_narrow)| !is_narrow);
+    let wide = wide.flat_map(|(it, _)| {
+        let [one, other] = it.pieces;
+        [(one, part_of(other)), (other, part_of(one))]
+    });
+    let wide: BTreeSet<(u32, u32)> = wide.collect();
+    let is_beside = |[one, other]: [u32; 2]| {
+        wide.contains(&(one, part_of(other))) || wide.contains(&(other, part_of(one)))
+    };
+    let kept = touches.into_iter();
+    let kept = kept.filter(|(it, is_narrow)| !(*is_narrow && is_beside(it.pieces)));
+    let mut touches: Vec<Touch> = kept.map(|(it, _)| it).collect();
     touches.sort_by_key(|it| it.pieces);
-    Ok(Rested { touches, sunk })
+    let rest_or_sink: BTreeSet<[u32; 2]> = touches
+        .iter()
+        .map(|it| {
+            let mut parts = it.pieces.map(part_of);
+            parts.sort_unstable();
+            parts
+        })
+        .chain(sunk.keys().copied())
+        .collect();
+    nearly.retain(|parts, _| !rest_or_sink.contains(parts));
+    Ok(Rested {
+        touches,
+        sunk,
+        nearly,
+    })
 }
 
 /// The lowest and the highest corner of the box around an envelope, once it is placed.
@@ -821,6 +880,17 @@ impl Hull {
         let around = [DVec3::INFINITY, DVec3::NEG_INFINITY];
         let corners = self.corners.iter();
         corners.fold(around, |[low, high], &it| [low.min(it), high.max(it)])
+    }
+
+    /// The farthest two of its corners are apart, seen along a way of length 1.
+    fn length(&self, way: DVec3, asked: &Asked) -> Result<f64, NotConvex> {
+        asked.take(self.corners.len() * self.corners.len())?;
+        let seen = self.corners.iter().map(|&it| it - way * it.dot(way));
+        let seen: Vec<DVec3> = seen.collect();
+        let apart = seen
+            .iter()
+            .flat_map(|&one| seen.iter().map(move |&it| one.distance(it)));
+        Ok(apart.fold(0.0, f64::max))
     }
 
     /// How far its nearest corner is along a way.
@@ -1620,7 +1690,7 @@ mod tests {
         DMat4::from_translation(DVec3::new(x, y, z))
     }
 
-    /// What pieces rest on, each placed so, with the part that it is of.
+    /// What pieces rest on, and what nearly touches, each placed so, with the part that it is of.
     fn rested(pieces: &[(&Surface, DMat4, u32)]) -> Rested {
         let pieces = pieces.iter().map(|&(envelope, into, part)| Resting {
             envelope,
@@ -1629,7 +1699,7 @@ mod tests {
             group: part,
         });
         let pieces: Vec<Resting> = pieces.collect();
-        rests(&pieces, &|| true).expect("few pieces")
+        rests(&pieces, true, &|| true).expect("few pieces")
     }
 
     /// The one touch of two pieces: its way and its area.
@@ -1785,11 +1855,128 @@ mod tests {
             let pieces: Vec<Resting> = pieces.collect();
             let go_on = || true;
             let asked = endless(&go_on);
-            let rested = rests_of(&pieces, &asked, &mut BTreeMap::new()).expect("a few looks");
+            let rested =
+                rests_of(&pieces, TOUCH, &asked, &mut BTreeMap::new()).expect("a few looks");
             assert!(rested.touches.is_empty() && rested.sunk.is_empty());
             u64::MAX - asked.left().expect("a few looks")
         });
         assert_eq!(looks, [looks[0]; 3]);
         assert!(looks[0] < 2 * 300, "{looks:?}");
+    }
+
+    #[test]
+    fn pieces_apart_by_1_to_5_mm_nearly_touch() {
+        let course = brick([1.0, 0.25, 0.25]);
+        let low = at(0.0, 0.125, 0.0);
+        for (gap, is_near) in [
+            (0.0009, false),
+            (0.0011, true),
+            (0.002, true),
+            (0.0049, true),
+            (0.0055, false),
+        ] {
+            let rested = rested(&[(&course, low, 0), (&course, at(0.0, 0.375 + gap, 0.0), 1)]);
+            assert_eq!(rested.touches.len(), usize::from(gap < 0.001), "{gap}");
+            let nearest = rested.nearly.get(&[0_u32, 1]).copied();
+            assert_eq!(nearest.is_some(), is_near, "{gap}: {:?}", rested.nearly);
+            if let Some(nearest) = nearest {
+                assert!((nearest - gap).abs() < 1e-6, "{gap}: {nearest}");
+            }
+        }
+        // Two edges that pass each other 2 mm apart would share nothing.
+        let block = brick([0.2, 0.25, 0.25]);
+        let rested = rested(&[(&block, low, 0), (&block, at(0.202, 0.377, 0.0), 1)]);
+        assert!(rested.nearly.is_empty() && rested.touches.is_empty());
+    }
+
+    #[test]
+    fn parts_that_rest_or_are_sunk_elsewhere_are_not_near() {
+        let block = brick([0.2, 0.25, 0.25]);
+        let (left, right) = (at(-0.3, 0.125, 0.0), at(0.3, 0.125, 0.0));
+        // The left block of the upper part is laid 2 mm too high; the right one far over, on, or sunk 30 mm.
+        let high = at(-0.3, 0.377, 0.0);
+        for (right_over, touches, sunk, nearly) in
+            [(0.402, 0, 0, 1), (0.375, 1, 0, 0), (0.345, 0, 1, 0)]
+        {
+            let rested = rested(&[
+                (&block, left, 0),
+                (&block, right, 0),
+                (&block, high, 1),
+                (&block, at(0.3, right_over, 0.0), 1),
+            ]);
+            let said = [rested.touches.len(), rested.sunk.len(), rested.nearly.len()];
+            assert_eq!(said, [touches, sunk, nearly], "{right_over}");
+        }
+    }
+
+    /// The blocks of a course, each 0.5 mm into the next one, as a part of several shapes gives them: the first of two
+    /// keeps what they share. `mirrored` has them as a mirror across X gives them.
+    fn course_under_a_lintel(mirrored: bool) -> Vec<(Surface, DMat4)> {
+        let ends = [
+            [-1.0005, -0.5995],
+            [-0.5995, -0.3995],
+            [0.3995, 0.6005],
+            [0.6005, 1.0005],
+        ];
+        let ends = ends.map(|[from, to]| match mirrored {
+            true => [-to, -from],
+            false => [from, to],
+        });
+        let blocks = ends.map(|[from, to]| {
+            (
+                brick([to - from, 0.25, 0.2]),
+                at((from + to) / 2.0, 0.125, 0.0),
+            )
+        });
+        blocks.into_iter().collect()
+    }
+
+    #[test]
+    fn a_strip_beside_a_wider_rest_is_no_rest() {
+        let lintel = brick([1.2, 0.25, 0.2]);
+        let placed =
+            DMat4::from_translation(DVec3::new(12.3, 0.0, 7.7)) * DMat4::from_rotation_y(0.5);
+        for (mirrored, into) in [
+            (false, DMat4::IDENTITY),
+            (true, DMat4::IDENTITY),
+            (false, placed),
+        ] {
+            let course = course_under_a_lintel(mirrored);
+            let mut pieces: Vec<(&Surface, DMat4, u32)> = course
+                .iter()
+                .map(|(block, place)| (block, into * *place, 0))
+                .collect();
+            pieces.push((&lintel, into * at(0.0, 0.375, 0.0), 1));
+            let rested = rested(&pieces);
+            let said: Vec<([u32; 2], f64)> = rested
+                .touches
+                .iter()
+                .map(|it| (it.pieces, (it.area * 1e4).round() / 1e4))
+                .collect();
+            // The two inner blocks, by as much as is under the lintel: the strip of an outer one is left out, at
+            // whichever end it is.
+            let wanted: [([u32; 2], f64); 2] = [([1, 4], 0.04), ([2, 4], 0.0401)];
+            assert_eq!(said, wanted, "{mirrored}, {into}");
+        }
+    }
+
+    #[test]
+    fn a_narrow_thing_that_rests_by_nothing_else_keeps_it() {
+        // A plate 1 mm thick on its edge, and a crate beside it, on one slab.
+        let slab = brick([2.0, 0.25, 2.0]);
+        let plate = brick([0.001, 0.25, 0.2]);
+        let crate_of = brick([0.5, 0.5, 0.5]);
+        let rested = rested(&[
+            (&slab, at(0.0, -0.125, 0.0), 0),
+            (&plate, at(0.0, 0.125, 0.0), 1),
+            (&crate_of, at(0.6, 0.25, 0.0), 2),
+        ]);
+        let said: Vec<([u32; 2], f64)> = rested
+            .touches
+            .iter()
+            .map(|it| (it.pieces, (it.area * 1e5).round() / 1e5))
+            .collect();
+        let wanted: [([u32; 2], f64); 2] = [([0, 1], 0.0002), ([0, 2], 0.25)];
+        assert_eq!(said, wanted);
     }
 }
