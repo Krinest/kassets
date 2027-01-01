@@ -184,7 +184,13 @@ fn a_fixing_that_a_hand_took_whole_has_no_mark(cx: &mut TestAppContext) {
     picks_all(&mut bench, &["yard/crate_2"]);
     bench.press("delete");
     // Those of the whole model: the panel is of the crate that went.
-    picks_all(&mut bench, &[]);
+    bench.library.update(&mut bench.cx, |library, cx| {
+        library.view.update(cx, |view, cx| {
+            view.parts.clear();
+            cx.notify();
+        });
+    });
+    bench.settle();
     assert_eq!((marks(&bench), &*bench.label("fixings")), (1, "Fixings, 1"));
     bench.press("ctrl-z");
     assert_eq!((marks(&bench), &*bench.label("fixings")), (2, "Fixings, 2"));
