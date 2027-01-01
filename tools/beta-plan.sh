@@ -27,7 +27,7 @@ while read -r tag; do
   if [ -z "$previous" ] || [ "$d" -lt "$distance" ]; then previous=$tag distance=$d; fi
 done < <(git tag --list 'v*' | grep -E "$tags" || true)
 
-# Only a change of the product publishes. As in ci-scope.sh, only what is known to leave the
+# Only a change of the product publishes. As in ci-plan.sh, only what is known to leave the
 # archive alone is left out. Compared with the previous beta, so that nothing is lost when a
 # commit in between was not published.
 if [ -n "$previous" ]; then

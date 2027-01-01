@@ -1,5 +1,7 @@
 # The checks of every change. `verify` is the one to look at before a merge: it always runs, and it
-# is green only when everything that had to run is.
+# is green only when everything that had to run is. A pull request runs what its changes can break
+# (tools/ci-plan.sh): green there means that this holds. A push to main or next/X.Y runs everything:
+# green there means that all holds, and only then is the beta published.
 name: ci
 
 on:
@@ -7,12 +9,12 @@ on:
   push:
     branches: [main, "next/**"]
 
-# A push replaces the run of the same pull request. A push to a base branch never does: each of
-# those runs looks only at its own changes, so a lost one would leave some unchecked.
+# A push replaces the run of the same pull request. On a base branch the run that goes is never cut,
+# nor its beta: the next merge waits, and a newer one takes the place of the one that waits. Each of
+# those runs judges the whole, so the last merge has a verdict, and the one replaced has it with it.
 concurrency:
-  # By the branch too: another one may start at the same commit.
-  group: ci-${{ github.ref }}-${{ github.event_name == 'pull_request' || github.sha }}
-  cancel-in-progress: true
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
   contents: read
@@ -22,45 +24,43 @@ env:
   CARGO_INCREMENTAL: 0
 
 jobs:
-  # What takes seconds, in one job. A check that fails does not hide the others.
+  # What takes seconds, in one job, with what the run has to do. A check that fails does not hide the
+  # others.
   quick:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
-      actions: read
-      checks: read
       contents: read
       pull-requests: read
-      statuses: read
     outputs:
-      build: ${{ steps.scope.outputs.build }}
-      adapters: ${{ steps.scope.outputs.adapters }}
-      tree: ${{ steps.scope.outputs.tree }}
+      core: ${{ steps.plan.outputs.core }}
+      script: ${{ steps.plan.outputs.script }}
+      adapters: ${{ steps.plan.outputs.adapters }}
+      pictures: ${{ steps.plan.outputs.pictures }}
+      window: ${{ steps.plan.outputs.window }}
+      scenes: ${{ steps.plan.outputs.scenes }}
+      tests: ${{ steps.plan.outputs.tests }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
           persist-credentials: false
-      - name: What has to be built
-        id: scope
+      - name: What has to run
+        id: plan
         env:
           EVENT: ${{ github.event_name }}
-          BEFORE: ${{ github.event.before }}
           GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
         run: |
-          # A pull request is checked out merged into its base, which is the first parent.
-          if [ "$EVENT" = pull_request ]; then base=HEAD^1; else base=$BEFORE; fi
-          scope=$(tools/ci-scope.sh "$base" HEAD)
-          if [ "$EVENT" = push ]; then
-            # What the pull request has just tested is not tested twice.
-            scope=$(tools/ci-tested.sh "$scope" "$BEFORE" HEAD)
+          if [ "$EVENT" = pull_request ]; then
+            # Read now rather than from the event, so that a line `Tests:` added passes on a re-run.
+            gh api "repos/$GITHUB_REPOSITORY/pulls/$PR" --jq '.body // ""' >"$RUNNER_TEMP/description"
+            # A pull request is checked out merged into its base, which is the first parent.
+            tools/ci-plan.sh pull_request HEAD^1 HEAD "$RUNNER_TEMP/description" >"$RUNNER_TEMP/plan"
+          else
+            tools/ci-plan.sh push >"$RUNNER_TEMP/plan"
           fi
-          echo "to build: $scope"
-          {
-            echo "tree=$(git rev-parse 'HEAD^{tree}')"
-            [ "$scope" = all ] && echo build=true || echo build=false
-            [ "$scope" = none ] && echo adapters=false || echo adapters=true
-          } >>"$GITHUB_OUTPUT"
+          tee -a "$GITHUB_OUTPUT" <"$RUNNER_TEMP/plan"
       - name: Pull request title
         if: ${{ !cancelled() && github.event_name == 'pull_request' }}
         env:
@@ -88,11 +88,16 @@ jobs:
         run: |
           rustup toolchain install
           cargo fmt --all --check
+      # The adapters for engines, without the engines: what reads the description, with the dotnet of
+      # the runner.
+      - name: Tests of the adapters
+        if: ${{ !cancelled() && steps.plan.outputs.adapters == 'true' }}
+        run: tools/adapters.sh
 
   # Ubuntu 22.04 from here on: what is built there starts on older systems too.
   core:
     needs: quick
-    if: needs.quick.outputs.build == 'true'
+    if: needs.quick.outputs.core == 'true'
     runs-on: ubuntu-22.04
     timeout-minutes: 15
     steps:
@@ -114,7 +119,7 @@ jobs:
   # Apart from the core, which has no C++ to build.
   script:
     needs: quick
-    if: needs.quick.outputs.build == 'true'
+    if: needs.quick.outputs.script == 'true'
     runs-on: ubuntu-22.04
     timeout-minutes: 15
     steps:
@@ -134,24 +139,11 @@ jobs:
       - name: Tests
         run: cargo test --locked -p kassets-script -- --show-output
 
-  # The adapters for engines, without the engines: what reads the description, with the dotnet of the
-  # runner.
-  adapters:
-    needs: quick
-    if: needs.quick.outputs.adapters == 'true'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - run: tools/adapters.sh
-
   # The tests of the window and of the renderer, and the binary that the script of the window drives,
-  # built once: the jobs that run them have no compiler, and wait for this one alone.
+  # built once: the jobs that run them have no compiler, and wait for this one alone. Whole on every
+  # pull request: clippy and the build hold the rules of the code.
   build:
     needs: quick
-    if: needs.quick.outputs.build == 'true'
     runs-on: ubuntu-22.04
     timeout-minutes: 45
     steps:
@@ -195,18 +187,20 @@ jobs:
           compression-level: 0
           overwrite: true
 
-  # The tests, then the scenes of the window, shared out between jobs: a pull request waits for the
-  # longest of them only. A test and a scene fall in a share by themselves (tools/test-share.sh,
-  # tools/ci-window-smoke.py). GitHub runs 20 jobs at once: a run takes 16 at the most.
+  # The tests, then the scenes of the window, shared out between jobs after a merge (tools/ci-plan.sh
+  # shares): a test and a scene fall in a share by themselves (tools/test-share.sh,
+  # tools/ci-window-smoke.py). GitHub runs 20 jobs at once: a run takes 16 at the most. A pull request
+  # has one share of each: `changed`, the tests that its files and its line `Tests:` choose with the
+  # rules of tools/everywhere.txt, and `smoke`, one scene.
   window:
     name: window (${{ matrix.share }})
-    needs: build
+    needs: [quick, build]
     runs-on: ubuntu-22.04
     timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
-        share: [1-of-5, 2-of-5, 3-of-5, 4-of-5, 5-of-5]
+        share: ${{ fromJSON(needs.quick.outputs.window) }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -222,6 +216,7 @@ jobs:
       - name: Tests
         env:
           SHARE: ${{ matrix.share }}
+          CHANGED: ${{ needs.quick.outputs.tests }}
         run: tools/crash.sh tools/test-share.sh "$SHARE" tools/test-binaries.sh run
       # The pictures of an image test that was refused. Without room for an artifact they go to the
       # log, as a tar.gz in base64.
@@ -244,13 +239,13 @@ jobs:
 
   scenes:
     name: scenes (${{ matrix.share }})
-    needs: build
+    needs: [quick, build]
     runs-on: ubuntu-22.04
     timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
-        share: [1-of-9, 2-of-9, 3-of-9, 4-of-9, 5-of-9, 6-of-9, 7-of-9, 8-of-9, 9-of-9]
+        share: ${{ fromJSON(needs.quick.outputs.scenes) }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -286,10 +281,10 @@ jobs:
           echo END-WINDOW
 
   # The pictures of every share in one artifact, those of a run that failed too. The refused ones have a
-  # folder for each share.
+  # folder for each share. A pull request has those of its one scene.
   pictures:
     needs: [quick, window, scenes]
-    if: ${{ !cancelled() && needs.scenes.result != 'skipped' }}
+    if: ${{ !cancelled() && needs.quick.outputs.pictures == 'true' && needs.scenes.result != 'skipped' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
@@ -323,77 +318,55 @@ jobs:
           if-no-files-found: ignore
 
   verify:
-    needs: [quick, core, script, adapters, build, window, scenes, pictures]
+    needs: [quick, core, script, build, window, scenes, pictures]
     if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
       actions: read
       contents: read
-      statuses: write
     outputs:
       tip: ${{ steps.tip.outputs.tip }}
     steps:
-      - name: How long each job took
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: How long each job took, and waited
         # The summary is a comfort: the answer is the next step's.
         continue-on-error: true
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          {
-            echo '| Job | Result | Time | Failed at |'
-            echo '|---|---|---|---|'
-            gh api --paginate "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/attempts/$GITHUB_RUN_ATTEMPT/jobs" --jq '
-              .jobs[] | select(.name != "verify")
-              | (if .conclusion == "skipped" or .completed_at == null then null
-                 else (.completed_at | fromdateiso8601) - (.started_at | fromdateiso8601) end) as $s
-              | "| \(.name) | \(.conclusion // .status) | "
-                + (if $s == null then "–" else "\($s / 60 | floor) min \($s % 60) s" end)
-                + " | \([.steps[]? | select(.conclusion == "failure") | .name] | join(", ")) |"'
-          } | tee -a "$GITHUB_STEP_SUMMARY"
+          gh api --paginate "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/attempts/$GITHUB_RUN_ATTEMPT/jobs" \
+            | tools/ci-summary.sh | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Everything that had to run is green
         env:
           QUICK: ${{ needs.quick.result }}
           CORE: ${{ needs.core.result }}
+          CORE_NEEDED: ${{ needs.quick.outputs.core }}
           SCRIPT: ${{ needs.script.result }}
-          BUILD_NEEDED: ${{ needs.quick.outputs.build }}
-          ADAPTERS: ${{ needs.adapters.result }}
-          ADAPTERS_NEEDED: ${{ needs.quick.outputs.adapters }}
+          SCRIPT_NEEDED: ${{ needs.quick.outputs.script }}
           BUILD: ${{ needs.build.result }}
           WINDOW: ${{ needs.window.result }}
           SCENES: ${{ needs.scenes.result }}
           PICTURES: ${{ needs.pictures.result }}
+          PICTURES_NEEDED: ${{ needs.quick.outputs.pictures }}
         run: |
           status=0
           check() { # <job> <result> <needed>
             if [ "$2" = success ]; then return; fi
             # A job may be missing only when it was explicitly found useless.
-            if [ "$2" = skipped ] && [ "$3" = false ]; then echo "$1: nothing to build"; return; fi
+            if [ "$2" = skipped ] && [ "$3" = false ]; then echo "$1: nothing to run"; return; fi
             echo "::error::$1: $2"; status=1
           }
           check quick "$QUICK" true
-          check core "$CORE" "$BUILD_NEEDED"
-          check script "$SCRIPT" "$BUILD_NEEDED"
-          check adapters "$ADAPTERS" "$ADAPTERS_NEEDED"
-          check build "$BUILD" "$BUILD_NEEDED"
-          check window "$WINDOW" "$BUILD_NEEDED"
-          check scenes "$SCENES" "$BUILD_NEEDED"
-          check pictures "$PICTURES" "$BUILD_NEEDED"
+          check core "$CORE" "$CORE_NEEDED"
+          check script "$SCRIPT" "$SCRIPT_NEEDED"
+          check build "$BUILD" true
+          check window "$WINDOW" true
+          check scenes "$SCENES" true
+          check pictures "$PICTURES" "$PICTURES_NEEDED"
           exit $status
-      # For tools/ci-tested.sh, once it is merged. From a fork nothing can be written: the merge is
-      # then tested again.
-      - name: Files that were tested
-        if: always() && github.event_name == 'pull_request' && needs.quick.outputs.build == 'true'
-        continue-on-error: true
-        env:
-          GH_TOKEN: ${{ github.token }}
-          HEAD: ${{ github.event.pull_request.head.sha }}
-          TREE: ${{ needs.quick.outputs.tree }}
-          GREEN: ${{ job.status == 'success' }}
-        run: |
-          if [ "$GREEN" = true ]; then state=success; else state=failure; fi
-          gh api "repos/$GITHUB_REPOSITORY/statuses/$HEAD" --silent \
-            -f state=$state -f context='tested files' -f description="$TREE"
       # A commit that is no longer the last of its branch is not published: the last one is.
       - name: Last commit of its branch
         id: tip

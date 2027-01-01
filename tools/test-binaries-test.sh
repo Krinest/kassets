@@ -80,7 +80,7 @@ from_its_package() {
     | diff - <(grep ' in ' "$tmp/out")
 }
 check 'each test runs from its package' from_its_package
-check 'what runs is said' grep -qF 'Running tests/crate.rs (target/debug/deps/crate-3)' "$tmp/ran"
+check 'what runs is said' grep -qF 'Running crates/yard/tests/crate.rs (target/debug/deps/crate-3)' "$tmp/ran"
 check 'the binary of the package is not run as a test' eval '! grep -q "^trolley " "$tmp/ran"'
 all_after_a_failure() {
   FAILS=trolley-1 refused 'crate-3 in yard' run || return 1
