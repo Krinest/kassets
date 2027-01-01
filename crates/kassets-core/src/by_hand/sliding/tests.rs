@@ -541,12 +541,26 @@ fn a_crate_never_goes_behind_the_post_it_is_dragged_to() {
     let post = yard.mesh(lathe(&[[0.0, 0.15], [1.0, 0.15], [1.3, 0.02]], 32));
     yard.part("post", Some(0), Place::HERE, Some(post));
     let mut slide = yard.take(Vec3::new(-2.0, 0.0, 2.0));
-    let eye = Vec3::new(0.0, 8.5, 2.0);
-    let (sin, cos) = (std::f32::consts::PI * 33.0 / 32.0).sin_cos();
-    let far_side = Vec3::new(0.07 * sin, 1.15, 0.07 * cos);
-    let there = slide.follow((eye, far_side - (eye + slide.shift.as_vec3())));
-    // Its face would have put it 0.6 m behind: it comes from the eye, against the post.
-    assert_near(there, [-0.05, 0.0, 0.65], 2e-3);
+    let (eye, shift) = (Vec3::new(0.0, 8.5, 2.0), slide.shift.as_vec3());
+    let on_cap = |turn: f32| {
+        let (sin, cos) = turn.sin_cos();
+        let on_cap = Vec3::new(0.07 * sin, 1.15, 0.07 * cos);
+        (eye, on_cap - (eye + shift))
+    };
+    let there = slide.follow(on_cap(std::f32::consts::PI * 33.0 / 32.0));
+    // Its face would have put it 0.6 m behind: it comes from the side of the eye, against the post.
+    assert_near(there, [-0.163, 0.0, 0.65], 2e-3);
+    // From the front of the cap to its back, by less than 1.5 degrees: it goes around the post, and from one
+    // step to the next no farther than between two faces before the cap turns away, 169 mm. It went 0.8 m
+    // where a face of the cap turned away.
+    let steps = 128;
+    let feet: Vec<DVec3> = (0..=steps)
+        .map(|step| std::f32::consts::PI * step as f32 / steps as f32)
+        .map(|turn| DVec3::from_array(slide.follow(on_cap(turn))))
+        .collect();
+    let longest = feet.windows(2).map(|two| two[0].distance(two[1]));
+    let longest = longest.fold(0.0, f64::max);
+    assert!(longest < 0.2, "{longest} m");
 }
 
 #[test]
@@ -568,12 +582,16 @@ fn a_crate_against_a_flat_wall_stands_where_it_did() {
         // The shape was looked at, and found where the face is: the place is not changed by a bit.
         let (out, wall) = (slide.against.expect("a side"), slide.others.len() - 1);
         let deep = slide.reach(out) + slide.reach(-out);
+        let touches = || Touches {
+            work: Work::of(TOUCHES),
+            cut: Vec::new(),
+        };
         let far = slide
-            .touch(slide.now, out, wall, [-deep, deep])
+            .touch(slide.now, out, wall, [-deep, deep], &mut touches())
             .expect("a touch");
         assert!(far.abs() < FLAT, "{far}");
         assert_eq!(
-            slide.stand(slide.now, out, wall).to_array(),
+            slide.stand(slide.now, out, wall, &mut touches()).to_array(),
             slide.now.to_array()
         );
     }
@@ -590,6 +608,7 @@ fn against_a_large_shape_it_stands_as_before() {
     // With a ring each quarter of a millimetre, two millions of triangles: the crate touches a thousand
     // of them along its corner. With two rings, it comes 22 mm nearer, by that corner.
     for (rings, expected) in [(4_000, before), (1, before - way * 0.0218)] {
+        let is_cut = rings > 1;
         let mut yard = Yard::new();
         yard.put("crate", Some(0), at([-2.0, 0.0, 2.0]), Some([1.0; 3]));
         let rings: Vec<[f32; 2]> = (0..=rings)
@@ -605,6 +624,13 @@ fn against_a_large_shape_it_stands_as_before() {
             "{} looks",
             slide.looks.get()
         );
+        // Past the bound, the tower is stood against by its face until the crate is let go: it is not looked
+        // at again, and the crate does not flip between two places from one move to the next.
+        assert_eq!(slide.cut.is_empty(), !is_cut);
+        assert_eq!(slide.follow(towards(&slide, face)), there);
+        if is_cut {
+            assert!(slide.looks.get() < 5_000, "{} looks", slide.looks.get());
+        }
     }
 }
 

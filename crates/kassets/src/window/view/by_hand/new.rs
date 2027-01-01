@@ -109,6 +109,12 @@ impl ModelView {
         self.is_putting_listed() && is_plain && pressed.key.chars().count() == 1
     }
 
+    /// The list of `Put down` is not drawn any more, as the mode or the panel goes: it is closed, which its
+    /// trigger, not drawn either, cannot say.
+    pub(in crate::window::view) fn forget_put_list(&mut self) {
+        self.by_hand.offered.listed = None;
+    }
+
     pub fn offer_to_put(&mut self, offers: Vec<Offer>) {
         self.by_hand.offered.offers = offers;
     }

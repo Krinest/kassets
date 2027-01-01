@@ -11,7 +11,7 @@ use kassets_core::glam::Vec3;
 use kassets_core::model::Bounds;
 use kassets_render::Camera;
 
-use super::{Moment, Pose, ROOM, keep_above};
+use super::{Moment, OPENS_WITH, Pose, ROOM, keep_above};
 
 // The lengths below, as all those of this file, are in shares of the height of the picture.
 /// Between a model that glides and the edges of the place that is left.
@@ -173,9 +173,10 @@ impl Pose {
     }
 
     /// Its view goes in the middle of what is left, as when it was asked for, once what covers the
-    /// picture is known.
+    /// picture is known. Not the view that a model opens with by itself, which nothing kept tells from the
+    /// same one asked by its name: that one is as the camera puts it, as when it was first seen.
     pub(super) fn frame_when_covered(&mut self) {
-        if self.free.named.is_some() {
+        if self.free.named.is_some_and(|view| view != OPENS_WITH) {
             self.aside.place = Place::Framing;
         }
     }
@@ -655,6 +656,16 @@ mod tests {
             );
             assert!((seen.distance - camera.distance).abs() < 1e-4, "{is_there}");
         }
+    }
+
+    #[test]
+    fn a_tab_opened_again_in_the_view_it_opens_with_is_where_the_camera_puts_it() {
+        let at = at();
+        let mut usual = pose(1.6, at);
+        usual.leave_room(PANEL_WIDTH, at);
+        assert_eq!(usual.named(), Some(OPENS_WITH));
+        let again = Pose::of(&usual.look(&usual.file), usual.file.clone());
+        assert_eq!(again.aside.place, Place::Home);
     }
 
     #[test]

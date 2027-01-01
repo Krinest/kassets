@@ -412,8 +412,8 @@ impl Varying {
 
     /// Whether a variant was renamed, copied, deleted or given, something was done to a view, a look, a
     /// reference, to how textures look, to the size of a model, to the limits or to the categories, scripts
-    /// were saved, exported, started or given up, or tabs were closed with what was not kept, and nothing
-    /// was tried since.
+    /// were exported, started or given up, or tabs were closed with what was not kept, and nothing was tried
+    /// since. A save is no step between two gestures: the history is taken back first, as in any editor.
     pub fn is_last(&self) -> bool {
         let after = match self.steps.last() {
             Some(Done::Acted(last)) => last.after,
@@ -427,7 +427,6 @@ impl Varying {
             Some(Done::Closed(last)) => last.after,
             Some(Done::Together(last)) => last.after,
             Some(Done::Filed(after)) => *after,
-            Some(Done::Saved(last)) => last.after,
             Some(Done::Exported(last)) => last.after,
             Some(Done::Started(last)) => last.after,
             Some(Done::GivenUp(last)) => last.after,
@@ -444,6 +443,11 @@ impl Varying {
     /// The categories were changed.
     pub fn filed(&mut self) {
         self.steps.push(Done::Filed(self.tries));
+    }
+
+    /// A change of the categories could not be taken back: it is there again, at the time it had.
+    pub fn not_unfiled(&mut self, after: u64) {
+        self.steps.push(Done::Filed(after));
     }
 
     /// What was asked of the categories changed nothing.
@@ -998,8 +1002,9 @@ impl Library {
             Some(Done::GivenUp(last)) => self.bring_back(*last, cx),
             Some(Done::Closed(last)) => self.reopen(last, cx),
             Some(Done::Together(last)) => self.reopen_together(last, cx),
+            Some(Done::Filed(after)) => self.unfile(after, cx),
             // Asked for without one too: some are not known yet.
-            Some(Done::Filed(_)) | None => self.unfile(cx),
+            None => self.unfile(self.varying.tries, cx),
         }
         self.say_last(cx);
     }

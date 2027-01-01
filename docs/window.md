@@ -1464,8 +1464,9 @@ it. The script is not touched, but for the line that asks for that text, the fir
   chosen, then out of the mode.
 - **Brought to the side of something, a wall or a crate that hides the place, a piece stands against it**, and none of
   it goes in: turned, by its corner. It stands against the shape of what is under the pointer, a post, a barrel, the
-  corner of a wall, coming along the way out of the face that is there; from the eye, when that face looks away, seen
-  over what it is of. A shape with too many triangles near it for one move stands it against the face. It slides along
+  corner of a wall, coming along the way out of the face that is there; from the side of the eye, when that face looks
+  away, seen over what it is of, along that way mirrored in the view, so that it does not jump where the face turns. A
+  shape with too many triangles near it for one move stands it against the face until it is let go. It slides along
   that side, and does not jump as the pointer goes from the floor up to it. Only its own shape is looked at, not what
   goes with it. Where another side is behind it, nearer than it is wide, it is where the pointer is. In a corner, a
   piece that would go into the other side by less than half of its width is moved out of it along the first one, and
@@ -1543,8 +1544,8 @@ it. The script is not touched, but for the line that asks for that text, the fir
   is held, a number that is stepped through, `Give up`. One that ends where it began is no step. When another tool
   writes the places while all of them are saved, the steps of before are forgotten.
 - A piece that is held as the tab or the window closes is let go where it is.
-- **The mode is of its tab**: shown again, a tab that was left in it has it again, unless its model places nothing
-  any more, is gone, or has another one beside it.
+- **The mode is of its tab**: shown again, a tab that was left in it has it again once its model is there, unless that
+  model places nothing any more. A page in its place, or another model beside it, only makes it wait.
 - A piece that was taken away is grey in the list until the script runs again. `Placed by hand`, in the panel of the whole
   model, then has it, with `Put it back`.
 - A [movement](#the-movements) was noted with the pieces where the last run had them: they go back there while it is played.
@@ -1620,7 +1621,8 @@ turns around.
 - A model that the picture cuts already is looked at from close, and stays. So does any model when
   nearly nothing is left of the picture.
 - `Centre` and the views put it in the middle of what is left, as in a picture of that size. So does a view that
-  comes back with its tab or its folder, once the list is there.
+  comes back with its tab or its folder, once the list is there, but for the `3/4` that a model opens with by itself,
+  which nothing kept tells from the same view asked for: that one is as it was first seen.
 - A setting that makes it narrower, as a door that is open, leaves it where it is: nothing jumps when the hand lets
   go. One that makes it wider moves it further only if the list would cut it.
 - When the list goes away, the model comes back to where it was. Once it is turned, moved or brought
@@ -1880,7 +1882,7 @@ changed. All as opened is one step like another, and asks nothing.
 
 The keys are for the history while the panel is there, or in the tab of a model, once something was
 tried on it; else they are for what was [kept](#keeping-it-as-a-variant) and for
-[the categories](#the-categories). A category changed, a script saved, exported, started or given up after the
+[the categories](#the-categories). A category changed, a script exported, started or given up after the
 last step of the history is taken back first. In a field they are for its text.
 What a step changes is chosen, when the panel is there and the choice does not show all of it.
 

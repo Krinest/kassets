@@ -946,9 +946,7 @@ impl Library {
         };
         let model = leaving.row.place.path.clone();
         if !answer.saved.is_empty() {
-            let mut saved = answer.saved;
-            saved.after = self.varying.tries;
-            self.varying.steps.push(Done::Saved(saved));
+            self.varying.steps.push(Done::Saved(answer.saved));
         }
         for step in answer.kept {
             let last = (model.clone(), step);

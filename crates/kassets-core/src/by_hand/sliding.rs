@@ -51,16 +51,12 @@ const ROUNDED: f32 = 1e-5;
 const SLACK: f64 = 1e-9;
 
 /// The most that is looked at, boxes and triangles, to stand a piece against the shape of what is under the
-/// pointer, for one move of it: past that, it stands against the face.
+/// pointer, for one move of it, whatever is tried in that move: past that, it stands against the face.
 const TOUCHES: usize = 20_000;
 
 /// Less than this, in metres, between the face and the shape is the rounding of what is flat: the piece
 /// stays where the face puts it.
 const FLAT: f64 = 1e-6;
-
-/// How much a side has to look away from the eye, as a cosine, to be seen over what it is of: less is a
-/// side seen edge on.
-const AWAY: f64 = 1e-3;
 
 /// A tree of boxes around the triangles of each mesh of a model, in the space of the mesh: the parts
 /// that share one share its tree. And one of the parts, where the model has them.
@@ -540,12 +536,22 @@ pub struct Slide {
     now: DVec3,
     /// The way on the ground out of the side that it was put against, when it was.
     against: Option<DVec3>,
+    /// The others whose shape took more than [`TOUCHES`] to stand the piece against: it stands against their
+    /// faces until it is let go, for its place not to flip between two from one move to the next.
+    cut: Vec<usize>,
     /// What the text said, and from a way in the model to the same one there.
     at: [f64; 3],
     back: DMat3,
     /// What the last line looked at.
     #[cfg(test)]
     looks: std::cell::Cell<usize>,
+}
+
+/// What one move of the pointer may still look at, to stand the piece against a shape, and
+/// [those that took more](Slide::cut).
+struct Touches {
+    work: Work,
+    cut: Vec<usize>,
 }
 
 /// What a line meets of the others.
@@ -615,6 +621,7 @@ impl Slide {
             round: (max - min).with_y(0.0).length() / 2.0,
             now: middle,
             against: None,
+            cut: Vec::new(),
             at,
             back,
             #[cfg(test)]
@@ -728,10 +735,15 @@ impl Slide {
             nearest.met.is_some()
         });
         self.before = before;
+        let mut touches = Touches {
+            work: Work::of(TOUCHES),
+            cut: std::mem::take(&mut self.cut),
+        };
         (self.now, self.against) = match along.y > -LOW {
             true => (self.aside(line), None),
-            false => self.land(line),
+            false => self.land(line, &mut touches),
         };
+        self.cut = touches.cut;
         let by = self.back * (self.now - self.foot);
         to_millimetre((DVec3::from_array(self.at) + by).to_array())
     }
@@ -757,35 +769,44 @@ impl Slide {
     }
 
     /// Where a line that goes down lands, and the way out of the side that the piece is then against.
-    fn land(&self, line: Line) -> (DVec3, Option<DVec3>) {
+    fn land(&self, line: Line, touches: &mut Touches) -> (DVec3, Option<DVec3>) {
         let (from, along) = line;
         let to_ground = ((self.ground - from.y) / along.y).max(0.0);
         let rest = match self.meet(line, to_ground) {
             None => (from + along * to_ground).with_y(self.ground),
             Some(met) if met.up >= LOOKS_UP => met.point,
             Some(met) => {
-                // A side that looks away is seen over what it is of: the piece would go behind that.
+                // A side that looks away is seen over what it is of: the piece would go behind that. It comes
+                // along the way out of that side mirrored in the plane of the view instead, which is that way
+                // where the side is seen edge on: nothing jumps where a side turns away.
                 let ahead = along.with_y(0.0).normalize_or_zero();
-                if met.normal.dot(ahead) > AWAY
-                    && let Some(at) = self.over(&met, -ahead)
-                {
-                    return (self.beside(at, -ahead), Some(-ahead));
+                let out = met.normal.with_y(0.0).normalize_or_zero();
+                if out.dot(ahead) > 0.0 {
+                    let way = out - ahead * (2.0 * out.dot(ahead));
+                    if let Some(at) = self.over(&met, way, touches) {
+                        return (self.beside(at, way), Some(way));
+                    }
                 }
                 return match self.against(met.point, &met) {
                     Some((at, out)) => {
-                        let at = self.stand(self.fall(at).0, out, met.other);
+                        let at = self.stand(self.fall(at).0, out, met.other, touches);
                         (self.beside(at, out), Some(out))
                     }
                     None => (self.fall(met.point - along * BEFORE).0, None),
                 };
             }
         };
-        self.before_side(rest, along)
+        self.before_side(rest, along, touches)
     }
 
     /// Where a piece that rests at `rest` goes when a side ahead of it, along the line, is nearer than it
     /// reaches: against that side, as when the line meets it, for its way not to jump there.
-    fn before_side(&self, rest: DVec3, along: DVec3) -> (DVec3, Option<DVec3>) {
+    fn before_side(
+        &self,
+        rest: DVec3,
+        along: DVec3,
+        touches: &mut Touches,
+    ) -> (DVec3, Option<DVec3>) {
         let ahead = along.with_y(0.0).normalize_or_zero();
         if ahead == DVec3::ZERO {
             return (rest, None);
@@ -796,7 +817,7 @@ impl Slide {
         match side.and_then(|side| Some((self.against(rest, &side)?, side.other))) {
             Some(((at, out), other)) if at != rest => {
                 let at = self.fall(at + DVec3::Y * self.half).0;
-                let at = self.stand(at, out, other);
+                let at = self.stand(at, out, other, touches);
                 (self.beside(at, out), Some(out))
             }
             _ => (rest, None),
@@ -826,38 +847,54 @@ impl Slide {
     /// against the shape of that part: on what is round, that face is a few centimetres wide, and the piece
     /// touches it by a corner where the shape is already far, or goes into a shape that comes out under it.
     /// It comes along `out`, as far as it is deep either way. It stays when it is not found.
-    fn stand(&self, at: DVec3, out: DVec3, other: usize) -> DVec3 {
+    fn stand(&self, at: DVec3, out: DVec3, other: usize, touches: &mut Touches) -> DVec3 {
         let deep = self.reach(out) + self.reach(-out);
-        match self.touch(at, out, other, [-deep, deep]) {
+        match self.touch(at, out, other, [-deep, deep], touches) {
             Some(far) if far.abs() >= FLAT => self.fall(at + out * far + DVec3::Y * self.half).0,
             _ => at,
         }
     }
 
-    /// Where a piece goes that is brought to a side that looks away from the eye: it comes from the eye,
-    /// along `out`, from out of the box of what is met, against the first of it that it touches. None when
-    /// that is not found.
-    fn over(&self, met: &Met, out: DVec3) -> Option<DVec3> {
+    /// Where a piece goes that is brought to a side that looks away from the eye: it comes from the side of
+    /// the eye, along `out`, from out of the box of what is met, against the first of it that it touches.
+    /// None when that is not found.
+    fn over(&self, met: &Met, out: DVec3, touches: &mut Touches) -> Option<DVec3> {
         let other = &self.others[met.other];
         let (front, back) = (self.trees.reach(other, out), self.trees.reach(other, -out));
         let off = front - met.point.dot(out) + self.reach(-out);
         let from = self.fall(met.point + out * off).0;
         let deep = front + back + self.reach(out) + self.reach(-out);
-        let far = self.touch(from, out, met.other, [-deep, 0.0])?;
+        let far = self.touch(from, out, met.other, [-deep, 0.0], touches)?;
         Some(self.fall(from + out * far + DVec3::Y * self.half).0)
     }
 
     /// How far along `out`, within `[low, high]`, the piece that rests at `at` goes for the last time that it
     /// touches another part: as it comes back from `high`. None when it touches nothing, when it is in that
-    /// part at `high` already, or when more is looked at than [`TOUCHES`].
-    fn touch(&self, at: DVec3, out: DVec3, other: usize, window: [f64; 2]) -> Option<f64> {
-        let mut work = Work::of(TOUCHES);
-        let far = self.last_touch(at, out, &self.others[other], window, &mut work);
+    /// part at `high` already, or when that part took more than [`TOUCHES`], in this move or before.
+    fn touch(
+        &self,
+        at: DVec3,
+        out: DVec3,
+        other: usize,
+        window: [f64; 2],
+        touches: &mut Touches,
+    ) -> Option<f64> {
+        if touches.cut.contains(&other) {
+            return None;
+        }
+        #[cfg(test)]
+        let before = touches.work.looks;
+        let far = self.last_touch(at, out, &self.others[other], window, &mut touches.work);
         #[cfg(test)]
         {
-            self.looks.set(self.looks.get() + work.looks);
+            self.looks
+                .set(self.looks.get() + touches.work.looks - before);
         }
-        far.ok().flatten()
+        let Ok(far) = far else {
+            touches.cut.push(other);
+            return None;
+        };
+        far
     }
 
     /// See [`Self::touch`]. The pairs of boxes whose meeting goes the farthest are looked at first, and

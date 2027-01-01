@@ -443,6 +443,7 @@ impl ModelView {
     /// In the mode, or no longer. What was moved stays, not saved.
     pub(super) fn turn_place(&mut self, cx: &mut Context<Self>) {
         self.give_piece_back(cx);
+        self.forget_put_list();
         self.by_hand.is_on = !self.by_hand.is_on && self.can_place();
         self.by_hand.told.hush();
         if self.by_hand.is_on {
@@ -452,11 +453,15 @@ impl ModelView {
         cx.notify();
     }
 
-    /// The tab that is shown was left in the mode, and has it again once its model is there. One that
-    /// cannot be placed any more stays out of it: its script places nothing now, its model is gone, or
-    /// another one is beside it.
+    /// The tab that is shown was left in the mode, and has it again once its model is there. One whose model
+    /// is there and places nothing now stays out of it. A page in its place, or another model beside it,
+    /// does not make it forgotten: both may go by themselves.
     fn place_again(&mut self, cx: &mut Context<Self>) {
-        let is_there = self.next.is_none() && (self.shown.is_some() || self.page.is_some());
+        let is_read = self
+            .shown
+            .as_ref()
+            .is_some_and(|shown| shown.read.is_some());
+        let is_there = self.next.is_none() && is_read && !self.guesting.is_on();
         let tab = self.tab;
         let away = &mut self.by_hand.away;
         let Some(at) = away.iter().position(|it| *it == tab).filter(|_| is_there) else {
@@ -683,6 +688,7 @@ impl ModelView {
         self.join_places(cx);
         if self.by_hand.is_on && !self.can_place() {
             self.give_piece_back(cx);
+            self.forget_put_list();
             self.by_hand.is_on = false;
         }
         self.place_again(cx);

@@ -1002,7 +1002,7 @@ fn a_copy_of_what_no_movement_moves_says_nothing() {
 }
 
 #[test]
-fn a_piece_that_a_movement_moves_says_so_when_it_is_moved() {
+fn a_piece_that_a_movement_moves_is_left_to_validate() {
     // To know it takes a run of the script at each moment, which `ka validate` does, and not the gesture.
     let folder = folder(&pushed(2), GATE, "");
     let said = placed(&folder, &["yard/crate_1", "--by", "0,0,0.5"]);

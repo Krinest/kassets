@@ -278,6 +278,7 @@ impl ModelView {
             return;
         }
         let was_there = self.has_parts_keys(window, cx);
+        self.forget_put_list();
         self.shut_textures(cx);
         self.choosing.leave();
         self.changing.pointed = None;
@@ -353,6 +354,7 @@ impl ModelView {
             self.panel.open();
         } else {
             self.panel.close();
+            self.forget_put_list();
             // What would bring it back.
             self.parts.clear();
             self.choosing.leave();

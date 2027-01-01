@@ -1054,7 +1054,8 @@ impl ModelView {
         if keys_held(cx) {
             return;
         }
-        if self.is_typed_in_put_list(&event.keystroke) {
+        // The field of a long list takes its letters itself, once they go on.
+        if !self.is_typed(window, cx) && self.is_typed_in_put_list(&event.keystroke) {
             return cx.stop_propagation();
         }
         if self.limits_key(&event.keystroke, window, cx) {
