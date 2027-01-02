@@ -970,7 +970,8 @@ fn what_unfolds_the_channels_has_its_chevron(cx: &mut TestAppContext) {
     bench.is_told_it_runs(github.here(RUNS), true);
     bench.click("version");
     // Folded and unfolded, at the end of the line, inside it.
-    for _ in 0..2 {
+    for is_unfolded in [false, true] {
+        assert_eq!(bench.sees("version-looks"), is_unfolded);
         assert!(bench.sees("version-channels-chevron"));
         let (line, chevron) = (
             bench.bounds_of("version-channels"),
@@ -979,8 +980,10 @@ fn what_unfolds_the_channels_has_its_chevron(cx: &mut TestAppContext) {
         assert!(chevron.left() > line.center().x, "{chevron:?} {line:?}");
         assert!(chevron.right() <= line.right(), "{chevron:?} {line:?}");
         assert!(chevron.top() >= line.top() && chevron.bottom() <= line.bottom());
-        bench.click("version-channels");
+        // A click on it is one on the line.
+        bench.click("version-channels-chevron");
     }
+    assert!(!bench.sees("version-looks"));
 }
 
 #[gpui_kit::test]

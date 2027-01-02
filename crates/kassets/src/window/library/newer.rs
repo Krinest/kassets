@@ -1096,13 +1096,12 @@ impl Library {
         .expanded(is_unfolded)
         .full_width();
         let line_of = self.button("version-channels", line_of, drawn);
-        let unfold = |library: &mut Self, cx: &mut Context<Self>| {
+        let line_of = line_of.on_click(cx.listener(|library, _, _, cx| {
             library.newer.is_unfolded = !library.newer.is_unfolded;
             cx.notify();
-        };
-        let line_of = line_of.on_click(cx.listener(move |library, _, _, cx| unfold(library, cx)));
+        }));
         // The kit's own chevron is drawn by its lines only: this one is drawn over the end of the
-        // button, in the ink of the faint text, and turns as the channels unfold.
+        // button, which has its clicks, in the ink of the faint text, and turns as the channels unfold.
         let turned = fade("version-channels-turned", is_unfolded, PANEL, window, cx);
         let turn = Transformation::rotate(radians(std::f32::consts::PI * turned));
         let chevron = icon(Icon::Chevron)
@@ -1117,7 +1116,6 @@ impl Library {
             .right(px(12.0))
             .flex()
             .items_center()
-            .on_click(cx.listener(move |library, _, _, cx| unfold(library, cx)))
             .child(chevron)
             .test_support();
         let line_of = div().relative().w_full().child(line_of).child(chevron);
