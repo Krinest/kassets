@@ -1,6 +1,6 @@
 //! A model on the graphics card.
 
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::collections::hash_map::Entry;
 use std::collections::{HashMap, HashSet};
 use std::ops::Range;
@@ -17,6 +17,7 @@ use wgpu::util::DeviceExt;
 use crate::broken::{Pieces, WHOLE_CORNERS};
 use crate::camera;
 use crate::draft::Draft;
+use crate::drawn::{self, Groups};
 use crate::gpu::with_memory;
 use crate::layers::Layered;
 use crate::lighting::{self, Lighting};
@@ -75,8 +76,13 @@ pub struct Scene {
     pub(crate) casters: Vec<u32>,
     /// The same on the card.
     pub(crate) casters_buffer: wgpu::Buffer,
-    /// All its pieces, in the order that a picture draws them: see [`Self::put_in_order`].
+    /// All its pieces, in the order that a picture draws them: see [`drawn::order`].
     pub(crate) order: Vec<u32>,
+    /// Of each piece that is drawn at once with pieces of other shapes, the number its draws give: see
+    /// [`BY_VERTEX`].
+    pub(crate) by_vertex: Vec<Option<u32>>,
+    /// What a picture draws at once, while nothing but the camera changes: see [`Self::forget_groups`].
+    pub(crate) groups: RefCell<Option<Groups>>,
     /// Of those that a picture draws together, the ones in sight: written for each picture.
     pub(crate) numbers_in_sight: wgpu::Buffer,
     /// The draws of these, where the card can be asked for several at once: see `renderer::write_asks`.
@@ -218,7 +224,8 @@ pub(crate) struct Over {
 /// A shape on the card, in a room that it may share with others.
 pub(crate) struct Shape {
     pub room: Arc<Room>,
-    /// The first of its vertices in the room, and of its indexes, which count from its own first vertex.
+    /// The first of its vertices in the room, and of its indexes, which count from the start of the room:
+    /// shapes that follow each other there can be drawn in one draw.
     pub first_vertex: u32,
     pub first_index: u32,
     pub vertex_count: u32,
@@ -241,6 +248,14 @@ pub(crate) struct Room {
 const VERTEX_BYTES: u64 = (VERTEX_FLOATS * 4) as u64;
 /// Those of an index.
 const INDEX_BYTES: u64 = 4;
+
+/// The indexes of a shape that are counted from the start of its room at once, as it is sent.
+const INDEXES_AT_ONCE: usize = 1 << 16;
+
+/// A number of an instance with this bit draws, at once, pieces that are each the only one of their shape:
+/// the rest of it is where the pieces of the vertices of their room start among the firsts of the pieces.
+/// The same as in `together.wgsl`.
+pub(crate) const BY_VERTEX: u32 = 1 << 31;
 
 /// The corners that a room holds at most, 16 MiB of them. A room is kept whole for as long as one shape
 /// of it is, and the shapes of the next model fill the holes of the last: the larger the rooms, the more a
@@ -533,7 +548,7 @@ impl Scene {
                 .collect()
         })?;
         // Those that another scene has are not sent again, nor those that this one has twice.
-        let found: Vec<_> = {
+        let mut found: Vec<_> = {
             let sent = common.shapes();
             prepared
                 .shapes
@@ -541,9 +556,13 @@ impl Scene {
                 .map(|shape| sent.find(shape))
                 .collect()
         };
+        let order = drawn::order(prepared);
         let mut here: HashMap<usize, Option<Arc<Shape>>> = HashMap::new();
         let mut missing = Vec::new();
-        for (shape, found) in prepared.shapes.iter().zip(found) {
+        // In the order they are drawn in: those that follow each other in a room are drawn at once.
+        let first_drawn = order.iter().map(|at| prepared.pieces[*at as usize].shape);
+        for at_shape in first_drawn.chain(0..prepared.shapes.len()) {
+            let (shape, found) = (&prepared.shapes[at_shape], found[at_shape].take());
             if let Entry::Vacant(entry) = here.entry(at(shape)) {
                 if found.is_none() {
                     missing.push(shape);
@@ -673,6 +692,8 @@ impl Scene {
         if firsts.is_empty() {
             firsts.push([0; 2]);
         }
+        let mut firsts = firsts.as_flattened().to_vec();
+        let by_vertex = by_vertex(prepared, &shapes, &mut firsts, &limits);
         let firsts: &[u8] = bytemuck::cast_slice(&firsts);
         let no_corners = [0_u8; 16];
         memory += (firsts.len() + no_corners.len()) as u64;
@@ -739,7 +760,9 @@ impl Scene {
             posed: None,
             casters,
             casters_buffer,
-            order: Vec::new(),
+            order,
+            by_vertex,
+            groups: RefCell::default(),
             numbers_in_sight,
             asks_in_sight,
             places_groups,
@@ -764,7 +787,6 @@ impl Scene {
             memory,
             findings,
         };
-        scene.put_in_order();
         Ok(scene)
     }
 
@@ -976,14 +998,73 @@ fn send_shapes(
                 vertices,
                 bytemuck::cast_slice(&shape.vertices),
             )?;
-            steps.buffer_at(
-                &sent.room.triangles,
-                indexes,
-                bytemuck::cast_slice(&shape.triangles),
-            )?;
+            // Counted from the start of the room, a few at a time: a large shape is not held twice.
+            let some = shape.triangles.as_flattened().chunks(INDEXES_AT_ONCE);
+            for (at, some) in (0_u64..).zip(some) {
+                let absolute: Vec<u32> = some.iter().map(|it| it + sent.first_vertex).collect();
+                let at = indexes + at * INDEXES_AT_ONCE as u64 * INDEX_BYTES;
+                steps.buffer_at(&sent.room.triangles, at, bytemuck::cast_slice(&absolute))?;
+            }
         }
     }
     Ok(sent.into_iter().map(|sent| sent.map(Arc::new)).collect())
+}
+
+/// Which pieces are drawn at once with pieces of other shapes: those that are each the only one of their shape,
+/// in a room where there are several of them. Adds the piece of each vertex of such a room to `firsts`, from
+/// its first vertex on, and gives the number of each piece that is: see [`BY_VERTEX`]. A room that would make
+/// the list too long to be read at once has none.
+fn by_vertex(
+    prepared: &Prepared,
+    shapes: &[Option<Arc<Shape>>],
+    firsts: &mut Vec<u32>,
+    limits: &wgpu::Limits,
+) -> Vec<Option<u32>> {
+    let mut count: HashMap<usize, u32> = HashMap::new();
+    for shape in prepared
+        .pieces
+        .iter()
+        .filter_map(|it| shapes[it.shape].as_ref())
+    {
+        *count.entry(at(shape)).or_default() += 1;
+    }
+    // Of each room, the pieces that are alone with their shape, and where they are drawn at once.
+    let mut rooms: Vec<(&Arc<Room>, Vec<(u32, &Arc<Shape>)>)> = Vec::new();
+    for (index, piece) in (0_u32..).zip(&prepared.pieces) {
+        let look = &prepared.materials[piece.material];
+        let Some(shape) = shapes[piece.shape].as_ref() else {
+            continue;
+        };
+        if piece.over.is_some() || look.kind == LookKind::Clear || count[&at(shape)] > 1 {
+            continue;
+        }
+        match rooms
+            .iter_mut()
+            .find(|(room, _)| Arc::ptr_eq(*room, &shape.room))
+        {
+            Some((_, own)) => own.push((index, shape)),
+            None => rooms.push((&shape.room, vec![(index, shape)])),
+        }
+    }
+    let longest = (limits.max_storage_buffer_binding_size / 4).min(u64::from(BY_VERTEX));
+    let mut numbers = vec![None; prepared.pieces.len()];
+    for (_, own) in rooms.iter().filter(|(_, own)| own.len() > 1) {
+        let end = own
+            .iter()
+            .map(|(_, shape)| shape.first_vertex + shape.vertex_count);
+        let end = end.max().unwrap_or(0);
+        let start = firsts.len();
+        if (start + end as usize) as u64 > longest {
+            continue;
+        }
+        firsts.resize(start + end as usize, 0);
+        for (index, shape) in own {
+            let first = start + shape.first_vertex as usize;
+            firsts[first..first + shape.vertex_count as usize].fill(*index);
+            numbers[*index as usize] = Some(BY_VERTEX | start as u32);
+        }
+    }
+    numbers
 }
 
 /// A buffer with those bytes in it.

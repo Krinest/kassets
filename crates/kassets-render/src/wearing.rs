@@ -130,6 +130,7 @@ impl Scene {
         }
         if is_moved {
             self.lighting.has_moved();
+            self.forget_groups();
         }
         if let Some((first, last)) = changed {
             // In one go, with those between them: they are small.
