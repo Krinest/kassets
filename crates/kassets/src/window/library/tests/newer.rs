@@ -898,11 +898,11 @@ fn unfolded_in_a_low_window(bench: &mut Bench) -> Home {
     github
 }
 
-/// Whether `id` is wholly in the window, and wholly in the area that scrolls it when it is in one.
-fn is_in_sight(bench: &mut Bench, id: &str) -> bool {
+/// Whether `id` is in the window, and in the area that scrolls it when it is in one: all of it, or
+/// only its first line (`first_line`) for a stop that is taller than what the area leaves it.
+fn is_in_sight(bench: &mut Bench, id: &str, first_line: bool) -> bool {
     let it = bench.bounds_of(id);
     let window = bench.cx.update(|window, _| window.viewport_size());
-    let is_in_window = it.top() >= px(0.0) && it.bottom() <= window.height - px(4.0);
     let holder = match id {
         "version-notes" => "version-middle",
         "version-looks" | "version-channel-stable" | "version-channel-beta" => {
@@ -910,11 +910,18 @@ fn is_in_sight(bench: &mut Bench, id: &str) -> bool {
         }
         _ => "",
     };
-    let is_in_area = !bench.sees(holder) || {
-        let area = bench.bounds_of(holder);
-        it.top() >= area.top() && it.bottom() <= area.bottom()
+    let (top, bottom) = match bench.sees(holder) {
+        true => {
+            let area = bench.bounds_of(holder);
+            (area.top(), area.bottom().min(window.height - px(4.0)))
+        }
+        false => (px(0.0), window.height - px(4.0)),
     };
-    is_in_window && is_in_area && it.bottom() > it.top()
+    let end = match first_line {
+        true => it.top() + px(20.0),
+        false => it.bottom(),
+    };
+    it.top() >= top && end <= bottom && it.bottom() > it.top()
 }
 
 #[gpui_kit::test]
@@ -923,7 +930,7 @@ fn the_card_of_a_version_scrolls_in_a_low_window(cx: &mut TestAppContext) {
     let _github = unfolded_in_a_low_window(&mut bench);
     // The head and the button that matters stay in sight, whatever is unfolded.
     for id in ["version-title", "version-install", "version-channels"] {
-        assert!(is_in_sight(&mut bench, id), "{id}");
+        assert!(is_in_sight(&mut bench, id, false), "{id}");
     }
     // The wheel over the channels brings the switch into sight.
     let at = bench.bounds_of("version-channel-beta").center();
@@ -933,8 +940,8 @@ fn the_card_of_a_version_scrolls_in_a_low_window(cx: &mut TestAppContext) {
         ..ScrollEvent::default()
     });
     bench.settle();
-    assert!(is_in_sight(&mut bench, "version-looks"));
-    assert!(is_in_sight(&mut bench, "version-install"));
+    assert!(is_in_sight(&mut bench, "version-looks", false));
+    assert!(is_in_sight(&mut bench, "version-install", false));
 
     // The keys bring what they go to into sight too.
     bench.press("escape");
@@ -945,7 +952,7 @@ fn the_card_of_a_version_scrolls_in_a_low_window(cx: &mut TestAppContext) {
         if key.is_empty() {
             continue;
         }
-        let is_in = is_in_sight(&mut bench, &key);
+        let is_in = is_in_sight(&mut bench, &key, true);
         let (it, area) = (
             bench.bounds_of(&key),
             bench.bounds_of("version-channels-body"),
