@@ -47,8 +47,24 @@ pub struct Renderer {
     pub(crate) beside: Option<Companion>,
     /// Only for what measures it.
     pub(crate) watch: Option<Watch>,
-    /// What the light of the last picture took: see [`Self::light_took`].
-    light_took: Duration,
+    /// What the last picture took: see [`Self::took`].
+    took: Took,
+}
+
+/// What a picture took on the processor, step by step, and what it asked of the card: the line that
+/// `KASSETS_TIMES` writes for an image of a window says it.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Took {
+    /// Its light, and what it is drawn with, written for the card.
+    pub light: Duration,
+    /// What is in sight chosen and sorted, and the commands of its draws written.
+    pub commands: Duration,
+    /// These commands checked, translated for the driver and given to the card.
+    pub sent: Duration,
+    /// Those of its pieces, its light left out.
+    pub draws: usize,
+    /// How many pieces its parts are broken into, for a model in its pieces.
+    pub pieces: Option<usize>,
 }
 
 /// What is beside a model, on the device of a [`Renderer`]. It has a light of its own, so that the
@@ -465,7 +481,7 @@ impl Renderer {
             target: None,
             beside: None,
             watch: None,
-            light_took: Duration::ZERO,
+            took: Took::default(),
             common: Arc::new(Common {
                 device: device.clone(),
                 queue: queue.clone(),
@@ -636,6 +652,7 @@ impl Renderer {
         (is_bounded, columns): (bool, Range<u32>),
     ) -> Result<bool, Error> {
         let start = Instant::now();
+        let asked = scene.asked.get()[0];
         check_size(&self.common.device, request.width, request.height)?;
         let size = (request.width, request.height);
         if self.target.as_ref().is_none_or(|t| t.size != size) {
@@ -739,7 +756,6 @@ impl Renderer {
             Some((marks, outlined))
         });
         let lit = Instant::now();
-        self.light_took = lit - start;
         let mut encoder = common.device.create_command_encoder(&Default::default());
         let clock = self.watch.as_ref().and_then(|watch| watch.clock.as_ref());
         if let Some(clock) = clock {
@@ -907,13 +923,21 @@ impl Renderer {
         let commands = encoder.finish();
         let translated = Instant::now();
         common.queue.submit([commands]);
+        let submitted = Instant::now();
+        self.took = Took {
+            light: lit - start,
+            commands: written - lit,
+            sent: submitted - written,
+            draws: scene.asked.get()[0] - asked,
+            pieces: scene.apart.as_ref().map(|own| own.count),
+        };
         if let Some(watch) = &mut self.watch {
             watch.stages = Some(Stages {
                 start,
                 lit,
                 written,
                 translated,
-                submitted: Instant::now(),
+                submitted,
             });
         }
         Ok(is_exact)
@@ -922,7 +946,12 @@ impl Renderer {
     /// How long the light of the last picture took on the processor: the maps that it drew, and what
     /// the picture is drawn with.
     pub fn light_took(&self) -> Duration {
-        self.light_took
+        self.took.light
+    }
+
+    /// What the last picture took, of the last side of one with a guest.
+    pub fn took(&self) -> Took {
+        self.took
     }
 
     /// Draws without a window, and reads the picture.

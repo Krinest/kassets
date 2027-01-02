@@ -734,6 +734,7 @@ impl Prepared {
             if !own.is_empty() {
                 apart.cracks[cracks].pieces.push(pieces.len());
             }
+            apart.count += given.broken.pieces.len();
             for shape in own {
                 let (material, is_inside) = worn[shape - first];
                 let key = PieceKey {
