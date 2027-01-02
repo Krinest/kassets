@@ -325,6 +325,27 @@ fn once_it_is_installed_the_window_opens_again_where_it_was(cx: &mut TestAppCont
 }
 
 #[gpui_kit::test]
+fn open_again_comes_back_on_the_variant_that_was_worn(cx: &mut TestAppContext) {
+    let (mut bench, file) = chair(cx);
+    let program = bench.follows();
+    let (blue, _, on_blue) = bench.tries_twice(&file);
+    bench.wears(Some(&blue));
+    assert_eq!(bench.tried(), on_blue);
+    let mut github = Home::new("old");
+    github.publish("1.2.0");
+    bench.is_told_it_runs(github.here(RUNS), true);
+    bench.click("version");
+    bench.click("version-install");
+    bench.click_once("version-again");
+    assert!(program.opened().is_some(), "it is not opened again");
+
+    let home = bench.left();
+    let mut bench = Bench::starts(home, file.parent().unwrap(), cx);
+    assert_eq!(bench.worn(), "Variant: Blue, changed");
+    assert_eq!(bench.tried(), on_blue);
+}
+
+#[gpui_kit::test]
 fn a_failure_says_why_and_can_be_tried_again(cx: &mut TestAppContext) {
     let mut bench = bench(cx);
     bench.with_a_folder();
@@ -641,10 +662,26 @@ fn an_older_version_is_not_announced(cx: &mut TestAppContext) {
     assert!(!bench.sees("version-dot-new"));
     // The card alone offers it, and asks.
     bench.click("version");
-    assert_eq!(bench.label("version-title"), "Kassets 1.2.0 is out");
     assert_eq!(
         bench.label("version-older"),
         "1.2.0 is older than 1.3.0-beta.1. Install it?"
+    );
+    assert_eq!(bench.label("version-install"), "Install 1.2.0");
+}
+
+#[gpui_kit::test]
+fn the_card_does_not_say_out_of_an_older_version(cx: &mut TestAppContext) {
+    let mut bench = bench(cx);
+    bench.with_a_folder();
+    let mut github = Home::new("old");
+    github.publish("1.2.0");
+    fs::create_dir_all(github.settings().parent().unwrap()).unwrap();
+    fs::write(github.settings(), "channel = \"stable\"\n").unwrap();
+    bench.is_told_it_runs(github.here("1.3.0-beta.1"), true);
+    bench.click("version");
+    assert_eq!(
+        bench.label("version-title"),
+        "1.2.0 is the last stable version"
     );
     assert_eq!(bench.label("version-install"), "Install 1.2.0");
 }

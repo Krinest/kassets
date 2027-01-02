@@ -476,3 +476,35 @@ fn what_is_tried_on_a_variant_is_there_at_the_next_start(cx: &mut TestAppContext
     assert_eq!(bench.tried(), tried);
     assert_eq!(bench.worn(), "Variant: Blue, changed");
 }
+
+#[gpui_kit::test]
+fn the_variant_that_was_worn_is_worn_again_at_the_next_start(cx: &mut TestAppContext) {
+    let (mut bench, file) = chair(cx);
+    bench.press("p");
+    bench.tries(SEAT, 0.5);
+    bench.keeps("part-keep", "Blue");
+    let blue = the_only(&file);
+    bench.wears(None);
+    bench.wears(Some(&blue));
+    assert_eq!(bench.worn(), "Variant: Blue");
+    bench.rest();
+    let home = bench.close();
+
+    let mut bench = Bench::starts(home, file.parent().unwrap(), cx);
+    assert_eq!(bench.worn(), "Variant: Blue");
+    // Worn as it was opened, it is left so.
+    bench.wears(None);
+    bench.rest();
+    let home = bench.close();
+    let mut bench = Bench::starts(home, file.parent().unwrap(), cx);
+    assert_eq!(bench.worn(), "Variant: As opened");
+    bench.wears(Some(&blue));
+    bench.rest();
+    let home = bench.close();
+
+    // Gone meanwhile, it is the model as it is written, and nothing is said.
+    fs::remove_file(path_of(&file, &blue)).unwrap();
+    let mut bench = Bench::starts(home, file.parent().unwrap(), cx);
+    assert!(!bench.sees("variant-pill"));
+    assert!(bench.toasts().is_empty(), "{:?}", bench.toasts());
+}

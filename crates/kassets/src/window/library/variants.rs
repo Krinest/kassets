@@ -719,6 +719,17 @@ impl Library {
                 });
             }
             self.were_left(model, left, cx);
+            // A variant that is gone leaves the model as it is written.
+            if let Some(variant) = self.back.worn.remove(&PathBuf::from(file.to_string())) {
+                let of = Of {
+                    file: file.clone(),
+                    variant: Some(variant.into()),
+                };
+                self.view.update(cx, |view, cx| {
+                    view.trials.wear(&of);
+                    cx.notify();
+                });
+            }
             if let Some(of) = self.varying.to_wear.take_if(|of| of.file == *file) {
                 self.view.update(cx, |view, cx| {
                     view.trials.wear(&of);
