@@ -741,8 +741,10 @@ impl ModelView {
         if self.by_hand.held.is_none() {
             let is_new = self.by_hand.there.as_ref() != Some(&to);
             if is_new {
+                if let Some(from) = self.by_hand.there.clone() {
+                    self.let_go_of_unplaced(&from, &to, cx);
+                }
                 self.glide_to(to.clone(), cx);
-                self.let_go_of_unplaced(&to, cx);
             }
             let is_judged = |put: &Put| put.read == id && put.pieces == to;
             // Only a run gives the pieces that the model breaks into, and what holds its parts, where a hand put
