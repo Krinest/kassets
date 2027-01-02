@@ -1046,3 +1046,6 @@ fn texture(device: &wgpu::Device, slices: &[Pixels], first: usize) -> wgpu::Text
         texture_binding_view_dimension: None,
     })
 }
+
+#[cfg(test)]
+mod tests;
