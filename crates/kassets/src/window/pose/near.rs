@@ -30,10 +30,13 @@ const OFF: f32 = 1e-3;
 /// How far a line goes from a point before it meets something of the model, in lengths of its way.
 pub type Sight<'a> = &'a dyn Fn(Vec3, Vec3) -> Option<f32>;
 
-/// The camera is under what covers the part it came near.
+/// What the camera came near, until it leaves.
 #[derive(Clone, Copy, Debug)]
-pub(super) struct Covered {
-    /// The light of the inside was turned on for it, and is turned off when the camera leaves.
+pub(super) struct Near {
+    part: Bounds,
+    /// It is under what covers it.
+    is_under: bool,
+    /// The light of the inside was turned on for that, and is turned off when the camera leaves.
     lent: bool,
 }
 
@@ -56,12 +59,12 @@ impl Pose {
         };
         let today = self.from_side(part, first);
         let mut sides = SIDES.iter().map(|turn| self.from_side(part, first + turn));
-        let side = sides.next().filter(|_| true);
+        let side = sides.find(|camera| is_seen(camera.eye(), part, sight));
         let under = side
             .is_none()
             .then(|| self.under(part, first, sight))
             .flatten();
-        self.lend_light(under.is_some(), at);
+        self.stay_near(part, under.is_some(), at);
         self.is_at_eye_level = false;
         self.free.named = None;
         self.free.camera = side.or(under).unwrap_or(today);
@@ -71,45 +74,56 @@ impl Pose {
         under.is_some()
     }
 
+    /// What the camera came near, while it has not left.
+    pub fn near(&self) -> Option<Bounds> {
+        self.near.map(|near| near.part)
+    }
+
     /// Whether the camera is under what covers the part it came near.
     pub fn is_under(&self) -> bool {
-        self.covered.is_some()
+        self.near.is_some_and(|near| near.is_under)
     }
 
     /// Whether the light of the inside is on only for that: it is not the choice of the user.
     pub fn is_inside_lent(&self) -> bool {
-        self.covered.is_some_and(|covered| covered.lent)
+        self.near.is_some_and(|near| near.lent)
     }
 
     /// A hand takes the light of the inside: nothing is given back.
     pub(super) fn keep_light(&mut self) {
-        if let Some(covered) = &mut self.covered {
-            covered.lent = false;
+        if let Some(near) = &mut self.near {
+            near.lent = false;
         }
     }
 
-    /// The camera leaves what covers the part, and the light is given back.
-    pub(super) fn leave_cover(&mut self, at: Moment) {
-        self.lend_light(false, at);
+    /// The camera leaves what it came near, and the light is given back.
+    pub(super) fn leave_near(&mut self, at: Moment) {
+        if self.near.take().is_some_and(|near| near.lent) {
+            self.light_inside(false, COVER, at);
+        }
     }
 
     /// The same at once, for another model.
-    pub(super) fn forget_cover(&mut self) {
-        if self.covered.take().is_some_and(|covered| covered.lent) {
+    pub(super) fn forget_near(&mut self) {
+        if self.near.take().is_some_and(|near| near.lent) {
             self.inside = Motion::settled(0.0);
         }
     }
 
-    fn lend_light(&mut self, is_under: bool, at: Moment) {
-        let is_under = is_under && false;
-        let was = self.covered.take().is_some_and(|covered| covered.lent);
+    /// From a roof to another, the light stays as it is.
+    fn stay_near(&mut self, part: &Bounds, is_under: bool, at: Moment) {
+        let was = self.near.take().is_some_and(|near| near.lent);
+        let lent = is_under && (was || !self.is_inside());
         if is_under {
-            let lent = was || !self.is_inside();
             self.light_inside(true, COVER, at);
-            self.covered = Some(Covered { lent });
         } else if was {
             self.light_inside(false, COVER, at);
         }
+        self.near = Some(Near {
+            part: *part,
+            is_under,
+            lent,
+        });
     }
 
     /// From a little above, on that side.
@@ -201,10 +215,16 @@ fn through(bounds: &Bounds, from: Vec3, way: Vec3) -> Option<[f32; 2]> {
 }
 
 #[cfg(test)]
+#[path = "../../../../kassets-core/tests/large/mod.rs"]
+mod models;
+
+#[cfg(test)]
 mod tests {
+    use std::sync::Arc;
     use std::time::{Duration, Instant};
 
     use gpui_kit::SharedString;
+    use kassets_core::by_hand::sliding::{Trees, Under};
 
     use super::*;
     use crate::window::pose::Act;
@@ -309,8 +329,8 @@ mod tests {
         // A wall, as high as the camera, halfway from it to the post.
         let halfway = before.eye().lerp(middle(&post), 0.5);
         let wall = [Bounds {
-            min: halfway - Vec3::splat(1.0),
-            max: halfway + Vec3::splat(1.0),
+            min: halfway - Vec3::splat(0.6),
+            max: halfway + Vec3::splat(0.6),
         }];
         let sight = seen_among(&wall);
         assert!(!is_seen(before.eye(), &post, &sight));
@@ -396,5 +416,36 @@ mod tests {
         assert!(!pose.come_near_seeing(&post, &seen_among(&shed), at));
         assert_eq!(pose.camera(at.now), today.camera(at.now));
         assert!(!pose.is_under() && !pose.is_inside());
+    }
+
+    /// Not a scenario: what it takes in a large model, where every side is in the way.
+    #[test]
+    fn going_near_among_ten_thousand_parts_takes_little() {
+        let model = Arc::new(models::posts(models::TEN_THOUSAND_PARTS));
+        let under = Under::new(Arc::new(Trees::new(model)), Arc::default());
+        let sight = |from: Vec3, way: Vec3| {
+            let met = under.met((from, way), |_| true);
+            met.map(|(_, far)| far as f32)
+        };
+        let at = Moment {
+            now: Instant::now(),
+            is_calm: true,
+        };
+        let mut pose = Pose::default();
+        // Posts of 5 cm, a metre high, every 10 cm.
+        pose.show(Bounds {
+            min: Vec3::new(-0.025, -0.5, -0.025),
+            max: Vec3::new(9.925, 0.5, 9.925),
+        });
+        pose.shape(1.6);
+        // Under one of the posts in the middle.
+        let thing = Bounds {
+            min: Vec3::new(4.99, -0.6, 4.99),
+            max: Vec3::new(5.01, -0.55, 5.01),
+        };
+        let took = Instant::now();
+        pose.come_near_seeing(&thing, &sight, at);
+        let most = Duration::from_secs(1);
+        models::holds("going near among ten thousand parts", took.elapsed(), most);
     }
 }

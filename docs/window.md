@@ -1179,6 +1179,23 @@ and leaves its roof where it is. It has no direction: the light does not turn me
 It is kept with the camera of each tab, and with [a view](#a-view-under-a-name). The small pictures of the list
 are always in the usual light.
 
+### Going near a part
+
+A click on a line of `Fixings` or of what is to know goes near what it is about, and glides there: from a little
+above, on its side of the model, near enough for it and for what is around it to tell which one it is.
+
+- **What is before it is gone around.** When something of the model is between the camera and the part, the other sides
+  are tried at the same height, the nearest first. A thin beam before it is not in the way: most of it has to be seen.
+- **Under a roof, the camera comes in.** When no side is free and something covers the part, the camera is under it,
+  at the height of the part, looking across: as far as it takes to see the part whole, or as the room behind lets it.
+  In a crate it is as close as the wall behind, never in it. When nothing works, it goes where it goes from outside.
+- **The light of the inside is on while the camera is there**, and a short line at the top of the picture says it,
+  `Under roof  Inside until the camera leaves`. A hand on the camera, `Centre`, a view or another line leave, and the
+  light is given back as it was. It is not what is kept: the next start has the light of before. A hand on `Inside`
+  meanwhile wins, and nothing is given back then.
+- The first time, the model may not yet be known well enough for it: the camera goes as from outside, then on once it
+  is.
+
 ### Points and pivots
 
 `Points`, in the bar, or Shift P, shows over the picture where the [points](assemblies.md#points-pivots-what-comes-off-volumes)
@@ -1307,7 +1324,7 @@ words. There is no line when there is nothing to know. While the panel is away, 
 | Open what is said of several parts, or fold it | Its arrow | ← → |
 | Let go of it, then of the list | | Escape |
 
-- **A click chooses the part and goes near it**, on its side of the model. `Centre` shows the whole model again. What
+- **A click chooses the part and [goes near it](#going-near-a-part)**, on its side of the model. `Centre` shows the whole model again. What
   is about no part, as a unit that may be wrong, moves nothing.
 - **For a script it also goes to the line that made the part**, as [`<>`](#from-a-part-to-its-lines-and-back) does:
   the list is over both sides of the panel, and stays there. Where there is no room for the text, the model goes to
