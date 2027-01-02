@@ -327,6 +327,7 @@ fn too_long(count: usize) -> Refusal {
             "it takes too long to part its {count} pieces from each other, as too many of them are at one place: put its shapes apart, give them fewer sides, or share them out among several parts"
         ),
         over_budget: true,
+        shapes: Vec::new(),
     }
 }
 
@@ -589,6 +590,33 @@ mod tests {
         let why = refused(&[away, rod(0.1, 1.0, 120), rod(0.09, 2.0, 120)], true);
         let of = "in its shapes 2 and 3, ";
         assert!(why.starts_with(&format!("{of}{wanted}")), "{why}");
+    }
+
+    #[test]
+    fn a_refusal_keeps_the_shapes_it_names() {
+        let rod = |radius: f64, height: f64, sides: u32| {
+            let line = [0.0, height].map(|end| [radius, end, 0.0]);
+            let sides = Some(f64::from(sides));
+            turned(&line, sides, Detail::Light, &mut Budget::default()).unwrap()
+        };
+        let refusal = |shapes: &[Solid]| {
+            let budget = &mut Budget::default();
+            let broken = BrokenPart::of(shapes, Pieces::from(5.0), 1, INSIDE, budget, &|| true);
+            broken.expect_err("it is refused")
+        };
+        let away = cube().moved([5.0, 0.0, 0.0]).unwrap();
+        let one = refusal(&[cube(), away.clone(), rod(0.1, 1.0, 200)]);
+        assert_eq!(one.shapes, [2], "{}", one.what);
+        // The sentence says what it said.
+        assert!(one.what.starts_with("in its shape 3, "), "{}", one.what);
+        let two = refusal(&[away, rod(0.1, 1.0, 120), rod(0.09, 2.0, 120)]);
+        assert_eq!(two.shapes, [1, 2], "{}", two.what);
+        let five = said_in(&[1, 2, 3, 4, 5], Refusal::new("it is refused"));
+        assert_eq!(five.what, "in its shapes 2, 3 and 3 more, it is refused");
+        assert_eq!(five.shapes, [1, 2, 3, 4, 5]);
+        // What names no shape keeps none.
+        let many = vec![cube(); 2_001];
+        assert!(refusal(&many).shapes.is_empty());
     }
 
     #[test]

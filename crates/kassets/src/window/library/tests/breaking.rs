@@ -1231,3 +1231,133 @@ fn a_section_that_opens_shows_its_last_line(cx: &mut TestAppContext) {
     assert!(title.bottom() <= last.top(), "{title:?} {last:?}");
     assert!(last.bottom() <= under.top(), "{last:?} {under:?}");
 }
+
+/// Parts that cannot be broken by some of their shapes. The third one of `rods` has too many sides for an engine,
+/// inside the first box; the last two of `pair` go through each other, and are one piece of too many corners.
+const RODS: &str = "\
+local stone = ka.matter('stone', { pieces = 5 })
+local concrete = ka.matter('concrete', { pieces = 0.5 })
+return ka.model({ version = 1, make = function()
+return ka.part('yard', {
+ka.part('rods', {
+ka.box(1, 1, 1),
+ka.box(1, 1, 1):move(5, 0, 0),
+ka.turned({ { 0.1, 0 }, { 0.1, 1 } }, { sides = 200 }),
+}, { matter = stone }),
+ka.part('pair', {
+ka.box(1, 1, 1):move(0, 0, -5),
+ka.turned({ { 0.1, 0 }, { 0.1, 1 } }, { sides = 120 }):move(0, 0, 5),
+ka.turned({ { 0.09, 0 }, { 0.09, 2 } }, { sides = 120 }):move(0, 0, 5),
+}, { matter = stone }),
+ka.part('wall', { ka.box(2, 1.5, 0.2):move(0, 0.75, -3) }, { matter = concrete }) })
+end })
+";
+const RODS_ROW: usize = 1;
+const PAIR: usize = 2;
+/// Where the third shape of `rods` is made.
+const ROD_LINE: usize = 8;
+
+/// The rods, once their pieces were asked for: what refuses them is known then.
+fn rods(cx: &mut TestAppContext) -> Bench {
+    let (mut bench, _) = of_script(RODS, ON, cx);
+    bench.breaks();
+    bench
+}
+
+impl Bench {
+    fn shapes_outlined(&self) -> Vec<u32> {
+        self.sees_in(ModelView::shapes_outlined)
+    }
+
+    /// The lines over the picture: of the shapes, and of those beside them.
+    fn shape_lines(&mut self) -> [usize; 2] {
+        let library = self.library.clone();
+        self.cx.update(|window, cx| {
+            let view = library.read(cx).view.clone();
+            view.update(cx, |view, _| view.shape_lines_drawn(window))
+        })
+    }
+
+    /// Goes with the Tab key until this has the keyboard.
+    fn tabs_to(&mut self, id: &str) {
+        let id = SharedString::from(id.to_owned());
+        for _ in 0..200 {
+            let has_keys = self.cx.update(|window, _| {
+                let found = window.try_find(id.clone());
+                found.is_some_and(|it| it.try_focused() == Ok(Some(true)))
+            });
+            if has_keys {
+                return;
+            }
+            self.tap("tab");
+            self.settle();
+        }
+        panic!("the Tab key does not go to {id}");
+    }
+}
+
+#[gpui_kit::test]
+fn the_shape_of_a_refusal_is_a_link_that_shows_it(cx: &mut TestAppContext) {
+    let mut bench = rods(cx);
+    bench.chooses_row(RODS_ROW);
+    let why = bench.label("pieces-why");
+    assert!(
+        why.starts_with("In its shape 3, the envelope of a piece has "),
+        "{why}"
+    );
+    assert_eq!(
+        bench.label("pieces-why-shape-0"),
+        "Shape 3: go near it, and outline it"
+    );
+    assert!(bench.shapes_outlined().is_empty());
+    assert_eq!(bench.shape_lines(), [0; 2]);
+    let before = bench.looks().0;
+    bench.click("pieces-why-shape-0");
+    assert_eq!(bench.parts_of_choice(), [RODS_ROW]);
+    assert_eq!(bench.shapes_outlined(), [2]);
+    // Near the rod, which is inside the first box.
+    let rod = Vec3::new(0.0, 0.5, 0.0);
+    let now = bench.looks().0;
+    assert!(now.distance < before.distance, "{now:?} {before:?}");
+    assert!(
+        now.target.distance(rod) < before.target.distance(rod),
+        "{now:?} {before:?}"
+    );
+    // The box it is in is beside it, thinly; the other one is away.
+    let [own, beside] = bench.shape_lines();
+    assert!(own > beside && beside > 0, "{own} {beside}");
+}
+
+#[gpui_kit::test]
+fn the_lines_of_a_refused_shape_are_one_click_away(cx: &mut TestAppContext) {
+    let mut bench = rods(cx);
+    bench.chooses_row(RODS_ROW);
+    bench.click("pieces-why-lines");
+    assert!(bench.is_on_script());
+    assert_eq!(bench.place().0, ROD_LINE);
+    assert_eq!(bench.parts_of_choice(), [RODS_ROW]);
+    assert_eq!(bench.shapes_outlined(), [2]);
+}
+
+#[gpui_kit::test]
+fn two_refused_shapes_are_two_links(cx: &mut TestAppContext) {
+    let mut bench = rods(cx);
+    bench.chooses_row(PAIR);
+    let why = bench.label("pieces-why");
+    assert!(
+        why.starts_with("In its shapes 2 and 3, the envelope of a piece has "),
+        "{why}"
+    );
+    for (at, shape) in [(0, 2), (1, 3)] {
+        let said = format!("Shape {shape}: go near it, and outline it");
+        assert_eq!(bench.label(&format!("pieces-why-shape-{at}")), said);
+    }
+    bench.click("pieces-why-shape-0");
+    assert_eq!(bench.shapes_outlined(), [1]);
+    // By the keys, and each is beside the other.
+    bench.tabs_to("pieces-why-shape-1");
+    bench.press("enter");
+    assert_eq!(bench.shapes_outlined(), [2]);
+    let [own, beside] = bench.shape_lines();
+    assert!(own > 0 && beside > 0, "{own} {beside}");
+}

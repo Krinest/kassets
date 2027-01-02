@@ -168,6 +168,7 @@ impl Break {
             return Err(Refusal {
                 what: why.to_string(),
                 over_budget: false,
+                shapes: Vec::new(),
             });
         }
         let drawn = broken.pieces.iter().flat_map(|piece| &piece.bits);
@@ -176,6 +177,7 @@ impl Break {
                 return Err(Refusal {
                     what: "it was stopped".to_owned(),
                     over_budget: false,
+                    shapes: Vec::new(),
                 });
             }
             let own = &self.breakable.shapes[bit.of as usize];
@@ -831,12 +833,14 @@ impl Entry {
                 Err(Refusal {
                     what: "the others that are made at once took what is left".to_owned(),
                     over_budget: true,
+                    shapes: Vec::new(),
                 })
             });
         }
         Some(kept.map_err(|what| Refusal {
             what,
             over_budget: false,
+            shapes: Vec::new(),
         }))
     }
 

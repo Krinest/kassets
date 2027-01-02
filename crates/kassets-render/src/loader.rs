@@ -58,7 +58,7 @@ use crate::script::{Given, How, Who};
 use crate::thumbnails::{Stamp, Version as Files};
 use crate::{Prepared, Scripted, Scripts, Unread, With, with_signs_shown};
 use shards::ToBreak;
-pub use shards::{Shards, Told};
+pub use shards::{Refused, Shards, Told};
 
 /// How many models of one script are kept, each with its settings: what a hand just undid, and the
 /// variants that are looked at in turn, come back without a run.

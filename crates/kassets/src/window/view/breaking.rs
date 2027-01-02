@@ -33,7 +33,7 @@ use kassets_core::model::Surface;
 use kassets_core::project;
 use kassets_core::solids::{self, Unrested, grouped, too_many_at_one_place};
 use kassets_render::{
-    Breaking as Asked, Error, Growth, InPieces, Loaded, PieceKey, Prepared, Shards, Told,
+    Breaking as Asked, Error, Growth, InPieces, Loaded, PieceKey, Prepared, Refused, Shards, Told,
 };
 
 use super::changing::control_line;
@@ -174,14 +174,14 @@ struct Known {
 
 impl Known {
     fn of(told: Told, from: Option<Wanted>) -> Self {
-        let count = |made: Option<Result<Arc<InPieces>, String>>| -> Option<Count> {
+        let count = |made: Option<Result<Arc<InPieces>, Refused>>| -> Option<Count> {
             let count = made?.map(|it| Counted {
                 pieces: it.broken.pieces.len(),
                 mean: it.broken.mean_size(),
                 several: in_several(&it.broken).map(|it| sentence(&format!("it is {it}")).into()),
                 hardly: hardly_breaks(&it.broken).map(|it| sentence(&format!("it {it}")).into()),
             });
-            Some(count.map_err(SharedString::from))
+            Some(count.map_err(|why| SharedString::from(why.what)))
         };
         Self {
             from,
@@ -2078,6 +2078,18 @@ impl ModelView {
     pub fn piece_lines_drawn(&mut self, window: &Window) -> [usize; 3] {
         let laid = self.lay_piece(self.picture(), window);
         laid.map_or([0; 3], |laid| laid.lines.each_ref().map(Vec::len))
+    }
+
+    /// The shapes of the part that are outlined, by their ranks.
+    #[cfg(test)]
+    pub fn shapes_outlined(&self) -> Vec<u32> {
+        Vec::new()
+    }
+
+    /// How many lines of them are over the picture, and of the shapes beside them.
+    #[cfg(test)]
+    pub fn shape_lines_drawn(&mut self, _window: &Window) -> [usize; 2] {
+        [0; 2]
     }
 
     /// How many lines are over the picture of the pieces that carry the fixing that is lit, and how many times they

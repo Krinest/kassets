@@ -90,6 +90,9 @@ pub struct Refusal {
     pub what: String,
     /// It could be made, and asks for more than what is left of the [`Budget`].
     pub over_budget: bool,
+    /// The shapes of a part that `what` names, by their ranks from 0: a window shows them, where a sentence
+    /// only says their places.
+    pub shapes: Vec<u32>,
 }
 
 impl Refusal {
@@ -97,6 +100,7 @@ impl Refusal {
         Self {
             what: what.into(),
             over_budget: false,
+            shapes: Vec::new(),
         }
     }
 }
@@ -139,6 +143,7 @@ impl Budget {
         let over = |what| Refusal {
             what,
             over_budget: true,
+            shapes: Vec::new(),
         };
         let left = self.triangles.min(Self::MOST);
         if triangles > left {
@@ -624,6 +629,7 @@ impl Solid {
                     "it would make {least} triangles at least, and {left} may still be made"
                 ),
                 over_budget: true,
+                shapes: Vec::new(),
             }
         };
         // It makes as many as it has at least: known before its faces are made.

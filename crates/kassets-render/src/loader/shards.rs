@@ -12,6 +12,7 @@ use kassets_core::changes::{Changes, Places};
 use kassets_core::engine::EngineError;
 use kassets_core::engine::breaks::{Break, Breaks, OfPart, Taken, Together, Unbroken, too_much};
 use kassets_core::matters::Breakable;
+use kassets_core::solids::Refusal;
 use kassets_core::zones::{self, Worked};
 
 use super::{Asked, Loaded, Loader, Shared, lock, panicked, spawn};
@@ -19,8 +20,38 @@ use crate::broken::{MOST, Worn, check, past_the_card, worn};
 use crate::script::Who;
 use crate::{InPieces, Prepared};
 
-/// What a break gives, or why it gives nothing, in a sentence.
-type Broken = Result<Arc<InPieces>, String>;
+/// What a break gives, or why it gives nothing.
+type Broken = Result<Arc<InPieces>, Refused>;
+
+/// Why a break gives nothing, in a sentence, with the shapes of its part that it names.
+#[derive(Clone, Debug)]
+pub struct Refused {
+    pub what: String,
+    /// See [`Refusal::shapes`].
+    pub shapes: Vec<u32>,
+    /// Those of the part, in the order of `shapes`: the window shows them. None when it names none.
+    pub of: Option<Arc<Breakable>>,
+}
+
+impl Refused {
+    /// One that names no shape.
+    fn said(what: String) -> Self {
+        Self {
+            what,
+            shapes: Vec::new(),
+            of: None,
+        }
+    }
+
+    fn of(why: Refusal, breakable: &Arc<Breakable>) -> Self {
+        let of = (!why.shapes.is_empty()).then(|| Arc::clone(breakable));
+        Self {
+            what: why.what,
+            shapes: why.shapes,
+            of,
+        }
+    }
+}
 
 /// The parts that are broken, each with its pieces as it wears them.
 type Dressed = Vec<(usize, Arc<InPieces>)>;
@@ -111,7 +142,10 @@ impl Shards {
 
     pub fn told(&self) -> Told {
         let made = lock(&self.0.made);
-        let unmade: Option<Broken> = made.past.as_ref().map(|(_, why)| Err(why.clone()));
+        let unmade: Option<Broken> = made
+            .past
+            .as_ref()
+            .map(|(_, why)| Err(Refused::said(why.clone())));
         let of = |key: &Id| {
             let known = made.known.get(key).map(|(broken, _)| broken.clone());
             known.or_else(|| unmade.clone())
@@ -321,7 +355,7 @@ fn broken(
                 let before = together.clone();
                 let its = match together.pieces(own, go_on) {
                     Ok(its) => Ok(Arc::new(InPieces::worn(Arc::new(its), &own.breakable))),
-                    Err(Unbroken::Alone(why)) => Err(why.to_string()),
+                    Err(Unbroken::Alone(why)) => Err(Refused::of(why, &own.breakable)),
                     Err(Unbroken::Heavy(why)) => return Some(Err(why.to_string())),
                     Err(Unbroken::Together) => {
                         let parts = Arc::clone(&lock(made).parts);
