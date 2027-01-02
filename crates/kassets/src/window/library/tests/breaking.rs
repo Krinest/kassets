@@ -1235,6 +1235,8 @@ fn a_section_that_opens_shows_its_last_line(cx: &mut TestAppContext) {
 /// Measures, for the issue of the pieces that turn by jerks: not a test to keep.
 #[gpui_kit::test]
 fn measure_a_large_building_turning(cx: &mut TestAppContext) {
+    // SAFETY: it runs alone.
+    unsafe { std::env::set_var("KASSETS_TIMES", "1") };
     let block = "\
 local stone = ka.matter('stone', { pieces = 1 })
 return ka.model({ version = 1,
