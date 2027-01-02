@@ -266,3 +266,134 @@ fn what_has_the_focus_is_not_behind_a_title(cx: &mut TestAppContext) {
         assert_eq!(seen, 2 * names.len(), "{key}");
     }
 }
+
+/// A post that twenty planks hang on, by 29 hinges: the fixings of the post are many, and its look is long.
+fn shelf() -> String {
+    let planks = (1..=20).map(|at| {
+        let left = f64::from(at) * 0.6;
+        format!("ka.part('plank_{at}', {{ ka.box(0.5, 0.05, 0.3) }}):move({left}, 0, 0),\n")
+    });
+    let hinges = (1..=29).map(|at| {
+        let height = 0.3 + f64::from(at) * 0.02;
+        let plank = at % 20 + 1;
+        format!(
+            "ka.point('hinge', {{ role = 'hinge' }}):holds('post', 'plank_{plank}'):move(0.0625, {height}, 0):named('hinge_{at}'),\n"
+        )
+    });
+    format!(
+        "return ka.model({{ version = 1, make = function()
+return ka.part('shelf', {{
+ka.part('post', {{ ka.box(0.12, 1.4, 0.12) }}):move(0, 0.7, 0),
+{}{}}})
+end }})
+",
+        planks.collect::<String>(),
+        hinges.collect::<String>()
+    )
+}
+
+/// The shelf in a window of 1000 x 640, with the post chosen and its fixings unfolded: the look is longer than the
+/// panel.
+fn a_long_look(cx: &mut TestAppContext) -> Bench {
+    let text = shelf();
+    let (mut bench, _) = trusted(&[("shelf.kasset", &*text)], cx);
+    bench.wait("the model", |bench| bench.draws() > 0);
+    bench.settle();
+    bench.press("enter");
+    bench.resize(1000.0, 640.0);
+    if !bench.sees("parts-panel") {
+        bench.press("p");
+    }
+    bench
+        .cx
+        .update(|window, cx| window.click(("part", 1_usize), cx));
+    bench.settle();
+    if bench.expanded("fixings") != Some(true) {
+        bench.click("fixings");
+    }
+    bench
+}
+
+/// How high the list of the parts is, with what is found or without.
+fn list_height(bench: &mut Bench) -> f32 {
+    let id = if bench.sees("parts-found") {
+        "parts-found"
+    } else {
+        "parts"
+    };
+    f32::from(bench.bounds(id).size.height)
+}
+
+impl Bench {
+    fn searches_parts(&mut self, words: &str) {
+        self.library.update(&mut self.cx, |library, cx| {
+            library.view.update(cx, |view, cx| {
+                view.parts.search(words);
+                cx.notify();
+            });
+        });
+        self.settle();
+    }
+
+    /// The same as a click in the picture: the part is chosen, from elsewhere than the list.
+    fn chooses_part(&mut self, part: usize) {
+        self.library.update(&mut self.cx, |library, cx| {
+            library.view.update(cx, |view, cx| {
+                view.parts.choose(part, How::Alone);
+                cx.notify();
+            });
+        });
+        self.settle();
+    }
+}
+
+#[gpui_kit::test]
+fn the_list_keeps_three_rows_beside_a_long_look(cx: &mut TestAppContext) {
+    let mut bench = a_long_look(cx);
+    assert_eq!(bench.expanded("fixings"), Some(true));
+    // Three rows, and the padding of the list that is not theirs.
+    assert!(list_height(&mut bench) >= 3.0 * 28.0, "one row at most");
+    // A part that a click in the picture chooses, down the list, is one of the three rows.
+    bench.chooses_part(21);
+    let list = bench.bounds("parts");
+    let row = bench
+        .cx
+        .update(|window, _| window.find(("part", 21_usize)).bounds());
+    assert!(
+        list.top() <= row.top() && row.bottom() <= list.bottom(),
+        "{list:?} {row:?}"
+    );
+}
+
+#[gpui_kit::test]
+fn a_search_gives_the_list_its_share_back(cx: &mut TestAppContext) {
+    let mut bench = a_long_look(cx);
+    let before = list_height(&mut bench);
+    assert!(before >= 3.0 * 28.0, "one row at most");
+    bench.searches_parts("plank");
+    let found = list_height(&mut bench);
+    // Its share of the panel, which is more than three rows, with the twenty planks.
+    assert!(found >= before + 3.0 * 28.0, "{before} then {found}");
+    // Escape in the search gives the look its room again.
+    bench.searches_parts("");
+    let after = list_height(&mut bench);
+    assert!((after - before).abs() < 1.0, "{before} then {after}");
+}
+
+#[gpui_kit::test]
+fn the_last_title_opens_with_its_lines_in_sight(cx: &mut TestAppContext) {
+    let mut bench = opened(cx);
+    assert_eq!(bench.expanded("look"), Some(false));
+    bench.click("look");
+    assert_eq!(bench.expanded("look"), Some(true));
+    // Its title is at its place, and its lines are seen under it, as many as fit.
+    let (title, room) = (bench.bounds("look"), bench.bounds("sections-scroll"));
+    let (lines, place) = (
+        bench.bounds("part-controls-around"),
+        bench.bounds("section-look"),
+    );
+    assert!(title.top() - place.top() < px(TITLE), "{title:?} {place:?}");
+    let seen = lines.bottom().min(room.bottom()) - lines.top();
+    let fits = lines.size.height.min(room.size.height - px(2.0 * TITLE));
+    assert!(seen >= fits, "{seen:?} of {fits:?}: {lines:?} in {room:?}");
+}
