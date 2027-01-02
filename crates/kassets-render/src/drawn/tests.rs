@@ -140,7 +140,8 @@ impl Bench {
 
     /// The image of a window with this outline.
     fn image(&mut self, outline: &Outline) -> Picture {
-        let (device, queue) = (&self.renderer.common.device, &self.renderer.common.queue);
+        let common = self.renderer.common.clone();
+        let (device, queue) = (&common.device, &common.queue);
         let texture = device.create_texture(&wgpu::TextureDescriptor {
             label: None,
             size: crate::offscreen::extent(self.request.width, self.request.height),
