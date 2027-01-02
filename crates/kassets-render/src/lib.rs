@@ -91,7 +91,7 @@ pub use portrait::Portrait;
 pub use posed::Posing;
 pub use prepared::Prepared;
 pub use reference::{Beside, Reference};
-pub use renderer::{Companion, Guest, Progress, Renderer, Uploader};
+pub use renderer::{Companion, Guest, Progress, Renderer, Took, Uploader};
 pub use request::{Background, Breaking, Growth, Light, Request};
 pub use scene::{Counted, Scene};
 pub use script::{Noter, Running, Scripted, Scripts, ToWrite, Unread, Untrusted, With, sources_of};

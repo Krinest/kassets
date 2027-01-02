@@ -14,10 +14,11 @@ use kassets_core::by_hand::standing::Puts;
 use kassets_core::changes::Looks;
 use kassets_core::glam::Mat4;
 use kassets_core::motions::Noted;
+use kassets_core::solids::grouped;
 use kassets_core::{Folder, Limits};
 use kassets_render::{
     Answer, Beside, Companion, Counted, Draft, Dressed, Error, Guest, Light, Outline, Posing,
-    Prepared, Question, Renderer, Request, Scene, Uploader, Wardrobe,
+    Prepared, Question, Renderer, Request, Scene, Took, Uploader, Wardrobe,
 };
 
 use super::controls::Click;
@@ -691,10 +692,7 @@ impl Card {
         let (given, held) = (Instant::now(), start.elapsed().as_secs_f64() * 1e3);
         let _ = (self.shared.device()).poll(wgpu::PollType::wait_indefinitely());
         let time = start.elapsed().as_secs_f64() * 1e3;
-        let what = format!(
-            "{} x {} in {time:.2} ms, {held:.2} of them in the interface",
-            size.0, size.1
-        );
+        let what = picture_said(size, (time, held), renderer.took());
         message_line("picture", None, None, &what);
         if let Some((script, places)) = self.moment.take() {
             let light = renderer.light_took();
@@ -765,6 +763,23 @@ fn seen_guest(seated: Option<&Seated>, part: Option<Part>) -> Option<Guest<'_>> 
     })
 }
 
+/// What `KASSETS_TIMES` says of a picture that took so many milliseconds, and so many of them in the interface:
+/// the steps of these, and what the pieces asked.
+fn picture_said((width, height): (u32, u32), (time, held): (f64, f64), took: Took) -> String {
+    let ms = |time: Duration| time.as_secs_f64() * 1e3;
+    let pieces = took.pieces.map_or(String::new(), |count| {
+        format!(" of {} pieces", grouped(count as u64))
+    });
+    format!(
+        "{width} x {height} in {time:.2} ms, {held:.2} of them in the interface: light {:.2}, commands {:.2}, \
+         sent {:.2}, for {} draws{pieces}",
+        ms(took.light),
+        ms(took.commands),
+        ms(took.sent),
+        grouped(took.draws as u64),
+    )
+}
+
 /// Whether the times are written on the error output.
 pub fn is_measured() -> bool {
     env::var_os("KASSETS_TIMES").is_some()
@@ -806,6 +821,30 @@ fn beyond(most: u64, sizes: impl DoubleEndedIterator<Item = u64> + ExactSizeIter
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_time_of_an_image_says_what_the_pieces_took() {
+        let took = Took {
+            light: Duration::from_micros(50),
+            commands: Duration::from_micros(400),
+            sent: Duration::from_micros(150),
+            draws: 52,
+            pieces: Some(20_784),
+        };
+        let said = picture_said((1960, 1508), (4.1, 0.6), took);
+        let steps = "light 0.05, commands 0.40, sent 0.15, for 52 draws";
+        let interface = "1960 x 1508 in 4.10 ms, 0.60 of them in the interface";
+        assert_eq!(said, format!("{interface}: {steps} of 20,784 pieces"));
+        // A whole model has none.
+        let whole = Took {
+            pieces: None,
+            ..took
+        };
+        assert_eq!(
+            picture_said((1960, 1508), (4.1, 0.6), whole),
+            format!("{interface}: {steps}")
+        );
+    }
 
     #[test]
     fn the_oldest_leave_the_card_first() {

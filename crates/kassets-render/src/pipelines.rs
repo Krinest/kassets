@@ -684,7 +684,16 @@ impl Broken {
             parts: &broken,
             map: &shader(device, "depth map", DEPTH_SHADER),
             start,
-            together: start,
+            together: Start {
+                groups: &[
+                    &layouts.lights,
+                    &layouts.material,
+                    &layouts.frame,
+                    &layouts.places,
+                ],
+                vertex: "broken_together",
+                reads: Reads::CastersInPieces,
+            },
             pointed: "broken_pointed",
             from_light: "broken_from_light",
             lit: [

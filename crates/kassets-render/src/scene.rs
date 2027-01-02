@@ -90,8 +90,8 @@ pub struct Scene {
     pub(crate) draft: Option<Draft>,
     /// See [`Self::hold`].
     pub(crate) is_held: bool,
-    /// The draws of its pieces that were asked for and their triangles, its light left out. Only for what
-    /// measures it.
+    /// The draws of its pieces that were asked for and their triangles, its light left out: see
+    /// [`Took`](crate::Took).
     pub(crate) asked: Cell<[usize; 2]>,
     /// Whether each piece is drawn alone, in sight or not.
     #[cfg(test)]
