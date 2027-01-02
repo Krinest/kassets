@@ -143,6 +143,10 @@ pub struct DrawnPoint {
     pub face: Option<Face>,
     /// Whether it has the frame of what holds something.
     pub is_held: bool,
+    /// Whether that frame is the one that is lit.
+    pub is_lit: bool,
+    /// Where its name is, when it is read.
+    pub name_at: Option<Bounds<Pixels>>,
 }
 
 /// What shows the way a point faces.
@@ -502,6 +506,8 @@ impl ModelView {
                 axes: one.0.axes.map(|end| end.map(in_window)),
                 face: one.0.face.map(|face| face.drawn(in_window(one.0.at))),
                 is_held: frames.iter().any(|(place, _)| place == at),
+                is_lit: frames.iter().any(|(place, is_lit)| place == at && *is_lit),
+                name_at: None,
             });
             let Some(part) = part else { continue };
             let name = name_of(part.read_shortly(), cx).opacity(*named);
@@ -516,6 +522,10 @@ impl ModelView {
             window.with_content_mask(Some(ContentMask { bounds: mask }), |window| {
                 name.prepaint_at(origin, window, cx);
             });
+            #[cfg(test)]
+            if let Some(drawn) = self.marking.drawn.points.last_mut() {
+                drawn.name_at = Some(Bounds::new(origin, room));
+            }
             if is_taken {
                 of_names.push((Bounds::new(origin, room), *row));
             }
