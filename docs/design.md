@@ -69,10 +69,12 @@ two: a crate that a hand moved is compared with what is near it, and nothing els
 what is said from nothing, to the last digit, and a bound of the work counts what is known as if it was looked at.
 A picture draws the pieces of one mesh and one material together too, and leaves out those that the camera
 does not see: it asks no more of the card for what is beside it or behind it. The meshes share the memory of the
-card, and those of one material follow each other: nothing is given to the card again between their draws, and a
-card that can be asked for several draws at once is asked for them in one. Of two faces on one plane, the model
-alone decides which is seen, as before, but by the first place of each material in it, no longer by that of each
-piece. A piece with a texture or
+card, in rooms of 16 MiB of corners at most, so that a small mesh that stays keeps little of a model that is gone: one
+that is larger has a room of its own, and a room that is mostly free takes no new mesh while another has room. Those
+of one material follow each other: nothing is given to the card again between their draws within a room, and a card
+that can be asked for several draws at once is asked for them in one for each room. Of two faces on one plane, the
+model alone decides which is seen, as before, but by the first place of each material in it, no longer by that of
+each piece. A piece with a texture or
 layers of its own is drawn alone, and so is what is seen through, the farthest first.
 The card keeps the model that is shown and, within 512 MB, the last ones before it, whatever tabs
 they are in: there is one view for all the tabs, and one that is not shown holds neither a model nor
