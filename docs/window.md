@@ -730,6 +730,8 @@ They are drawn in place of the model: with its cracks, then away from each other
   are, dimmed once that lasts, and the camera does not move: the building of a placed model that is saved is not seen
   whole while it breaks again. The new pieces then take their place, as far apart. When the new model cannot be
   broken, or has other settings, the model is seen whole.
+- **A model that is left for another goes as it is seen**: in its pieces, those of before a change too, until the other
+  one is there.
 - **The layers and the zones of a part are not drawn on its pieces**, and the section says of which parts: the first ones,
   or how many when it is all of them.
 - **It is looked at, and never kept**: no trial, no dot on the tab, no history, nothing written. Nothing falls: what

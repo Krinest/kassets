@@ -1278,8 +1278,10 @@ impl ModelView {
                 self.frame_pieces(cx);
             }
         }
-        let is_kept = there.is_none() && self.keeps_pieces(is_at_rest);
-        let is_there = (there.is_some() || is_kept) && is_at_rest;
+        // A model that is left for another goes as it is seen, once the other is there.
+        let is_still = self.breaking.is_on && self.is_still();
+        let is_kept = there.is_none() && self.keeps_pieces(is_still);
+        let is_there = (there.is_some() || is_kept) && is_still;
         let look = f32::from(u8::from(is_there));
         if self.breaking.look.target() != look {
             let look_there = &mut self.breaking.look;
@@ -1295,7 +1297,7 @@ impl ModelView {
 
     /// Whether those of before a change stay in the picture: the new ones are on their way. A hand, or new ones
     /// that cannot come, let them go as any others.
-    fn keeps_pieces(&mut self, is_at_rest: bool) -> bool {
+    fn keeps_pieces(&mut self, is_still: bool) -> bool {
         if self.breaking.kept.is_none() {
             return false;
         }
@@ -1304,7 +1306,7 @@ impl ModelView {
             Some(_) => self.pieces_wanted().is_some(),
             None => !matches!(self.breaking.known.end, Some(Err(_))),
         };
-        let is_kept = is_at_rest && is_coming && self.breaking.is_on;
+        let is_kept = is_still && is_coming && self.breaking.is_on;
         if !is_kept {
             self.breaking.kept = None;
         }
@@ -1326,11 +1328,22 @@ impl ModelView {
     /// Whether the model that is shown is the one that is wanted. A hand that gives it other shapes, or that
     /// places what it holds, a movement and a zone that is chosen are seen on the whole model.
     fn is_at_rest(&self) -> bool {
+        self.is_still() && !self.is_left()
+    }
+
+    /// The same, but for another model that is on its way to take its place.
+    fn is_still(&self) -> bool {
         let is_held = self.is_setting_moved()
             || self.moved_by().is_some()
             || self.choosing.is_open()
             || self.is_placing()
             || self.is_with_zones_soon();
+        let with = self.shown.as_ref().map(|shown| &shown.settings.with);
+        !is_held && with == Some(&self.with())
+    }
+
+    /// Whether another model is on its way to take the place of the one that is shown.
+    fn is_left(&self) -> bool {
         // The same model run again as it was, its file saved, keeps its pieces until it has the next ones.
         let is_again = |coming: &Coming| {
             let shown = self.shown.as_ref();
@@ -1340,9 +1353,7 @@ impl ModelView {
             })
         };
         let is_other = self.coming.as_ref().is_some_and(|coming| !is_again(coming));
-        let is_coming = self.waiting.is_some() || is_other || self.next.is_some();
-        let with = self.shown.as_ref().map(|shown| &shown.settings.with);
-        !is_held && !is_coming && with == Some(&self.with())
+        self.waiting.is_some() || is_other || self.next.is_some()
     }
 
     fn ask_for_pieces(&mut self, cx: &mut Context<Self>) {

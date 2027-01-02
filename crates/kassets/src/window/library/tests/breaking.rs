@@ -997,6 +997,8 @@ fn a_building_that_is_left_is_not_seen_whole(cx: &mut TestAppContext) {
     let stool = a_box("1");
     let (mut bench, folder) = walls_apart_beside(&[("zinc.kasset", &stool)], cx);
     let apart = bench.pieces_drawn().expect("the pieces").apart;
+    let is_apart =
+        |drawn: &Option<Breaking>| drawn.is_some_and(|drawn| (drawn.apart - apart).abs() < 1e-4);
     let yard = |bench: &Bench| bench.sees_in(|view| view.shown().map(Model::id));
     let before = yard(&bench);
     bench.save(&folder.join("yard_wall.kasset"), &wall(0.1));
@@ -1007,6 +1009,7 @@ fn a_building_that_is_left_is_not_seen_whole(cx: &mut TestAppContext) {
         bench.library.update(&mut bench.cx, Library::woken);
         bench.pass(16);
     }
+    assert!(is_apart(&bench.pieces_drawn()));
     let at = bench
         .names()
         .iter()
@@ -1029,8 +1032,6 @@ fn a_building_that_is_left_is_not_seen_whole(cx: &mut TestAppContext) {
         bench.pass(16);
         images.push((bench.shown(), bench.pieces_drawn()));
     }
-    let is_apart =
-        |drawn: &Option<Breaking>| drawn.is_some_and(|drawn| (drawn.apart - apart).abs() < 1e-4);
     let whole = images
         .iter()
         .position(|(shown, drawn)| shown.as_deref() == Some("yard") && !is_apart(drawn));
