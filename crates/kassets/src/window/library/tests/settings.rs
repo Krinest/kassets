@@ -417,12 +417,15 @@ fn a_low_window_keeps_every_title_in_sight(cx: &mut TestAppContext) {
             let title = bounds(&mut bench, id);
             assert!(title.bottom() <= foot, "{id} at {height}: {title:?}");
         }
-        // The look of a part has all its controls in sight.
         bench.choose_a_part();
-        let metal = bounds(&mut bench, "part-metal-track");
-        assert!(metal.bottom() <= foot, "at {height}: {metal:?}");
+        // The list keeps its three rows, and the look of a part has all its controls in sight where the window has
+        // room for both: in a lower one it scrolls under the list.
         let list = bounds(&mut bench, "parts");
-        assert!(list.size.height >= px(28.0), "at {height}: {list:?}");
+        assert!(list.size.height >= px(84.0), "at {height}: {list:?}");
+        if height >= 700.0 {
+            let metal = bounds(&mut bench, "part-metal-track");
+            assert!(metal.bottom() <= foot, "at {height}: {metal:?}");
+        }
     }
 }
 
