@@ -2638,6 +2638,7 @@ What the window holds in the memory of the machine, beside what is on the card:
 | What was checked of these meshes, for the next model to be judged sooner | The same, 40,000 of them at most: past that, all are forgotten |
 | What was found of the parts where they stand, and of those that are near each other: how their pictures lie, the planes they share, the boxes around them and the gaps between them | Another model is judged, which leaves what its parts have not, or no model of a script is among the last ones seen. It counts once in their 1 GiB. 64 MiB at most, by estimate, a quarter for each of the four: past that, one is looked at each time. A model that is judged while another one still is leaves nothing there |
 | The [pictures of the list](thumbnails.md#where-they-are-kept) and of the textures | 96 MiB of each, those in sight and those seen last |
+| The [pieces](#what-a-model-breaks-into) of the model that is shown, and that model read once more for them | They are let go of: another model or another tab is shown, or the tab is closed. Nothing of them is kept for the next time |
 
 **Two poses of a script share what did not change.** A shape whose mesh is the same to the last bit, as
 its number says (a SHA-256 of all of it), is neither laid out nor sent again: the poses that have it hold
@@ -2652,5 +2653,5 @@ that the card still has decodes nothing, and neither does a trial, a tint, the f
 a comparison: the card alone reads the textures of the model. An export reads the files.
 
 **What is freed goes back to the system**, which glibc does not do by itself: a block of 128 KB or more
-at once, and what is left between the others two seconds after the last model that was freed, and ten
-seconds after the last picture of a list was made.
+at once, and what is left between the others two seconds after the last model that was freed, as soon as
+the pieces of a model are, and ten seconds after the last picture of a list was made.

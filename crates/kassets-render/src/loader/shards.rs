@@ -4,7 +4,7 @@
 use std::collections::HashMap;
 use std::mem;
 use std::panic::{AssertUnwindSafe, catch_unwind};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
 use kassets_core::Sources;
@@ -16,7 +16,6 @@ use kassets_core::zones::{self, Worked};
 
 use super::{Asked, Loaded, Loader, Shared, lock, panicked, spawn};
 use crate::broken::{MOST, Worn, check, past_the_card, worn};
-use crate::freed;
 use crate::script::Who;
 use crate::{InPieces, Prepared};
 
@@ -69,6 +68,9 @@ pub struct Told {
     pub end: Option<Result<Arc<Prepared>, String>>,
 }
 
+/// How many times what the pieces of a model took was given back to the system.
+static GIVEN_BACK: AtomicUsize = AtomicUsize::new(0);
+
 /// What is to be broken.
 pub(super) struct ToBreak {
     loaded: Loaded,
@@ -104,6 +106,12 @@ impl Shards {
     /// Nobody wants them any more: nothing more is broken. What is made stays.
     pub fn stop(&self) {
         self.0.is_stopped.store(true, Ordering::Relaxed);
+    }
+
+    /// How many times what the pieces of a model took was given back to the system, for a test.
+    #[doc(hidden)]
+    pub fn given_back() -> usize {
+        GIVEN_BACK.load(Ordering::Relaxed)
     }
 
     pub fn is_stopped(&self) -> bool {
@@ -152,8 +160,6 @@ impl Drop for Inner {
             // Thousands of shapes: not on the thread that draws. Without another one they are freed here.
             let _ = spawn("free pieces", move || {
                 drop(gone);
-                // Those of a large model are hundreds of megabytes, which glibc would keep.
-                freed::give_back();
             });
         }
     }
