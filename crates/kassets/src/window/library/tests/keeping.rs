@@ -505,6 +505,6 @@ fn the_variant_that_was_worn_is_worn_again_at_the_next_start(cx: &mut TestAppCon
     // Gone meanwhile, it is the model as it is written, and nothing is said.
     fs::remove_file(path_of(&file, &blue)).unwrap();
     let mut bench = Bench::starts(home, file.parent().unwrap(), cx);
-    assert_eq!(bench.worn(), "Variant: As opened");
+    assert!(!bench.sees("variant-pill"));
     assert!(bench.toasts().is_empty(), "{:?}", bench.toasts());
 }
