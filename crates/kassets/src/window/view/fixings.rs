@@ -298,12 +298,6 @@ impl Fixings {
         });
     }
 
-    /// How many are listed.
-    pub fn count(&self) -> usize {
-        let listed = self.listed.as_ref();
-        listed.map_or(0, |(_, listed)| listed.rows.len())
-    }
-
     /// The model in its pieces, those that carry what is lit, and how much of their lines is there.
     pub(super) fn carriers(&self) -> Option<(u64, &[Arc<Drawing>], f32)> {
         let (of, carriers) = self.carriers.as_ref()?;

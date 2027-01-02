@@ -741,8 +741,8 @@ those whose two ends are inside it after them; for a point its own. The title co
 - **As long as the section is open, each of them has a mark at its point**: a square frame, with its name. It needs no
   [`Points`](#points-and-pivots); with them, the dot of the point is in its frame, or beside it on [a
   rope](#what-only-pulls), where it takes a click as the frame does. That of the line that is lit has the colour of what is
-  chosen, and is over the others. With more than 12, only the name of the one under the pointer and of the one that is lit
-  are read. A mark goes as that of a point does: with a part that is hidden, and while the pieces are
+  chosen, and is over the others. Their names are read as [those of the points](#points-and-pivots) are, by the same rule,
+  the one that is lit first. A mark goes as that of a point does: with a part that is hidden, and while the pieces are
   apart.
 - **Once [the parts are broken](#what-a-model-breaks-into), the piece that carries each end is lit** in the place of its
   part, and the line has its number, as `ka inspect --pieces` says it. Until the pieces are made, it has the parts alone.
@@ -1205,8 +1205,15 @@ They are seen through the model. A click on a mark, or on its name, chooses the 
 with Ctrl it is one more. A part that is hidden takes its points with it. One that [holds two
 parts](#what-holds-two-parts-together) has its line chosen in place of its row, while that is listed.
 
-**Up to 12 points in the model, all have their names.** With more, the names would hide it: only the one under the
-pointer and the one that is chosen are read.
+**No name is over another, nor over another mark.** The names are laid out one after the other: that of the one that
+is chosen, or lit, then that of the one under the pointer, then the nearest. Each goes under its point, or where that is
+taken over it, then at its right, then at its left. A name that has no room is not read: its mark stays, and its name
+comes under the pointer, over the others. All of them together cover a twentieth of the picture at most, so that the
+model stays seen in a small window: it is the room that decides, and not the number of points. A name that several
+points have says whose each is, by the occurrence it is in or the part that holds it: `latch · shed_2`.
+
+While a hand or a glide moves the camera, each name keeps its side of its point, and one whose point leaves the picture
+goes. Once the camera rests, they are laid out again for what is seen, and fade to their places.
 
 It holds from a model to the next, and is gone with the window. The marks are over the picture and never in it: not
 in one that is written, nor in the small ones, nor beside [a model that is compared](#comparing-two-models).

@@ -4,9 +4,10 @@
 //!
 //! They are seen through the model, as most of them are inside of it.
 
+use std::collections::HashMap;
 use std::rc::Rc;
 
-use gpui_design_system::motion::HOVER;
+use gpui_design_system::motion::{HOVER, Motion};
 use gpui_design_system::theme::radius;
 use gpui_design_system::{Button, Icon, Type, fade, palette};
 use gpui_kit::{
@@ -25,9 +26,9 @@ use crate::window::sizes::{Framing, Seen};
 /// The key that shows them, or no longer, with Shift.
 const KEY: &str = "p";
 
-/// With more points than this, a name is only there for the one that is chosen and the one that is under
-/// the pointer: they would hide the model.
-const MOST_NAMED: usize = 12;
+/// All the names together cover this share of the picture at most: past it, they hide the model wherever
+/// they are.
+const NAMES_COVER: f32 = 1.0 / 20.0;
 
 // The lengths below are in pixels of the interface, whatever the size of the model.
 /// The length of an axis that is seen from its side.
@@ -49,8 +50,14 @@ const REACH: f32 = 10.0;
 /// From a point down to its name, and from a name to the edges of the picture.
 const NAME_UNDER: f32 = 12.0;
 const EDGE: f32 = 8.0;
+/// From a point to a name at its side.
+const NAME_BESIDE: f32 = 14.0;
+/// Between two names, and from a name to a mark that is not its own.
+const APART: f32 = 6.0;
 /// The width of a name, at most.
 const LONGEST: f32 = 220.0;
+/// The side of the squares in which what is near a name is looked for: there may be hundreds of marks.
+const CELL: f32 = 64.0;
 
 /// How long the arrow of a point is on the screen when it lies across the picture. It goes past the Z axis
 /// that it is along, and has a head: it is told from that axis, and from a line that only says a place.
@@ -91,6 +98,12 @@ pub struct Marking {
     over: (Option<usize>, f32),
     /// Where a click takes a point, in the window: what is over the others comes last.
     spots: Vec<(Bounds<Pixels>, usize)>,
+    /// The names that are read, or fade, by the row of their point.
+    names: HashMap<usize, Named>,
+    /// What they were laid out from: while it stays, or while the camera moves, each keeps its side.
+    laid_from: Option<LaidFrom>,
+    /// How large each name is, which nothing of the picture changes.
+    rooms: HashMap<SharedString, Vec2>,
     #[cfg(test)]
     drawn: Drawn,
 }
@@ -101,6 +114,9 @@ impl Marking {
         self.pivot.0 = None;
         self.over.0 = None;
         self.spots.clear();
+        self.names.clear();
+        self.laid_from = None;
+        self.rooms.clear();
     }
 
     pub fn is_on(&self) -> bool {
@@ -114,6 +130,172 @@ impl Marking {
             .find(|(bounds, _)| bounds.contains(&at))
             .map(|(_, row)| *row)
     }
+}
+
+/// A name that is read, or fades.
+struct Named {
+    side: Side,
+    /// Whether the last layout gave it its place. One that only the light or the pointer brings goes with
+    /// them.
+    is_laid: bool,
+    there: Motion,
+}
+
+/// Where a name is, around its point.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Side {
+    Under,
+    Over,
+    Right,
+    Left,
+}
+
+/// In the order they are tried: under first, as the eye looks for it.
+const SIDES: [Side; 4] = [Side::Under, Side::Over, Side::Right, Side::Left];
+
+/// Each mark with its name, where it is to the pixel, and the room of the picture.
+#[derive(PartialEq)]
+struct LaidFrom {
+    marks: Vec<(usize, SharedString, [i32; 2])>,
+    room: [i32; 2],
+}
+
+/// A mark that may have its name.
+struct Nameable {
+    row: usize,
+    at: Vec2,
+    /// Its dot, where it is beside its line on a rope.
+    dot: Vec2,
+    depth: f32,
+    /// Whether it is lit or chosen.
+    is_first: bool,
+    room: Vec2,
+}
+
+/// What is already over the picture, in squares of it: a name is only tried against what is near it.
+struct Taken {
+    columns: usize,
+    rows: usize,
+    cells: Vec<Vec<Thing>>,
+}
+
+#[derive(Clone, Copy)]
+enum Thing {
+    Mark(usize, Vec2),
+    /// Its two corners.
+    Name(Vec2, Vec2),
+}
+
+impl Taken {
+    fn new(room: Vec2) -> Self {
+        let count = |length: f32| ((length / CELL).ceil() as usize).max(1);
+        let (columns, rows) = (count(room.x), count(room.y));
+        Self {
+            columns,
+            rows,
+            cells: (0..columns * rows).map(|_| Vec::new()).collect(),
+        }
+    }
+
+    /// The squares that a rectangle is over. What is out of the picture is in those of its edges.
+    fn squares(&self, min: Vec2, max: Vec2) -> impl Iterator<Item = usize> + use<> {
+        let cell = |at: f32, count: usize| ((at / CELL).floor().max(0.0) as usize).min(count - 1);
+        let (columns, rows) = (self.columns, self.rows);
+        let across = cell(min.x, columns)..=cell(max.x, columns);
+        let down = cell(min.y, rows)..=cell(max.y, rows);
+        down.flat_map(move |row| across.clone().map(move |column| row * columns + column))
+    }
+
+    fn add(&mut self, thing: Thing) {
+        let (min, max) = match thing {
+            Thing::Mark(_, at) => (at, at),
+            Thing::Name(min, max) => (min, max),
+        };
+        for at in self.squares(min, max) {
+            self.cells[at].push(thing);
+        }
+    }
+
+    /// Whether a name of that row may be there: it covers no other name and no other mark.
+    fn is_free(&self, row: usize, min: Vec2, max: Vec2) -> bool {
+        let (min, max) = (min - APART, max + APART);
+        let is_over = |thing: &Thing| match thing {
+            Thing::Mark(of, at) => *of != row && at.cmpgt(min).all() && at.cmplt(max).all(),
+            Thing::Name(low, high) => low.cmplt(max).all() && min.cmplt(*high).all(),
+        };
+        let mut near = self.squares(min, max).flat_map(|at| &self.cells[at]);
+        !near.any(is_over)
+    }
+}
+
+/// The middle of a name on that side of its point, in the room of the picture.
+fn name_middle(at: Vec2, side: Side, half: Vec2, room: Vec2) -> Vec2 {
+    let middle = at
+        + match side {
+            Side::Under => Vec2::Y * (NAME_UNDER + half.y),
+            Side::Over => -Vec2::Y * (NAME_UNDER + half.y),
+            Side::Right => Vec2::X * (NAME_BESIDE + half.x),
+            Side::Left => -Vec2::X * (NAME_BESIDE + half.x),
+        };
+    let edge = half + EDGE;
+    middle.min(room - edge).max(edge)
+}
+
+/// The first side of a mark where its name is free.
+fn free_side(mark: &Nameable, taken: &Taken, room: Vec2) -> Option<Side> {
+    let half = mark.room / 2.0;
+    SIDES.into_iter().find(|side| {
+        let middle = name_middle(mark.at, *side, half, room);
+        taken.is_free(mark.row, middle - half, middle + half)
+    })
+}
+
+/// The marks, then the names that are there already.
+fn taken_by(marks: &[Nameable], names: impl Iterator<Item = (Vec2, Vec2)>, room: Vec2) -> Taken {
+    let mut taken = Taken::new(room);
+    for mark in marks {
+        taken.add(Thing::Mark(mark.row, mark.at));
+        if mark.dot != mark.at {
+            taken.add(Thing::Mark(mark.row, mark.dot));
+        }
+    }
+    for (min, max) in names {
+        taken.add(Thing::Name(min, max));
+    }
+    taken
+}
+
+/// Where each name goes, one after the other: those that are lit, the one under the pointer, then the
+/// nearest. One that has no room is not read, but for the first two: they are under their points.
+fn lay_out(marks: &[Nameable], pointed: Option<usize>, room: Vec2) -> HashMap<usize, Side> {
+    let mut taken = taken_by(marks, std::iter::empty(), room);
+    let rank = |mark: &Nameable| match (mark.is_first, pointed == Some(mark.row)) {
+        (true, _) => 0,
+        (false, true) => 1,
+        (false, false) => 2,
+    };
+    let mut order: Vec<&Nameable> = marks.iter().collect();
+    order.sort_by(|one, other| {
+        let by_rank = rank(one).cmp(&rank(other));
+        by_rank.then(one.depth.total_cmp(&other.depth))
+    });
+    let most = room.x * room.y * NAMES_COVER;
+    let mut used = 0.0;
+    let mut laid = HashMap::new();
+    for mark in order {
+        let area = mark.room.x * mark.room.y;
+        let side = (used + area <= most).then(|| free_side(mark, &taken, room));
+        let is_forced = rank(mark) < 2;
+        let Some(side) = side.flatten().or(is_forced.then_some(Side::Under)) else {
+            continue;
+        };
+        let half = mark.room / 2.0;
+        let middle = name_middle(mark.at, side, half, room);
+        taken.add(Thing::Name(middle - half, middle + half));
+        used += area;
+        laid.insert(mark.row, side);
+    }
+    laid
 }
 
 /// What was in the last image.
@@ -143,6 +325,10 @@ pub struct DrawnPoint {
     pub face: Option<Face>,
     /// Whether it has the frame of what holds something.
     pub is_held: bool,
+    /// Whether that frame is the one that is lit.
+    pub is_lit: bool,
+    /// Where its name is, when it is read.
+    pub name_at: Option<Bounds<Pixels>>,
 }
 
 /// What shows the way a point faces.
@@ -165,6 +351,19 @@ struct Mark {
     depth: f32,
     /// Which way it faces. None for a volume, and for a pivot.
     face: Option<Facing>,
+}
+
+/// A mark of this image, with what its name needs.
+struct Marked {
+    mark: Mark,
+    row: usize,
+    /// How much of it is there.
+    there: f32,
+    /// Where its frame is, which may be beside its dot on a rope.
+    at: Vec2,
+    /// Whether it is lit or chosen: its name comes first.
+    is_first: bool,
+    name: Option<SharedString>,
 }
 
 /// The +Z of a point, as the camera sees it.
@@ -400,11 +599,26 @@ impl ModelView {
         let tree = self.parts.tree().clone();
         let looks = self.trials.looks();
         let (pivot, over) = (self.marking.pivot, self.marking.over);
-        let is_few = tree.points().len() <= MOST_NAMED;
-        let (are_few_held, lit) = (self.fixings.count() <= MOST_NAMED, self.lit_point());
+        let lit = self.lit_point();
+        let chosen = self.parts.on().and_then(|row| tree.object_of(row));
         let in_window = |at: Vec2| bounds.origin + point(px(at.x), px(at.y));
-        // Each with its row, how much of its name is there, and where that is.
-        let mut points: Vec<(Mark, usize, f32, Vec2)> = Vec::new();
+        // Of all the points, and not of those in the picture: a name does not change as others leave it.
+        let mut counted: HashMap<SharedString, usize> = HashMap::new();
+        for row in tree.points() {
+            if let Some(part) = tree.get(*row) {
+                *counted.entry(part.read_shortly()).or_default() += 1;
+            }
+        }
+        let name_of_row = |row: usize| {
+            let name = tree.get(row)?.read_shortly();
+            let is_twice = counted.get(&name).is_some_and(|count| *count > 1);
+            let whose = tree.whose(row).filter(|_| is_twice);
+            Some(match whose {
+                Some(whose) => SharedString::from(format!("{name} · {}", whose.name)),
+                None => name,
+            })
+        };
+        let mut points: Vec<Marked> = Vec::new();
         let mut frames: Vec<(Vec2, bool)> = Vec::new();
         let mut outlines = Vec::new();
         for row in tree.points() {
@@ -424,7 +638,7 @@ impl ModelView {
                 continue;
             }
             // Its edges are drawn on their own: a large volume may cross the picture far from its
-            // point. They count in no limit of the names, and take no click.
+            // point. They take no room of the names, and no click.
             let edges = match shown > 0.0 {
                 true => outline(object, part, &mut left),
                 false => Vec::new(),
@@ -446,13 +660,6 @@ impl ModelView {
                 let place = grown(world.w_axis.truncate());
                 mark.face = facing(&seen, place, world.z_axis.truncate());
             }
-            let of = |is_it: bool, shown: f32| if is_it { shown } else { 0.0 };
-            let pointed = of(over.0 == Some(*row), over.1);
-            let named = match is_few {
-                true => 1.0,
-                false => of(pivot.0 == Some(object), pivot.1).max(pointed),
-            };
-            let mut named = named * shown;
             // What holds a rope is at its place on the line of it: the point may be beside.
             let on_rope = fixing.and_then(|at| self.place_on_rope(at));
             let on_rope = on_rope.and_then(|(rope, place)| {
@@ -460,13 +667,18 @@ impl ModelView {
                 seen.at(grown(world.transform_point3(place)))
             });
             let at = on_rope.unwrap_or(mark.at);
+            let is_lit = is_held && lit == Some(object);
             if is_held {
-                let is_lit = lit == Some(object);
-                let own = if are_few_held || is_lit { 1.0 } else { pointed };
-                named = named.max(own * held);
                 frames.push((at, is_lit));
             }
-            points.push((mark, *row, named, at));
+            points.push(Marked {
+                mark,
+                row: *row,
+                there: if is_held { shown.max(held) } else { shown },
+                at,
+                is_first: lit == Some(object) || chosen == Some(object),
+                name: name_of_row(*row),
+            });
         }
         // The one that is lit is over the others.
         frames.sort_by_key(|(_, is_lit)| *is_lit);
@@ -475,52 +687,73 @@ impl ModelView {
             self.marking.drawn.frames = frames.iter().map(|(_, is_lit)| *is_lit).collect();
         }
         // The nearest one is over the others.
-        points.sort_by(|one, other| other.0.depth.total_cmp(&one.0.depth));
+        points.sort_by(|one, other| other.mark.depth.total_cmp(&one.mark.depth));
         let is_seen = shown > 0.0 && pivot.1 > 0.0;
         let pivot = pivot.0.filter(|_| is_seen).and_then(mark);
         let pivot = pivot.map(|mark| (mark, self.marking.pivot.1));
 
+        let room = Vec2::new(free, height);
+        let pointed = over.0.filter(|_| over.1 > 0.0);
+        // While a hand or a glide moves the camera, or a hand or a setting that plays moves the parts, a name
+        // that jumps from a side to another at each image would be worse than one that is not read.
+        let is_held = self.hand.is_holding() || self.is_piece_held() || self.is_setting_moved();
+        let is_still = !is_held && !self.pose.is_moving(self.now);
+        let now = moment(cx);
+        self.settle_names(&points, (pointed, is_still), room, window, cx);
+
         // A part takes what another one had: the points are not for that.
         let is_taken = !self.giving.is_taking();
         let (mut names, mut of_names, mut of_marks) = (Vec::new(), Vec::new(), Vec::new());
+        let any = size(AvailableSpace::MaxContent, AvailableSpace::MaxContent);
         for one in &points {
-            let (mark, row, named, at) = one;
             // With the points, the dot of what holds a rope takes a click too, where it is beside the line.
-            let dot = Some(mark.at).filter(|dot| shown > 0.0 && dot != at);
-            let spots = [Some(*at), dot].into_iter().flatten();
+            let dot = Some(one.mark.at).filter(|dot| shown > 0.0 && *dot != one.at);
+            let spots = [Some(one.at), dot].into_iter().flatten();
             for spot in spots.filter(|spot| spot.x <= free && is_taken) {
                 let around = size(px(REACH * 2.0), px(REACH * 2.0));
-                of_marks.push((Bounds::centered_at(in_window(spot), around), *row));
+                of_marks.push((Bounds::centered_at(in_window(spot), around), one.row));
             }
-            let part = tree.get(*row).filter(|_| *named > 0.0);
+            let named = self.marking.names.get(&one.row);
+            let named = named.map(|named| (named.side, named.there.value(now.now) * one.there));
+            let named = one.name.clone().zip(named.filter(|(_, by)| *by > 0.0));
+            let mut name_at = None;
+            if let Some((name, (side, by))) = &named {
+                let mut name = name_of(name.clone(), cx).opacity(*by).into_any_element();
+                let bounds = name.layout_as_root(any, window, cx);
+                let half = Vec2::new(bounds.width.into(), bounds.height.into()) / 2.0;
+                let middle = name_middle(one.at, *side, half, room);
+                let origin = in_window(middle - half);
+                window.with_content_mask(Some(ContentMask { bounds: mask }), |window| {
+                    name.prepaint_at(origin, window, cx);
+                });
+                let bounds = Bounds::new(origin, bounds);
+                name_at = Some(bounds);
+                // Those that the light or the pointer brings are over the others.
+                let is_front = one.is_first || pointed == Some(one.row);
+                names.push((is_front, name, (bounds, one.row)));
+            }
             #[cfg(test)]
             self.marking.drawn.points.push(DrawnPoint {
-                row: *row,
-                name: part.map(|part| part.read_shortly().to_string()),
-                at: in_window(*at),
-                dot: in_window(one.0.at),
-                axes: one.0.axes.map(|end| end.map(in_window)),
-                face: one.0.face.map(|face| face.drawn(in_window(one.0.at))),
-                is_held: frames.iter().any(|(place, _)| place == at),
+                row: one.row,
+                name: named.map(|(name, _)| name.to_string()),
+                name_at,
+                at: in_window(one.at),
+                dot: in_window(one.mark.at),
+                axes: one.mark.axes.map(|end| end.map(in_window)),
+                face: one.mark.face.map(|face| face.drawn(in_window(one.mark.at))),
+                is_held: frames.iter().any(|(place, _)| *place == one.at),
+                is_lit: frames
+                    .iter()
+                    .any(|(place, is_lit)| *place == one.at && *is_lit),
             });
-            let Some(part) = part else { continue };
-            let name = name_of(part.read_shortly(), cx).opacity(*named);
-            let mut name = name.into_any_element();
-            let any = size(AvailableSpace::MaxContent, AvailableSpace::MaxContent);
-            let room = name.layout_as_root(any, window, cx);
-            let half = Vec2::new(room.width.into(), room.height.into()) / 2.0;
-            let edge = half + EDGE;
-            let middle = *at + Vec2::Y * (NAME_UNDER + half.y);
-            let middle = middle.min(Vec2::new(free, height) - edge).max(edge);
-            let origin = in_window(middle - half);
-            window.with_content_mask(Some(ContentMask { bounds: mask }), |window| {
-                name.prepaint_at(origin, window, cx);
-            });
-            if is_taken {
-                of_names.push((Bounds::new(origin, room), *row));
-            }
-            names.push(name);
+            #[cfg(not(test))]
+            let _ = name_at;
         }
+        names.sort_by_key(|(is_front, ..)| *is_front);
+        if is_taken {
+            of_names.extend(names.iter().map(|(_, _, spot)| *spot));
+        }
+        let names: Vec<AnyElement> = names.into_iter().map(|(_, name, _)| name).collect();
         #[cfg(test)]
         {
             self.marking.drawn.pivot = pivot.as_ref().map(|(mark, _)| in_window(mark.at));
@@ -537,7 +770,7 @@ impl ModelView {
         // Those that only hold something have their frame, and nothing else.
         points.retain(|_| shown > 0.0);
         Some(Marks {
-            points: points.into_iter().map(|(mark, ..)| mark).collect(),
+            points: points.into_iter().map(|one| one.mark).collect(),
             held: (frames, held),
             outlines,
             pivot,
@@ -548,10 +781,151 @@ impl ModelView {
         })
     }
 
+    /// Which names are read, and on which side of their points: laid out anew once the camera rests and
+    /// the marks are not where they were, kept while it moves. What the light or the pointer brings and
+    /// is not read comes at once, over the others.
+    fn settle_names(
+        &mut self,
+        points: &[Marked],
+        (pointed, is_still): (Option<usize>, bool),
+        room: Vec2,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let at = moment(cx);
+        let marking = &mut self.marking;
+        // A name whose mark left the picture goes with it.
+        let rows: HashMap<usize, &Marked> = points.iter().map(|one| (one.row, one)).collect();
+        marking.names.retain(|row, _| rows.contains_key(row));
+        let to_pixels = |at: Vec2| [at.x.round() as i32, at.y.round() as i32];
+        let marks = points.iter().filter_map(|one| {
+            let name = one.name.clone()?;
+            Some((one.row, name, to_pixels(one.at)))
+        });
+        let from = LaidFrom {
+            marks: marks.collect(),
+            room: to_pixels(room),
+        };
+        let mut nameable = |rooms: &mut HashMap<SharedString, Vec2>, window: &mut Window| {
+            let named = points
+                .iter()
+                .filter_map(|one| Some((one, one.name.as_ref()?)));
+            let named = named.map(|(one, name)| Nameable {
+                row: one.row,
+                at: one.at,
+                dot: one.mark.at,
+                depth: one.mark.depth,
+                is_first: one.is_first,
+                room: room_of(rooms, name, window, cx),
+            });
+            named.collect::<Vec<_>>()
+        };
+        let show = |named: &mut Named, on: bool| {
+            let to = if on { 1.0 } else { 0.0 };
+            if named.there.target() != to {
+                named.there.animate(to, HOVER, at.now, at.is_calm);
+            }
+        };
+        if is_still && marking.laid_from.as_ref() != Some(&from) {
+            let marks = nameable(&mut marking.rooms, window);
+            let laid = lay_out(&marks, pointed, room);
+            for (row, named) in &mut marking.names {
+                let is_laid = laid.contains_key(row);
+                named.is_laid = is_laid;
+                show(named, is_laid);
+            }
+            for (row, side) in laid {
+                let named = marking.names.entry(row).or_insert_with(|| Named {
+                    side,
+                    is_laid: true,
+                    there: Motion::settled(0.0),
+                });
+                named.side = side;
+                show(named, true);
+            }
+            marking.laid_from = Some(from);
+        }
+
+        let is_brought = |one: &&Marked| one.is_first || pointed == Some(one.row);
+        let brought: Vec<usize> = points
+            .iter()
+            .filter(is_brought)
+            .map(|one| one.row)
+            .collect();
+        let is_read = |named: &Named| named.there.target() > 0.0;
+        let coming = brought.iter().copied().filter(|row| {
+            let is_named = rows[row].name.is_some();
+            is_named && !marking.names.get(row).is_some_and(is_read)
+        });
+        let coming: Vec<usize> = coming.collect();
+        if !coming.is_empty() {
+            let marks = nameable(&mut marking.rooms, window);
+            let by_row: HashMap<usize, &Nameable> =
+                marks.iter().map(|mark| (mark.row, mark)).collect();
+            let corners = |mark: &Nameable, side: Side| {
+                let half = mark.room / 2.0;
+                let middle = name_middle(mark.at, side, half, room);
+                (middle - half, middle + half)
+            };
+            let read = marking.names.iter().filter(|(_, named)| is_read(named));
+            let read = read.filter_map(|(row, named)| Some(corners(*by_row.get(row)?, named.side)));
+            let mut taken = taken_by(&marks, read, room);
+            for row in coming {
+                let Some(&mark) = by_row.get(&row) else {
+                    continue;
+                };
+                let side = free_side(mark, &taken, room).unwrap_or(Side::Under);
+                let (min, max) = corners(mark, side);
+                taken.add(Thing::Name(min, max));
+                let named = marking.names.entry(row).or_insert_with(|| Named {
+                    side,
+                    is_laid: false,
+                    there: Motion::settled(0.0),
+                });
+                named.side = side;
+                show(named, true);
+            }
+        }
+        // What only the light or the pointer brought goes with them.
+        for (row, named) in &mut marking.names {
+            if !named.is_laid && !brought.contains(row) {
+                show(named, false);
+            }
+        }
+        marking
+            .names
+            .retain(|_, named| is_read(&*named) || named.there.value(at.now) > 0.0);
+        if marking
+            .names
+            .values()
+            .any(|named| named.there.is_running(at.now))
+        {
+            window.request_animation_frame();
+        }
+    }
+
     #[cfg(test)]
     pub fn marks(&self) -> &Drawn {
         &self.marking.drawn
     }
+}
+
+/// How large a name is: the same text always is.
+fn room_of(
+    rooms: &mut HashMap<SharedString, Vec2>,
+    name: &SharedString,
+    window: &mut Window,
+    cx: &mut App,
+) -> Vec2 {
+    if let Some(room) = rooms.get(name) {
+        return *room;
+    }
+    let mut element = name_of(name.clone(), cx).into_any_element();
+    let any = size(AvailableSpace::MaxContent, AvailableSpace::MaxContent);
+    let room = element.layout_as_root(any, window, cx);
+    let room = Vec2::new(room.width.into(), room.height.into());
+    rooms.insert(name.clone(), room);
+    room
 }
 
 fn name_of(name: SharedString, cx: &App) -> Div {

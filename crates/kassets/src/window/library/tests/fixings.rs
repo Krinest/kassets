@@ -396,12 +396,10 @@ fn nothing_is_sought_before_the_section_is_open(cx: &mut TestAppContext) {
     bench.click("fixings");
     assert!(bench.of_fixings(ModelView::has_sought_fixings));
     assert!(bench.sees(TOP_LINE));
-    // More than there is room for names, but for the one that is lit.
+    // More than there is room for names: that of the one that is lit is read.
     assert_eq!(bench.fixings_marked().len(), 14);
     bench.goes_over(TOP_LINE);
-    let marks = bench.fixings_marked().into_iter();
-    let names: Vec<String> = marks.filter_map(|mark| mark.name).collect();
-    assert_eq!(names, ["hinge_top"]);
+    assert_eq!(lit_read(&bench).as_deref(), Some("hinge_top"));
 
     // A script that says none has nothing of it.
     let bare = GATE
@@ -483,10 +481,10 @@ fn a_line_that_goes_from_under_the_pointer_is_not_lit_any_more(cx: &mut TestAppC
     assert!(bench.fixing_lit().0.is_empty());
 }
 
-/// The names of the marks that are read: with many of them, those of what is lit alone.
-fn names_read(bench: &Bench) -> Vec<String> {
-    let marks = bench.fixings_marked().into_iter();
-    marks.filter_map(|mark| mark.name).collect()
+/// The name of the mark that is lit, when it is read.
+fn lit_read(bench: &Bench) -> Option<String> {
+    let mut marks = bench.fixings_marked().into_iter();
+    marks.find(|mark| mark.is_lit).and_then(|mark| mark.name)
 }
 
 /// The wheel, on this line, to the last of what the panel says.
@@ -506,10 +504,10 @@ fn a_line_that_is_scrolled_away_from_the_pointer_is_not_lit(cx: &mut TestAppCont
     let mut bench = gate(&with_more(60), ON, cx);
     bench.click("fixings");
     bench.goes_over(TOP_LINE);
-    assert_eq!(names_read(&bench), ["hinge_top"]);
+    assert_eq!(lit_read(&bench).as_deref(), Some("hinge_top"));
     scrolls_from(&mut bench, TOP_LINE);
     // Another line may be under the pointer.
-    assert_ne!(names_read(&bench), ["hinge_top"]);
+    assert_ne!(lit_read(&bench).as_deref(), Some("hinge_top"));
 }
 
 #[gpui_kit::test]
@@ -519,9 +517,9 @@ fn a_line_that_is_scrolled_away_keeps_the_keyboard(cx: &mut TestAppContext) {
     bench.click(TOP_LINE);
     scrolls_from(&mut bench, TOP_LINE);
     bench.goes_away();
-    assert_eq!(names_read(&bench), ["hinge_top"]);
+    assert_eq!(lit_read(&bench).as_deref(), Some("hinge_top"));
     bench.press("escape");
-    assert!(names_read(&bench).is_empty());
+    assert_eq!(lit_read(&bench), None);
 }
 
 #[gpui_kit::test]
