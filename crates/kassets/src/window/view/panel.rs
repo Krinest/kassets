@@ -1101,12 +1101,7 @@ impl ModelView {
             .border_color(colors.line)
             .ui_text()
             .child(head.flex_none())
-            .child({
-                let p1 = std::time::Instant::now();
-                let it = self.sections(drawn, (is_whole, self.panel.is_held), window, cx);
-                eprintln!("PROF sections {:?}", p1.elapsed());
-                it
-            })
+            .child(self.sections(drawn, (is_whole, self.panel.is_held), window, cx))
     }
 
     /// Those of the whole model, its settings first; for a part, the settings it was placed with, what it
@@ -1119,51 +1114,28 @@ impl ModelView {
     ) -> Vec<Drawn> {
         let mut drawn = Vec::new();
         if is_whole {
-            let p1 = std::time::Instant::now();
             drawn.extend(self.settings_section(window, cx));
-            eprintln!("PROF self.settings_section {:?}", p1.elapsed());
-            let p1 = std::time::Instant::now();
             drawn.extend(self.motions_section(window, cx));
-            eprintln!("PROF self.motions_section {:?}", p1.elapsed());
-            let p1 = std::time::Instant::now();
             drawn.extend(self.by_hand_section(cx));
-            eprintln!("PROF self.by_hand_section {:?}", p1.elapsed());
         } else {
-            let p1 = std::time::Instant::now();
             drawn.extend(self.place_section(window, cx));
-            eprintln!("PROF self.place_section {:?}", p1.elapsed());
-            let p1 = std::time::Instant::now();
             drawn.extend(self.repeat_section(cx));
-            eprintln!("PROF self.repeat_section {:?}", p1.elapsed());
             if let Some(placed) = self.panel.said.placed.clone() {
-                let p1 = std::time::Instant::now();
                 drawn.extend(self.placed_section(&placed, window, cx));
-                eprintln!("PROF self.placed_section {:?}", p1.elapsed());
             }
         }
-        let p1 = std::time::Instant::now();
         drawn.extend(self.pieces_section(is_whole, window, cx));
-        eprintln!("PROF self.pieces_section {:?}", p1.elapsed());
-        let p1 = std::time::Instant::now();
         drawn.extend(self.fixings_section(is_whole, window, cx));
-        eprintln!("PROF self.fixings_section {:?}", p1.elapsed());
         if !is_whole {
-            let p1 = std::time::Instant::now();
             drawn.extend(self.rope_section(window, cx));
-            eprintln!("PROF self.rope_section {:?}", p1.elapsed());
         }
-        let p1 = std::time::Instant::now();
         drawn.push(self.look_section(is_whole, window, cx));
-        eprintln!("PROF self.look_section {:?}", p1.elapsed());
         if !is_whole {
             return drawn;
         }
         let has_sources = !self.parts.tree().sources().is_empty();
         // Without sources, the models that place it are under its numbers.
-        let p1 = std::time::Instant::now();
-        let numbers = self.numbers(window, cx);
-        eprintln!("PROF numbers {:?}", p1.elapsed());
-        if let Some(numbers) = numbers {
+        if let Some(numbers) = self.numbers(window, cx) {
             let under = if has_sources {
                 None
             } else {
@@ -1185,10 +1157,7 @@ impl ModelView {
                 body: body.into_any_element(),
             });
         }
-        let p1 = std::time::Instant::now();
-        let made_of = self.made_of(window, cx);
-        eprintln!("PROF made_of {:?}", p1.elapsed());
-        if let Some(made_of) = made_of {
+        if let Some(made_of) = self.made_of(window, cx) {
             let under = self.used_by(window, cx);
             let body = div()
                 .flex()
