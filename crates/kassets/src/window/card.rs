@@ -14,6 +14,7 @@ use kassets_core::by_hand::standing::Puts;
 use kassets_core::changes::Looks;
 use kassets_core::glam::Mat4;
 use kassets_core::motions::Noted;
+use kassets_core::solids::grouped;
 use kassets_core::{Folder, Limits};
 use kassets_render::{
     Answer, Beside, Companion, Counted, Draft, Dressed, Error, Guest, Light, Outline, Posing,
@@ -765,8 +766,18 @@ fn seen_guest(seated: Option<&Seated>, part: Option<Part>) -> Option<Guest<'_>> 
 /// What `KASSETS_TIMES` says of a picture that took so many milliseconds, and so many of them in the interface:
 /// the steps of these, and what the pieces asked.
 fn picture_said((width, height): (u32, u32), (time, held): (f64, f64), took: Took) -> String {
-    let _ = took;
-    format!("{width} x {height} in {time:.2} ms, {held:.2} of them in the interface")
+    let ms = |time: Duration| time.as_secs_f64() * 1e3;
+    let pieces = took.pieces.map_or(String::new(), |count| {
+        format!(" of {} pieces", grouped(count as u64))
+    });
+    format!(
+        "{width} x {height} in {time:.2} ms, {held:.2} of them in the interface: light {:.2}, commands {:.2}, \
+         sent {:.2}, for {} draws{pieces}",
+        ms(took.light),
+        ms(took.commands),
+        ms(took.sent),
+        grouped(took.draws as u64),
+    )
 }
 
 /// Whether the times are written on the error output.

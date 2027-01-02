@@ -2561,8 +2561,14 @@ does not move for the pointer.
 
 With `KASSETS_TIMES=1` in the environment, the window writes on the error output:
 
-- `picture: 1960 x 1508 in 4.10 ms, 0.60 of them in the interface`: a picture of the model, once the
-  card has drawn it, and the part of that time that the thread of the window gave to it;
+- `picture: 1960 x 1508 in 4.10 ms, 0.60 of them in the interface: light 0.05, commands 0.40, sent 0.15, for
+  42 draws of 14,976 pieces`: a picture of the model, once the card has drawn it, and the part of that time that
+  the thread of the window gave to it, step by step: its light, what is in sight chosen and the commands of its draws
+  written, then these commands checked and given to the card; and how many draws it asked, of how many pieces for a
+  model [in its pieces](#what-a-model-breaks-into). Of a picture with a model beside it, the steps are those of the
+  one on the right. The pieces of the parts that are placed with one mesh are drawn together, as the parts are: only
+  the camera moving works out nothing again, and the draws are those of the meshes, not of the pieces. What is seen
+  through is drawn a piece after the other, the farthest first;
 - `interface: stopped for 6.3 ms at most while chair came, in 840 ms`: from the choice of a model to its
   first picture, the longest time during which the window could not have answered. What is only spent
   to measure is left out.
