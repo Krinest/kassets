@@ -231,9 +231,10 @@ fn a_bolt_of_a_crate_under_a_roof_is_seen(cx: &mut TestAppContext) {
 
 /// How light a picture is, from 0 to 1.
 fn lightness(picture: &Picture) -> f32 {
-    let pixels = picture.rgba.chunks_exact(4);
+    let (pixels, _) = picture.rgba.as_chunks::<4>();
     let count = pixels.len().max(1) as f32;
     let sum: f32 = pixels
+        .iter()
         .map(|it| f32::from(it[0]) + f32::from(it[1]) + f32::from(it[2]))
         .sum();
     sum / count / 3.0 / 255.0
