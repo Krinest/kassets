@@ -60,7 +60,7 @@ measure() { # <what it is> <folder>
     's/^interface: stopped for ([0-9.]+) ms at most while .* came, in ([0-9]+) ms$/\1 \2/p' "$log") \
     || die "$2: its times are not understood"
   read -r picture held < <(sed -nE \
-    's/^picture: [0-9]+ x [0-9]+ in ([0-9.]+) ms, ([0-9.]+) of them in the interface$/\1 \2/p' "$log" \
+    's/^picture: [0-9]+ x [0-9]+ in ([0-9.]+) ms, ([0-9.]+) of them in the interface(:.*)?$/\1 \2/p' "$log" \
     | sort -g | tail -n 1) || die "$2: its times are not understood"
   echo "| $1 | $all ms | $stop ms | $picture ms | $held ms |" >>"$tmp/table"
 }
