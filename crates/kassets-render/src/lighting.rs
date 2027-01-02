@@ -194,6 +194,9 @@ struct State {
     still: Option<Still>,
     /// The one a picture gave it, else its own.
     ground: Option<f32>,
+    /// Whether it is old because its pieces went away from each other, or back: see
+    /// [`Lighting::were_put_apart`].
+    is_put_apart: bool,
 }
 
 /// A light whose maps are being drawn, and what comes next: a triangle of a piece, in a map.
@@ -424,6 +427,7 @@ impl Lighting {
         state.known = 0;
         state.is_old = true;
         state.making = None;
+        state.is_put_apart = false;
     }
 
     /// Pieces moved along a movement, or away from each other: the same, but a light of a few directions
@@ -436,6 +440,16 @@ impl Lighting {
         if let Some(making) = &mut state.making {
             making.is_late = true;
         }
+        state.is_put_apart = false;
+    }
+
+    /// Pieces went away from each other, or back: the same, and the next image has a light of a few
+    /// directions even when no hand holds them. A step of a key is over before the next image when an
+    /// image is slow: the exact light then comes over the images after, and the next step is not
+    /// behind it.
+    pub fn were_put_apart(&self) {
+        self.was_posed();
+        self.state.borrow_mut().is_put_apart = true;
     }
 
     /// Starts to draw the maps of a light, or goes on when it was started already. `half` is that of
@@ -671,9 +685,15 @@ impl Scene {
     /// lacks are drawn over the images that follow.
     pub(crate) fn follow(&self, common: &Common, light: Light) -> Followed {
         let few = self.lighting.few;
-        let (shown, is_old, around) = {
+        let (shown, is_old, around, is_put_apart) = {
             let state = self.lighting.state.borrow();
-            (state.shown.clone(), state.is_old, state.around)
+            let is_put_apart = state.is_old && state.is_put_apart;
+            (
+                state.shown.clone(),
+                state.is_old,
+                state.around,
+                is_put_apart,
+            )
         };
         let exact = self.exact(light);
         let finest = self.lighting.finest;
@@ -690,9 +710,10 @@ impl Scene {
         let is_late = |shown: &Main| is_begun || few > 0 && (is_old || *shown != exact);
         let Some(shown) = shown.clone().filter(is_late) else {
             // A scene that moves along a movement under a hand came with its exact light, and so did
-            // one whose pieces go away from each other.
-            let is_coarse =
-                self.is_held && (around > finest || self.is_posed() || self.apart.is_some());
+            // one whose pieces go away from each other, held or not.
+            let is_coarse = (self.is_held
+                && (around > finest || self.is_posed() || self.apart.is_some()))
+                || is_put_apart;
             let main = if is_coarse {
                 Main::coarse(light, COARSE.max(finest))
             } else {
