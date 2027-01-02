@@ -833,7 +833,7 @@ impl ModelView {
         let around = ends
             .map(|at| Around { min: at, max: at })
             .reduce(Around::and);
-        let boxes: Vec<Option<[Vec3; 2]>> = all.iter().map(|it| it.shape.ends()).collect();
+        let boxes: Vec<Option<[Vec3; 2]>> = all.iter().map(|it| it.shape.placed_box()).collect();
         let theirs: Vec<[Vec3; 2]> = shapes
             .iter()
             .filter_map(|rank| *boxes.get(*rank as usize)?)

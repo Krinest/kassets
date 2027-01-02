@@ -727,7 +727,7 @@ impl Solid {
 
     /// The box around it, as [`Self::surface`] places it: its lowest corner, then its highest. None for one
     /// without a point.
-    pub fn ends(&self) -> Option<[Vec3; 2]> {
+    pub fn placed_box(&self) -> Option<[Vec3; 2]> {
         let places = self.geometry.vertices.iter();
         let places = places.map(|vertex| rounded(self.place.point(vertex.place)));
         places.fold(None, |ends, at| match ends {
