@@ -1102,10 +1102,20 @@ fn a_movement_that_is_played_has_its_cursor_in_sight(cx: &mut TestAppContext) {
 
     bench.presses("motion-close-play");
     bench.settle();
+    let said = [
+        "motion-close-line",
+        "motion-close-time-within",
+        "motion-close-again",
+    ]
+    .map(|id| (id, bench.sees(id)));
+    let after = (
+        bench.bounds("motion-close-line"),
+        bench.label("motion-close-play"),
+    );
     for id in ["motion-close-time-track", "motion-close-again"] {
         assert!(
             bench.sees(id),
-            "{id} is not drawn, under the titles held at the foot"
+            "{id} is not drawn: {said:?} {after:?} {room:?} {under:?}"
         );
     }
     let (track, again) = (
