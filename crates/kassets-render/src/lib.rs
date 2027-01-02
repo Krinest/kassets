@@ -79,6 +79,7 @@ pub use kassets_core::eyes::EyeLevel;
 /// How a texture is seen from close.
 pub use kassets_core::pixels::Filter;
 pub use laid::Laid;
+pub use lighting::Shadows;
 pub use loader::{
     Judged, Judging, LaidOut, LayOut, Loaded, Loader, Noting, Ready, Shards, Spent, Times, Told,
     Wanted, panicked,

@@ -901,7 +901,7 @@ fn validate_finds_the_limit_that_breaks_the_script() {
         "value": 0.7,
         "error": {
             "kind": "script_failed", "file": "wide.kasset", "place": null, "line": 5,
-            "message": "too wide",
+            "message": "too wide", "detail": null,
         },
     }]);
     assert_eq!(model["broken"], broken);
@@ -989,7 +989,7 @@ fn an_error_gives_its_line_in_text_and_in_json() {
         ended(&output, 1);
         let error = json!({
             "kind": "script_failed", "file": "chair.kasset", "place": null, "line": line,
-            "message": what,
+            "message": what, "detail": null,
         });
         assert_eq!(document(&output)["error"], error);
     }

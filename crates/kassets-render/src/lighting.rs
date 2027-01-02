@@ -24,13 +24,36 @@ use crate::scene::{Piece, Scene, bind};
 use crate::studio::{self, AROUND, MAIN, RAYS, Ray};
 use still::Still;
 
-/// The pixels along a side of a depth map.
-pub(crate) const MAP_SIDE: u32 = 512;
+/// How finely the light of a model is drawn: the pixels along a side of each of its depth maps, and
+/// of the picture of its ground, then one of how many of its directions a picture that is read is lit
+/// from: a window sees them all come.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Shadows {
+    pub maps: u32,
+    pub ground: u32,
+    pub step: usize,
+}
+
+impl Shadows {
+    /// What the window and the command line draw with.
+    pub const EXACT: Self = Self {
+        maps: 512,
+        ground: 768,
+        step: 1,
+    };
+    /// For a test whose light is not compared with the one of the command line: without a card, the
+    /// exact light is a third of what a test of the window takes. Its directions are those of a model
+    /// under a hand.
+    pub const COARSE: Self = Self {
+        maps: 64,
+        ground: 96,
+        step: COARSE,
+    };
+}
+
 /// A map is a little wider than the model, so that nothing touches its edges.
 const MAP_AIR: f32 = 1.02;
-/// The pixels along a side of the picture of the ground, and how far it goes, in times the radius
-/// of the model.
-const GROUND_SIDE: u32 = 768;
+/// How far the picture of the ground goes, in times the radius of the model.
 pub(crate) const GROUND_REACH: f32 = 6.0;
 /// Maps drawn in one go, and triangles. The card is shared: it must not be held for a whole large
 /// model.
@@ -99,11 +122,11 @@ pub(crate) fn casters(prepared: &Prepared) -> (Vec<u32>, usize) {
     (casters, draws)
 }
 
-/// The bytes it takes on the card with maps of this side, of 16 bits a pixel, then the ground, of 64
-/// and of 16.
-pub(crate) const fn memory(side: u32, few: usize, kept: usize) -> u64 {
+/// The bytes it takes on the card with maps of this side, of 16 bits a pixel, then the ground of
+/// this side, of 64 and of 16.
+pub(crate) const fn memory(side: u32, ground: u32, few: usize, kept: usize) -> u64 {
     side as u64 * side as u64 * (RAYS + 2 * few + kept) as u64 * 2
-        + GROUND_SIDE as u64 * GROUND_SIDE as u64 * 10
+        + ground as u64 * ground as u64 * 10
 }
 
 pub(crate) struct Lighting {
@@ -131,6 +154,8 @@ pub(crate) struct Lighting {
     few: usize,
     /// See [`kept`].
     kept: usize,
+    /// One of how many directions its exact light has: see [`Shadows`] and [`Scene::is_seen`].
+    finest: usize,
     state: RefCell<State>,
     /// The triangles that were asked for its maps.
     #[cfg(test)]
@@ -297,7 +322,7 @@ impl Lighting {
         };
         let maps = texture("depth maps", side, layers, MAP_FORMAT, copied);
         let [hidden, ground] = [LIGHT_FORMAT, GROUND_FORMAT].map(|format| {
-            let ground = texture("ground", GROUND_SIDE, 1, format, no_more);
+            let ground = texture("ground", common.shadows.ground, 1, format, no_more);
             ground.create_view(&Default::default())
         });
         let resources = vec![wgpu::BindingResource::TextureView(&hidden)];
@@ -355,6 +380,7 @@ impl Lighting {
             frame_group,
             few,
             kept,
+            finest: common.shadows.step,
             state: RefCell::default(),
             #[cfg(test)]
             asked: Default::default(),
@@ -428,14 +454,14 @@ impl Lighting {
         if making.as_ref().is_none_or(|making| making.main != main) {
             // Some of its maps are there already when it was only a coarse one.
             let begun = (shown.as_ref())
-                .filter(|shown| !*is_old && shown.step > 1 && shown.light == main.light)
+                .filter(|shown| !*is_old && shown.step > self.finest && shown.light == main.light)
                 .map(|shown| shown.step);
             if begun.is_none() {
                 // Its maps are about to be another light.
                 shown.take_if(|shown| shown.maps == main.maps);
             }
             // A few directions are drawn without waiting for what comes from around the model.
-            let first = if *known == 1 || main.maps != EXACT {
+            let first = if *known == self.finest || main.maps != EXACT {
                 main.maps.start
             } else {
                 0
@@ -555,7 +581,7 @@ impl Scene {
         light: Light,
         go_on: &mut dyn FnMut(Option<wgpu::SubmissionIndex>) -> bool,
     ) -> bool {
-        self.light_with(common, Main::exact(light), go_on)
+        self.light_with(common, self.exact(light), go_on)
     }
 
     /// The same from fewer directions, for a model that a hand is changing or that is large.
@@ -571,7 +597,19 @@ impl Scene {
         } else {
             COARSE
         };
+        let step = step.max(self.lighting.finest);
         self.light_with(common, Main::coarse(light, step), go_on)
+    }
+
+    /// It is in a window, which sees its light come from a few directions to all of them: the tests of
+    /// the window look at that, whatever their light.
+    pub(crate) fn is_seen(&mut self) {
+        self.lighting.finest = 1;
+    }
+
+    /// Its light from all the directions it has.
+    fn exact(&self, light: Light) -> Main {
+        Main::coarse(light, self.lighting.finest)
     }
 
     /// Whether the exact light of the model is too much for an image.
@@ -582,7 +620,8 @@ impl Scene {
     /// Whether the model is drawn with all the directions of its light.
     pub fn has_exact_light(&self) -> bool {
         let state = self.lighting.state.borrow();
-        let is_exact = |shown: &Main| shown.maps == EXACT && shown.step == 1;
+        let finest = self.lighting.finest;
+        let is_exact = |shown: &Main| shown.maps == EXACT && shown.step == finest;
         !state.is_old && state.shown.as_ref().is_some_and(is_exact)
     }
 
@@ -628,7 +667,8 @@ impl Scene {
             let state = self.lighting.state.borrow();
             (state.shown.clone(), state.is_old, state.around)
         };
-        let exact = Main::exact(light);
+        let exact = self.exact(light);
+        let finest = self.lighting.finest;
         let is_there = !is_old && shown.as_ref().is_some_and(|shown| shown.light == light);
         let has = |light, is_changed| Followed {
             light,
@@ -638,14 +678,15 @@ impl Scene {
         if self.is_held && is_there {
             return has(light, false);
         }
-        let is_begun = is_there && shown.as_ref().is_some_and(|shown| shown.step > 1);
+        let is_begun = is_there && shown.as_ref().is_some_and(|shown| shown.step > finest);
         let is_late = |shown: &Main| is_begun || few > 0 && (is_old || *shown != exact);
         let Some(shown) = shown.clone().filter(is_late) else {
             // A scene that moves along a movement under a hand came with its exact light, and so did
             // one whose pieces go away from each other.
-            let is_coarse = self.is_held && (around > 1 || self.is_posed() || self.apart.is_some());
+            let is_coarse =
+                self.is_held && (around > finest || self.is_posed() || self.apart.is_some());
             let main = if is_coarse {
-                Main::coarse(light, COARSE)
+                Main::coarse(light, COARSE.max(finest))
             } else {
                 exact
             };

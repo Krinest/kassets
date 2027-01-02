@@ -163,14 +163,18 @@ pub struct Pipelines {
     /// What the model hides of the light of the ground, then its shadow.
     pub hidden: RenderPipeline,
     pub ground: RenderPipeline,
-    pub tone: RenderPipeline,
     /// What hides the pieces in a pixel, and has no number.
     pub nobody: RenderPipeline,
     /// What is taken for a zone so far, over the light of the pieces.
     pub draft: RenderPipeline,
+    pub reflection: RenderPipeline,
+}
+
+/// What puts a picture in the format of a texture.
+pub struct Tones {
+    pub tone: RenderPipeline,
     /// The same as `tone`, with the outline.
     pub outlined: RenderPipeline,
-    pub reflection: RenderPipeline,
 }
 
 impl Layouts {
@@ -713,17 +717,71 @@ impl Broken {
     }
 }
 
-impl Pipelines {
+/// Over the whole picture, with no vertex.
+fn whole(
+    device: &wgpu::Device,
+    label: &str,
+    groups: &[&BindGroupLayout],
+    shader: &wgpu::ShaderModule,
+    fragment: &str,
+    format: TextureFormat,
+    constants: &[(&str, f64)],
+) -> RenderPipeline {
+    pipeline(
+        device,
+        Recipe {
+            label,
+            groups,
+            shader,
+            vertex: "whole",
+            fragment: Some(fragment),
+            reads: Reads::Nothing,
+            cull: None,
+            depth: None,
+            samples: 1,
+            target: Some(plain(format)),
+            constants,
+        },
+    )
+}
+
+impl Tones {
     /// `target` is the format of the texture the picture is drawn in.
     pub fn new(device: &wgpu::Device, layouts: &Layouts, target: TextureFormat) -> Self {
+        let tone = shader(device, "tone", TONE_SHADER);
+        let outline = shader(device, "outline", OUTLINE_SHADER);
+        let encodes = f64::from(u8::from(target != target.remove_srgb_suffix()));
+        Self {
+            tone: whole(
+                device,
+                "tone",
+                &[&layouts.tone],
+                &tone,
+                "picture",
+                target,
+                &[("encodes", encodes)],
+            ),
+            outlined: whole(
+                device,
+                "outlined",
+                &[&layouts.tone, &layouts.outline],
+                &outline,
+                "outlined",
+                target,
+                &[("encodes", encodes)],
+            ),
+        }
+    }
+}
+
+impl Pipelines {
+    pub fn new(device: &wgpu::Device, layouts: &Layouts) -> Self {
         use wgpu::CompareFunction::{Greater, GreaterEqual};
         let shader = |label, source| shader(device, label, source);
         let model = shader("model", MODEL_SHADER);
         let map = shader("depth map", DEPTH_SHADER);
         let parts = shader("parts", PARTS_SHADER);
         let ground = shader("ground", GROUND_SHADER);
-        let tone = shader("tone", TONE_SHADER);
-        let outline = shader("outline", OUTLINE_SHADER);
         let reflection = shader("reflection", REFLECTION_SHADER);
 
         let of_model = [&layouts.lights, &layouts.material, &layouts.frame];
@@ -745,25 +803,9 @@ impl Pipelines {
                 },
             )
         };
-        let whole = |label, groups, shader, fragment, format, constants| {
-            pipeline(
-                device,
-                Recipe {
-                    label,
-                    groups,
-                    shader,
-                    vertex: "whole",
-                    fragment: Some(fragment),
-                    reads: Reads::Nothing,
-                    cull: None,
-                    depth: None,
-                    samples: 1,
-                    target: Some(plain(format)),
-                    constants,
-                },
-            )
+        let whole = |label, groups, shader, fragment, format| {
+            whole(device, label, groups, shader, fragment, format, &[])
         };
-        let encodes = f64::from(u8::from(target != target.remove_srgb_suffix()));
         Self {
             model: OfModel::new(
                 device,
@@ -830,7 +872,6 @@ impl Pipelines {
                 &ground,
                 "hidden",
                 LIGHT_FORMAT,
-                &[],
             ),
             ground: whole(
                 "ground",
@@ -838,15 +879,6 @@ impl Pipelines {
                 &ground,
                 "ground",
                 GROUND_FORMAT,
-                &[],
-            ),
-            tone: whole(
-                "tone",
-                &[&layouts.tone],
-                &tone,
-                "picture",
-                target,
-                &[("encodes", encodes)],
             ),
             nobody: numbered(
                 device,
@@ -873,21 +905,12 @@ impl Pipelines {
                     constants: &[],
                 },
             ),
-            outlined: whole(
-                "outlined",
-                &[&layouts.tone, &layouts.outline],
-                &outline,
-                "outlined",
-                target,
-                &[("encodes", encodes)],
-            ),
             reflection: whole(
                 "reflection",
                 &[&layouts.reflection],
                 &reflection,
                 "reflection",
                 STUDIO_FORMAT,
-                &[],
             ),
         }
     }

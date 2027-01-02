@@ -57,7 +57,7 @@ impl ModelView {
         if self.travel_in_zone(way == Way::Undo, cx) {
             return true;
         }
-        if self.give_piece_back(cx) {
+        if self.take_new_back(cx) || self.give_piece_back(cx) {
             return true;
         }
         let is_at_hand = self.has_panel() || self.tab != LIBRARY;

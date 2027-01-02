@@ -176,9 +176,20 @@ fn chosen(channel: Channel) -> Options {
 }
 
 fn refused(result: Result<Update, Failure>) -> (String, i32) {
+    let (message, _, code) = refused_with_detail(result);
+    (message, code)
+}
+
+/// The same, and what a tool said under the message.
+fn refused_with_detail(result: Result<Update, Failure>) -> (String, Option<String>, i32) {
     let failure = result.expect_err("refused");
     let code = failure.code() as i32;
-    (failure.into_error().message().to_owned(), code)
+    let error = failure.into_error();
+    (
+        error.message().to_owned(),
+        error.detail().map(str::to_owned),
+        code,
+    )
 }
 
 #[test]
@@ -430,23 +441,89 @@ fn too_many_questions_to_github_is_said() {
     let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap();
     let reset = now.as_secs() + 11 * 60 + 30;
     let used = format!("x-ratelimit-remaining: 0\r\nX-RateLimit-Reset: {reset}\r\n");
-    for (status, headers, said) in [
-        (403, used.as_str(), "again in 12 minutes"),
-        (429, "Retry-After: 61\r\n", "again in 2 minutes"),
-        (429, "", "again in 1 minute"),
-        // A refusal that is not about the number of questions.
-        (403, "x-ratelimit-remaining: 41\r\n", "error: 403"),
+    // What the command says, and what the script of the installer says.
+    for (status, headers, said, words) in [
+        (
+            403,
+            used.as_str(),
+            "again in 12 minutes",
+            "again in 12 minutes",
+        ),
+        (
+            429,
+            "Retry-After: 61\r\n",
+            "again in 2 minutes",
+            "again in 2 minutes",
+        ),
+        (429, "", "again in 1 minute", "again in 1 minute"),
+        // A refusal that is not about the number of questions: the words of curl come second.
+        (
+            403,
+            "x-ratelimit-remaining: 41\r\n",
+            "error: 403",
+            "GitHub answered with an error",
+        ),
     ] {
         let refusal = format!("HTTP/2 {status} \r\nserver: github.com\r\n{headers}\r\n");
         fs::write(home.path("refused"), refusal).unwrap();
-        let (message, code) = refused(update(&plain(), home.world("0.1.0-beta.1")));
-        assert!(message.contains(said), "{message}");
+        let (message, detail, code) =
+            refused_with_detail(update(&plain(), home.world("0.1.0-beta.1")));
+        assert!(message.contains(words), "{message}");
         assert_eq!(code, 1);
+        if words != said {
+            assert_eq!(message, format!("the releases cannot be read: {words}"));
+            assert!(detail.unwrap().contains(said));
+        }
         assert_eq!(home.installed(), "old");
         let (installed, message) = home.script(&[]);
         assert_eq!(installed, "none");
         assert!(message.contains(said), "{message}");
     }
+}
+
+#[test]
+fn what_curl_says_is_said_in_plain_words_first() {
+    let mut home = Home::new("old");
+    home.publish("0.1.0-beta.2");
+    for (code, words) in [
+        (6, "GitHub cannot be reached, there is no network"),
+        (7, "GitHub cannot be reached"),
+        (28, "GitHub cannot be reached, the network does not answer"),
+        (35, "the secure connection to GitHub could not be made"),
+        (60, "the secure connection to GitHub could not be made"),
+        (22, "GitHub answered with an error"),
+        (99, "GitHub could not be asked"),
+    ] {
+        fs::write(home.path("fails"), code.to_string()).unwrap();
+        let world = home.world("0.1.0-beta.1");
+        let (message, detail, _) = refused_with_detail(update(&plain(), world));
+        assert!(
+            message.ends_with(&format!(": {words}")),
+            "{code}: {message}"
+        );
+        assert_eq!(
+            detail.as_deref(),
+            Some(&*format!("curl: ({code}) Something the test wants"))
+        );
+    }
+}
+
+#[test]
+fn what_a_tool_said_is_in_the_json_too() {
+    let home = Home::new("old");
+    fs::write(home.path("offline"), "").unwrap();
+    let error = update(&plain(), home.world("0.1.0-beta.1"))
+        .expect_err("offline")
+        .into_error();
+    let json = serde_json::to_value(&error).unwrap();
+    assert_eq!(
+        json["detail"],
+        "curl: (6) Could not resolve host: api.github.com"
+    );
+    assert_eq!(json["message"], error.message());
+    // An error that no tool spoke of has none.
+    let json = serde_json::to_value(Failure::usage("no").into_error()).unwrap();
+    assert_eq!(json["detail"], serde_json::Value::Null);
 }
 
 #[test]

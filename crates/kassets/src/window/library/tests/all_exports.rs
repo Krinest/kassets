@@ -4,9 +4,10 @@
 use super::again::{left, saved};
 use super::exports::{all_of, records, stool, width_of};
 use super::kept::copy_all;
-use super::scripts::a_box;
+use super::scripts::{a_box, trusted};
 use super::*;
 use crate::window::exporting;
+use gpui_kit::{KeyDownEvent, KeyUpEvent, Keystroke};
 
 /// `ka export`, as the command line reads it.
 #[derive(clap::Parser)]
@@ -367,4 +368,77 @@ fn the_record_of_a_file_that_is_gone_is_taken_away(cx: &mut TestAppContext) {
         bench.read(|library| library.all_exports.known.orphans.contains(&record))
     });
     assert_eq!(all_of(&folder), before);
+}
+
+/// Two scripts, each exported and then made wider: two exports are out of date, of two models.
+fn two_models_late(cx: &mut TestAppContext) -> (Bench, [PathBuf; 2]) {
+    let files = [("bench.kasset", a_box("1")), ("stool.kasset", a_box("1"))];
+    let (mut bench, folder) = trusted(&[(files[0].0, &files[0].1), (files[1].0, &files[1].1)], cx);
+    bench.wait("the model", |bench| bench.draws() > 0);
+    bench.settle();
+    let paths = [folder.join(files[0].0), folder.join(files[1].0)];
+    for path in &paths {
+        bench.click(&format!("model-{}", path.display()));
+        bench.wait("the model", |bench| {
+            bench.shown().is_some() && bench.told().is_none()
+        });
+        bench.exports();
+        bench.until_late(0);
+    }
+    for path in &paths {
+        bench.save(path, &a_box("2"));
+    }
+    bench.until_late(2);
+    (bench, paths)
+}
+
+/// The key goes on, as when it is held, or is let go.
+fn holds_down(bench: &mut Bench, is_held: bool) {
+    let keystroke = Keystroke::parse("down").unwrap();
+    match is_held {
+        true => bench.cx.simulate_event(KeyDownEvent {
+            keystroke,
+            is_held: true,
+            prefer_character_input: false,
+        }),
+        false => bench.cx.simulate_event(KeyUpEvent { keystroke }),
+    }
+    bench.settle();
+}
+
+#[gpui_kit::test]
+fn the_picture_waits_for_page_down_to_be_let_go(cx: &mut TestAppContext) {
+    let (mut bench, paths) = two_models_late(cx);
+    bench.click("column-exports");
+    bench.library.update(&mut bench.cx, |library, cx| {
+        library.takes_focus = true;
+        cx.notify();
+    });
+    bench.settle();
+    bench.press("home");
+    let shown =
+        |bench: &Bench| bench.read(|library| library.rows.chosen().map(|it| it.path.clone()));
+    let line = |bench: &Bench| bench.read(|library| library.all_exports.chosen.clone());
+    let (first, on_first) = (shown(&bench), line(&bench));
+    assert!(paths.iter().any(|path| Some(path) == first.as_ref()));
+
+    // A key that is held moves the line, and the picture stays.
+    holds_down(&mut bench, true);
+    holds_down(&mut bench, true);
+    assert_ne!(line(&bench), on_first);
+    assert_eq!(shown(&bench), first);
+    // It follows once the key is let go.
+    holds_down(&mut bench, false);
+    assert_ne!(shown(&bench), first);
+
+    // A single press shows its picture at once.
+    bench.press("up");
+    assert_eq!(shown(&bench), first);
+
+    // A key let go out of hearing: a click does not wait for it.
+    holds_down(&mut bench, true);
+    assert_eq!(shown(&bench), first);
+    let held = line(&bench).unwrap();
+    bench.click(&held);
+    assert_ne!(shown(&bench), first);
 }

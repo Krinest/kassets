@@ -37,7 +37,7 @@ use kassets_core::glam::{Mat4, Vec3};
 use kassets_core::{Folder, Limits, Model as Geometry, Reading, glb, read_model};
 use kassets_render::{
     Beside, COLOR_FORMAT, Camera, Driver, EyeLevel, Gpu, Light, Picture, Prepared, Renderer,
-    Request, View, Viewpoint,
+    Request, Shadows, View, Viewpoint,
 };
 
 use super::bar;
@@ -62,6 +62,8 @@ pub struct Screen {
     paints: Rc<Cell<usize>>,
     /// Who draws with OpenGL, when the window was refused Vulkan.
     opengl: Rc<RefCell<Option<String>>>,
+    /// The light is coarse: see [`Shadows::COARSE`].
+    is_coarse: Rc<Cell<bool>>,
 }
 
 #[derive(Clone)]
@@ -77,6 +79,13 @@ struct Target {
 }
 
 impl Screen {
+    /// One whose models, portraits and thumbnails have a coarse light, or the exact one.
+    pub fn lit(shadows: Shadows) -> Self {
+        let screen = Self::default();
+        screen.is_coarse.set(shadows == Shadows::COARSE);
+        screen
+    }
+
     pub fn plug_a_card(&self) {
         let gpu = Gpu::open(Driver::Software).expect("the tests need lavapipe");
         let lost = Arc::new(AtomicBool::new(false));
@@ -153,6 +162,13 @@ impl Shared for (Card, Screen) {
 
     fn without_vulkan(&self) -> Option<String> {
         self.1.opengl.borrow().clone()
+    }
+
+    fn shadows(&self) -> Shadows {
+        match self.1.is_coarse.get() {
+            true => Shadows::COARSE,
+            false => Shadows::EXACT,
+        }
     }
 
     fn texture(&self, width: u32, height: u32) -> Result<Box<dyn Shown>, String> {

@@ -356,6 +356,17 @@ impl ModelView {
         new.map(|new| new.name.clone()).unwrap_or_default()
     }
 
+    /// The same as [`Self::give_up_new`], for a hand that takes back what it did last: it says which one, where it was
+    /// said how to put it down.
+    pub(in crate::window::view) fn take_new_back(&mut self, cx: &mut Context<Self>) -> bool {
+        let name = self.new_name();
+        let is_back = self.give_up_new(cx);
+        if is_back {
+            self.say_by_hand(format!("{name} is taken back"), None, cx);
+        }
+        is_back
+    }
+
     fn refuse_new(&mut self, why: SharedString, cx: &mut Context<Self>) {
         self.give_up_new(cx);
         self.say_by_hand(why, None, cx);

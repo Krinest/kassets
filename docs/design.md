@@ -153,7 +153,7 @@ How the models of a folder get a picture each: see [`thumbnails.md`](thumbnails.
 | References | In the project, a file and its picture for each: [`kassets/references/`](references.md) |
 | The projects whose scripts may run | The user's state folder (XDG), never the project: [`kassets/trusted.toml`](scripts.md#the-list-of-the-trusted-projects) |
 | Settings: the channel of updates, and whether the window looks for a new version as it starts (`look_at_start`) | The user's configuration folder (XDG): `kassets/settings.toml` |
-| The last folder, the size of the window, whether its panel is closed, when a new version was last looked for (`version_looked_at`) | The user's state folder (XDG): `kassets/state.toml` |
+| The last folder, the size of the window, whether its panel is closed, when a new version was last looked for, at start or by a hand, and what was found then (`version_looked_at`, `[version_found]`) | The user's state folder (XDG): `kassets/state.toml` |
 | How each folder was left: its tabs, their cameras, its search, its list and what is unfolded in it | A file each beside it, in `kassets/folders/`, named by a hash of the path of the folder, which is written in it |
 | The favourites of a folder | In the same file: they are personal |
 | The trials that are not finished | A file for each model, and for each variant, in the user's state folder (XDG): [`kassets/trials/`](changes.md#where-a-trial-is-kept) |

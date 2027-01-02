@@ -892,17 +892,17 @@ fn count_pieces(
     let mut apart: HashMap<usize, Vec<usize>> = HashMap::new();
     let mut said_apart: HashMap<String, usize> = HashMap::new();
     let kept = kept_pieces::kept();
-    let output = outputs_of(model, &made.made_of);
+    let output = &all.outputs;
     // Each output has all of the limit to itself, as when the build breaks it, the one after the other.
-    let mut togethers: HashMap<Option<usize>, Together> = HashMap::new();
+    let mut togethers: HashMap<usize, Together> = HashMap::new();
     let mut stopped = None;
-    let mut to_break: HashMap<Option<usize>, usize> = HashMap::new();
+    let mut to_break: HashMap<usize, usize> = HashMap::new();
     for (part, asked) in all.parts.iter().enumerate() {
         if asked.as_ref().is_some_and(Result::is_ok) {
             *to_break.entry(output[part]).or_default() += 1;
         }
     }
-    let mut done: HashMap<Option<usize>, usize> = HashMap::new();
+    let mut done: HashMap<usize, usize> = HashMap::new();
     // The envelopes of each break, and the parts that have pieces with their breaks, in their order.
     let mut envelopes: HashMap<usize, Vec<Surface>> = HashMap::new();
     let mut broken_parts: Vec<(usize, usize, usize)> = Vec::new();
@@ -1043,23 +1043,6 @@ fn count_pieces(
         Some(_) => Rests::default(),
     };
     Ok((stopped, rests))
-}
-
-/// The output that each part of a model is in, as a build cuts it: the model that places it last, by its source, or
-/// None for the one of the script. Those of one source are one output however many times it is placed.
-fn outputs_of(model: &Model, made_of: &MadeOf) -> Vec<Option<usize>> {
-    let mut outputs: Vec<Option<usize>> = Vec::with_capacity(model.parts.len());
-    for (part, it) in model.parts.iter().enumerate() {
-        let placed = made_of.parts.get(part).and_then(Option::as_ref);
-        let placed = placed.and_then(|ranks| ranks.first().copied());
-        let output = match (it.parent, placed) {
-            (Some(_), Some(source)) => Some(source),
-            (Some(parent), None) => outputs[parent],
-            (None, _) => None,
-        };
-        outputs.push(output);
-    }
-    outputs
 }
 
 /// What the pieces of two parts rest on, as a build finds it, in the whole model: each occurrence of a model has its

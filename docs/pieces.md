@@ -257,9 +257,11 @@ and the build is made. When its shape alone has too many triangles, that is what
 mends it, and a larger length in [`:divided`](scripts.md#a-shape-divided) does. That is so of eight parts of an output.
 Another one stops the build: to find that one is too heavy takes as long as to break all that may be.
 
-`ka inspect --pieces` has the same limit, for the parts of each model as in a build: it counts what comes before the part
-that goes past it, and [says where it stopped](cli.md#inspect). `ka render --broken` has it once for all the parts of the
-model, whatever output they are in: it may stop at a model that is built, and then draws nothing.
+`ka inspect --pieces`, `ka render --broken` and [the window](window.md#what-a-model-breaks-into) have the same limit, for
+the parts of each model as in a build: a large building that places a hundred models is broken as its build is. What
+two models share is broken once, and taken from the limit of the first. `ka inspect` counts what comes before the part
+that goes past it, and [says where it stopped](cli.md#inspect); the two others draw nothing. What they draw has [a limit
+of its own](cli.md#a-model-in-its-pieces).
 
 **The parts are broken at once, on the cores that are spare**, two at a time in a build of the window, the longest
 first. They are then counted in their order, as if they were broken one after the other: the pieces, the part that

@@ -38,7 +38,7 @@ there. CI builds and tests; the binary to try is downloaded from it.
   (`tools/changed-tests.py`), the rules of `tools/everywhere.txt`, and those of a line
   `Tests: <name> …` of the description, names of tests or of modules. Its summary says what each took.
 - A merge on `main` or `next/X.Y` runs everything, once: the tests and the scenes of the window in
-  shares, `window (2-of-5)` and `scenes (3-of-6)` (how many in `tools/ci-plan.sh`, 16 jobs at the
+  shares, `window (2-of-9)` and `scenes (3-of-7)` (how many in `tools/ci-plan.sh`, 16 jobs at the
   most), the longest of `tools/slow.txt` dealt out first (`tools/deal.sh`). That run is never cut; a newer
   merge takes the place of one that waits. Of merges that follow closely, the last one alone gives a beta.
 - `verify` is the check to read: green on a pull request when what it can break holds, on a base
@@ -56,7 +56,7 @@ there. CI builds and tests; the binary to try is downloaded from it.
   gh workflow run try --ref <branch> -f action=adapters
   ```
 - What fails now and then runs again and again with `-f times=20`: tests, or scenes of the window
-  with `-f action=scene -f test=<scenes>`, a share as `3-of-6` too. A scene that fails leaves a
+  with `-f action=scene -f test=<scenes>`, a share as `3-of-7` too. A scene that fails leaves a
   picture `failed-…` and, there, what the window and the compositor said of the mouse and the
   keyboard. A test that a signal kills says where each of its threads was (`tools/crash.sh`).
 - A change to the reading of files is [fuzzed](docs/hostile-files.md) from its branch.

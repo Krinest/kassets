@@ -1314,8 +1314,11 @@ ka render yard.kasset --broken 0 --piece-colours
   whole is grey, without its layers nor its zones: a warning says of which parts.
 - `--set`, `--variant` and `--trial` are as without it. What they hide is not there, and a part of which they hide some faces,
   or that they put a texture on, is not broken. They change nothing of the faces inside when the matter says their material.
-- All the parts have [one limit](pieces.md#what-is-not-broken) together, and what is shown has another one, 10,000,000 triangles.
-  Past either, it is the error `too_large`, with the part, and nothing is drawn.
+- The parts of each model have [one limit](pieces.md#what-is-not-broken) together, as in a build: those of a model that it
+  places are of that model. Past it, it is the error `too_large`, with the part, and nothing is drawn.
+- **What is shown has another limit, 10,000,000 triangles**, that of what a script may show. The part whose pieces go
+  past it is drawn whole, and so are those after it, and nothing more is broken: each has the warning `cannot_break`,
+  which says how many pieces are drawn.
 - **Pieces that are seen through are drawn the farthest first**, from where they went, with their faces inside: of two pieces
   of glass one behind the other, the near one dims the light of the far one, as another part would. It costs a few draws for
   each piece of glass shown, whatever the size of the model.
@@ -1558,7 +1561,9 @@ It is the only command that uses the network, with [the window](window.md#a-new-
 the same code. It asks GitHub through `curl`, without an account and
 over https only; it sends no token, even when there is one. The proxy and the other settings of
 `curl` (`~/.curlrc`, `https_proxy`) hold. GitHub answers 60 questions an hour to one address: an
-update takes one, two past a hundred releases, and when they are used up it says how long to wait.
+update takes one, two past a hundred releases, and when they are used up it says how long to wait. Without a
+network, when the secure connection cannot be made, or when GitHub answers an error or something else than the list
+of the versions, it says so in plain words, and what `curl` or the reading of the list said on the line under it.
 
 The file that runs is replaced, by one rename, once the sum of the archive is right and the new
 binary started and said its version. `ka` stays a link to it. A build that was not published, or one
@@ -1630,7 +1635,8 @@ memory](hostile-files.md).
 ## Messages
 
 Errors go to the error output, one line: `error: file: place: message`. Several refusals of Kassets, as those of a
-build, are a line each; under `--json` they are one `message`, a line each. Under `--json`, warnings are
+build, are a line each; under `--json` they are one `message`, a line each. When a tool said something of it, as `curl`
+does, a line follows, indented, with its words; `--json` has them as `detail`. Under `--json`, warnings are
 also written there. In a text for a terminal, the control characters of a name are escaped. A closed
 pipe is not an error.
 
@@ -1709,6 +1715,7 @@ are there. Otherwise the document only holds `version` and `error`.
 | `place` | Where in the file, such as `meshes[2].primitives[0]`, or `null` |
 | `line` | The line of the script `file`, from 1. `null` for anything else, and when it is not known |
 | `message` | A sentence |
+| `detail` | What a tool said of it, word for word, under the sentence (`curl`, the reading of a list), or `null` |
 
 ### `new`
 

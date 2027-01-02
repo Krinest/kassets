@@ -8,7 +8,7 @@ use std::ffi::OsStr;
 use std::io;
 use std::path::{Path, PathBuf};
 
-use toml_edit::{Item, value};
+use toml_edit::{Item, Value, value};
 
 pub use self::folders::{
     Aim, Eyes, FolderState, Look, Tab, folder, keep_favourites, keep_folder, opened,
@@ -19,6 +19,7 @@ use crate::own_file;
 const LAST_FOLDER: &str = "last_folder";
 const WINDOW: &str = "window";
 const VERSION_LOOKED_AT: &str = "version_looked_at";
+const VERSION_FOUND: &str = "version_found";
 
 /// The size of the window, whether it takes the whole screen, and whether its panel is there. Its
 /// place is not known: the desktop chooses it.
@@ -113,6 +114,73 @@ pub fn keep_version_looked_at(state: &Path, seconds: u64) -> io::Result<()> {
     own_file::write(&document, state)
 }
 
+/// A version that the window found when it looked, for another window to say it that day without
+/// asking again.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct VersionFound {
+    /// The version that looked, and its channel: the same is found for them alone.
+    pub from: String,
+    pub channel: String,
+    pub to: String,
+    pub older: bool,
+    pub changes: Vec<String>,
+    pub more: u64,
+    /// In bytes, its archive, when it is known.
+    pub size: Option<u64>,
+}
+
+/// What was found when the versions were last looked for. None when nothing was, and when what is
+/// there is of another look: a Kassets that does not know of it keeps the table as it is, and writes
+/// only the time.
+pub fn version_found(state: &Path) -> Option<VersionFound> {
+    let document = own_file::read_or_set_aside(state).ok()?;
+    let table = document.get(VERSION_FOUND)?.as_table_like()?;
+    let at = table.get("at")?.as_integer()?;
+    if document.get(VERSION_LOOKED_AT)?.as_integer()? != at {
+        return None;
+    }
+    let text = |key| Some(table.get(key)?.as_str()?.to_owned());
+    let whole = |key| u64::try_from(table.get(key)?.as_integer()?).ok();
+    let changes = table.get("changes").and_then(Item::as_array);
+    let changes = changes.map(|all| all.iter().filter_map(|it| Some(it.as_str()?.to_owned())));
+    Some(VersionFound {
+        from: text("from")?,
+        channel: text("channel")?,
+        to: text("to")?,
+        older: is(table, "older"),
+        changes: changes.map(Iterator::collect).unwrap_or_default(),
+        more: whole("more").unwrap_or(0),
+        size: whole("size"),
+    })
+}
+
+/// Keeps what was found by the look of `seconds`, or that nothing was.
+pub fn keep_version_found(
+    state: &Path,
+    seconds: u64,
+    found: Option<&VersionFound>,
+) -> io::Result<()> {
+    let mut document = own_file::read_or_set_aside(state)?;
+    let Some(found) = found else {
+        if document.remove(VERSION_FOUND).is_none() {
+            return Ok(());
+        }
+        return own_file::write(&document, state);
+    };
+    let whole = |number: u64| Value::from(i64::try_from(number).unwrap_or(i64::MAX));
+    let table = folders::table(&mut document, VERSION_FOUND);
+    put(table, "at", Some(whole(seconds)));
+    put(table, "from", Some(found.from.as_str().into()));
+    put(table, "channel", Some(found.channel.as_str().into()));
+    put(table, "to", Some(found.to.as_str().into()));
+    put(table, "older", Some(found.older.into()));
+    let changes: toml_edit::Array = found.changes.iter().map(String::as_str).collect();
+    put(table, "changes", Some(changes.into()));
+    put(table, "more", Some(whole(found.more)));
+    put(table, "size", found.size.map(whole));
+    own_file::write(&document, state)
+}
+
 #[cfg(test)]
 mod tests {
     use std::fs;
@@ -196,6 +264,41 @@ mod tests {
         let state = home.path().join("state.toml");
         keep_last_folder(&state, Path::new(OsStr::from_bytes(b"/a\xff"))).unwrap();
         assert!(!state.exists());
+    }
+
+    #[test]
+    fn what_was_found_is_kept_beside_the_time_it_was_looked_at() {
+        let home = tempfile::tempdir().unwrap();
+        let state = home.path().join("state.toml");
+        // As a Kassets before it writes it.
+        fs::write(&state, "version_looked_at = 100\n").unwrap();
+        assert_eq!(version_found(&state), None);
+        let found = VersionFound {
+            from: "1.1.0".into(),
+            channel: "stable".into(),
+            to: "1.2.0".into(),
+            older: false,
+            changes: vec!["feat: a \"quoted\" one".into(), "fix: another".into()],
+            more: 3,
+            size: Some(1234),
+        };
+        keep_version_looked_at(&state, 200).unwrap();
+        keep_version_found(&state, 200, Some(&found)).unwrap();
+        assert_eq!(version_found(&state), Some(found.clone()));
+        // A Kassets before it reads the time as it did, and writes the time alone.
+        assert_eq!(version_looked_at(&state), Some(200));
+        keep_version_looked_at(&state, 300).unwrap();
+        assert_eq!(version_found(&state), None, "of another look");
+        keep_version_found(&state, 300, None).unwrap();
+        let text = fs::read_to_string(&state).unwrap();
+        assert!(!text.contains("version_found"), "{text}");
+        assert_eq!(version_looked_at(&state), Some(300));
+        let unknown = VersionFound {
+            size: None,
+            ..found
+        };
+        keep_version_found(&state, 300, Some(&unknown)).unwrap();
+        assert_eq!(version_found(&state), Some(unknown));
     }
 
     #[test]

@@ -10,7 +10,7 @@ use kassets_core::made_of::ModelKind;
 use kassets_core::trust::{Answer, Trust};
 use kassets_core::{Folder, Limits, facts, project, read_model};
 use kassets_render::thumbnails::{HEIGHT, VERSION, WIDTH};
-use kassets_render::{Picture, Scripts, Thumbnail, Thumbnails};
+use kassets_render::{Picture, Scripts, Shadows, Thumbnail, Thumbnails};
 
 use crate::compare::Difference;
 use crate::gpu;
@@ -109,7 +109,9 @@ fn a_thumbnail_is_the_usual_picture_and_is_found_again_without_a_device() {
     let gpu = gpu();
     let window = Window::new(home.path());
     let start = Instant::now();
-    window.thumbnails.draw_with(Some((&gpu.device, &gpu.queue)));
+    window
+        .thumbnails
+        .draw_with(Some((&gpu.device, &gpu.queue, Shadows::EXACT)));
     let made = window.picture();
     println!("the first thumbnail is there after {:?}", start.elapsed());
     drop(window);
@@ -172,7 +174,9 @@ fn a_thumbnail_wears_the_variant_that_is_placed() {
         };
         trust.trust(&question).unwrap();
         let window = Window::of(&shop, "shelf.kasset", &cache, Scripts::new(Some(trust)));
-        window.thumbnails.draw_with(Some((&gpu.device, &gpu.queue)));
+        window
+            .thumbnails
+            .draw_with(Some((&gpu.device, &gpu.queue, Shadows::EXACT)));
         window.picture()
     };
     let worn = picture("#808080", "variant = 'red'");
@@ -208,7 +212,9 @@ fn what_a_script_says_of_itself_is_known_without_running_it_again() {
     };
     let gpu = gpu();
     let window = Window::of(&shop, "chair.kasset", &cache, Scripts::new(Some(trust)));
-    window.thumbnails.draw_with(Some((&gpu.device, &gpu.queue)));
+    window
+        .thumbnails
+        .draw_with(Some((&gpu.device, &gpu.queue, Shadows::EXACT)));
     assert_eq!(said(&window), (Some(ModelKind::Asset), true));
     drop(window);
 
@@ -222,7 +228,9 @@ fn the_size_of_the_file_is_kept_with_its_picture() {
     let home = tempfile::tempdir().unwrap();
     let gpu = gpu();
     let window = Window::new(home.path());
-    window.thumbnails.draw_with(Some((&gpu.device, &gpu.queue)));
+    window
+        .thumbnails
+        .draw_with(Some((&gpu.device, &gpu.queue, Shadows::EXACT)));
     window.picture();
     drop(window);
     assert_eq!(kept_size(&kept(home.path())), said_size(&demo()));
@@ -241,7 +249,9 @@ fn a_correction_does_not_make_a_picture_again() {
     fs::copy(demo().join("chair.glb"), shop.join("chair.glb")).unwrap();
     let gpu = gpu();
     let window = Window::on(&shop, &cache);
-    window.thumbnails.draw_with(Some((&gpu.device, &gpu.queue)));
+    window
+        .thumbnails
+        .draw_with(Some((&gpu.device, &gpu.queue, Shadows::EXACT)));
     window.picture();
     drop(window);
     let made = kept(&cache);
@@ -269,7 +279,7 @@ fn a_thumbnail_waits_for_the_device_that_replaces_a_lost_one() {
     lost.device.destroy();
     window
         .thumbnails
-        .draw_with(Some((&lost.device, &lost.queue)));
+        .draw_with(Some((&lost.device, &lost.queue, Shadows::EXACT)));
     let end = Instant::now() + Duration::from_secs(5);
     let left = || end.saturating_duration_since(Instant::now());
     while window.woken.recv_timeout(left()).is_ok() {
@@ -278,7 +288,9 @@ fn a_thumbnail_waits_for_the_device_that_replaces_a_lost_one() {
     }
     window.thumbnails.draw_with(None);
     let new = gpu();
-    window.thumbnails.draw_with(Some((&new.device, &new.queue)));
+    window
+        .thumbnails
+        .draw_with(Some((&new.device, &new.queue, Shadows::EXACT)));
     window.picture();
 }
 

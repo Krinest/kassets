@@ -253,13 +253,13 @@ impl Card {
         let still_wanted = is_wanted.clone();
         let uploader = self.renderer.as_ref().map(Renderer::uploader);
         let (device, queue) = (self.shared.device().clone(), self.shared.queue().clone());
-        let format = self.shared.format();
+        let (format, shadows) = (self.shared.format(), self.shared.shadows());
         // It never waits half way: what the device says of its errors is said to a thread.
         let work = cx.background_spawn(async move {
             before.into_iter().for_each(Scene::free);
             let (renderer, uploader) = match uploader {
                 Some(uploader) => (None, uploader),
-                None => match Renderer::new(&device, &queue, format) {
+                None => match Renderer::shaded(&device, &queue, format, shadows) {
                     Ok(renderer) => {
                         let uploader = renderer.uploader();
                         (Some(renderer), uploader)

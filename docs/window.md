@@ -670,6 +670,9 @@ They are drawn in place of the model: with its cracks, then away from each other
   many times it is there, its pieces and their mean size. A part that is hidden is not counted, nor broken. After them
   comes what cannot be broken, with why, then, folded, what nothing asks to break. For a part it says its own, its
   matter and what it has inside, or why it is not broken.
+- **The parts of each model that is placed have [the limit of a build](pieces.md#what-is-not-broken)**, as `ka render
+  --broken` has it. What is drawn has that of the command too: the part whose pieces go past it, and those after it,
+  are whole, and said as what cannot be broken, `refused`, with how many pieces are drawn.
 - **A part whose pieces are in several groups that touch nowhere is said**, with what to do, once they are there: on its
   line, and for the part, in the words of [`ka inspect --pieces`](broken.md#several-shapes). So is one whose shapes go
   through each other into a piece that is most of it.
@@ -1052,20 +1055,24 @@ as in the library.
 ### A new version
 
 **The version of Kassets is at the end of the row of the tabs**, small and faint, in every tab: `1.7.2`. A newer one
-of [its channel](releases.md) makes it `1.8.0 is out`, with a dot, until it is installed. A click opens its card,
-which Escape closes; each of its buttons is a stop of the Tab key.
+of [its channel](releases.md) makes it `1.8.0 is out`, with a dot, until it is installed. An older one, that a
+channel chosen on a beta gives, is not announced: the card alone offers it. A click opens its card, which Escape
+closes; each of its buttons is a stop of the Tab key.
 
 - **What changed**, as [`ka update`](cli.md#update) says it: six lines at most, the newest first, then how many more
   and all the notes of the version. A channel that gives an older version says so, and asks.
 - **`Install 1.8.0` does what `ka update` does**, with the same code: the sum is checked, the new program started,
   and only then is the file replaced. How far it is, in the card and in the row, and `Stop fetching`, which leaves
-  everything as it was. A failure says why in the words of the command, that the version before is as it was, and
-  `Try again`.
+  everything as it was. A failure says why in the plain sentence of the command, `GitHub cannot be reached, there
+  is no network`, then smaller what `curl` said, that the version before is as it was, and `Try again`.
 - **Once it is there, `Open again for 1.8.0`**, as when it is [updated under the window](#updated-under-the-window):
-  where it opens again, and what is not kept and comes back with it.
+  where it opens again, and what is not kept and comes back with it, as `1 setting tried`.
 - **It is looked for as the window starts, once a day at most**, in the background: GitHub is asked which versions
-  exist, as `ka update --check` asks it, and nothing of the person or of the project is sent. A computer without a
-  network sees nothing of it; `Look now` says why.
+  exist, as `ka update --check` asks it, and nothing of the person or of the project is sent. The time is kept
+  as it asks, so a window that is closed meanwhile does not make the next one ask again that day; what was found
+  is kept beside it: a window that opens later that day says it without asking, and one that opens while another
+  asks waits for its answer. A computer without a network sees nothing of it; `Look now` says why, and keeps
+  what it finds of the channel in use the same way, or takes away what was found before when it finds nothing.
 - **At the foot of the card, folded: the channel and the switch.** Stable, beta or next, each with its sentence,
   looked at at once, and kept in `settings.toml` only once a version of it is installed, as `ka update --channel`
   keeps it: the card says so meanwhile, and a card closed without an install leaves `ka update` as it was. `Look
@@ -1623,7 +1630,8 @@ it. The script is not touched, but for the line that asks for that text, the fir
 - With Ctrl, a click on a piece chooses it with the others, or no longer: by any of its parts, once the pieces are made
   ready. Beside the pieces, a drag with Ctrl turns the light, as out of the mode.
 - **`Put down` lists the models of the folder**, those that were looked at last first: 60 at most. While it is open,
-  a letter that is typed is for it, and not for the picture: R turns nothing. The one that is chosen
+  a letter that is typed is for it, and not for the picture: R turns nothing. In a short list it goes to the next
+  name that begins with what was typed in the last second, and a long one has a field for it. The one that is chosen
   is made away from the window, then follows the pointer as a piece that is dragged, until a click. Escape gives it up.
   What is asked of it while it is made is done once it is there, in its order: a click puts it down where the pointer
   was, and the keys that come after it are for the piece that it put down.

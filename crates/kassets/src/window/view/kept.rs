@@ -5,6 +5,7 @@ use std::collections::BTreeMap;
 
 use gpui_kit::{DispatchPhase, Entity, MouseButton, MouseUpEvent, SharedString, Window};
 use kassets_core::changes::{Changes, Choices, PieceTried};
+use kassets_render::Shadows;
 
 use super::ModelView;
 use crate::window::card::Ready;
@@ -14,6 +15,7 @@ use crate::window::zoned::Wanted;
 pub struct Sitter {
     pub device: wgpu::Device,
     pub queue: wgpu::Queue,
+    pub shadows: Shadows,
     /// None when it is not the one that is shown: it has to be read.
     pub seen: Option<Seen>,
 }
@@ -50,6 +52,7 @@ impl ModelView {
         Some(Sitter {
             device: shared.device().clone(),
             queue: shared.queue().clone(),
+            shadows: shared.shadows(),
             seen: shown.map(|shown| Seen {
                 ready: shown.ready.clone(),
                 choices: shown.settings.with.kept.clone(),

@@ -1604,6 +1604,7 @@ impl Render for Library {
             .on_key_down(cx.listener(Self::key))
             // The key that shows the model as it was opened may have been pressed from the list.
             .on_key_up(cx.listener(|this, event, window, cx| {
+                this.show_held_export(cx);
                 this.view
                     .update(cx, |view, cx| view.key_up(event, window, cx));
             }))

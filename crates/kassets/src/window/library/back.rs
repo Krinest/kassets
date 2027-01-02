@@ -8,6 +8,7 @@
 
 use std::collections::BTreeSet;
 use std::fmt::Display;
+use std::fs::{self, File};
 use std::io;
 use std::mem;
 use std::path::{Path, PathBuf};
@@ -20,7 +21,7 @@ use gpui_kit::{App, AppContext, Context, SharedString, Window, WindowBounds, px,
 use kassets_core::looks::Pictures;
 use kassets_core::refusal;
 use kassets_core::scripts::is_helper;
-use kassets_core::state::{self, FolderState, Tab, WindowState};
+use kassets_core::state::{self, FolderState, Tab, VersionFound, WindowState};
 use kassets_core::trials::Trials;
 use kassets_core::unsaved::Unsaved;
 
@@ -43,6 +44,14 @@ const MOST_RECENT: usize = 20;
 
 /// The toast of a state that is not written.
 const NOT_WRITTEN: &str = "state-not-written";
+
+/// What the look of the day gives.
+pub(super) enum Day<R> {
+    /// This window looked.
+    Looked(R),
+    /// Another one did that day, and found this.
+    Known(Option<VersionFound>),
+}
 
 /// Reads and writes the files. None of it is done on the thread of the window while there is one.
 pub struct Keeper {
@@ -95,21 +104,56 @@ impl Keeper {
             .unwrap_or_default()
     }
 
-    /// Keeps `now` as the time the versions of Kassets were looked for, when `is_due` says so of the
-    /// time before, and says whether it did. `state.toml` is written whole: without the lock, what
-    /// the window keeps at the same moment could be lost.
-    pub(super) fn keep_version_looked_at(
+    /// Looks for the versions of Kassets with `look` when `is_due` says so of the time before and of
+    /// the time now, then keeps what it found; otherwise gives what was found then. Each window is a
+    /// process of its own: the folder of the state is held meanwhile, so that another one waits and says
+    /// what was found, and the system lets it go with a process that dies. The clock is read once it is
+    /// held: one that waited sees the time of its turn. The time is kept before the question, so that a
+    /// window that closes while it asks does not make the next one ask again that day; what was found
+    /// is of that time only, and what is there from another is not read as found. `state.toml` is
+    /// written whole: without the lock of the files, what the window keeps at the same moment could
+    /// be lost.
+    pub(super) fn look_once_a_day<R>(
         &self,
-        now: u64,
-        is_due: impl FnOnce(Option<u64>) -> bool,
-    ) -> bool {
-        let _files = lock(&self.files);
-        let is_due = is_due(state::version_looked_at(&self.state));
-        // What fails is not said: nobody asked.
-        if is_due {
+        now: impl FnOnce() -> u64,
+        is_due: impl FnOnce(Option<u64>, u64) -> bool,
+        look: impl FnOnce() -> (R, Option<VersionFound>),
+    ) -> Day<R> {
+        let _held = self.hold_state();
+        let now = now();
+        {
+            let _files = lock(&self.files);
+            if !is_due(state::version_looked_at(&self.state), now) {
+                return Day::Known(state::version_found(&self.state));
+            }
+            // Kept whatever it gives: one that fails is not asked again before the next day. What fails
+            // to be written is not said: nobody asked.
             let _ = state::keep_version_looked_at(&self.state, now);
         }
-        is_due
+        let (looked, found) = look();
+        let _files = lock(&self.files);
+        let _ = state::keep_version_found(&self.state, now, found.as_ref());
+        Day::Looked(looked)
+    }
+
+    /// Keeps what a look that was asked for found, for another window to say it that day: after the
+    /// one that is asking, if there is one, so that the older find does not come after.
+    pub(super) fn keep_found(&self, now: impl FnOnce() -> u64, found: Option<&VersionFound>) {
+        let _held = self.hold_state();
+        let now = now();
+        let _files = lock(&self.files);
+        let _ = state::keep_version_looked_at(&self.state, now);
+        let _ = state::keep_version_found(&self.state, now, found);
+    }
+
+    /// The folder of the state, held until this is dropped. None when it cannot be: each goes on as
+    /// before.
+    fn hold_state(&self) -> Option<File> {
+        let folder = self.state.parent()?;
+        fs::create_dir_all(folder).ok()?;
+        let held = File::open(folder).ok()?;
+        held.lock().ok()?;
+        Some(held)
     }
 
     /// The folder is the last one.

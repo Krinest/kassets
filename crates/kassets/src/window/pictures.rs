@@ -168,8 +168,8 @@ impl Pictures {
         // One without Vulkan draws none: the place of the model says it for all of them.
         let device = (self.device)().filter(|it| !it.is_lost() && it.without_vulkan().is_none());
         let device = device.as_ref();
-        self.thumbnails
-            .draw_with(device.map(|device| (device.device(), device.queue())));
+        let device = device.map(|device| (device.device(), device.queue(), device.shadows()));
+        self.thumbnails.draw_with(device);
     }
 
     /// What to show of a model now, `width` pixels of the screen wide.

@@ -1,7 +1,7 @@
 //! Draws a request.
 
-use std::ops::Range;
-use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
+use std::ops::{Deref, Range};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError, Weak};
 use std::time::{Duration, Instant};
 
 use bytemuck::{Pod, Zeroable, bytes_of};
@@ -12,14 +12,14 @@ use crate::broken::Through;
 use crate::drawn::Run;
 use crate::gpu::{with_memory, with_support};
 use crate::layers::{Kit, Layered};
-use crate::lighting::{GROUND_REACH, MAP_SIDE, TRIANGLES_AN_IMAGE, frame_group};
+use crate::lighting::{GROUND_REACH, Shadows, TRIANGLES_AN_IMAGE, frame_group};
 use crate::measure::{Stages, Watch};
 use crate::offscreen::{check_size, extent};
 use crate::packed::Packed;
 use crate::parts::Marks;
 use crate::pipelines::{
     Broken, ByCull, COLOURS_FORMAT, Cull, LIGHT_FORMAT, Layouts, Lit, Pipelines, STUDIO_FORMAT,
-    Zones,
+    Tones, Zones,
 };
 use crate::prepared::{self, LookKind};
 use crate::scene::{OnCard, Piece, Samplers, Sent, Shape, bind};
@@ -30,7 +30,8 @@ use crate::{
     Request, SAMPLES, Scene,
 };
 
-/// The pixels along a side of a depth map of what is beside the model, which is small and simple.
+/// The pixels along a side of a depth map of what is beside the model, which is small and simple,
+/// unless those of the model are fewer.
 const BESIDE_MAP_SIDE: u32 = 256;
 
 /// The levels of the studio, from what a mirror reflects to what a matte surface does.
@@ -60,9 +61,10 @@ pub struct Companion {
 impl Companion {
     fn new(common: &Common, beside: &Beside) -> Result<Self, Error> {
         let prepared = beside.reference.prepared(beside.place);
+        let side = BESIDE_MAP_SIDE.min(common.shadows.maps);
         Ok(Self {
             is: *beside,
-            scene: whole(Scene::new(common, &prepared, BESIDE_MAP_SIDE, &|| true))?,
+            scene: whole(Scene::new(common, &prepared, side, &|| true))?,
         })
     }
 
@@ -76,6 +78,31 @@ impl Companion {
 pub(crate) struct Common {
     pub device: wgpu::Device,
     pub queue: wgpu::Queue,
+    made: Arc<Made>,
+    pub tones: Arc<Tones>,
+    /// What an image may ask of the card for a light that moves.
+    pub triangles_an_image: usize,
+    /// How finely the light of a model is drawn.
+    pub shadows: Shadows,
+    /// The pictures of the models that are there.
+    sent: Mutex<Sent<Packed, OnCard>>,
+    /// Their shapes.
+    shapes: Mutex<Sent<prepared::Shape, Shape>>,
+}
+
+impl Deref for Common {
+    type Target = Made;
+
+    fn deref(&self) -> &Made {
+        &self.made
+    }
+}
+
+/// What every renderer of a device draws with: made once, as its pipelines take a second on a card
+/// that is software. It holds the studio on the card, half a megabyte, and what the driver keeps of
+/// the pipelines; it goes with the last renderer of the device, so one that is lost leaves nothing.
+pub(crate) struct Made {
+    device: wgpu::Device,
     pub layouts: Layouts,
     pub pipelines: Pipelines,
     pub samplers: Samplers,
@@ -92,12 +119,125 @@ pub(crate) struct Common {
     pub zones: [OnceLock<Result<Zones, String>>; 2],
     /// Made for the first model in its pieces: see `broken.rs`.
     pub broken: OnceLock<Arc<Broken>>,
-    /// What an image may ask of the card for a light that moves.
-    pub triangles_an_image: usize,
-    /// The pictures of the models that are there.
-    sent: Mutex<Sent<Packed, OnCard>>,
-    /// Their shapes.
-    shapes: Mutex<Sent<prepared::Shape, Shape>>,
+    /// For each format of texture that is drawn in.
+    tones: Mutex<Vec<(wgpu::TextureFormat, Arc<Tones>)>>,
+}
+
+/// Those of the devices that have renderers.
+static MADE: Mutex<Vec<Weak<Made>>> = Mutex::new(Vec::new());
+
+impl Made {
+    fn of(device: &wgpu::Device, queue: &wgpu::Queue) -> Result<Arc<Self>, Error> {
+        let find = |all: &mut Vec<Weak<Self>>| {
+            all.retain(|made| made.strong_count() > 0);
+            all.iter()
+                .filter_map(Weak::upgrade)
+                .find(|made| made.device == *device)
+        };
+        // Nothing that can panic is done while it is held.
+        let lock = || MADE.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some(made) = find(&mut lock()) {
+            return Ok(made);
+        }
+        // Not while it is held: the renderers of other devices would wait for it.
+        let made = Arc::new(with_support(device, || Self::new(device, queue))?);
+        let mut all = lock();
+        Ok(find(&mut all).unwrap_or_else(|| {
+            all.push(Arc::downgrade(&made));
+            made
+        }))
+    }
+
+    fn new(device: &wgpu::Device, queue: &wgpu::Queue) -> Self {
+        let layouts = Layouts::new(device);
+        let pipelines = Pipelines::new(device, &layouts);
+        let smooth = device.create_sampler(&wgpu::SamplerDescriptor {
+            label: Some("smooth"),
+            mag_filter: wgpu::FilterMode::Linear,
+            min_filter: wgpu::FilterMode::Linear,
+            mipmap_filter: wgpu::MipmapFilterMode::Linear,
+            ..Default::default()
+        });
+        let nearer = device.create_sampler(&wgpu::SamplerDescriptor {
+            label: Some("nearer"),
+            mag_filter: wgpu::FilterMode::Linear,
+            min_filter: wgpu::FilterMode::Linear,
+            compare: Some(wgpu::CompareFunction::LessEqual),
+            ..Default::default()
+        });
+        let studio = device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("studio"),
+            size: wgpu::Extent3d {
+                depth_or_array_layers: 6,
+                ..extent(SIDE as u32, SIDE as u32)
+            },
+            mip_level_count: REFLECTION_LEVELS,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: STUDIO_FORMAT,
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
+            view_formats: &[],
+            texture_binding_view_dimension: None,
+        });
+        reflect(device, queue, &layouts, &pipelines, &smooth, &studio);
+        let studio = studio.create_view(&wgpu::TextureViewDescriptor {
+            dimension: Some(wgpu::TextureViewDimension::Cube),
+            ..Default::default()
+        });
+        let no_colours = device.create_texture_with_data(
+            queue,
+            &wgpu::TextureDescriptor {
+                label: Some("no colours"),
+                size: wgpu::Extent3d::default(),
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                format: COLOURS_FORMAT,
+                usage: wgpu::TextureUsages::TEXTURE_BINDING,
+                view_formats: &[],
+                texture_binding_view_dimension: None,
+            },
+            wgpu::util::TextureDataOrder::LayerMajor,
+            &[0; 4],
+        );
+        Self {
+            device: device.clone(),
+            samplers: Samplers::new(device),
+            layouts,
+            pipelines,
+            smooth,
+            nearer,
+            studio,
+            no_colours: no_colours.create_view(&Default::default()),
+            kit: OnceLock::new(),
+            by_faces: OnceLock::new(),
+            zones: Default::default(),
+            broken: OnceLock::new(),
+            tones: Mutex::default(),
+        }
+    }
+
+    /// Those that put a picture in that format.
+    fn tones(&self, format: wgpu::TextureFormat) -> Result<Arc<Tones>, Error> {
+        let find = |all: &[(wgpu::TextureFormat, Arc<Tones>)]| {
+            let found = all.iter().find(|(made_for, _)| *made_for == format);
+            found.map(|(_, tones)| tones.clone())
+        };
+        // The same as `MADE`.
+        let lock = || self.tones.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some(tones) = find(&lock()) {
+            return Ok(tones);
+        }
+        let device = &self.device;
+        let made = Arc::new(with_support(device, || {
+            Tones::new(device, &self.layouts, format)
+        })?);
+        let mut all = lock();
+        Ok(find(&all).unwrap_or_else(|| {
+            all.push((format, made.clone()));
+            made
+        }))
+    }
 }
 
 impl Common {
@@ -161,7 +301,7 @@ impl Uploader {
         still_wanted: &dyn Fn() -> bool,
     ) -> Option<Result<Scene, Error>> {
         let common = &*self.0;
-        let mut scene = match Scene::new(common, prepared, MAP_SIDE, still_wanted) {
+        let mut scene = match Scene::new(common, prepared, common.shadows.maps, still_wanted) {
             Ok(scene) => scene,
             Err(Stop::NotWanted) => return None,
             Err(Stop::Failed(error)) => return Some(Err(error)),
@@ -171,6 +311,9 @@ impl Uploader {
             still_wanted()
         };
         scene.hold(purpose == Purpose::Held);
+        if purpose != Purpose::Read {
+            scene.is_seen();
+        }
         let is_coarse = match purpose {
             Purpose::Read => false,
             Purpose::Seen => scene.is_large(),
@@ -286,61 +429,31 @@ impl Renderer {
         queue: &wgpu::Queue,
         format: wgpu::TextureFormat,
     ) -> Result<Self, Error> {
-        with_support(device, || Self::make(device, queue, format))
+        Self::shaded(device, queue, format, Shadows::EXACT)
     }
 
-    fn make(device: &wgpu::Device, queue: &wgpu::Queue, format: wgpu::TextureFormat) -> Self {
-        let layouts = Layouts::new(device);
-        let pipelines = Pipelines::new(device, &layouts, format);
-        let smooth = device.create_sampler(&wgpu::SamplerDescriptor {
-            label: Some("smooth"),
-            mag_filter: wgpu::FilterMode::Linear,
-            min_filter: wgpu::FilterMode::Linear,
-            mipmap_filter: wgpu::MipmapFilterMode::Linear,
-            ..Default::default()
-        });
-        let nearer = device.create_sampler(&wgpu::SamplerDescriptor {
-            label: Some("nearer"),
-            mag_filter: wgpu::FilterMode::Linear,
-            min_filter: wgpu::FilterMode::Linear,
-            compare: Some(wgpu::CompareFunction::LessEqual),
-            ..Default::default()
-        });
-        let studio = device.create_texture(&wgpu::TextureDescriptor {
-            label: Some("studio"),
-            size: wgpu::Extent3d {
-                depth_or_array_layers: 6,
-                ..extent(SIDE as u32, SIDE as u32)
-            },
-            mip_level_count: REFLECTION_LEVELS,
-            sample_count: 1,
-            dimension: wgpu::TextureDimension::D2,
-            format: STUDIO_FORMAT,
-            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
-            view_formats: &[],
-            texture_binding_view_dimension: None,
-        });
-        reflect(device, queue, &layouts, &pipelines, &smooth, &studio);
-        let studio = studio.create_view(&wgpu::TextureViewDescriptor {
-            dimension: Some(wgpu::TextureViewDimension::Cube),
-            ..Default::default()
-        });
-        let no_colours = device.create_texture_with_data(
-            queue,
-            &wgpu::TextureDescriptor {
-                label: Some("no colours"),
-                size: wgpu::Extent3d::default(),
-                mip_level_count: 1,
-                sample_count: 1,
-                dimension: wgpu::TextureDimension::D2,
-                format: COLOURS_FORMAT,
-                usage: wgpu::TextureUsages::TEXTURE_BINDING,
-                view_formats: &[],
-                texture_binding_view_dimension: None,
-            },
-            wgpu::util::TextureDataOrder::LayerMajor,
-            &[0; 4],
-        );
+    /// The same, with a light drawn that finely.
+    pub fn shaded(
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        format: wgpu::TextureFormat,
+        shadows: Shadows,
+    ) -> Result<Self, Error> {
+        let made = Made::of(device, queue)?;
+        let tones = made.tones(format)?;
+        with_support(device, || {
+            Self::make(device, queue, format, shadows, made, tones)
+        })
+    }
+
+    fn make(
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        format: wgpu::TextureFormat,
+        shadows: Shadows,
+        made: Arc<Made>,
+        tones: Arc<Tones>,
+    ) -> Self {
         Self {
             format,
             tone: device.create_buffer(&wgpu::BufferDescriptor {
@@ -356,18 +469,10 @@ impl Renderer {
             common: Arc::new(Common {
                 device: device.clone(),
                 queue: queue.clone(),
-                samplers: Samplers::new(device),
-                layouts,
-                pipelines,
-                smooth,
-                nearer,
-                studio,
-                no_colours: no_colours.create_view(&Default::default()),
-                kit: OnceLock::new(),
-                by_faces: OnceLock::new(),
-                zones: Default::default(),
-                broken: OnceLock::new(),
+                made,
+                tones,
                 triangles_an_image: TRIANGLES_AN_IMAGE,
+                shadows,
                 sent: Mutex::default(),
                 shapes: Mutex::default(),
             }),
@@ -376,7 +481,12 @@ impl Renderer {
 
     /// Sends a model to the device. The scene is only for this renderer.
     pub fn upload(&self, prepared: &Prepared) -> Result<Scene, Error> {
-        whole(Scene::new(&self.common, prepared, MAP_SIDE, &|| true))
+        whole(Scene::new(
+            &self.common,
+            prepared,
+            self.common.shadows.maps,
+            &|| true,
+        ))
     }
 
     /// To do the same from another thread.
@@ -774,7 +884,7 @@ impl Renderer {
         };
         let mut pass = pass_from(&mut encoder, "tone", picture, load);
         within(&mut pass);
-        pass.set_pipeline(&common.pipelines.tone);
+        pass.set_pipeline(&common.tones.tone);
         pass.set_bind_group(0, &target.group, &[]);
         pass.draw(0..3, 0..1);
         if let Some((marks, outlined)) = &outlined {
@@ -783,7 +893,7 @@ impl Renderer {
             let x = x.start.max(columns.start)..x.end.min(columns.end);
             if !x.is_empty() {
                 pass.set_scissor_rect(x.start, y.start, x.len() as u32, y.len() as u32);
-                pass.set_pipeline(&common.pipelines.outlined);
+                pass.set_pipeline(&common.tones.outlined);
                 pass.set_bind_group(1, &marks.group, &[]);
                 pass.draw(0..3, 0..1);
             }
@@ -1222,6 +1332,29 @@ fn half_float(value: f32) -> u16 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::{COLOR_FORMAT, Driver, Gpu};
+
+    #[test]
+    fn the_renderers_of_a_device_make_their_pipelines_once() {
+        let gpu = Gpu::open(Driver::Software).expect("the tests need lavapipe");
+        let renderer = |format| Renderer::new(&gpu.device, &gpu.queue, format).unwrap();
+        let (first, again) = (renderer(COLOR_FORMAT), renderer(COLOR_FORMAT));
+        let window = renderer(wgpu::TextureFormat::Bgra8Unorm);
+        assert!(Arc::ptr_eq(&first.common.made, &again.common.made));
+        assert!(Arc::ptr_eq(&first.common.made, &window.common.made));
+        assert!(Arc::ptr_eq(&first.common.tones, &again.common.tones));
+        assert!(!Arc::ptr_eq(&first.common.tones, &window.common.tones));
+        // What is its own stays so.
+        assert!(!Arc::ptr_eq(&first.common, &again.common));
+
+        let other = Gpu::open(Driver::Software).expect("the tests need lavapipe");
+        let elsewhere = Renderer::new(&other.device, &other.queue, COLOR_FORMAT).unwrap();
+        assert!(!Arc::ptr_eq(&first.common.made, &elsewhere.common.made));
+
+        let made = Arc::downgrade(&first.common.made);
+        drop((first, again, window));
+        assert!(made.upgrade().is_none(), "held once its renderers are gone");
+    }
 
     #[test]
     fn a_number_goes_to_16_bits() {

@@ -339,6 +339,73 @@ fn a_part_that_cannot_be_broken_says_why(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
+fn a_large_building_shows_its_pieces_in_the_window(cx: &mut TestAppContext) {
+    // Twelve blocks of 1,728 pieces with a cap on each, each a model of its own: too much together, and each
+    // under the limit alone, as a build has them.
+    let block = "\
+local stone = ka.matter('stone', { pieces = 1 })
+return ka.model({ version = 1,
+settings = { ka.length('grow', 0, { min = 0, max = 1 }) },
+make = function(s)
+return ka.part('block', {
+ka.part('stone', { ka.box(12 + s.grow, 12, 12):move(0, 6, 0) }),
+ka.part('cap', { ka.box(2, 0.5, 2):move(0, 12.25, 0) }),
+}, { matter = stone })
+end })
+";
+    let yard = "\
+local block = require('./yard_block.kasset')
+return ka.model({ version = 1, make = function()
+local blocks = {}
+for at = 1, 12 do
+blocks[at] = block:make({ grow = at / 100 }):move(at * 20, 0, 0):named('block_' .. at)
+end
+return ka.part('yard', blocks)
+end })
+";
+    let files = [
+        ("yard.kasset", yard),
+        ("yard_block.kasset", block),
+        ("kassets.toml", ON),
+    ];
+    let (mut bench, _) = trusted(&files, cx);
+    bench.wait("the yard", |bench| bench.shown().as_deref() == Some("yard"));
+    bench.resize(1500.0, 1200.0);
+    bench.press("enter");
+    bench.press("shift-b");
+    // Thirteen breaks, one after the other, take longer than a wait.
+    let start = Instant::now();
+    while !bench
+        .shards()
+        .is_some_and(|shards| shards.told().end.is_some())
+    {
+        assert!(start.elapsed() < Duration::from_secs(240), "the end");
+        thread::sleep(Duration::from_millis(5));
+        bench.library.update(&mut bench.cx, Library::woken);
+        bench.cx.run_until_parked();
+    }
+    bench.settle();
+    let told = bench.shards().expect("they were asked for").told();
+    if let Some(Err(why)) = &told.end {
+        panic!("{why}");
+    }
+    let parts = told.parts.iter().flatten();
+    let pieces = parts.map(|own| {
+        let at = *own.as_ref().expect("each part is broken");
+        let made = told.breaks[at].as_ref().expect("it is made");
+        made.as_ref().expect("it fits").broken.pieces.len()
+    });
+    let pieces: Vec<usize> = pieces.collect();
+    // The stone and the cap of each, and the caps have one break.
+    assert_eq!(pieces.len(), 24);
+    assert_eq!(told.breaks.len(), 13);
+    let all = kassets_core::solids::grouped(pieces.iter().sum::<usize>() as u64);
+    bench.waits_for_pieces();
+    assert_eq!(bench.label("pieces"), format!("Pieces, {all} in all"));
+    assert!(!bench.sees("pieces-wrong"));
+}
+
+#[gpui_kit::test]
 fn the_window_says_a_part_in_several_that_touch_nowhere(cx: &mut TestAppContext) {
     const SEAT: usize = 1;
     // The seat of a bench: three slats 12 mm apart, then a board across them, 1 mm into each.

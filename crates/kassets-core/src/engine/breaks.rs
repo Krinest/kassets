@@ -1293,6 +1293,8 @@ pub struct Breaks {
     pub parts: Vec<Option<Result<OfPart, String>>>,
     /// Each once: the parts that share one have the same pieces to the last bit.
     pub breaks: Vec<Break>,
+    /// For each part, the one that is the root of its output: each output of a build has a limit of its own.
+    pub outputs: Vec<usize>,
 }
 
 /// The break of a part.
@@ -1320,17 +1322,16 @@ impl Breaks {
         let mut all = Self {
             parts: Vec::with_capacity(model.parts.len()),
             breaks: Vec::new(),
+            outputs: Vec::with_capacity(model.parts.len()),
         };
         let mut known = HashMap::new();
-        // The part that is the root of the output of each one.
-        let mut roots: Vec<usize> = Vec::with_capacity(model.parts.len());
         for (at, part) in model.parts.iter().enumerate() {
             if !go_on() {
                 return Err(EngineError::Stopped);
             }
             let holder = part.parent.filter(|_| !is_occurrence(model, made_of, at));
-            let root = holder.map_or(at, |holder| roots[holder]);
-            roots.push(root);
+            let root = holder.map_or(at, |holder| all.outputs[holder]);
+            all.outputs.push(root);
             if looks.hides(at) {
                 all.parts.push(None);
                 continue;

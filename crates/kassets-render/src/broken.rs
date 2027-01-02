@@ -38,7 +38,7 @@ use crate::{Breaking, Error};
 
 /// The triangles that a model in its pieces shows at most, those of a mesh each time a part shows it: as
 /// many as a script may show.
-const MOST: u64 = 10_000_000;
+pub(crate) const MOST: u64 = 10_000_000;
 /// Nearer than this, the faces inside are hidden by the outside, and are not drawn: what is seen through
 /// would show them.
 const TOGETHER: f32 = 0.001;
@@ -113,22 +113,27 @@ pub(crate) fn worn(own: &Breakable) -> Worn {
 }
 
 impl Shattered {
-    /// Breaks all of them, each break once: it may take seconds. All of them have one limit, for what is made and
-    /// for what is shown, and nothing more is broken past it. `go_on` is asked all along, inside a break too:
-    /// false stops it, and stays false from then on. The pieces are taken from `kept` when they are there, and
-    /// those that are made are kept there.
+    /// Breaks all of them, each break once: it may take seconds. The parts of each output have one limit, as in a
+    /// build, and nothing more is broken past it. What is shown has another one: from the part that goes past it
+    /// on, the parts are whole, and nothing more is broken. `go_on` is asked all along, inside a break too: false
+    /// stops it, and stays false from then on. The pieces are taken from `kept` when they are there, and those
+    /// that are made are kept there.
     pub fn of(
         all: &Breaks,
         go_on: &dyn Fn() -> bool,
         kept: Option<Arc<KeptPieces>>,
     ) -> Result<Self, Unshattered> {
-        let mut together = Together::keeping(kept);
-        let mut ahead = together.ahead(all.breaks.iter().collect(), go_on, cores());
+        let ahead = Together::keeping(kept.clone());
+        let mut ahead = ahead.ahead(all.breaks.iter().collect(), go_on, cores());
+        // Each output has all of the limit to itself, as when the build breaks it, the one after the other.
+        let mut togethers: HashMap<usize, Together> = HashMap::new();
         let mut shattered = Self::default();
         // Of each break, the pieces of the first part that has them, or why there are none.
         let mut firsts: Vec<Option<Result<Arc<InPieces>, String>>> = vec![None; all.breaks.len()];
         let mut known: HashMap<(usize, Worn), Arc<InPieces>> = HashMap::new();
         let mut shown = 0;
+        // Why the parts are whole from the one that would show too much on, once one did.
+        let mut past: Option<String> = None;
         for (part, own) in all.parts.iter().enumerate() {
             let own = match own {
                 None => continue,
@@ -138,9 +143,17 @@ impl Shattered {
                 }
                 Some(Ok(own)) => own,
             };
+            if let Some(why) = &past {
+                shattered.whole.push((part, why.clone()));
+                continue;
+            }
             let first = match &firsts[own.at] {
                 Some(first) => first.clone(),
                 None => {
+                    let output = all.outputs[part];
+                    let together = togethers
+                        .entry(output)
+                        .or_insert_with(|| Together::keeping(kept.clone()));
                     let made = match together.pieces_ahead(&mut ahead, own.at, go_on) {
                         Ok(broken) => {
                             Ok(Arc::new(InPieces::worn(Arc::new(broken), &own.breakable)))
@@ -150,9 +163,14 @@ impl Shattered {
                             return Err(Unshattered::TooMuch { part, why });
                         }
                         Err(Unbroken::Together) => {
-                            let to_break = all.parts.iter().flatten().filter(|it| it.is_ok());
+                            let of_output = |at: &usize| all.outputs[*at] == output;
+                            let is_broken =
+                                |at: &usize| all.parts[*at].as_ref().is_some_and(Result::is_ok);
+                            let to_break =
+                                (0..all.parts.len()).filter(|at| of_output(at) && is_broken(at));
+                            let done = shattered.parts.iter().filter(|(at, _)| of_output(at));
                             let why = Refusal {
-                                what: too_much(shattered.parts.len(), to_break.count()),
+                                what: too_much(done.count(), to_break.count()),
                                 over_budget: true,
                             };
                             return Err(Unshattered::TooMuch { part, why });
@@ -173,8 +191,13 @@ impl Shattered {
                     continue;
                 }
             };
+            if shown + first.triangles() > MOST {
+                let why = past_the_card(shattered.pieces());
+                shattered.whole.push((part, why.clone()));
+                past = Some(why);
+                continue;
+            }
             shown += first.triangles();
-            fits(shown).map_err(|why| Unshattered::TooMuch { part, why })?;
             // Painted otherwise, they break alike, and are not drawn alike.
             let key = (own.at, worn(&own.breakable));
             let own = known
@@ -184,6 +207,23 @@ impl Shattered {
         }
         Ok(shattered)
     }
+
+    /// How many pieces are drawn.
+    fn pieces(&self) -> usize {
+        let parts = self.parts.iter();
+        parts.map(|(_, own)| own.broken.pieces.len()).sum()
+    }
+}
+
+/// Why a part is whole, and those after it, as its pieces would show too many triangles: `drawn` pieces are drawn
+/// of the parts before it.
+pub(crate) fn past_the_card(drawn: usize) -> String {
+    let most = solids::grouped(MOST);
+    format!(
+        "with its pieces, the model would show more than {most} triangles, and {most} are shown at most: the {} \
+         pieces of the parts before it are drawn, and it and those after it are whole",
+        solids::grouped(drawn as u64)
+    )
 }
 
 /// The faces of all the pieces that show one material, outside or inside.
@@ -303,7 +343,7 @@ impl InPieces {
         (!is_same).then(|| Self::worn(self.broken.clone(), worn))
     }
 
-    fn triangles(&self) -> u64 {
+    pub(crate) fn triangles(&self) -> u64 {
         let pieces = self.broken.pieces.iter();
         pieces.map(|piece| piece.triangle_count() as u64).sum()
     }
