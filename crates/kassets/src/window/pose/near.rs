@@ -57,8 +57,8 @@ impl Pose {
             true => from.x.atan2(from.z + size * 0.6).to_degrees(),
             false => self.camera(at.now).yaw,
         };
-        let today = self.from_side(part, first);
-        let mut sides = SIDES.iter().map(|turn| self.from_side(part, first + turn));
+        let today = self.on_side(part, first);
+        let mut sides = SIDES.iter().map(|turn| self.on_side(part, first + turn));
         let side = sides.find(|camera| is_seen(camera.eye(), part, sight));
         let under = side
             .is_none()
@@ -127,7 +127,7 @@ impl Pose {
     }
 
     /// From a little above, on that side.
-    fn from_side(&self, part: &Bounds, yaw: f32) -> Camera {
+    fn on_side(&self, part: &Bounds, yaw: f32) -> Camera {
         let aspect = self.part_of(self.aspect);
         let framed = |bounds: &Bounds| Camera::framing(bounds, yaw, PITCH, aspect);
         let (near, far) = (framed(part), framed(&self.both()));
