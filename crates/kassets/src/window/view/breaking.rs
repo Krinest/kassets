@@ -897,6 +897,9 @@ impl ModelView {
                 self.stop_motion(cx);
                 self.stop_playing(cx);
                 self.breaking.is_on = true;
+                // Its lines come in the section, which may be held at the foot of the panel.
+                let is_whole = self.panel.said().of.is_some();
+                self.sections.bring_up(Section::Pieces, is_whole);
             }
             false => self.breaking.turn_off(),
         }

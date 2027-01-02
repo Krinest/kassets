@@ -658,7 +658,8 @@ They are drawn in place of the model: with its cracks, then away from each other
 | Choose a piece, with its part | Click on it in the picture | ↑ ↓, with the keyboard in the line of the piece |
 | Let go of the piece | The cross of its line | Escape |
 
-- **`Apart` and `Show` are there while the pieces are.** How far apart they were is kept for when they come back.
+- **`Apart` and `Show` are there while the pieces are.** How far apart they were is kept for when they come back. The
+  section comes into sight with them, as one that a hand unfolds, when its title was held at the foot of the panel.
 - **`Numbers` says what is drawn while the pieces are in the picture**: their triangles, and how many pieces there are,
   as `ka render --broken` draws them.
 - **The first button of the section is there for the whole model and for a part**, whatever the width of the picture:

@@ -295,6 +295,14 @@ impl Sections {
         self.by_hand.insert((section, is_whole), true);
     }
 
+    /// A hand asked for more of a section that is open: it comes into sight as one that a hand unfolds.
+    pub fn bring_up(&mut self, section: Section, is_whole: bool) {
+        if self.is_open(section, is_whole) {
+            self.laid.borrow_mut().bodies.remove(&section);
+            self.opening = Some(section);
+        }
+    }
+
     /// What of a section is in sight, from the top of what it holds: the rest need not be drawn.
     pub fn seen(&self, section: Section) -> Option<(f32, f32)> {
         let laid = self.laid.borrow();
