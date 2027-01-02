@@ -14,7 +14,8 @@ use super::*;
 use crate::camera::axes;
 use crate::renderer::view_projection;
 use crate::{
-    COLOR_FORMAT, Camera, Driver, FIELD_OF_VIEW, Gpu, Light, Picture, Prepared, Renderer, Request,
+    COLOR_FORMAT, Camera, Driver, FIELD_OF_VIEW, Gpu, Light, Marked, Outline, Picture, Prepared,
+    Renderer, Request,
 };
 
 const RED: usize = 0;
@@ -135,6 +136,29 @@ impl Bench {
         let drawn = self.picture();
         self.scene.alone.set(false);
         drawn
+    }
+
+    /// The image of a window with this outline.
+    fn image(&mut self, outline: &Outline) -> Picture {
+        let (device, queue) = (&self.renderer.common.device, &self.renderer.common.queue);
+        let texture = device.create_texture(&wgpu::TextureDescriptor {
+            label: None,
+            size: crate::offscreen::extent(self.request.width, self.request.height),
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: COLOR_FORMAT,
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
+            view_formats: &[],
+            texture_binding_view_dimension: None,
+        });
+        let view = texture.create_view(&Default::default());
+        let renderer = &mut self.renderer;
+        while !renderer
+            .follow(&self.scene, &self.request, outline, &view)
+            .unwrap()
+        {}
+        Picture::read(device, queue, &texture).unwrap()
     }
 
     /// The part that a click in the middle of the picture finds.
@@ -369,4 +393,61 @@ fn glass_keeps_its_order() {
         assert_eq!(draws, 2 + expected.len() * 2);
         assert!(picture == bench.alone().0, "it is not the same picture");
     }
+}
+
+/// So many crates in a row, red and green one after the other, of sizes that are all different: so are
+/// their meshes.
+fn all_different(count: usize) -> Vec<Thing> {
+    let things = (0..count).map(|index| {
+        let size = 0.3 + index as f64 * 0.01;
+        let x = index as f32 * 0.5 - count as f32 * 0.25;
+        ([size; 3], [RED, GREEN][index % 2], at(x, 0.0, 0.0))
+    });
+    things.collect()
+}
+
+#[test]
+fn what_is_hidden_alone_or_pointed_is_drawn_as_before() {
+    let mut bench = Bench::new(&all_different(8), 6.0);
+    let (all, _) = bench.picture();
+    // Their depth together, then the light of the red ones and of the green ones, one left out or not.
+    bench.scene.wear_each(|key| Look {
+        hidden: key.part == 3,
+        ..Look::default()
+    });
+    let (hidden, [draws, _]) = bench.picture();
+    assert_eq!(draws, 3);
+    assert!(hidden == bench.alone().0 && hidden != all);
+
+    // One alone, all the others hidden.
+    bench.scene.wear_each(|key| Look {
+        hidden: key.part != 4,
+        ..Look::default()
+    });
+    let (alone, [draws, _]) = bench.picture();
+    assert_eq!(draws, 2);
+    assert!(alone == bench.alone().0, "it is not the same picture");
+
+    // Under the pointer, and outlined as drawn one after the other.
+    bench.scene.wear_each(|_| Look::default());
+    assert_eq!(bench.clicked(), Some(4));
+    let pieces = bench
+        .scene
+        .pieces
+        .iter()
+        .filter(|piece| piece.key.part == 4);
+    let outline = Outline {
+        pointed: Marked {
+            pieces: pieces.map(|piece| piece.key).collect(),
+            shown: 1.0,
+        },
+        ..Outline::default()
+    };
+    let pointed = bench.image(&outline);
+    bench.scene.one_by_one.set(true);
+    assert!(pointed == bench.image(&outline), "it is not the same image");
+    assert!(
+        pointed != bench.image(&Outline::default()),
+        "it has no outline"
+    );
 }

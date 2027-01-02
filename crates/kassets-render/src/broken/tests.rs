@@ -1209,3 +1209,73 @@ fn measure_parts_that_are_all_different() {
     }
     panic!("MEASURED\n{}", said.join("\n"));
 }
+
+/// So many walls in a row whose meshes are all different, and for each, the pieces of the wall, which are
+/// all different too.
+fn different_walls(count: usize) -> (Model, Vec<(usize, Arc<InPieces>)>) {
+    let model = model((0..count).map(|at| {
+        let wall = block([2.0 + at as f64 * 0.01, 1.5, 0.2]);
+        let world = Mat4::from_translation(Vec3::new(at as f32 * 2.5, 0.75, 0.0));
+        (vec![surface(&wall, PAINT)], world)
+    }));
+    let given = pieces();
+    let parts = (0..count).map(|at| (at, Arc::new(given.clone())));
+    (model, parts.collect())
+}
+
+/// The picture of so many different walls, whole or in their pieces, and the draws it asked for, at once and
+/// one after the other, with the same as it was drawn before: each piece alone.
+fn different(renderer: &mut Renderer, count: usize, is_broken: bool) -> [(Picture, usize); 3] {
+    let (model, parts) = different_walls(count);
+    let whole = prepare(&model);
+    let prepared = match is_broken {
+        true => whole.with_pieces(&model, &parts).unwrap(),
+        false => whole,
+    };
+    let scene = renderer.upload(&prepared).unwrap();
+    let bounds = prepared.bounds_apart(0.5).unwrap();
+    let camera = Camera::named(View::Front, &bounds, 1.25);
+    let request = at(&Request::new(camera, 160, 120), 0.5, 0.0);
+    let mut drawn = || {
+        let picture = renderer.picture(&scene, &request).unwrap();
+        (picture, scene.asked.take()[0])
+    };
+    drawn();
+    let at_once = drawn();
+    scene.one_by_one.set(true);
+    let one_by_one = drawn();
+    scene.alone.set(true);
+    [at_once, one_by_one, drawn()]
+}
+
+#[test]
+fn parts_that_are_all_different_are_asked_together() {
+    let mut renderer = renderer();
+    // Their depth together, then their light; in pieces, that of the faces inside too, whatever their count.
+    for (is_broken, draws) in [(false, 2), (true, 3)] {
+        for count in [4, 8] {
+            let [(picture, asked), _, (alone, _)] = different(&mut renderer, count, is_broken);
+            assert_eq!(asked, draws, "{count} walls, in pieces: {is_broken}");
+            assert!(picture == alone, "it is not the same picture");
+        }
+    }
+    // What the card of the tests can do.
+    let can = wgpu::Features::INDIRECT_FIRST_INSTANCE;
+    assert!(renderer.common.device.features().contains(can));
+}
+
+#[test]
+fn a_card_without_it_draws_the_same() {
+    let mut renderer = renderer();
+    for is_broken in [false, true] {
+        let [(picture, asked), (each, one_by_one), (alone, draws)] =
+            different(&mut renderer, 8, is_broken);
+        // One for each mesh, nothing of them being the same.
+        assert!(asked < one_by_one, "{asked} and {one_by_one}");
+        assert_eq!(one_by_one, draws);
+        assert!(
+            picture == each && each == alone,
+            "it is not the same picture"
+        );
+    }
+}
