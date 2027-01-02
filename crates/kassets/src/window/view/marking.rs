@@ -696,7 +696,8 @@ impl ModelView {
         let pointed = over.0.filter(|_| over.1 > 0.0);
         // While a hand or a glide moves the camera, or a hand or a setting that plays moves the parts, a name
         // that jumps from a side to another at each image would be worse than one that is not read.
-        let is_held = self.hand.is_holding() || self.is_piece_held() || self.is_setting_moved();
+        let is_played = self.is_setting_moved() || self.is_motion_played();
+        let is_held = self.hand.is_holding() || self.is_piece_held() || is_played;
         let is_still = !is_held && !self.pose.is_moving(self.now);
         let now = moment(cx);
         self.settle_names(&points, (pointed, is_still), room, window, cx);
