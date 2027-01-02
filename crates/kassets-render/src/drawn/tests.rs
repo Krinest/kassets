@@ -260,10 +260,10 @@ fn pieces_of_one_shape_are_drawn_together() {
     let mut bench = Bench::new(&yard(), 12.0);
     let all = bench.triangles();
     let cut = bench.scene.triangles(&bench.scene.pieces[12]) * 3;
-    // The crates and the posts, for their depth then for their light, and what is cut out, whose two
+    // The depth of the crates and of the posts at once, then their light, and what is cut out, whose two
     // faces are seen in a mirror or not.
     let (together, asked) = bench.picture();
-    assert_eq!(asked, [5, (all - cut) * 2 + cut]);
+    assert_eq!(asked, [4, (all - cut) * 2 + cut]);
     let (alone, asked) = bench.alone();
     assert_eq!(asked, [12 * 2 + 3, (all - cut) * 2 + cut]);
     assert!(together == alone, "it is not the same picture");
@@ -274,7 +274,7 @@ fn pieces_of_one_shape_are_drawn_together() {
         ..Look::default()
     });
     let (hidden, [draws, _]) = bench.picture();
-    assert_eq!(draws, 5);
+    assert_eq!(draws, 4);
     assert!(hidden == bench.alone().0 && hidden != together);
 
     // What a mirror turns over has its other faces left out: it is not drawn with the others.
@@ -298,9 +298,11 @@ fn a_model_whose_pieces_are_all_different_asks_no_more_draws() {
     ];
     let mut bench = Bench::new(&things, 6.0);
     assert_eq!(bench.scene.order, [0, 1, 2, 3]);
+    // The depth of the two crates at once, then each for its light; what is cut out, and the glass.
     let (picture, asked) = bench.picture();
-    assert_eq!(asked[0], 2 + 2 + 1 + 2);
-    assert!((picture, asked) == bench.alone());
+    assert_eq!(asked[0], 1 + 2 + 1 + 2);
+    let (alone, [each, _]) = bench.alone();
+    assert!(picture == alone && each == asked[0] + 1);
 }
 
 #[test]

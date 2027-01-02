@@ -79,6 +79,8 @@ pub struct Scene {
     pub(crate) order: Vec<u32>,
     /// Of those that a picture draws together, the ones in sight: written for each picture.
     pub(crate) numbers_in_sight: wgpu::Buffer,
+    /// The draws of these, where the card can be asked for several at once: see `renderer::write_asks`.
+    pub(crate) asks_in_sight: wgpu::Buffer,
     /// Where the pieces are, for them, with where the vertices of their shapes start in their rooms: one for
     /// each list of [`Pieces::corner_lists`], else one.
     pub(crate) places_groups: Vec<wgpu::BindGroup>,
@@ -608,6 +610,16 @@ impl Scene {
             })
         })?;
         memory += numbers_in_sight.size();
+        let asks_in_sight = with_memory(device, || {
+            device.create_buffer(&wgpu::BufferDescriptor {
+                label: Some("draws in sight"),
+                // The same: never empty. No more draws than pieces.
+                size: count.max(1) as u64 * size_of::<wgpu::util::DrawIndexedIndirectArgs>() as u64,
+                usage: wgpu::BufferUsages::INDIRECT | wgpu::BufferUsages::COPY_DST,
+                mapped_at_creation: false,
+            })
+        })?;
+        memory += asks_in_sight.size();
         let bytes: &[u8] = bytemuck::cast_slice(&changes);
         let buffer = filled(device, &mut steps, "changes", bytes, storage)?;
         let corners_of = |shape| {
@@ -698,6 +710,7 @@ impl Scene {
             casters_buffer,
             order: Vec::new(),
             numbers_in_sight,
+            asks_in_sight,
             places_groups,
             changed: Changed::new(buffer, changes),
             center,

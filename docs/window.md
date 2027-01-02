@@ -2595,8 +2595,11 @@ With `KASSETS_TIMES=1` in the environment, the window writes on the error output
   written, then these commands checked and given to the card; and how many draws it asked, of how many pieces for a
   model [in its pieces](#what-a-model-breaks-into). Of a picture with a model beside it, the steps are those of the
   one on the right. The pieces of the parts that are placed with one mesh are drawn together, as the parts are: only
-  the camera moving works out nothing again, and the draws are those of the meshes, not of the pieces. What is seen
-  through is drawn a piece after the other, the farthest first;
+  the camera moving works out nothing again, and the draws are those of the meshes, not of the pieces. The meshes
+  of a model share the memory of the card, and those of one material are drawn one after the other: nothing is
+  given to the card again between their draws. A card that can be asked for several draws at once is asked for
+  those in one, as pictures without a window are; the device of the window does not ask for it yet, and counts a
+  draw for each mesh and material. What is seen through is drawn a piece after the other, the farthest first;
 - `interface: stopped for 6.3 ms at most while chair came, in 840 ms`: from the choice of a model to its
   first picture, the longest time during which the window could not have answered. What is only spent
   to measure is left out.

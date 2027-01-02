@@ -128,8 +128,8 @@ fn a_model_of_five_million_triangles_holds_in_its_memory() {
     let few = lighting::few(5_000_000, 1, TRIANGLES_AN_IMAGE);
     let usual: u64 = scene.pictures.iter().map(|picture| picture.memory).sum();
     // Its place, its number among those whose shadows are drawn, then among those in sight, its change,
-    // where its shape starts; and what stands for the corners of pieces of a model that has none.
-    let piece = (PLACE_FLOATS * 4 + 4 + 4 + size_of::<Change>() + 8) as u64;
+    // where its shape starts, its draw; and what stands for the corners of pieces of a model that has none.
+    let piece = (PLACE_FLOATS * 4 + 4 + 4 + size_of::<Change>() + 8 + 20) as u64;
     let expected = geometry
         + lighting::memory(Shadows::EXACT.maps, Shadows::EXACT.ground, few, few)
         + usual

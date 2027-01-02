@@ -23,9 +23,9 @@ pub(crate) struct Run<'a> {
 }
 
 impl Scene {
-    /// Finds the order that a picture draws its pieces in, once for all: those that can be drawn together
-    /// follow each other, from the place of the first of them in the model, and the zones come last, over
-    /// the others.
+    /// Finds the order that a picture draws its pieces in, once for all: those of one material follow each
+    /// other, from the place of the first of them in the model, and among them those that can be drawn
+    /// together, the same way; the zones come last, over the others.
     ///
     /// It says which is seen where two faces share a plane. Of what is solid, it is the one that comes last
     /// in this order; of what is cut out, the one that comes first, but for a zone, which is over what it
@@ -35,17 +35,20 @@ impl Scene {
     /// face is seen elsewhere.
     pub(crate) fn put_in_order(&mut self) {
         // Only asked for what is in it: it gives no order.
-        let mut firsts = HashMap::new();
+        let (mut firsts, mut looks) = (HashMap::new(), HashMap::new());
         let keys = (0_u32..).zip(&self.pieces).map(|(index, piece)| {
-            let first = match self.kind_of(piece) {
-                Some(kind) => *firsts.entry(kind).or_insert(index),
-                None => index,
+            let (look, first) = match self.kind_of(piece) {
+                Some(kind @ (material, _, is_turned)) => (
+                    *looks.entry((material, is_turned)).or_insert(index),
+                    *firsts.entry(kind).or_insert(index),
+                ),
+                None => (index, index),
             };
-            (piece.over.is_some(), first, index)
+            (piece.over.is_some(), look, first, index)
         });
         let mut keys: Vec<_> = keys.collect();
         keys.sort_unstable();
-        self.order = keys.into_iter().map(|(_, _, index)| index).collect();
+        self.order = keys.into_iter().map(|(.., index)| index).collect();
     }
 
     /// The pieces that are shown, in that order.

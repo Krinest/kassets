@@ -41,13 +41,10 @@ fn timed(counts: &[usize]) {
     for it in &measured {
         assert_eq!(it.pieces, it.count, "{it:?}");
         // One in three is glass, each drawn alone: twice, or four times where its back is seen too. The
-        // pieces of the two other meshes are drawn together, for their depth then for their light.
+        // pieces of the two other materials are asked together, for their depth then for their light,
+        // whether their meshes are the same or not.
         let glass = (it.count + 1) / 3;
-        if it.different {
-            assert!(it.draws >= it.count, "{it:?}");
-        } else {
-            assert!(it.draws <= 2 * 2 + 4 * glass, "{it:?}");
-        }
+        assert!(it.draws <= 2 * 2 + 4 * glass, "{it:?}");
         if it.count >= 1_000 {
             assert!(it.near_draws < it.draws, "{it:?}");
             assert!(it.near_triangles < it.triangles / 2, "{it:?}");

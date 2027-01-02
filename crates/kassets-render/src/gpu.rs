@@ -38,6 +38,12 @@ impl Gpu {
         )
     }
 
+    /// What a renderer can do with, when the card has it: pieces drawn together are then asked for several
+    /// draws at once (see `renderer::write_asks`).
+    fn useful() -> wgpu::Features {
+        wgpu::Features::INDIRECT_FIRST_INSTANCE
+    }
+
     /// Asks for those of the features that the adapter has.
     fn with(driver: Driver, wanted: wgpu::Features) -> Result<Self, Error> {
         let backends = wgpu::Backends::VULKAN;
@@ -65,7 +71,7 @@ impl Gpu {
             .using_alignment(adapter.limits());
         let (device, queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
             label: Some("kassets"),
-            required_features: adapter.features() & wanted,
+            required_features: adapter.features() & (wanted | Self::useful()),
             required_limits: limits,
             ..Default::default()
         }))

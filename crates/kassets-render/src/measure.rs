@@ -635,7 +635,7 @@ impl Recorder {
         set(buffers, &mut self.index, at(&**shape));
     }
 
-    /// As `renderer::put_run`, which asks only for what changes.
+    /// As `renderer::put_runs` one after the other, which asks only for what changes.
     fn put_run(&mut self, scene: &Scene, run: &Run, pipeline: &wgpu::RenderPipeline) {
         self.pipeline(pipeline);
         let Some(shape) = &scene.shapes[run.piece.shape] else {

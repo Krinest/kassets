@@ -1140,14 +1140,14 @@ fn turning_a_model_in_pieces_works_out_nothing_again() {
     };
     let whole = turning(8, false);
     let [few, many] = [4, 8].map(|count| turning(count, true));
-    // Nothing of the light, and as many draws for twice as many parts: one for each mesh, as for the
-    // model whole, whose one mesh is now the outside and the inside.
+    // Nothing of the light, and as many draws for twice as many parts: as for the model whole, whose one
+    // mesh is now the outside and the inside, whose depth is asked with that of the outside.
     assert_eq!(few, many);
     assert_eq!(
         many,
         whole
             .iter()
-            .map(|(draws, light)| (draws * 2, *light))
+            .map(|(draws, light)| (draws + 1, *light))
             .collect::<Vec<_>>()
     );
     assert!(many.iter().all(|(_, light)| *light == 0), "{many:?}");

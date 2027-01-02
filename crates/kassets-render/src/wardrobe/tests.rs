@@ -257,10 +257,10 @@ fn what_wears_a_texture_is_drawn_alone() {
         bench.picture();
         bench.scene.asked.take()[0]
     };
-    // The nine of them, for their depth then for their light.
+    // The nine of them, for their depth then for their light; their depth is still asked at once.
     assert_eq!(draws(&mut bench), 2);
     bench.wear(3);
-    assert_eq!(draws(&mut bench), 18);
+    assert_eq!(draws(&mut bench), 1 + 9);
     let bare = bench.places.looks(&Changes::default());
     bench.wardrobe.dress(&mut bench.scene, &bench.folder, &bare);
     assert_eq!(draws(&mut bench), 2);
@@ -278,10 +278,10 @@ fn a_piece_that_wears_a_texture_leaves_the_order_as_it_was() {
     let worn = (0..9).filter(|at| bench.scene.pieces[*at].worn.is_some());
     assert_eq!(worn.collect::<Vec<_>>(), [4]);
     assert_eq!(bench.scene.order, order);
-    // Those before it, itself and those after it, for their depth then for their light.
+    // Their depth at once, then the light of those before it, of itself and of those after it.
     bench.scene.asked.take();
     bench.picture();
-    assert_eq!(bench.scene.asked.take()[0], 6);
+    assert_eq!(bench.scene.asked.take()[0], 1 + 3);
 }
 
 #[test]

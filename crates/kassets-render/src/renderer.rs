@@ -794,7 +794,9 @@ impl Renderer {
                     && scene.is_in_sight(piece, view)
             })
         };
-        let pipelines = scene.pipelines(common);
+        let opaque: Vec<&Run> = runs_of(LookKind::Opaque).collect();
+        let cutout: Vec<&Run> = runs_of(LookKind::Cutout).collect();
+        let asks = write_asks(common, scene, opaque.iter().chain(&cutout));
         let within = |pass: &mut wgpu::RenderPass| {
             pass.set_scissor_rect(columns.start, 0, columns.len() as u32, request.height);
         };
@@ -810,11 +812,7 @@ impl Renderer {
         });
         within(&mut pass);
         bind_frame(&mut pass, scene, frame_group);
-        let bound = &mut Bound::default();
-        for run in runs_of(LookKind::Opaque) {
-            pass.set_pipeline(pipelines.depth.get(scene.cull(run.piece)));
-            put_run(&mut pass, scene, run, bound);
-        }
+        put_runs(&mut pass, (common, scene), &opaque, None, asks);
         drop(pass);
 
         let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
@@ -840,10 +838,13 @@ impl Renderer {
         });
         within(&mut pass);
         bind_frame(&mut pass, scene, frame_group);
-        let bound = &mut Bound::default();
-        for run in runs_of(LookKind::Opaque) {
-            put_run_lit(&mut pass, (common, scene), run, |lit| &lit.solid, bound);
-        }
+        put_runs(
+            &mut pass,
+            (common, scene),
+            &opaque,
+            Some(|lit| &lit.solid),
+            asks,
+        );
         // In their order: a later one is over the others.
         for piece in zones_of(LookKind::Opaque) {
             put_zone(&mut pass, common, scene, piece, |zones| &zones.solid);
@@ -869,10 +870,14 @@ impl Renderer {
             }
             bind_frame(&mut pass, scene, frame_group);
         }
-        let bound = &mut Bound::default();
-        for run in runs_of(LookKind::Cutout) {
-            put_run_lit(&mut pass, (common, scene), run, |lit| &lit.cutout, bound);
-        }
+        let after = asks.map(|(asks, first)| (asks, first + opaque.len()));
+        put_runs(
+            &mut pass,
+            (common, scene),
+            &cutout,
+            Some(|lit| &lit.cutout),
+            after,
+        );
         for piece in zones_of(LookKind::Cutout) {
             put_zone(&mut pass, common, scene, piece, |zones| &zones.cutout);
         }
@@ -1092,23 +1097,6 @@ impl Piece {
     }
 }
 
-/// Draws the light of what is solid or cut out: pieces together, or one with its layers.
-fn put_run_lit(
-    pass: &mut wgpu::RenderPass,
-    (common, scene): (&Common, &Scene),
-    run: &Run,
-    step: fn(&Lit) -> &ByCull,
-    bound: &mut Bound,
-) {
-    let cull = scene.cull(run.piece);
-    if run.piece.layered.is_some() && scene.shows_layers(run.piece) {
-        *bound = Bound::default();
-        return put_lit(pass, common, scene, run.piece, step, cull);
-    }
-    pass.set_pipeline(step(&scene.pipelines(common).lit).get(cull));
-    put_run(pass, scene, run, bound);
-}
-
 /// Draws the light of a piece alone, with its layers.
 fn put_lit(
     pass: &mut wgpu::RenderPass,
@@ -1198,27 +1186,132 @@ struct Bound {
     places: Option<usize>,
 }
 
-/// Draws pieces together with the pipeline that is set, one of those of [`Scene::pipelines`] that draw
-/// what is solid or cut out.
-fn put_run(pass: &mut wgpu::RenderPass, scene: &Scene, run: &Run, bound: &mut Bound) {
-    let Some(shape) = &scene.shapes[run.piece.shape] else {
-        return;
+/// Writes for the card the draws of these runs, in their order, and gives where they are, from the first,
+/// when it can ask for several of them at once. Else they are asked one after the other.
+fn write_asks<'a, 'b>(
+    common: &Common,
+    scene: &'a Scene,
+    runs: impl Iterator<Item = &'b &'b Run<'b>>,
+) -> Option<(&'a wgpu::Buffer, usize)> {
+    // Each draw says where its numbers start: without it, all would start at the first.
+    let can = wgpu::Features::INDIRECT_FIRST_INSTANCE;
+    if !common.device.features().contains(can) {
+        return None;
+    }
+    #[cfg(test)]
+    if scene.alone.get() || scene.one_by_one.get() {
+        return None;
+    }
+    let args = runs.map(|run| {
+        let shape = scene.shapes[run.piece.shape].as_ref();
+        let args = shape.map(|shape| wgpu::util::DrawIndexedIndirectArgs {
+            index_count: shape.count,
+            instance_count: run.numbers.len() as u32,
+            first_index: shape.first_index,
+            base_vertex: shape.first_vertex as i32,
+            first_instance: run.numbers.start,
+        });
+        // One without a shape is not drawn.
+        args.unwrap_or(wgpu::util::DrawIndexedIndirectArgs {
+            index_count: 0,
+            instance_count: 0,
+            first_index: 0,
+            base_vertex: 0,
+            first_instance: 0,
+        })
+    });
+    let bytes: Vec<u8> = args.flat_map(|args| args.as_bytes().to_vec()).collect();
+    if !bytes.is_empty() {
+        common.queue.write_buffer(&scene.asks_in_sight, 0, &bytes);
+    }
+    Some((&scene.asks_in_sight, 0))
+}
+
+/// Draws runs of pieces together: the depth of what is solid without a step, else the light of what is
+/// solid or cut out, and one with its layers alone. Those that follow each other with one pipeline, one
+/// material and one room are asked at once from `asks`, the draws of [`write_asks`], from the one given
+/// on for the first of these runs.
+fn put_runs(
+    pass: &mut wgpu::RenderPass,
+    (common, scene): (&Common, &Scene),
+    runs: &[&Run],
+    step: Option<fn(&Lit) -> &ByCull>,
+    asks: Option<(&wgpu::Buffer, usize)>,
+) {
+    let pipelines = scene.pipelines(common);
+    let pipeline = |run: &Run| {
+        let cull = scene.cull(run.piece);
+        match step {
+            Some(step) => step(&pipelines.lit).get(cull),
+            None => pipelines.depth.get(cull),
+        }
     };
-    // The same one again binds nothing.
-    pass.set_bind_group(1, scene.values(run.piece), &[]);
-    let places = scene.places_group(run.piece);
-    if bound.places.replace(at(places)) != Some(at(places)) {
-        pass.set_bind_group(3, places, &[]);
+    let alone = |run: &Run| match step {
+        Some(step) if run.piece.layered.is_some() && scene.shows_layers(run.piece) => Some(step),
+        _ => None,
+    };
+    // What the runs that are asked at once have in common. The depth does not read the material.
+    let key = |run: &Run| {
+        let shape = scene.shapes[run.piece.shape].as_ref();
+        (
+            at(pipeline(run)),
+            step.map(|_| at(scene.values(run.piece))),
+            shape.map(|shape| at(&*shape.room)),
+            at(scene.places_group(run.piece)),
+        )
+    };
+    let mut bound = Bound::default();
+    let mut first = 0;
+    while first < runs.len() {
+        let run: &Run = runs[first];
+        if let Some(step) = alone(run) {
+            bound = Bound::default();
+            put_lit(pass, common, scene, run.piece, step, scene.cull(run.piece));
+            first += 1;
+            continue;
+        }
+        let mut end = first + 1;
+        if asks.is_some() {
+            let own = key(run);
+            let is_with = |next: &Run| alone(next).is_none() && key(next) == own;
+            let next = runs[end..].iter().copied();
+            end += next.take_while(|next| is_with(*next)).count();
+        }
+        let together = &runs[first..end];
+        let at_once = asks.map(|(asks, at)| (asks, at + first));
+        first = end;
+        let Some(shape) = &scene.shapes[run.piece.shape] else {
+            continue;
+        };
+        pass.set_pipeline(pipeline(run));
+        // The same one again binds nothing.
+        pass.set_bind_group(1, scene.values(run.piece), &[]);
+        let places = scene.places_group(run.piece);
+        if bound.places.replace(at(places)) != Some(at(places)) {
+            pass.set_bind_group(3, places, &[]);
+        }
+        let room = &shape.room;
+        if bound.room.replace(at(&**room)) != Some(at(&**room)) {
+            pass.set_vertex_buffer(0, room.vertices.slice(..));
+            pass.set_vertex_buffer(1, scene.numbers_in_sight.slice(..));
+            pass.set_index_buffer(room.triangles.slice(..), wgpu::IndexFormat::Uint32);
+        }
+        match at_once {
+            Some((asks, at)) => {
+                let size = size_of::<wgpu::util::DrawIndexedIndirectArgs>() as u64;
+                let count = together.len() as u32;
+                pass.multi_draw_indexed_indirect(asks, at as u64 * size, count);
+            }
+            None => {
+                let first_vertex = shape.first_vertex as i32;
+                pass.draw_indexed(shape.indexes(), first_vertex, run.numbers.clone());
+            }
+        }
+        let triangles = together
+            .iter()
+            .map(|run| scene.triangles(run.piece) * run.numbers.len());
+        scene.asks(triangles.sum());
     }
-    let room = &shape.room;
-    if bound.room.replace(at(&**room)) != Some(at(&**room)) {
-        pass.set_vertex_buffer(0, room.vertices.slice(..));
-        pass.set_vertex_buffer(1, scene.numbers_in_sight.slice(..));
-        pass.set_index_buffer(room.triangles.slice(..), wgpu::IndexFormat::Uint32);
-    }
-    let first_vertex = shape.first_vertex as i32;
-    pass.draw_indexed(shape.indexes(), first_vertex, run.numbers.clone());
-    scene.asks(scene.triangles(run.piece) * run.numbers.len());
 }
 
 /// Where a value is.
