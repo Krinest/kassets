@@ -2089,6 +2089,17 @@ impl ModelView {
         self.breaking.counts
     }
 
+    /// Whether the last picture is of the pieces of the model that is shown.
+    #[cfg(test)]
+    pub fn is_in_own_pieces(&self) -> bool {
+        let last = self
+            .card
+            .as_ref()
+            .and_then(|card| card.pictures.last().copied());
+        let own = self.prepared_pieces().map(|prepared| prepared.id);
+        own.is_some() && last.map(|(id, _)| id) == own
+    }
+
     /// How the pieces were in the last picture. None for a model that was whole in it.
     #[cfg(test)]
     pub fn pieces_drawn(&self) -> Option<Asked> {

@@ -127,6 +127,14 @@ impl ModelView {
         offers.map(|offer| offer.who.of.file.clone()).collect()
     }
 
+    /// The files that the list offers, each with whether its picture is there.
+    #[cfg(test)]
+    pub fn offered_pictures(&self) -> Vec<(SharedString, bool)> {
+        let offers = self.by_hand.offered.offers.iter();
+        let offers = offers.map(|offer| (offer.who.of.file.clone(), offer.picture.is_some()));
+        offers.collect()
+    }
+
     /// Whether one more piece can be in the model that is shown, or why not.
     pub(super) fn can_add(&self) -> Result<(), String> {
         let script = self.script_name();

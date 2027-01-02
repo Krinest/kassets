@@ -6,10 +6,11 @@ use std::collections::BTreeSet;
 use kassets_core::Role;
 use kassets_core::changes::{LayerChange, Said, Setting, Target, Worn};
 use kassets_core::engine::breaks::{hardly_breaks, in_several};
+use kassets_core::solids::grouped;
 use kassets_core::watch::Changes;
 use kassets_render::{Breaking, InPieces, Noting, Shards};
 
-use super::again::paint;
+use super::again::{paint, saved};
 use super::by_hand::{enters, pivot, reading};
 use super::scripts::trusted;
 use super::*;
@@ -1177,4 +1178,97 @@ end })
     let inspected = inspect::said_in_pieces(&folder.join("yard.kasset"));
     assert!(inspected.contains(&said[1..said.len() - 1]), "{inspected}");
     assert!(!bench.sees("pieces-rests") && !bench.sees("pieces-sunk"));
+}
+
+#[gpui_kit::test]
+fn the_numbers_are_those_of_the_pieces_that_are_drawn(cx: &mut TestAppContext) {
+    let (mut bench, _) = yard(ON, cx);
+    let whole = bench.label("model-triangles");
+    bench.breaks();
+    let drawn = bench.in_pieces().triangles_drawn();
+    let made = bench.pieces_made();
+    let pieces: usize = made.iter().map(|made| made.broken.pieces.len()).sum();
+    let [drawn, pieces] = [drawn, pieces].map(|count| grouped(count as u64));
+    let said = format!("Triangles: {drawn} drawn, {pieces} pieces");
+    assert_eq!(bench.label("model-triangles"), said);
+    assert_ne!(said, whole);
+    // Those of the model again, once it is there.
+    bench.press("shift-b");
+    bench.wait("the model", Bench::is_whole_drawn);
+    bench.settle();
+    assert_eq!(bench.label("model-triangles"), whole);
+}
+
+/// The yard with as many more settings as hold the title of its pieces at the foot of a window of 1400 x 900.
+fn yard_under_settings(cx: &mut TestAppContext) -> Bench {
+    let more =
+        (1..=20).map(|at| format!("ka.length('length_{at}', 1, {{ min = 0.5, max = 3 }}), "));
+    let text = YARD.replace(
+        "settings = { ",
+        &format!("settings = {{ {}", more.collect::<String>()),
+    );
+    let (mut bench, _) = of_script(&text, ON, cx);
+    bench.resize(1400.0, 900.0);
+    bench.settle();
+    bench
+}
+
+#[gpui_kit::test]
+fn a_section_that_opens_shows_its_last_line(cx: &mut TestAppContext) {
+    let mut bench = yard_under_settings(cx);
+    let (title, place) = (bench.bounds("pieces"), bench.bounds("section-pieces"));
+    assert!(
+        title.top() < place.top(),
+        "not held at the foot: {title:?} {place:?}"
+    );
+    bench.breaks();
+    // What the pieces open in it is in sight, to its last line, between its title and those held under it.
+    let (title, last) = (
+        bench.bounds("pieces"),
+        bench.bounds("pieces-show-materials"),
+    );
+    let under = bench.bounds("look");
+    assert!(title.bottom() <= last.top(), "{title:?} {last:?}");
+    assert!(last.bottom() <= under.top(), "{last:?} {under:?}");
+}
+
+#[gpui_kit::test]
+fn the_arrows_move_what_was_clicked_to_take_apart(cx: &mut TestAppContext) {
+    let (mut bench, _) = yard(ON, cx);
+    bench.breaks();
+    bench.slides("pieces-apart", &[0.5]);
+    let apart = |bench: &Bench| bench.pieces_drawn().expect("the pieces").apart;
+    let at = apart(&bench);
+    bench.press("right");
+    let now = apart(&bench);
+    assert!((now - (at + 0.01)).abs() < 1e-3, "{at} then {now}");
+    bench.press("left");
+    bench.press("left");
+    let now = apart(&bench);
+    assert!((now - (at - 0.01)).abs() < 1e-3, "{at} then {now}");
+}
+
+#[gpui_kit::test]
+fn a_change_keeps_the_pieces_apart_until_the_new_ones_are_there(cx: &mut TestAppContext) {
+    let (mut bench, folder) = yard(ON, cx);
+    bench.breaks();
+    bench.slides("pieces-apart", &[0.2, 0.5]);
+    let first = bench.reading();
+    // Saved by another editor: the lamp is higher, and the wall is as it was.
+    let file = folder.join("yard.kasset");
+    let text = YARD.replace("ka.length('high', 0.6", "ka.length('high', 0.7");
+    fs::write(&file, text).unwrap();
+    bench.changed(&saved(&file));
+    // No image shows the whole model: those before the new pieces are of the pieces before.
+    let start = Instant::now();
+    while bench.reading() == first || !bench.sees_in(ModelView::is_in_own_pieces) {
+        assert!(start.elapsed() < Duration::from_secs(60), "the new pieces");
+        assert!(!bench.is_whole_drawn(), "the whole model came back");
+        thread::sleep(Duration::from_millis(5));
+        bench.library.update(&mut bench.cx, Library::woken);
+        bench.pass(16);
+    }
+    bench.settle();
+    let apart = bench.pieces_drawn().expect("the new pieces").apart;
+    assert!((apart - 0.5).abs() < 0.05, "{apart}");
 }

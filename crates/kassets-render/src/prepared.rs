@@ -422,7 +422,7 @@ pub(crate) fn channel(channel: Channel) -> u32 {
 
 impl Prepared {
     /// The triangles that one drawing of it takes: those of a shape count for each piece that has it.
-    pub(crate) fn triangles_drawn(&self) -> usize {
+    pub fn triangles_drawn(&self) -> usize {
         let pieces = self.pieces.iter();
         pieces
             .map(|piece| self.shapes[piece.shape].triangles.len())

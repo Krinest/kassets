@@ -565,3 +565,40 @@ fn objects_are_counted_once_they_are_read(cx: &mut TestAppContext) {
     assert_eq!(bench.rows_said(), ["trolley"]);
     assert_eq!(said(&bench), "1");
 }
+
+#[gpui_kit::test]
+fn a_model_to_put_down_has_its_picture(cx: &mut TestAppContext) {
+    cx.update(|cx| gpui_design_system::init(Identity::new("Kassets"), cx));
+    let (mut bench, _) = placing(tempfile::tempdir().unwrap(), None, cx);
+    let folder = bench.folder("opened", &[]);
+    // More scripts than the list has in sight: the last ones never were there.
+    fs::write(folder.join("a_yard.kasset"), a_box("1")).unwrap();
+    for rank in 0..40 {
+        fs::write(folder.join(format!("crate_{rank:02}.kasset")), a_box("1")).unwrap();
+    }
+    let folder = fs::canonicalize(folder).unwrap();
+    bench.open(&folder);
+    bench.wait("the question", Bench::is_asked_to_run);
+    bench.settle();
+    bench.click("run-scripts");
+    bench.wait("the model", |bench| {
+        bench.shown().as_deref() == Some("a_yard")
+    });
+    bench.press("enter");
+    bench.rests();
+    super::by_hand::enters(&mut bench);
+    let last = folder.join("crate_39.kasset");
+    let pictures = |library: &Library| library.pictures.as_ref().unwrap().there(&last).is_some();
+    assert!(!bench.read(pictures), "it was in sight in the list");
+
+    bench.click("put-down-open");
+    let offered = super::by_hand::of_view(&bench, ModelView::offered_pictures);
+    assert!(
+        offered.iter().any(|(file, _)| &**file == "crate_39.kasset"),
+        "{offered:?}"
+    );
+    bench.wait_for_pictures("the pictures of the list", |bench| {
+        let offered = super::by_hand::of_view(bench, ModelView::offered_pictures);
+        offered.iter().all(|(_, has)| *has)
+    });
+}

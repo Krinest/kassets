@@ -314,3 +314,36 @@ fn undo_says_which_piece_it_gave_up(cx: &mut TestAppContext) {
     assert!(unsaved(&bench, &folder).is_some());
     assert_eq!(told(&bench), "yard_crate is taken back");
 }
+
+#[gpui_kit::test]
+fn a_piece_taken_back_by_undo_is_no_longer_in_the_panel(cx: &mut TestAppContext) {
+    // A yard that takes a while to make: the model still has the piece while nothing gives it any more.
+    let slow = YARD.replace(
+        "make = function()\n",
+        "make = function()\nfor _ = 1, 1e7 do end\n",
+    );
+    let files = [
+        ("yard.kasset", &*slow),
+        ("yard_crate.kasset", CRATE),
+        ("yard_shed.kasset", SHED),
+    ];
+    let (mut bench, _) = placing_in(&files, cx);
+    if !bench.sees("parts-panel") {
+        bench.press("p");
+    }
+    chooses(&mut bench, "yard_crate.kasset");
+    bench.press("enter");
+    // It is chosen once the script made it.
+    let is_put = |bench: &Bench| {
+        picked(bench)
+            .iter()
+            .any(|name| name.starts_with("yard_crate"))
+    };
+    bench.wait("the piece put down", is_put);
+    bench.settle();
+    assert!(bench.sees("place-away"));
+
+    bench.click("part-undo");
+    assert!(picked(&bench).is_empty(), "{:?}", picked(&bench));
+    assert!(!bench.sees("place-gone"));
+}
