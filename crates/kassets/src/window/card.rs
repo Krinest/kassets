@@ -75,6 +75,9 @@ pub struct Card {
     /// Each picture that was drawn: of which model, and of which time of a movement.
     #[cfg(test)]
     pub pictures: Vec<(u64, Option<f32>)>,
+    /// The maps of the light that each of them drew.
+    #[cfg(test)]
+    pub lights: Vec<usize>,
 }
 
 /// What moves the parts of a model that is shown, without its script.
@@ -188,6 +191,8 @@ impl Card {
             counts: [0; 2],
             #[cfg(test)]
             pictures: Vec::new(),
+            #[cfg(test)]
+            lights: Vec::new(),
         }
     }
 
@@ -667,6 +672,8 @@ impl Card {
         let (_, texture) = self.texture.as_ref().expect("it was just made");
         let guest = seen_guest(self.guest.as_ref(), guest);
         let start = Instant::now();
+        #[cfg(test)]
+        let maps = scene.maps_drawn();
         let mut is_exact = false;
         texture.draw(window, &mut |view| {
             is_exact = match &guest {
@@ -684,6 +691,7 @@ impl Card {
                 Posed::ByHand(_) => None,
             });
             self.pictures.push((id, seconds));
+            self.lights.push(scene.maps_drawn() - maps);
         }
         if !is_measured() {
             return Ok(Duration::ZERO);

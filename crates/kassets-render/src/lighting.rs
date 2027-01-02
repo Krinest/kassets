@@ -157,6 +157,8 @@ pub(crate) struct Lighting {
     /// One of how many directions its exact light has: see [`Shadows`] and [`Scene::is_seen`].
     finest: usize,
     state: RefCell<State>,
+    /// The maps that were drawn, whole, since it was made: see [`Scene::maps_drawn`].
+    drawn_maps: std::cell::Cell<usize>,
     /// The triangles that were asked for its maps.
     #[cfg(test)]
     asked: std::cell::Cell<usize>,
@@ -382,6 +384,7 @@ impl Lighting {
             kept,
             finest: common.shadows.step,
             state: RefCell::default(),
+            drawn_maps: Default::default(),
             #[cfg(test)]
             asked: Default::default(),
             #[cfg(test)]
@@ -610,6 +613,11 @@ impl Scene {
     /// Its light from all the directions it has.
     fn exact(&self, light: Light) -> Main {
         Main::coarse(light, self.lighting.finest)
+    }
+
+    /// How many maps of its light were drawn since it was made: what a picture drew of it.
+    pub fn maps_drawn(&self) -> usize {
+        self.lighting.drawn_maps.get()
     }
 
     /// Whether the exact light of the model is too much for an image.
@@ -974,6 +982,7 @@ impl Scene {
             if run == runs.len() {
                 making.map += 1;
                 making.caster = 0;
+                lighting.drawn_maps.set(lighting.drawn_maps.get() + 1);
             }
         }
         if has_other_balls {
