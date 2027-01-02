@@ -6,7 +6,7 @@
 //! more when another folder is opened and when the window closes. The favourites wait for nothing:
 //! each change of them is written as it is made. What the disk refuses waits for the next time.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Display;
 use std::fs::{self, File};
 use std::io;
@@ -506,6 +506,7 @@ impl Library {
             list_width: Some(list_width),
             grid_width,
             is_grid,
+            worn: BTreeMap::new(),
             // They are written by themselves.
             favourites: BTreeSet::new(),
         };
