@@ -756,6 +756,7 @@ impl Scene {
         if own.shown.replace(asked).apart == asked.apart {
             return;
         }
+        self.forget_groups();
         let places = self.pieces.iter().map(|piece| {
             let mut place = self.rest[piece.key.part];
             let way = own.way(piece).of_part() * asked.apart;

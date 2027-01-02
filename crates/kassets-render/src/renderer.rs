@@ -1205,12 +1205,15 @@ fn write_asks<'a, 'b>(
     let args: Vec<_> = runs
         .map(|run| {
             let shape = scene.shapes[run.piece.shape].as_ref();
-            let args = shape.map(|shape| wgpu::util::DrawIndexedIndirectArgs {
-                index_count: shape.count,
-                instance_count: run.numbers.len() as u32,
-                first_index: shape.first_index,
-                base_vertex: shape.first_vertex as i32,
-                first_instance: run.numbers.start,
+            let args = shape.map(|shape| {
+                let indexes = run.indexes.clone().unwrap_or_else(|| shape.indexes());
+                wgpu::util::DrawIndexedIndirectArgs {
+                    index_count: indexes.len() as u32,
+                    instance_count: run.numbers.len() as u32,
+                    first_index: indexes.start,
+                    base_vertex: 0,
+                    first_instance: run.numbers.start,
+                }
             });
             // One without a shape is not drawn.
             args.unwrap_or(wgpu::util::DrawIndexedIndirectArgs {
@@ -1232,7 +1235,8 @@ fn write_asks<'a, 'b>(
 /// Draws runs of pieces together: the depth of what is solid without a step, else the light of what is
 /// solid or cut out, and one with its layers alone. Those that follow each other with one pipeline, one
 /// material and one room are asked at once from `asks`, the draws of [`write_asks`], from the one given
-/// on for the first of these runs.
+/// on for the first of these runs. Without it, those that are drawn by their vertices are asked in one draw
+/// as long as their indexes follow each other.
 fn put_runs(
     pass: &mut wgpu::RenderPass,
     (common, scene): (&Common, &Scene),
@@ -1273,11 +1277,25 @@ fn put_runs(
             continue;
         }
         let mut end = first + 1;
+        let own = key(run);
+        let is_with = |next: &Run| alone(next).is_none() && key(next) == own;
+        // Where the indexes drawn at once end.
+        let mut last = run.indexes.as_ref().map(|indexes| indexes.end);
         if asks.is_some() {
-            let own = key(run);
-            let is_with = |next: &Run| alone(next).is_none() && key(next) == own;
             let next = runs[end..].iter().copied();
             end += next.take_while(|next| is_with(next)).count();
+        } else if last.is_some() {
+            let next = runs[end..].iter().copied();
+            end += next
+                .take_while(|next| {
+                    let indexes = next.indexes.as_ref();
+                    let follows = indexes.is_some_and(|it| Some(it.start) == last) && is_with(next);
+                    if follows {
+                        last = indexes.map(|it| it.end);
+                    }
+                    follows
+                })
+                .count();
         }
         let together = &runs[first..end];
         let at_once = asks.map(|(asks, at)| (asks, at + first));
@@ -1305,13 +1323,17 @@ fn put_runs(
                 pass.multi_draw_indexed_indirect(asks, at as u64 * size, count);
             }
             None => {
-                let first_vertex = shape.first_vertex as i32;
-                pass.draw_indexed(shape.indexes(), first_vertex, run.numbers.clone());
+                let indexes = match (&run.indexes, last) {
+                    (Some(indexes), Some(last)) => indexes.start..last,
+                    _ => shape.indexes(),
+                };
+                pass.draw_indexed(indexes, 0, run.numbers.clone());
             }
         }
-        let triangles = together
-            .iter()
-            .map(|run| scene.triangles(run.piece) * run.numbers.len());
+        let triangles = together.iter().map(|run| match &run.indexes {
+            Some(indexes) => indexes.len() / 3,
+            None => scene.triangles(run.piece) * run.numbers.len(),
+        });
         scene.asks(triangles.sum());
     }
 }
@@ -1348,7 +1370,9 @@ fn put_some(
     }
     pass.set_index_buffer(shape.triangles(), wgpu::IndexFormat::Uint32);
     let corners = triangles.start as u32 * 3..triangles.end as u32 * 3;
-    pass.draw_indexed(corners, 0, piece.index..piece.index + 1);
+    // Its indexes count from the start of its room, and its vertices are bound from its first one.
+    let first_vertex = -(shape.first_vertex as i32);
+    pass.draw_indexed(corners, first_vertex, piece.index..piece.index + 1);
     scene.asks(triangles.len());
 }
 

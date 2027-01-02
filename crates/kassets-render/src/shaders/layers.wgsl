@@ -144,7 +144,8 @@ fn zone_by_faces(
 }
 
 fn point_by_faces(place: Place, corner: u32, piece: u32, amount: f32) -> LayeredPoint {
-    let index = triangles[firsts.y + corner];
+    // The indexes of a room count from its start.
+    let index = triangles[firsts.y + corner] - firsts.x;
     let at = (firsts.x + index) * VERTEX_FLOATS;
     let in = Vertex(
         index,

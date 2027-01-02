@@ -1043,7 +1043,13 @@ fn put_casters(
     }
     pass.set_index_buffer(shape.triangles(), wgpu::IndexFormat::Uint32);
     let corners = triangles.start as u32 * 3..triangles.end as u32 * 3;
-    pass.draw_indexed(corners, 0, casters.start as u32..casters.end as u32);
+    // The same as in `renderer::put_some`.
+    let first_vertex = -(shape.first_vertex as i32);
+    pass.draw_indexed(
+        corners,
+        first_vertex,
+        casters.start as u32..casters.end as u32,
+    );
 }
 
 #[cfg(test)]

@@ -299,7 +299,7 @@ impl Common {
         };
         // The first that is drawn is kept where two are as near: in the picture it is the last of
         // the solid ones, before all that is cut out, then what is seen through. Their order is that of the
-        // picture: see `Scene::put_in_order`.
+        // picture: see `drawn::order`.
         let solid = pieces.iter().rev();
         for piece in solid.filter(|piece| kind_of(piece) == LookKind::Opaque) {
             number(&mut pass, piece);

@@ -320,6 +320,7 @@ impl Wardrobe {
         let (is_other, layered_before) = self.put_layers(scene, layers, &mut found);
         if is_worn || is_other {
             is_changed = true;
+            scene.forget_groups();
         }
 
         let wrong = found.wrong.into_iter();

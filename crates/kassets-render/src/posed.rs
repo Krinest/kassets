@@ -391,6 +391,7 @@ impl Scene {
     /// the hand to rest, are drawn again or not.
     fn has_moved(&mut self, was_current: bool) {
         self.lighting.was_posed();
+        self.forget_groups();
         if self.near.is_some() && was_current != self.has_masks_of_now() {
             self.dressed = None;
         }

@@ -72,7 +72,9 @@ does not see: it asks no more of the card for what is beside it or behind it. Th
 card, in rooms of 16 MiB of corners at most, so that a small mesh that stays keeps little of a model that is gone: one
 that is larger has a room of its own, and a room that is mostly free takes no new mesh while another has room. Those
 of one material follow each other: nothing is given to the card again between their draws within a room, and a card
-that can be asked for several draws at once is asked for them in one for each room. Of two faces on one plane, the
+that can be asked for several draws at once is asked for them in one for each room. Meshes that are each shown once
+follow each other in their room, in the order of the picture, and are drawn in one draw without it: each corner says
+its piece. Of two faces on one plane, the
 model alone decides which is seen, as before, but by the first place of each material in it, no longer by that of
 each piece. A piece with a texture or
 layers of its own is drawn alone, and so is what is seen through, the farthest first.
