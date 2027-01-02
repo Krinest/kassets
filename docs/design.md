@@ -70,7 +70,9 @@ what is said from nothing, to the last digit, and a bound of the work counts wha
 A picture draws the pieces of one mesh and one material together too, and leaves out those that the camera
 does not see: it asks no more of the card for what is beside it or behind it. The meshes share the memory of the
 card, and those of one material follow each other: nothing is given to the card again between their draws, and a
-card that can be asked for several draws at once is asked for them in one. A piece with a texture or
+card that can be asked for several draws at once is asked for them in one. Of two faces on one plane, the model
+alone decides which is seen, as before, but by the first place of each material in it, no longer by that of each
+piece. A piece with a texture or
 layers of its own is drawn alone, and so is what is seen through, the farthest first.
 The card keeps the model that is shown and, within 512 MB, the last ones before it, whatever tabs
 they are in: there is one view for all the tabs, and one that is not shown holds neither a model nor
