@@ -1273,8 +1273,10 @@ impl ModelView {
                 card.forget(before, cx);
             }
             self.breaking.scene = there;
-            self.breaking.kept = None;
-            self.frame_pieces(cx);
+            // In the place of those of before a change, they move no camera: nothing was asked of it.
+            if self.breaking.kept.take().is_none() {
+                self.frame_pieces(cx);
+            }
         }
         let is_kept = there.is_none() && self.keeps_pieces(is_at_rest);
         let is_there = (there.is_some() || is_kept) && is_at_rest;
