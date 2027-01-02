@@ -1063,7 +1063,8 @@ channel chosen on a beta gives, is not announced: the card alone offers it. A cl
 closes; each of its buttons is a stop of the Tab key.
 
 - **What changed**, as [`ka update`](cli.md#update) says it: six lines at most, the newest first, then how many more
-  and all the notes of the version. A channel that gives an older version says so, and asks.
+  and all the notes of the version. A channel that gives an older version does not say it is out: its title says
+  that it is the last one of the channel, `1.2.0 is the last stable version`, and the card asks.
 - **`Install 1.8.0` does what `ka update` does**, with the same code: the sum is checked, the new program started,
   and only then is the file replaced. How far it is, in the card and in the row, and `Stop fetching`, which leaves
   everything as it was. A failure says why in the plain sentence of the command, `GitHub cannot be reached, there
@@ -1089,6 +1090,8 @@ A folder that is opened again is as it was left, at the next start of the window
 
 - its tabs in their order, the one that was shown, and the camera, the light, the sizes and the eye
   level of each;
+- the [variant](#keeping-it-as-a-variant) that each model wore, for the models that wore one: one that is gone
+  meanwhile leaves the model as it is written, and nothing is said;
 - the model that was chosen, the category or the other entry of the column, the
   [objects](#the-objects-and-their-pieces) that were unfolded, the words that were looked for, the place in the list,
   and the widths of the list and of the grid.

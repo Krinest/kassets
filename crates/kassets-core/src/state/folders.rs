@@ -254,9 +254,26 @@ fn read(document: &Table) -> FolderState {
         list_width: width("list"),
         grid_width: width("grid"),
         is_grid: widths.is_some_and(|widths| is(widths, "is_grid")),
-        worn: BTreeMap::new(),
+        worn: read_worn(document),
         favourites: paths(document, "favourites"),
     }
+}
+
+/// The variant of each model that wears one. A name that is not a line, or a model that is not below
+/// the folder, is left out.
+fn read_worn(document: &Table) -> BTreeMap<PathBuf, String> {
+    let worn = document.get("worn").and_then(Item::as_table_like);
+    let worn = worn.into_iter().flat_map(|worn| worn.iter());
+    let is_line = |text: &str| {
+        !text.is_empty()
+            && text.chars().count() <= MOST_LETTERS
+            && !text.chars().any(char::is_control)
+    };
+    let worn = worn.filter_map(|(name, variant)| {
+        let variant = variant.as_str().filter(|variant| is_line(variant))?;
+        Some((model(name)?, variant.to_owned()))
+    });
+    worn.take(MOST_PATHS).collect()
 }
 
 fn paths(document: &Table, key: &str) -> BTreeSet<PathBuf> {
@@ -334,6 +351,7 @@ fn write(document: &mut Table, kept: &FolderState) {
     put(widths, "list", kept.list_width.map(decimal));
     put(widths, "grid", kept.grid_width.map(decimal));
     put(widths, "is_grid", Some(kept.is_grid.into()));
+    write_worn(document, &kept.worn);
     write_look(table(document, "library"), &kept.library);
 
     let before = match document.remove("tabs") {
@@ -355,6 +373,20 @@ fn write(document: &mut Table, kept: &FolderState) {
     }
     if !tabs.is_empty() {
         document.insert("tabs", Item::ArrayOfTables(tabs));
+    }
+}
+
+/// A table of its own, so that what is not worn any more is not kept.
+fn write_worn(document: &mut Table, worn: &BTreeMap<PathBuf, String>) {
+    let mut table = Table::new();
+    for (model, variant) in worn {
+        if let Some(model) = model.to_str() {
+            drop(table.insert(model, value(variant.as_str())));
+        }
+    }
+    match table.is_empty() {
+        true => drop(document.remove("worn")),
+        false => drop(document.insert("worn", Item::Table(table))),
     }
 }
 

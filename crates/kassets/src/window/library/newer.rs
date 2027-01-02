@@ -690,9 +690,13 @@ impl Library {
             }
             Stage::Out(found) => {
                 let to = to(found);
-                let mut card = card
-                    .child(title("version-title", format!("Kassets {to} is out"), None))
-                    .child(line("version-sub", have, colors.faint, 12.0, 0.0));
+                // What a channel gives that is older than what runs is not out: it is the last one.
+                let said = match found.older {
+                    true => format!("{to} is the last {channel} version"),
+                    false => format!("Kassets {to} is out"),
+                };
+                let sub = line("version-sub", have, colors.faint, 12.0, 0.0);
+                let mut card = card.child(title("version-title", said, None)).child(sub);
                 if found.older {
                     let asked = format!("{to} is older than {version}. Install it?");
                     card = card.child(line("version-older", asked, colors.wait, 12.5, 8.0));

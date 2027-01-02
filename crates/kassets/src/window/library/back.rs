@@ -310,6 +310,8 @@ pub struct Back {
     written: Option<Kept>,
     /// The chosen model, until it is in the list.
     chosen: Option<PathBuf>,
+    /// The variants that models wore, until each model is read: it wears its own then.
+    pub(super) worn: BTreeMap<PathBuf, String>,
     /// The first model in sight, until the list is there and goes to it.
     pub(super) first: Option<PathBuf>,
     /// The first model of the list was chosen for want of another.
@@ -335,6 +337,7 @@ impl Back {
             seen: None,
             written: None,
             chosen: None,
+            worn: BTreeMap::new(),
             first: None,
             is_first_chosen: false,
             is_brought: false,
@@ -372,6 +375,7 @@ impl Back {
         self.seen = None;
         self.written = None;
         self.chosen = None;
+        self.worn.clear();
         self.first = None;
         self.is_first_chosen = false;
         self.is_brought = false;
@@ -493,6 +497,11 @@ impl Library {
             None => self.first_in_sight().map(|row| below(&row.place.path)),
         };
         let (list_width, grid_width, is_grid) = self.widths.kept();
+        // A model that was not read yet still wears what it wore.
+        let mut worn = self.back.worn.clone();
+        for (file, variant) in view.trials.variants.every_worn() {
+            worn.insert(PathBuf::from(file.to_string()), variant.to_string());
+        }
         let folder = FolderState {
             tabs: tabs.collect(),
             used: used.collect(),
@@ -506,7 +515,7 @@ impl Library {
             list_width: Some(list_width),
             grid_width,
             is_grid,
-            worn: BTreeMap::new(),
+            worn,
             // They are written by themselves.
             favourites: BTreeSet::new(),
         };
@@ -597,6 +606,7 @@ impl Library {
         let favourites = kept.favourites.into_iter();
         self.rows
             .set_favourites(favourites.map(|path| root.join(path)));
+        self.back.worn = kept.worn;
         self.await_entry(kept.entry.as_deref());
         if let Some(category) = kept.category {
             self.choose_category(Some(category), cx);

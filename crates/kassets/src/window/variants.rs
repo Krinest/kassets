@@ -98,6 +98,11 @@ impl Variants {
         }
     }
 
+    /// Each model that wears one, with its file.
+    pub fn every_worn(&self) -> impl Iterator<Item = (&SharedString, &SharedString)> {
+        self.worn.iter()
+    }
+
     pub fn wear(&mut self, of: &Of) {
         match of.variant.clone().filter(|_| self.get(of).is_some()) {
             Some(variant) => self.worn.insert(of.file.clone(), variant),
