@@ -8,11 +8,12 @@ tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
 mkdir -p "$tmp/tools" "$tmp/crates/kassets/src/window/tests" "$tmp/crates/kassets/tests" \
   "$tmp/crates/kassets-render/tests/images" "$tmp/crates/kassets/tests/common"
 cp "$here/changed-tests.py" "$tmp/tools/"
-printf '%s\n' '# the rules' crates/kassets/tests/skill.rs every_icon >"$tmp/tools/everywhere.txt"
+printf '%s\n' '# the rules' crates/kassets/tests/skill.rs every_icon \
+  'crates/kassets/src/room.rs: layers glide::it_comes_back' >"$tmp/tools/everywhere.txt"
 cd "$tmp/crates"
 touch kassets/src/main.rs kassets/src/update.rs kassets/src/window/glide.rs kassets/src/window/tests/glide.rs \
   kassets/tests/skill.rs kassets-render/tests/images/main.rs kassets-render/tests/images/solids.rs \
-  kassets/src/wide.rs kassets/tests/common/mod.rs
+  kassets/src/wide.rs kassets/tests/common/mod.rs kassets/src/room.rs
 printf 'mod common;\n' >kassets/tests/shared.rs
 echo 'const ICON: &str = include_str!("../../../assets/icon/kassets.svg");' >kassets/src/desktop.rs
 echo 'let made = made.join("../../adapters/unity/Tests/Editor/Data~/broken");' >kassets/tests/broken.rs
@@ -62,6 +63,8 @@ expect 'another file takes the tests of the files that name it' desktop::tests::
 expect 'a file takes the tests of the files that name one of its folders' a_part_breaks \
   'adapters/unity/Tests/Editor/Data~/broken/build/index.json'
 expect 'a file that no test reads takes none' '' docs/design.md
+expect 'a file takes the names that its line of the rules gives it' \
+  'window::tests::glide::it_comes_back window::tests::layers::a_layer' crates/kassets/src/room.rs
 # a_line_of_tests_in_the_description_adds_them
 expect 'a name of a module takes its tests' window::tests::layers::a_layer layers
 expect 'a name takes whole parts only' 'refused: ::error::changed-tests: no test is named glid' glid
@@ -71,6 +74,10 @@ expect 'an option is refused' 'refused: ::error::changed-tests: "--include-ignor
 expect 'a name with a space is refused' 'refused: ::error::changed-tests: "a b" is neither' 'a b'
 # the_rules_over_the_whole_repository_run_on_every_pull_request
 expect 'the rules run when nothing is asked' ''
+echo 'docs/design.md: missing_name' >>tools/everywhere.txt
+expect 'a name of a line of the rules that finds nothing is refused, its file unasked' \
+  'refused: ::error::changed-tests: missing_name of docs/design.md'
+sed -i '$d' tools/everywhere.txt
 echo missing_rule >>tools/everywhere.txt
 expect 'a rule that finds nothing is refused' 'refused: ::error::changed-tests: no test is named missing_rule'
 exit $failed

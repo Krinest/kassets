@@ -22,6 +22,8 @@ fn ctrl_z_is_for_the_field_it_is_typed_in(cx: &mut TestAppContext) {
     bench.wait("the chair", |bench| bench.shown().is_some());
     bench.settle();
 
+    // The whole look of a part is in sight from 700 high; lower, it scrolls under the list.
+    bench.resize(1000.0, 700.0);
     bench.press("p");
     bench.press("down");
     bench.press("down");

@@ -1,6 +1,7 @@
 //! From a part to the lines that made it, and from a line to the parts it makes.
 
 use gpui_design_system::seen::seen;
+use gpui_kit::{ScrollDelta, ScrollEvent};
 
 use super::scripts::trusted;
 use super::*;
@@ -163,8 +164,18 @@ fn a_part_shows_the_lines_that_made_it(cx: &mut TestAppContext) {
     bench.press("escape");
     assert!(bench.chosen_parts().is_empty() && bench.led().is_empty());
 
-    // From the parts, the text is found as it was left.
+    // From the parts, the text is found as it was left. The list of the whole model has its share of
+    // the panel, which cuts its last row: the wheel brings it in sight.
     bench.press("ctrl-e");
+    let top = bench
+        .cx
+        .update(|window, _| window.find(("part", TOP)).bounds().center());
+    bench.cx.simulate_event(ScrollEvent {
+        position: top,
+        delta: ScrollDelta::Pixels(point(px(0.0), px(-10_000.0))),
+        ..ScrollEvent::default()
+    });
+    bench.settle();
     bench.click_row(OTHER);
     bench.press("ctrl-e");
     assert_eq!(bench.led(), [line(11)]);

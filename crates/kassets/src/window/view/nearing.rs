@@ -10,15 +10,24 @@ use kassets_core::glam::Vec3;
 use kassets_core::model::Bounds;
 
 use super::{ModelView, moment};
-use crate::window::pose::roof_line;
+use crate::window::pose::Point;
 use crate::window::said::floating;
+
+/// The point of a fixing, when the camera goes near it: what has to be seen.
+#[derive(Clone, Copy, Debug)]
+pub(super) struct Held {
+    pub at: Vec3,
+    /// The part that it holds there, not in the way, and the box of that part, whole.
+    pub part: usize,
+    pub whole: Bounds,
+}
 
 #[derive(Default)]
 pub(super) struct Nearing {
-    /// Gone near before the model had its trees, with what it is held to: done again once they are there,
-    /// if the camera is still there.
-    unseen: Option<(Bounds, Option<usize>)>,
-    /// The name of what covers it, still read while the line goes away.
+    /// Gone near before the model had its trees, with what holds it: done again once they are there, if the
+    /// camera is still there.
+    unseen: Option<(Bounds, Option<Held>)>,
+    /// The name of what is over the eye, still read while the line goes away.
     roof: SharedString,
 }
 
@@ -28,12 +37,11 @@ impl ModelView {
         self.come_near_held(part, None, cx);
     }
 
-    /// The same for a part held to another, by its place among the parts: that one is not what covers it
-    /// while something else does.
+    /// The same for what a fixing holds: its point is what has to be seen.
     pub(super) fn come_near_held(
         &mut self,
         part: &Bounds,
-        held_to: Option<usize>,
+        held: Option<Held>,
         cx: &mut Context<Self>,
     ) {
         let at = moment(cx);
@@ -42,26 +50,32 @@ impl ModelView {
         let Some(trees) = self.trees().filter(|_| is_whole) else {
             self.pose.come_near(part, at);
             if is_whole {
-                self.nearing.unseen = Some((*part, held_to));
+                self.nearing.unseen = Some((*part, held));
                 self.grow_trees(cx);
             }
             return;
         };
         self.nearing.unseen = None;
         let under = self.under_now(&trees);
-        let count = self.shown.as_ref().and_then(|shown| shown.read.as_ref());
-        let count = count.map_or(0, |read| read.model.parts.len());
-        let is_seen = self.is_part_seen();
-        let seen: Vec<bool> = (0..count).map(is_seen).collect();
+        let seen = self.seen_parts();
         let is_seen = |part: usize| seen.get(part).copied().unwrap_or(false);
         let sight = |from: Vec3, way: Vec3| {
             let met = under.met((from, way), is_seen);
             met.map(|(_, far)| far as f32)
         };
-        if self.pose.come_near_seeing(part, &sight, at) {
-            let other = |part: usize| is_seen(part) && Some(part) != held_to;
-            let roof = under.first(roof_line(part), other);
-            let roof = roof.or_else(|| under.first(roof_line(part), is_seen));
+        let small = held.map(|held| held.part);
+        let to_point = |from: Vec3, way: Vec3| {
+            let met = under.met((from, way), |part| is_seen(part) && Some(part) != small);
+            met.map(|(_, far)| far as f32)
+        };
+        let point = held.map(|held| Point {
+            at: held.at,
+            part: held.whole,
+            sight: &to_point,
+        });
+        if self.pose.come_near_point(part, point, &sight, at) {
+            // What the line says is what is seen: over the eye, and not over the part.
+            let roof = under.first((self.pose.near_eye(), Vec3::Y), is_seen);
             let read = self.shown.as_ref().and_then(|shown| shown.read.as_ref());
             let name = read
                 .zip(roof)
@@ -71,16 +85,49 @@ impl ModelView {
     }
 
     /// Whether the camera went near something before the trees were there to see what is before it.
-    pub(super) fn is_near_unseen(&self) -> bool {
+    pub(crate) fn is_near_unseen(&self) -> bool {
         self.nearing.unseen.is_some()
     }
 
     /// The trees are there: what was gone near without them is seen again, once.
     pub(super) fn near_again(&mut self, cx: &mut Context<Self>) {
         let unseen = self.nearing.unseen.take();
-        if let Some((part, held_to)) = unseen.filter(|(part, _)| self.pose.near() == Some(*part)) {
-            self.come_near_held(&part, held_to, cx);
+        if let Some((part, held)) = unseen.filter(|(part, _)| self.pose.near() == Some(*part)) {
+            self.come_near_held(&part, held, cx);
         }
+    }
+
+    /// Whether the camera is near something in the light lent for it: what it is near, before a hand moves it.
+    pub(super) fn lit_near(&self) -> Option<Bounds> {
+        self.pose.near().filter(|_| self.pose.is_inside_lent())
+    }
+
+    /// A hand moved the camera from what it was near in that light: the light stays while something of the
+    /// model is over the eye, or a closed room would be black.
+    pub(super) fn stay_lit(&mut self, was: Option<Bounds>, cx: &mut Context<Self>) {
+        let Some(part) = was.filter(|_| self.pose.near().is_none()) else {
+            return;
+        };
+        let is_whole = self.pieces_framed().is_none();
+        let Some(trees) = self.trees().filter(|_| is_whole) else {
+            return;
+        };
+        let under = self.under_now(&trees);
+        let seen = self.seen_parts();
+        let is_seen = |part: usize| seen.get(part).copied().unwrap_or(false);
+        let sight = |from: Vec3, way: Vec3| {
+            let met = under.met((from, way), is_seen);
+            met.map(|(_, far)| far as f32)
+        };
+        self.pose.stay_under(&part, &sight, moment(cx));
+    }
+
+    /// Whether each part is seen, by its place: what a line from the camera may meet.
+    fn seen_parts(&self) -> Vec<bool> {
+        let count = self.shown.as_ref().and_then(|shown| shown.read.as_ref());
+        let count = count.map_or(0, |read| read.model.parts.len());
+        let is_seen = self.is_part_seen();
+        (0..count).map(is_seen).collect()
     }
 
     /// The line over the picture while the camera is under what covers a part.
