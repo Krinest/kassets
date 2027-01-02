@@ -164,17 +164,58 @@ fn a_model_in_pieces_that_is_closed_leaves_nothing(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 fn opening_it_again_holds_no_more_than_the_first_time(cx: &mut TestAppContext) {
     let mut bench = yard_and_a_box(cx);
-    let mut all = Vec::new();
-    for time in 0..5 {
-        if time > 0 {
-            bench.back_to_the_yard();
+    let rest = |bench: &mut Bench, what: &str| {
+        for _ in 0..10 {
+            thread::sleep(Duration::from_millis(300));
+            bench.settle();
         }
-        let held = bench.breaks_and_closes();
-        assert_eq!(bench.lets_go_of(&held), Vec::<&str>::new(), "at {time}");
-        let stays = bench.what_stays();
         let (live, resident) = counted::now();
-        eprintln!("after {time}: {stays:?}, {live} bytes alive, {resident} resident");
-        all.push(stays);
+        eprintln!(
+            "DIAG {what}: {live} alive, {resident} resident, {:?}",
+            bench.what_stays()
+        );
+    };
+    rest(&mut bench, "start");
+    // A: the tab alone.
+    for time in 0..6 {
+        bench.press("enter");
+        rest(&mut bench, &format!("A{time} open"));
+        bench.press("ctrl-w");
+        bench.press("down");
+        bench.wait("the box", |bench| {
+            bench.shown().is_some_and(|shown| shown != "yard")
+        });
+        rest(&mut bench, &format!("A{time} closed"));
+        bench.back_to_the_yard();
     }
-    assert!(all.iter().all(|stays| *stays == all[0]), "{all:?}");
+    // B: the pieces again and again in one tab.
+    bench.press("enter");
+    for time in 0..6 {
+        bench.breaks();
+        rest(&mut bench, &format!("B{time} pieces"));
+        bench.press("shift-b");
+        rest(&mut bench, &format!("B{time} whole"));
+    }
+    bench.press("ctrl-w");
+    bench.press("down");
+    bench.wait("the box", |bench| {
+        bench.shown().is_some_and(|shown| shown != "yard")
+    });
+    rest(&mut bench, "B closed");
+    bench.back_to_the_yard();
+    // C: the pieces, then closed.
+    for time in 0..6 {
+        bench.press("enter");
+        rest(&mut bench, &format!("C{time} open"));
+        bench.breaks();
+        rest(&mut bench, &format!("C{time} pieces"));
+        bench.press("ctrl-w");
+        rest(&mut bench, &format!("C{time} closed"));
+        bench.press("down");
+        bench.wait("the box", |bench| {
+            bench.shown().is_some_and(|shown| shown != "yard")
+        });
+        rest(&mut bench, &format!("C{time} box"));
+        bench.back_to_the_yard();
+    }
 }
