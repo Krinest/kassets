@@ -105,6 +105,12 @@ pub struct Scene {
     /// Whether the draws are asked one after the other, as on a card that cannot ask for several at once.
     #[cfg(test)]
     pub(crate) one_by_one: Cell<bool>,
+    /// How many times what a picture draws at once was chosen and put in order anew.
+    #[cfg(test)]
+    pub(crate) sorted: Cell<usize>,
+    /// The boxes that were looked at to find what is in sight.
+    #[cfg(test)]
+    pub(crate) looked: Cell<usize>,
     device: wgpu::Device,
     pub(crate) queue: wgpu::Queue,
     /// The bytes it takes on the card.
@@ -749,6 +755,10 @@ impl Scene {
             alone: Cell::default(),
             #[cfg(test)]
             one_by_one: Cell::default(),
+            #[cfg(test)]
+            sorted: Cell::default(),
+            #[cfg(test)]
+            looked: Cell::default(),
             device: device.clone(),
             queue: queue.clone(),
             memory,

@@ -48,12 +48,18 @@ impl Gpu {
     #[cfg(test)]
     pub(crate) fn with_binding(driver: Driver, bytes: u64) -> Result<Self, Error> {
         let narrow = |limits: &mut wgpu::Limits| limits.max_storage_buffer_binding_size = bytes;
-        Self::narrowed(driver, wgpu::Features::empty(), narrow)
+        Self::narrowed(driver, Self::useful(), narrow)
+    }
+
+    /// The same as the device of the window, which asks for none of them.
+    #[cfg(test)]
+    pub(crate) fn as_a_window(driver: Driver) -> Result<Self, Error> {
+        Self::narrowed(driver, wgpu::Features::empty(), |_| {})
     }
 
     /// Asks for those of the features that the adapter has.
     fn with(driver: Driver, wanted: wgpu::Features) -> Result<Self, Error> {
-        Self::narrowed(driver, wanted, |_| {})
+        Self::narrowed(driver, wanted | Self::useful(), |_| {})
     }
 
     fn narrowed(
@@ -87,7 +93,7 @@ impl Gpu {
         narrow(&mut limits);
         let (device, queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
             label: Some("kassets"),
-            required_features: adapter.features() & (wanted | Self::useful()),
+            required_features: adapter.features() & wanted,
             required_limits: limits,
             ..Default::default()
         }))

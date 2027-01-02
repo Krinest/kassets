@@ -13,6 +13,7 @@ use kassets_core::solids::{Detail, Solid, cuboid};
 use kassets_core::{Folder, Limits, Model};
 
 use super::*;
+use crate::lighting::Shadows;
 use crate::prepared::LookKind;
 use crate::renderer::view_projection;
 use crate::{
@@ -45,6 +46,11 @@ fn broken(solid: &Solid, size: f64, seed: u64) -> solids::BrokenPart {
 
 /// The pieces of the wall, concrete inside.
 fn pieces() -> InPieces {
+    pieces_of(&wall(), 0.5)
+}
+
+/// The same of another solid, broken in pieces of about that size.
+fn pieces_of(solid: &Solid, size: f64) -> InPieces {
     let faces = |(mark, material)| Faces {
         mark,
         material: Some(material),
@@ -52,7 +58,7 @@ fn pieces() -> InPieces {
         cover: None,
     };
     InPieces {
-        broken: Arc::new(broken(&wall(), 0.5, 1)),
+        broken: Arc::new(broken(solid, size, 1)),
         inside: INSIDE,
         faces: vec![[(0, PAINT), (INSIDE, CONCRETE)].map(faces).to_vec()],
         is_inside_said: true,
@@ -1221,4 +1227,125 @@ fn a_card_without_it_draws_the_same() {
             "it is not the same picture"
         );
     }
+}
+
+/// So many tiles of 60 cm in rows of 50, whose meshes are all different, and for each, the pieces of a tile,
+/// which are all different too.
+fn tiles(count: usize) -> (Model, Vec<(usize, Arc<InPieces>)>) {
+    let tile = |at: usize| block([0.6 + at as f64 * 1e-4, 0.6, 0.2]);
+    let model = model((0..count).map(|at| {
+        let place = Vec3::new((at % 50) as f32, 0.3 + (at / 50) as f32, 0.0);
+        (
+            vec![surface(&tile(at), PAINT)],
+            Mat4::from_translation(place),
+        )
+    }));
+    let given = pieces_of(&tile(0), 0.3);
+    let parts = (0..count).map(|at| (at, Arc::new(given.clone())));
+    (model, parts.collect())
+}
+
+/// A renderer on a device made as the one of the window: it cannot ask for several draws at once.
+fn in_a_window() -> Renderer {
+    let gpu = Gpu::as_a_window(Driver::Software).expect("the tests need lavapipe");
+    let can = wgpu::Features::INDIRECT_FIRST_INSTANCE;
+    assert!(!gpu.device.features().contains(can));
+    Renderer::shaded(&gpu.device, &gpu.queue, COLOR_FORMAT, Shadows::COARSE).unwrap()
+}
+
+/// So many tiles in their pieces, half apart, and the whole of them from the front.
+fn tiles_apart(renderer: &Renderer, count: usize) -> (Scene, Request) {
+    let (model, parts) = tiles(count);
+    let prepared = prepare(&model).with_pieces(&model, &parts).unwrap();
+    let scene = renderer.upload(&prepared).unwrap();
+    let bounds = prepared.bounds_apart(0.5).unwrap();
+    let camera = Camera::named(View::Front, &bounds, 1.25);
+    (scene, at(&Request::new(camera, 160, 120), 0.5, 0.0))
+}
+
+/// The rooms that the shapes of a scene are in.
+fn rooms(scene: &Scene) -> usize {
+    let shapes = scene.shapes.iter().flatten();
+    let rooms: HashSet<_> = shapes.map(|shape| Arc::as_ptr(&shape.room)).collect();
+    rooms.len()
+}
+
+#[test]
+fn a_window_asks_the_pieces_of_a_model_in_few_draws() {
+    let mut renderer = in_a_window();
+    let (scene, request) = tiles_apart(&renderer, 2000);
+    renderer.picture(&scene, &request).unwrap();
+    scene.asked.take();
+    let picture = renderer.picture(&scene, &request).unwrap();
+    let [draws, _] = scene.asked.take();
+    let took = renderer.took();
+    let rooms = rooms(&scene);
+    let _ = writeln!(
+        io::stderr(),
+        "2,000 different parts in pieces: {draws} draws in {rooms} rooms, commands {:?}, sent {:?}",
+        took.commands,
+        took.sent
+    );
+    // In each room, the depth, then the light of the outside and of the inside.
+    assert!(draws <= 3 * rooms, "{draws} draws in {rooms} rooms");
+    scene.alone.set(true);
+    let alone = renderer.picture(&scene, &request).unwrap();
+    assert!(picture == alone, "it is not the same picture");
+}
+
+#[test]
+fn a_part_hidden_among_the_pieces_is_not_drawn() {
+    let mut renderer = in_a_window();
+    let (mut scene, request) = tiles_apart(&renderer, 8);
+    let all = renderer.picture(&scene, &request).unwrap();
+    scene.asked.take();
+    renderer.picture(&scene, &request).unwrap();
+    let [together, _] = scene.asked.take();
+    scene.wear_each(|key| Look {
+        hidden: key.part == 3,
+        ..Look::default()
+    });
+    let hidden = renderer.picture(&scene, &request).unwrap();
+    let [draws, _] = scene.asked.take();
+    // The depth, the outside and the inside, each cut in two where it is, but the outside of those after it
+    // and the inside of those before it, whose depth follows each other.
+    assert_eq!(together, 3);
+    assert!(draws <= 7, "{draws} draws");
+    scene.alone.set(true);
+    let alone = renderer.picture(&scene, &request).unwrap();
+    assert!(
+        hidden == alone && hidden != all,
+        "it is not the same picture"
+    );
+}
+
+#[test]
+fn turning_the_camera_sorts_nothing_again() {
+    let mut renderer = in_a_window();
+    let (mut scene, mut request) = tiles_apart(&renderer, 200);
+    renderer.picture(&scene, &request).unwrap();
+    let sorted = scene.sorted.get();
+    for _ in 0..3 {
+        request.camera.yaw += 2.0;
+        scene.looked.take();
+        renderer.picture(&scene, &request).unwrap();
+        // What is in sight is looked for by groups of pieces.
+        let looked = scene.looked.take();
+        assert!(
+            looked * 8 < scene.pieces.len(),
+            "{looked} boxes of {}",
+            scene.pieces.len()
+        );
+    }
+    assert_eq!(scene.sorted.get(), sorted);
+    // What hides a part sorts them again, once.
+    scene.wear_each(|key| Look {
+        hidden: key.part == 5,
+        ..Look::default()
+    });
+    for _ in 0..2 {
+        request.camera.yaw += 2.0;
+        renderer.picture(&scene, &request).unwrap();
+    }
+    assert_eq!(scene.sorted.get(), sorted + 1);
 }

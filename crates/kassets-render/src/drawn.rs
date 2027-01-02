@@ -80,6 +80,8 @@ impl Scene {
     /// pieces. A movement may have turned a piece over since they were put in order: it only makes more
     /// runs.
     pub(crate) fn at_once(&self, view: &Mat4) -> (Vec<Run<'_>>, Vec<u32>) {
+        #[cfg(test)]
+        self.sorted.set(self.sorted.get() + 1);
         let mut runs: Vec<Run> = Vec::new();
         let mut numbers = Vec::new();
         let pieces = self.in_order().filter(|piece| {
@@ -115,6 +117,8 @@ impl Scene {
         if self.alone.get() {
             return true;
         }
+        #[cfg(test)]
+        self.looked.set(self.looked.get() + 1);
         !is_away(&self.corners(piece), view, WIDER)
     }
 
