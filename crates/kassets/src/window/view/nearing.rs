@@ -71,7 +71,7 @@ impl ModelView {
     }
 
     /// Whether the camera went near something before the trees were there to see what is before it.
-    pub(super) fn is_near_unseen(&self) -> bool {
+    pub(crate) fn is_near_unseen(&self) -> bool {
         self.nearing.unseen.is_some()
     }
 

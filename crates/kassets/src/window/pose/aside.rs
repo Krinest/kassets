@@ -129,6 +129,21 @@ impl Pose {
         (camera, self.across(now))
     }
 
+    /// Whether the picture shows a place beside what covers it, this share of its half height from its
+    /// edges at least.
+    #[cfg(test)]
+    pub fn shows(&self, place: Vec3, margin: f32, now: Instant) -> bool {
+        let (camera, across) = self.seen(now);
+        let [right, up, back] = camera.axes();
+        let away = place - camera.eye();
+        let half = -away.dot(back) * (camera.field_of_view.to_radians() / 2.0).tan();
+        // In halves of the height of the picture, from its middle.
+        let (x, y) = (away.dot(right) / half + 2.0 * across, away.dot(up) / half);
+        let aspect = self.aspect;
+        let end = aspect - 2.0 * self.aside.taken;
+        half > 0.0 && y.abs() <= 1.0 - margin && x >= margin - aspect && x <= end - margin
+    }
+
     /// Says how much of the right of the picture is covered. A model that this would cut glides
     /// beside it, and comes back once nothing is there.
     pub fn leave_room(&mut self, taken: f32, at: Moment) {
