@@ -312,6 +312,7 @@ struct ShapesShown {
     of: u64,
     part: usize,
     /// By their ranks.
+    #[cfg(test)]
     shapes: Vec<u32>,
     own: Vec<Drawing>,
     /// Those whose boxes meet theirs: nothing says what touches in a part that is not broken.
@@ -865,6 +866,7 @@ impl ModelView {
         self.breaking.shapes = Some(ShapesShown {
             of: model,
             part,
+            #[cfg(test)]
             shapes: shapes.to_vec(),
             own,
             beside,
