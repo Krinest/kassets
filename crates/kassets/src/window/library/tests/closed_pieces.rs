@@ -161,9 +161,25 @@ fn a_model_in_pieces_that_is_closed_leaves_nothing(cx: &mut TestAppContext) {
     assert!(bench.shards().is_none());
 }
 
+const MANY: &str = "return ka.model({ version = 1, make = function()
+local all = {}
+for at = 1, 1500 do all[at] = ka.part('p' .. at, { ka.box(0.1, 0.1 + at / 10000, 0.1):move(at * 0.2, 0, 0) }) end
+return ka.part('many', all)
+end })";
+
 #[gpui_kit::test]
 fn opening_it_again_holds_no_more_than_the_first_time(cx: &mut TestAppContext) {
-    let mut bench = yard_and_a_box(cx);
+    let stool = a_box("1");
+    let files = [
+        ("many.kasset", MANY),
+        ("yard.kasset", YARD),
+        ("zinc.kasset", stool.as_str()),
+        ("kassets.toml", ON),
+    ];
+    let (mut bench, _) = trusted(&files, cx);
+    bench.wait("many", |bench| bench.shown().as_deref() == Some("many"));
+    bench.settle();
+    bench.resize(1500.0, 1200.0);
     let rest = |bench: &mut Bench, what: &str| {
         for _ in 0..10 {
             thread::sleep(Duration::from_millis(300));
@@ -175,47 +191,29 @@ fn opening_it_again_holds_no_more_than_the_first_time(cx: &mut TestAppContext) {
             bench.what_stays()
         );
     };
+    let is = |name: &'static str| move |bench: &Bench| bench.shown().as_deref() == Some(name);
     rest(&mut bench, "start");
-    // A: the tab alone.
-    for time in 0..6 {
+    for time in 0..8 {
         bench.press("enter");
-        rest(&mut bench, &format!("A{time} open"));
+        rest(&mut bench, &format!("M{time} open"));
         bench.press("ctrl-w");
         bench.press("down");
-        bench.wait("the box", |bench| {
-            bench.shown().is_some_and(|shown| shown != "yard")
-        });
-        rest(&mut bench, &format!("A{time} closed"));
-        bench.back_to_the_yard();
+        bench.wait("the yard", is("yard"));
+        rest(&mut bench, &format!("M{time} closed"));
+        bench.press("up");
+        bench.wait("many", is("many"));
     }
-    // B: the pieces again and again in one tab.
-    bench.press("enter");
-    for time in 0..6 {
-        bench.breaks();
-        rest(&mut bench, &format!("B{time} pieces"));
-        bench.press("shift-b");
-        rest(&mut bench, &format!("B{time} whole"));
-    }
-    bench.press("ctrl-w");
     bench.press("down");
-    bench.wait("the box", |bench| {
-        bench.shown().is_some_and(|shown| shown != "yard")
-    });
-    rest(&mut bench, "B closed");
-    bench.back_to_the_yard();
-    // C: the pieces, then closed.
-    for time in 0..6 {
+    bench.wait("the yard", is("yard"));
+    for time in 0..8 {
         bench.press("enter");
-        rest(&mut bench, &format!("C{time} open"));
-        bench.breaks();
-        rest(&mut bench, &format!("C{time} pieces"));
+        rest(&mut bench, &format!("Y{time} open"));
         bench.press("ctrl-w");
-        rest(&mut bench, &format!("C{time} closed"));
         bench.press("down");
         bench.wait("the box", |bench| {
             bench.shown().is_some_and(|shown| shown != "yard")
         });
-        rest(&mut bench, &format!("C{time} box"));
+        rest(&mut bench, &format!("Y{time} closed"));
         bench.back_to_the_yard();
     }
 }
