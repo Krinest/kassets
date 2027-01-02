@@ -141,6 +141,9 @@ use zoning::Zoning;
 /// A model that comes sooner is not said to be coming: nothing blinks.
 const LATE: Duration = Duration::from_millis(120);
 
+/// A picture that takes longer is slow: one of a card is far from it, one of a software driver takes a second.
+const SLOW: Duration = Duration::from_millis(100);
+
 /// The grey of the studio, seen behind a picture that is dimmed.
 const STUDIO: u32 = 0x00b0_b2b5;
 
@@ -297,6 +300,10 @@ pub struct ModelView {
     beat: Option<Beat>,
     /// Where the time of each pose goes, when it is asked.
     pub timing: Timing,
+    /// The last picture was [slow](SLOW).
+    is_slow: bool,
+    /// The image that is drawn is one that the window shows: see [`Self::paint`].
+    is_framed: bool,
     /// The pictures drawn since the start.
     #[cfg(test)]
     pub draws: usize,
@@ -307,6 +314,9 @@ pub struct ModelView {
     /// picture does not wait for a whole one.
     #[cfg(test)]
     pub coarse: u32,
+    /// How long a picture takes, for the window: a card of a test draws at once.
+    #[cfg(test)]
+    pub pictures_take: Duration,
     _wake: Subscription,
 }
 
@@ -407,12 +417,16 @@ impl ModelView {
             now: cx.background_executor().now(),
             beat: None,
             timing: Timing::default(),
+            is_slow: false,
+            is_framed: false,
             #[cfg(test)]
             draws: 0,
             #[cfg(test)]
             said: Vec::new(),
             #[cfg(test)]
             coarse: 1,
+            #[cfg(test)]
+            pictures_take: Duration::ZERO,
             _wake: wake,
         }
     }
@@ -516,7 +530,8 @@ impl ModelView {
         self.deciding.leave();
         self.stop_playing(cx);
         self.leave_motions(cx);
-        self.breaking.let_go();
+        // What is in the picture stays until the other model is there, which lets go of it.
+        self.breaking.give_up();
         self.measure(&name, cx);
         self.name = name;
         self.is_gone = false;
@@ -1342,6 +1357,7 @@ impl ModelView {
 
     /// Shows the picture, drawn first if it is not the one that is there.
     fn paint(&mut self, bounds: Bounds<Pixels>, window: &mut Window, cx: &mut Context<Self>) {
+        let is_framed = mem::take(&mut self.is_framed);
         if self.waiting.is_none()
             && self.coming.is_none()
             && let Some(beat) = &mut self.beat
@@ -1451,8 +1467,21 @@ impl ModelView {
             self.click.take_if(|click| click.at.x >= line);
         }
         let mut painted = Ok(());
-        if card.is_new(id, &request, &outline, part) {
+        // The window draws before it reads each key that waits, and shows none of these images: a slow picture
+        // would make the keys wait for pictures nobody sees. They are taken together, and the picture waits for
+        // an image that is shown.
+        let is_held_back = self.is_slow && !is_framed;
+        if !is_held_back && card.is_new(id, &request, &outline, part) {
+            let start = Instant::now();
             let drawn = card.draw(id, &request, &outline, part, window);
+            let took = start.elapsed();
+            // A card of a test draws at once: how long it takes is said.
+            #[cfg(test)]
+            let took = {
+                let _ = took;
+                self.pictures_take
+            };
+            self.is_slow = took > SLOW;
             painted = drawn.map(|measuring| {
                 self.losing.draws(self.now);
                 if let Some(beat) = &mut self.beat {
@@ -1464,12 +1493,15 @@ impl ModelView {
             {
                 self.draws += 1;
             }
-        } else {
+        } else if !is_held_back {
             card.go_on(id, &request, part);
         }
-        if painted.is_ok() && card.is_unfinished() {
-            // The light of a large model takes several images.
-            cx.on_next_frame(window, |_, _, cx| cx.notify());
+        if painted.is_ok() && (is_held_back || card.is_unfinished()) {
+            // The light of a large model takes several images, and a picture held back is drawn in the next.
+            cx.on_next_frame(window, |view, _, cx| {
+                view.is_framed = true;
+                cx.notify();
+            });
         }
         if painted.is_ok()
             && !card.is_asked()
@@ -1677,6 +1709,8 @@ impl Render for ModelView {
         // Of this model: the one that takes its place is not dimmed, not even for a moment.
         let id = shown.map(Model::id);
         let late = fade(("late", id.unwrap_or(u64::MAX)), is_late, PANEL, window, cx);
+        let is_old = self.are_pieces_old(moment(cx).now);
+        let old = fade("pieces-old", is_old, PANEL, window, cx);
         // The same as long as something is in the picture: the words then go away by themselves.
         let place = ("coming", u64::from(id.is_some()));
         // Over a picture they are where a run is said: that one can be stopped, and has the name too.
@@ -1778,7 +1812,7 @@ impl Render for ModelView {
                 div()
                     .absolute()
                     .inset_0()
-                    .opacity(1.0 - (1.0 - DIMMED) * late)
+                    .opacity(1.0 - (1.0 - DIMMED) * late.max(old))
                     .child(picture.size_full()),
             )
             .children(reference_over)

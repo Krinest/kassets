@@ -22,7 +22,7 @@ use gpui_kit::{
     AnyElement, App, AppContext, Bounds, ClipboardItem, ContentMask, Context, Div, EventEmitter,
     FontWeight, Hsla, InteractiveElement, IntoElement, KeyDownEvent, Keystroke, Modifiers,
     ParentElement, PathBuilder, Pixels, Role, SharedString, StatefulInteractiveElement, Styled,
-    TestSupportExt, Transformation, Window, div, point, px, radians, rgb, white,
+    Task, TestSupportExt, Transformation, Window, div, point, px, radians, rgb, white,
 };
 use kassets_core::changes::{Changes, Looks};
 use kassets_core::engine::breaks::{hardly_breaks, in_several};
@@ -39,7 +39,7 @@ use kassets_render::{
 use super::changing::control_line;
 use super::fixings::MANY;
 use super::sections::{self, Drawn, Section};
-use super::{Model, ModelView, moment};
+use super::{Coming, LATE, Model, ModelView, moment};
 use crate::output::shown;
 use crate::resting;
 use crate::unbroken::which;
@@ -472,6 +472,9 @@ pub struct Breaking {
     sent: Option<u64>,
     /// Those that the card refused, and why.
     refused: Option<(u64, SharedString)>,
+    /// Since when those of before a change of the model stay in the picture, until the new ones are there, and
+    /// what wakes the window once they are said to be old.
+    kept: Option<(Instant, Task<()>)>,
     changed: Option<Changed>,
     at_rest: Option<AtRest>,
     lines: Option<(LinesOf, Rc<Lines>)>,
@@ -520,6 +523,7 @@ impl Default for Breaking {
             scene: None,
             sent: None,
             refused: None,
+            kept: None,
             changed: None,
             at_rest: None,
             lines: None,
@@ -568,7 +572,7 @@ impl Breaking {
     }
 
     /// What is made of them is kept, for the next ones.
-    fn give_up(&mut self) {
+    pub(super) fn give_up(&mut self) {
         if let Some(work) = &self.work {
             work.0.stop();
         }
@@ -1190,6 +1194,22 @@ impl ModelView {
     /// Another model takes the place of the one that is shown, or the same one with other settings: its
     /// pieces go with it, and what is looked at stays for the same one.
     pub(super) fn pieces_leave(&mut self, is_same: bool, cx: &mut Context<Self>) {
+        // The same one changed while they are in the picture: they stay there until the new ones are, as a model
+        // stays until the next one is ready.
+        let is_seen = self.breaking.scene.is_some() && self.breaking.look.target() > 0.0;
+        if is_same && self.breaking.is_on && is_seen {
+            if self.breaking.kept.is_none() {
+                let timer = cx.spawn(async move |view, cx| {
+                    cx.background_executor().timer(LATE).await;
+                    // The view may be closed.
+                    let _ = view.update(cx, |_, cx| cx.notify());
+                });
+                self.breaking.kept = Some((moment(cx).now, timer));
+            }
+            self.breaking.give_up();
+            return;
+        }
+        self.breaking.kept = None;
         if let (Some(scene), Some(card)) = (self.breaking.scene.take(), &mut self.card) {
             card.forget(scene, cx);
         }
@@ -1253,9 +1273,15 @@ impl ModelView {
                 card.forget(before, cx);
             }
             self.breaking.scene = there;
-            self.frame_pieces(cx);
+            // In the place of those of before a change, they move no camera: nothing was asked of it.
+            if self.breaking.kept.take().is_none() {
+                self.frame_pieces(cx);
+            }
         }
-        let is_there = there.is_some() && is_at_rest;
+        // A model that is left for another goes as it is seen, once the other is there.
+        let is_still = self.breaking.is_on && self.is_still();
+        let is_kept = there.is_none() && self.keeps_pieces(is_still);
+        let is_there = (there.is_some() || is_kept) && is_still;
         let look = f32::from(u8::from(is_there));
         if self.breaking.look.target() != look {
             let look_there = &mut self.breaking.look;
@@ -1269,6 +1295,31 @@ impl ModelView {
         }
     }
 
+    /// Whether those of before a change stay in the picture: the new ones are on their way. A hand, or new ones
+    /// that cannot come, let them go as any others.
+    fn keeps_pieces(&mut self, is_still: bool) -> bool {
+        if self.breaking.kept.is_none() {
+            return false;
+        }
+        let is_coming = match self.prepared_pieces() {
+            // The card may refuse them.
+            Some(_) => self.pieces_wanted().is_some(),
+            None => !matches!(self.breaking.known.end, Some(Err(_))),
+        };
+        let is_kept = is_still && is_coming && self.breaking.is_on;
+        if !is_kept {
+            self.breaking.kept = None;
+        }
+        is_kept
+    }
+
+    /// Whether those of before a change have been in the picture long enough to be dimmed, as a model is while the
+    /// next one is made.
+    pub fn are_pieces_old(&self, now: Instant) -> bool {
+        let kept = self.breaking.kept.as_ref();
+        kept.is_some_and(|(since, _)| now.saturating_duration_since(*since) >= LATE)
+    }
+
     /// Whether the pieces are to be in the picture: they are those of what the last run made.
     pub(super) fn are_pieces_looked_at(&self) -> bool {
         self.breaking.is_on && !self.is_placing()
@@ -1277,14 +1328,32 @@ impl ModelView {
     /// Whether the model that is shown is the one that is wanted. A hand that gives it other shapes, or that
     /// places what it holds, a movement and a zone that is chosen are seen on the whole model.
     fn is_at_rest(&self) -> bool {
+        self.is_still() && !self.is_left()
+    }
+
+    /// The same, but for another model that is on its way to take its place.
+    fn is_still(&self) -> bool {
         let is_held = self.is_setting_moved()
             || self.moved_by().is_some()
             || self.choosing.is_open()
             || self.is_placing()
             || self.is_with_zones_soon();
-        let is_coming = self.waiting.is_some() || self.coming.is_some() || self.next.is_some();
         let with = self.shown.as_ref().map(|shown| &shown.settings.with);
-        !is_held && !is_coming && with == Some(&self.with())
+        !is_held && with == Some(&self.with())
+    }
+
+    /// Whether another model is on its way to take the place of the one that is shown.
+    fn is_left(&self) -> bool {
+        // The same model run again as it was, its file saved, keeps its pieces until it has the next ones.
+        let is_again = |coming: &Coming| {
+            let shown = self.shown.as_ref();
+            let is_same = |shown: &Model| shown.file == coming.model.file;
+            shown.is_some_and(|shown| {
+                is_same(shown) && shown.settings.with == coming.model.settings.with
+            })
+        };
+        let is_other = self.coming.as_ref().is_some_and(|coming| !is_again(coming));
+        self.waiting.is_some() || is_other || self.next.is_some()
     }
 
     fn ask_for_pieces(&mut self, cx: &mut Context<Self>) {

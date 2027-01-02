@@ -117,7 +117,7 @@ fn the_menu_of_a_model_has_what_its_keys_do(cx: &mut TestAppContext) {
         "Category…",
         "Export…",
         "Choose all",
-        "Size…",
+        "Sizes…",
     ];
     assert_eq!(said, words);
     // Two are not compared with one.
