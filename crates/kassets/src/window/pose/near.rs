@@ -5,7 +5,7 @@ use kassets_core::glam::Vec3;
 use kassets_core::model::Bounds;
 use kassets_render::Camera;
 
-use super::{Moment, Pose, keep_above, middle, radius};
+use super::{Free, Moment, Pose, keep_above, middle, radius};
 
 /// How much farther than what frames the part alone: what is around it tells which one it is.
 const AWAY: f32 = 1.8;
@@ -38,6 +38,8 @@ pub(super) struct Near {
     is_under: bool,
     /// The light of the inside was turned on for that, and is turned off when the camera leaves.
     lent: bool,
+    /// Where the camera was before it came near: another model is framed from there.
+    before: Free,
 }
 
 impl Pose {
@@ -103,16 +105,22 @@ impl Pose {
         }
     }
 
-    /// The same at once, for another model.
+    /// The same at once, for another model, which is framed as if the camera had not come near.
     pub(super) fn forget_near(&mut self) {
-        if self.near.take().is_some_and(|near| near.lent) {
+        let Some(near) = self.near.take() else {
+            return;
+        };
+        if near.lent {
             self.inside = Motion::settled(0.0);
         }
+        self.free = near.before;
     }
 
     /// From a roof to another, the light stays as it is.
     fn stay_near(&mut self, part: &Bounds, is_under: bool, at: Moment) {
-        let was = self.near.take().is_some_and(|near| near.lent);
+        let near = self.near.take();
+        let was = near.is_some_and(|near| near.lent);
+        let before = near.map_or(self.free, |near| near.before);
         let lent = is_under && (was || !self.is_inside());
         if is_under {
             self.light_inside(true, COVER, at);
@@ -123,6 +131,7 @@ impl Pose {
             part: *part,
             is_under,
             lent,
+            before,
         });
     }
 

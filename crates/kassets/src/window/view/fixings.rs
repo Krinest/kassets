@@ -23,6 +23,7 @@ use kassets_core::changes::Looks;
 use kassets_core::fixings::{self, Cut, FixingFacts, Near, OncePut, Reason, turned_off};
 use kassets_core::glam::Vec3;
 use kassets_core::made_of::{Ends, Fixing};
+use kassets_core::model::Bounds as Bounds3;
 use kassets_core::project;
 use kassets_core::report::Finding;
 use kassets_core::ropes::{self, TieFacts};
@@ -794,19 +795,55 @@ impl ModelView {
         let ends = read.script.made_of.fixings[at].ends.all().iter();
         let is_other = |part: usize| Some(part) != rope;
         let has_other = ends.clone().any(|end| is_other(end.part));
-        let ends = ends.filter(|end| !has_other || is_other(end.part));
-        let keys = ends.flat_map(|end| pieces_of(read, end.part));
-        let keys: HashSet<PieceKey> = keys.collect();
-        let around = match self.pieces_framed() {
-            Some((prepared, apart)) => prepared.bounds_apart_of(&keys, apart),
-            None => {
-                let shown = self.shown.as_ref();
-                shown.and_then(|shown| (*shown.ready).as_ref().bounds_of(&keys))
+        let ends: Vec<usize> = ends
+            .filter(|end| !has_other || is_other(end.part))
+            .map(|end| end.part)
+            .collect();
+        let framed = self.pieces_framed();
+        let bounds_of = |parts: &[usize]| {
+            let keys = parts.iter().flat_map(|part| pieces_of(read, *part));
+            let keys: HashSet<PieceKey> = keys.collect();
+            match framed {
+                Some((prepared, apart)) => prepared.bounds_apart_of(&keys, apart),
+                None => {
+                    let shown = self.shown.as_ref();
+                    shown.and_then(|shown| (*shown.ready).as_ref().bounds_of(&keys))
+                }
             }
         };
+        let each = ends
+            .iter()
+            .filter_map(|part| Some((*part, bounds_of(&[*part])?)));
+        let each: Vec<(usize, Bounds3)> = each.collect();
+        // Apart, the point stays where the pieces left it.
+        let point = framed.is_none().then(|| {
+            let point = read.script.made_of.fixings[at].point;
+            read.model
+                .parts
+                .get(point)
+                .map(|it| it.world.w_axis.truncate())
+        });
+        let around = match (&each[..], point.flatten()) {
+            ([one, other], point) => {
+                let (small, large) = match room(&one.1) <= room(&other.1) {
+                    true => (one, other),
+                    false => (other, one),
+                };
+                // What holds a part to what covers it is seen by that part, under what may hide it.
+                match room(&small.1) < room(&large.1) * SMALLER {
+                    true => {
+                        let at =
+                            point.map_or(small.1, |at| small.1.and(Bounds3 { min: at, max: at }));
+                        Some((at, Some(large.0)))
+                    }
+                    false => Some((small.1.and(large.1), None)),
+                }
+            }
+            _ => bounds_of(&ends).map(|around| (around, None)),
+        };
         self.fixings.chosen = Some(path.clone());
-        if let Some(around) = around {
-            self.come_near(&around, cx);
+        if let Some((around, held_to)) = around {
+            self.come_near_held(&around, held_to, cx);
         }
         cx.notify();
     }
@@ -1062,6 +1099,17 @@ impl ModelView {
     pub fn hold_fixings(&mut self, gate: Option<async_channel::Receiver<()>>) {
         self.fixings.gate = gate;
     }
+}
+
+/// Under this share of the room of the larger end of a fixing, the smaller one is not about as large: it is gone
+/// near alone.
+const SMALLER: f32 = 0.5;
+
+/// The room that a box takes, a flat one too.
+fn room(bounds: &Bounds3) -> f32 {
+    let size = bounds.size();
+    let size = size.max(Vec3::splat(size.max_element() * 0.01));
+    size.x * size.y * size.z
 }
 
 /// The path of the point of a fixing, by its place among those of a model: it tells it from the others when the model

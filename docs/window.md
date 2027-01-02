@@ -15,14 +15,14 @@ no script made are apart, in [`Files`](#the-files). In a folder without a script
 | Several: all those on the way | Shift and click | Shift and the same keys |
 | One more, or one less | Ctrl and click | |
 | All those of the list | `Choose all`, in the menu of one: the right button | Ctrl A |
-| [`Size…`](#several-at-once) | The right button | The menu key, or Shift F10 |
+| [`Sizes…`](#several-at-once) | The right button | The menu key, or Shift F10 |
 | Back to one | Click | Escape |
 | Open it in its own tab | Double click, or `Open in a tab` in its menu | Enter |
 | From the list to the grid, and back | The button beside the search | G |
 | A wider or a narrower list | Drag the line, two clicks for its usual width | On the line: ← →, Shift ← →, Home, End |
 
 The menu of a model has, in this order and each with its key: `Open in a tab`, `Compare the two` when two are
-chosen, `Favourite`, `Category…`, `Export…` for one script whose project runs its scripts, `Choose all` and `Size…`.
+chosen, `Favourite`, `Category…`, `Export…` for one script whose project runs its scripts, `Choose all` and `Sizes…`.
 Each does what its key does.
 
 The list has the keyboard when a folder opens, and Tab goes from it to the picture, its bar, then the
@@ -86,7 +86,7 @@ whole project.
 | Put models in a new category | Drag them on `New category`, then type its name | C, then its name |
 | Rename a category | Two clicks | F2 |
 | Merge a category into another | Drag it on the other, or give it the name of the other | F2, then that name |
-| `Rename`, `As the folders`, [`Limits…`](#the-limits-of-the-project), [`Size…`](#several-at-once) | The right button, on `All` too | The menu key, or Shift F10 |
+| `Rename`, `As the folders`, [`Limits…`](#the-limits-of-the-project), [`Sizes…`](#several-at-once) | The right button, on `All` too | The menu key, or Shift F10 |
 | Undo | `Undo`, for four seconds | Ctrl Z, as long as the folder is open |
 
 The models that are chosen are carried together, with how many they are. Another one is carried
@@ -1207,7 +1207,10 @@ are always in the usual light.
 ### Going near a part
 
 A click on a line of `Fixings` or of what is to know goes near what it is about, and glides there: from a little
-above, on its side of the model, near enough for it and for what is around it to tell which one it is.
+above, on its side of the model, near enough for it and for what is around it to tell which one it is. A fixing that
+holds a part to one much larger, a lamp to its roof or a bolt to its crate, goes near the smaller one and its point: the
+larger one may be what hides it. Both are lit, as ever. Of two parts about as large, it goes near both. The line
+under a roof names what covers the smaller one, and the part it is held to only when nothing else does.
 
 - **What is before it is gone around.** When something of the model is between the camera and the part, the other sides
   are tried at the same height, the nearest first. A thin beam before it is not in the way: most of it has to be seen.
@@ -1218,6 +1221,7 @@ above, on its side of the model, near enough for it and for what is around it to
   `Under roof  Inside until the camera leaves`. A hand on the camera, `Centre`, a view or another line leave, and the
   light is given back as it was. It is not what is kept: the next start has the light of before. A hand on `Inside`
   meanwhile wins, and nothing is given back then.
+- Another model is framed as if the camera had not come near: from where it was before.
 - The first time, the model may not yet be known well enough for it: the camera goes as from outside, then on once it
   is.
 
@@ -1255,7 +1259,10 @@ model stays seen in a small window: it is the room that decides, and not the num
 points have says whose each is, by the occurrence it is in or the part that holds it: `latch · shed_2`.
 
 While a hand or a glide moves the camera, each name keeps its side of its point, and one whose point leaves the picture
-goes. Once the camera rests, they are laid out again for what is seen, and fade to their places.
+goes. Once the camera rests, they are laid out again for what is seen. A name that was read keeps its place unless one
+clearly nearer needs it, by a fifth of the depth that the marks span, and keeps its side while that is free: a small
+turn changes few names, a large one gives them to what is in front. What changes fades, and a name that goes to another
+side leaves the first before it comes on the second.
 
 It holds from a model to the next, and is gone with the window. The marks are over the picture and never in it: not
 in one that is written, nor in the small ones, nor beside [a model that is compared](#comparing-two-models).
@@ -2436,12 +2443,12 @@ in the same way, and a tab that was not shown comes back as it was left.
 A folder, or several models, have their size corrected in a row of the bar. It opens from:
 
 - `Correct…`, over the picture of a model that is under a centimetre or over a kilometre;
-- `Size…`, in the menu of a model of the list, of those that are chosen together, or of a category, and in the one
-  of `×100` over the picture.
+- `Sizes…`, in the menu of a model of the list, of those that are chosen together, or of a category, and in the one
+  of `×100` over the picture, or under `More`: each with its key, Shift S.
 
 | | Mouse | Keys |
 |---|---|---|
-| Open the row for what is chosen, or for the category in the column | `Size…` | Shift S |
+| Open the row for what is chosen, or for the category in the column | `Sizes…` | Shift S |
 | For whom | The list at the start of the row | In the field: ↑ ↓ |
 | How many times, or a length | `×0.01` to `×100`; `Width`, `Depth`, `Height` for a length | `100`, `77 cm` |
 | See the others | Click on them in the list | In the list: ↑ ↓ |
