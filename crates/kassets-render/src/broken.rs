@@ -677,10 +677,11 @@ impl Pieces {
             {
                 lists.push(vec![grey]);
             }
-            let list = lists.last_mut().expect("there is one");
+            let at = lists.len() - 1;
+            let list = &mut lists[at];
             let start = list.len() as u32;
             list.extend_from_slice(own);
-            starts.push(Some((lists.len() - 1, start..list.len() as u32)));
+            starts.push(Some((at, start..list.len() as u32)));
         }
         let mut corners = Vec::with_capacity(lists.len());
         for list in &lists {

@@ -1191,19 +1191,23 @@ fn measure_parts_that_are_all_different() {
             let camera = Camera::named(View::Front, &bounds, 1.25);
             let mut request = at(&Request::new(camera, 320, 240), 0.5, 0.0);
             renderer.picture(&scene, &request).unwrap();
-            let mut best = (f64::MAX, f64::MAX, 0);
-            for _ in 0..4 {
-                request.camera.yaw += 1.0;
-                renderer.picture(&scene, &request).unwrap();
-                let took = renderer.took();
-                best.0 = best.0.min(took.commands.as_secs_f64() * 1e3);
-                best.1 = best.1.min(took.sent.as_secs_f64() * 1e3);
-                best.2 = took.draws;
+            for one_by_one in [false, true] {
+                scene.one_by_one.set(one_by_one);
+                let mut best = (f64::MAX, f64::MAX, 0);
+                for _ in 0..4 {
+                    request.camera.yaw += 1.0;
+                    renderer.picture(&scene, &request).unwrap();
+                    let took = renderer.took();
+                    best.0 = best.0.min(took.commands.as_secs_f64() * 1e3);
+                    best.1 = best.1.min(took.sent.as_secs_f64() * 1e3);
+                    best.2 = took.draws;
+                }
+                said.push(format!(
+                    "{count} parts, broken {is_broken}, one by one {one_by_one}: {} draws, \
+                     commands {:.2} ms, sent {:.2} ms",
+                    best.2, best.0, best.1
+                ));
             }
-            said.push(format!(
-                "{count} parts, broken {is_broken}: {} draws, commands {:.2} ms, sent {:.2} ms",
-                best.2, best.0, best.1
-            ));
             scene.free();
         }
     }
