@@ -172,6 +172,7 @@ impl Shattered {
                             let why = Refusal {
                                 what: too_much(done.count(), to_break.count()),
                                 over_budget: true,
+                                shapes: Vec::new(),
                             };
                             return Err(Unshattered::TooMuch { part, why });
                         }
@@ -291,6 +292,7 @@ fn fits(count: u64) -> Result<(), Refusal> {
             "in its pieces, the model would show {count} triangles or more, and {most} are shown at most"
         ),
         over_budget: true,
+        shapes: Vec::new(),
     })
 }
 

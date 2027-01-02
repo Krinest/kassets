@@ -24,7 +24,7 @@ use crate::check::Bench;
 use crate::error::{Said, ScriptErrorKind};
 use crate::instead::Tries;
 use crate::library::weighed;
-use crate::lines::{Lead, Shaped};
+use crate::lines::{Calls, Lead, Shaped};
 use crate::points::{self, Side};
 use crate::remembered::{LaidFrom, MeshKey, Numbered};
 use crate::things::{
@@ -32,6 +32,9 @@ use crate::things::{
     Substance,
 };
 use crate::words::quoted;
+
+/// What led to the shapes of a part, then to each of them in their order.
+type Led = (Arc<[Shaped]>, Arc<[Calls]>);
 
 /// The places that all the variants change, and the materials of the parts they are put on with their
 /// layers, each time one is placed. Every look at the model goes through them.
@@ -223,7 +226,7 @@ struct Assembly<'a> {
     noted: Vec<Noted>,
     stands: Vec<Stand>,
     /// What led to the shapes of a part, which its copies share.
-    shaped: HashMap<*const Content, Arc<[Shaped]>>,
+    shaped: HashMap<*const Content, Led>,
     /// Those that hold others first. With the file that the part is, when it is one.
     dressed: Vec<(Dressed, Rc<Placed>, Option<Rc<FileModel>>)>,
     /// What the points carry, as the meshes are kept: the copies of a part share one.
@@ -320,9 +323,11 @@ impl Assembly<'_> {
         let own = part.named.iter().chain([&part.content.calls]);
         // One that is made again is called by no line: those of the assembly led to the first.
         let own = own.chain(again.as_ref().map(|_| &given.content.calls));
+        let (shapes, each) = self.shaped(&part.content);
         let lead = Lead {
             own: own.cloned().collect(),
-            shapes: self.shaped(&part.content),
+            shapes,
+            each,
         };
         self.leads.push(lead);
         let rope = self.rope(&part.content, mirrored)?;
@@ -1116,18 +1121,21 @@ impl Assembly<'_> {
         *count
     }
 
-    /// What led to the shapes of a part whose mesh is made: its materials are known.
-    fn shaped(&mut self, content: &Rc<Content>) -> Arc<[Shaped]> {
+    /// What led to the shapes of a part whose mesh is made, then to each of them in their order: its materials are
+    /// known.
+    fn shaped(&mut self, content: &Rc<Content>) -> Led {
         let key = Rc::as_ptr(content);
-        if let Some(known) = self.shaped.get(&key) {
-            return Arc::clone(known);
+        if let Some((known, each)) = self.shaped.get(&key) {
+            return (Arc::clone(known), Arc::clone(each));
         }
         let mut all: Vec<Shaped> = Vec::new();
+        let mut each: Vec<Calls> = Vec::new();
         let mut seen = HashSet::new();
         for thing in &content.things {
             let Held::Shape(shape) = thing else {
                 continue;
             };
+            each.push(Arc::clone(&shape.calls));
             for mark in shape.solid.marks() {
                 let material = self.material_of(shape, mark);
                 // Those that are alike are one: most shapes of a loop end here.
@@ -1145,8 +1153,10 @@ impl Assembly<'_> {
             }
         }
         let all: Arc<[Shaped]> = all.into();
-        self.shaped.insert(key, Arc::clone(&all));
-        all
+        let each: Arc<[Calls]> = each.into();
+        let both = (Arc::clone(&all), Arc::clone(&each));
+        self.shaped.insert(key, both);
+        (all, each)
     }
 
     /// That of the faces of a mark of a shape: of a sign, of a cut, or of the shape.

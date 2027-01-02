@@ -327,6 +327,7 @@ fn too_long(count: usize) -> Refusal {
             "it takes too long to part its {count} pieces from each other, as too many of them are at one place: put its shapes apart, give them fewer sides, or share them out among several parts"
         ),
         over_budget: true,
+        shapes: Vec::new(),
     }
 }
 
@@ -337,18 +338,34 @@ fn seed_in(seed: u64, rank: usize) -> u64 {
 
 /// A refusal, with the shapes of the part that it is of, by their places in the script. `of` has their ranks.
 fn said_in(of: &[u32], why: Refusal) -> Refusal {
-    let shapes = match *of {
-        [] => return why,
-        [one] => format!("its shape {}", one + 1),
-        [one, other] => format!("its shapes {} and {}", one + 1, other + 1),
-        [one, other, ref more @ ..] => {
-            let (one, other) = (one + 1, other + 1);
-            format!("its shapes {one}, {other} and {} more", more.len())
-        }
-    };
+    if of.is_empty() {
+        return why;
+    }
+    let shapes: String = naming(of).into_iter().map(|(words, _)| words).collect();
     Refusal {
         what: format!("in {shapes}, {}", why.what),
+        shapes: of.to_vec(),
         ..why
+    }
+}
+
+/// How a refusal says the shapes of a part that it is of, in turn: plain words, or those that stand for some of them,
+/// with their ranks. `its shapes 2, 3 and 4 more`: the last words stand for all of them.
+pub fn naming(of: &[u32]) -> Vec<(String, &[u32])> {
+    let plain = |words: &str| (words.to_owned(), &[][..]);
+    let one = |at: usize| ((of[at] + 1).to_string(), &of[at..=at]);
+    match of.len() {
+        0 => Vec::new(),
+        1 => vec![plain("its "), (format!("shape {}", of[0] + 1), of)],
+        2 => vec![plain("its shapes "), one(0), plain(" and "), one(1)],
+        count => vec![
+            plain("its shapes "),
+            one(0),
+            plain(", "),
+            one(1),
+            plain(" and "),
+            (format!("{} more", count - 2), of),
+        ],
     }
 }
 
@@ -371,6 +388,20 @@ fn in_order(mut contact: Contact) -> Contact {
         contact.way = contact.way.map(|along| -along);
     }
     contact
+}
+
+impl Solid {
+    /// Its edges, as those of a piece are drawn: where its faces meet at an angle.
+    pub fn outline(&self) -> Vec<[Vec3; 2]> {
+        // No more than what it was made in.
+        let surfaces = self.surfaces(|_| None, &mut Budget::default());
+        let surfaces = surfaces.unwrap_or_default();
+        let triangles = surfaces.iter().flat_map(|(_, surface)| {
+            let corners = |at: &[u32; 3]| at.map(|index| surface.positions[index as usize]);
+            surface.triangles.iter().map(move |at| (corners(at), 0))
+        });
+        edges(triangles, Some(SHARP_DEGREES))
+    }
 }
 
 impl PartPiece {
@@ -589,6 +620,33 @@ mod tests {
         let why = refused(&[away, rod(0.1, 1.0, 120), rod(0.09, 2.0, 120)], true);
         let of = "in its shapes 2 and 3, ";
         assert!(why.starts_with(&format!("{of}{wanted}")), "{why}");
+    }
+
+    #[test]
+    fn a_refusal_keeps_the_shapes_it_names() {
+        let rod = |radius: f64, height: f64, sides: u32| {
+            let line = [0.0, height].map(|end| [radius, end, 0.0]);
+            let sides = Some(f64::from(sides));
+            turned(&line, sides, Detail::Light, &mut Budget::default()).unwrap()
+        };
+        let refusal = |shapes: &[Solid]| {
+            let budget = &mut Budget::default();
+            let broken = BrokenPart::of(shapes, Pieces::from(5.0), 1, INSIDE, budget, &|| true);
+            broken.expect_err("it is refused")
+        };
+        let away = cube().moved([5.0, 0.0, 0.0]).unwrap();
+        let one = refusal(&[cube(), away.clone(), rod(0.1, 1.0, 200)]);
+        assert_eq!(one.shapes, [2], "{}", one.what);
+        // The sentence says what it said.
+        assert!(one.what.starts_with("in its shape 3, "), "{}", one.what);
+        let two = refusal(&[away, rod(0.1, 1.0, 120), rod(0.09, 2.0, 120)]);
+        assert_eq!(two.shapes, [1, 2], "{}", two.what);
+        let five = said_in(&[1, 2, 3, 4, 5], Refusal::new("it is refused"));
+        assert_eq!(five.what, "in its shapes 2, 3 and 3 more, it is refused");
+        assert_eq!(five.shapes, [1, 2, 3, 4, 5]);
+        // What names no shape keeps none.
+        let many = vec![cube(); 2_001];
+        assert!(refusal(&many).shapes.is_empty());
     }
 
     #[test]

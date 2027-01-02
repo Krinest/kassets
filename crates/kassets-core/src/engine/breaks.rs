@@ -168,6 +168,7 @@ impl Break {
             return Err(Refusal {
                 what: why.to_string(),
                 over_budget: false,
+                shapes: Vec::new(),
             });
         }
         let drawn = broken.pieces.iter().flat_map(|piece| &piece.bits);
@@ -176,6 +177,7 @@ impl Break {
                 return Err(Refusal {
                     what: "it was stopped".to_owned(),
                     over_budget: false,
+                    shapes: Vec::new(),
                 });
             }
             let own = &self.breakable.shapes[bit.of as usize];
@@ -209,6 +211,8 @@ impl Break {
                 "{has} {own} triangles, and to break {it} counts each several times, up to {most} in \
                  all. Make {it} of fewer, as with a larger length in :divided"
             ),
+            // The sentence says no shape by its place any more.
+            shapes: Vec::new(),
             ..why
         }
     }
@@ -426,11 +430,12 @@ impl Together {
                     Err(_) if !go_on() => return Err(Unbroken::Stopped),
                     Err(why) if !why.over_budget => return Err(Unbroken::Alone(why)),
                     Err(why) if self.heavy == Self::MOST_HEAVY => {
+                        let why = own.blamed(why, &self.whole);
                         let what = format!(
                             "{} of the parts before it are each too much to be broken, and no more of them are \
                              looked at. This one is too much too: {}",
                             Self::MOST_HEAVY,
-                            own.blamed(why.clone(), &self.whole)
+                            why.what
                         );
                         return Err(Unbroken::Heavy(Refusal { what, ..why }));
                     }
@@ -831,12 +836,14 @@ impl Entry {
                 Err(Refusal {
                     what: "the others that are made at once took what is left".to_owned(),
                     over_budget: true,
+                    shapes: Vec::new(),
                 })
             });
         }
         Some(kept.map_err(|what| Refusal {
             what,
             over_budget: false,
+            shapes: Vec::new(),
         }))
     }
 

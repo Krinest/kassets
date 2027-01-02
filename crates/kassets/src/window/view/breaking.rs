@@ -29,11 +29,11 @@ use kassets_core::engine::breaks::{hardly_breaks, in_several};
 use kassets_core::glam::{Mat4, Vec2, Vec3};
 use kassets_core::made_of::MadeOf;
 use kassets_core::matters::NotBroken;
-use kassets_core::model::Surface;
+use kassets_core::model::{Bounds as Around, Surface};
 use kassets_core::project;
 use kassets_core::solids::{self, Unrested, grouped, too_many_at_one_place};
 use kassets_render::{
-    Breaking as Asked, Error, Growth, InPieces, Loaded, PieceKey, Prepared, Shards, Told,
+    Breaking as Asked, Error, Growth, InPieces, Loaded, PieceKey, Prepared, Refused, Shards, Told,
 };
 
 use super::changing::control_line;
@@ -78,6 +78,8 @@ const MOST_TOUCHING: usize = 20_000;
 /// looked at on the thread of the window, again for each step of a key that is held: so many are to take some
 /// hundredths of a second. A wall has some thousands.
 const MOST_OUTLINED: usize = 50_000;
+/// Two shapes whose boxes are this near, in metres, are beside each other.
+const BESIDE: f32 = 0.001;
 const WAYS: [(&str, &str); 2] = [("materials", "Materials"), ("colours", "Colours")];
 /// Nearer to level than this, the way from a piece to another goes neither up nor down: along a beam, say.
 const LEVEL: f64 = 1e-3;
@@ -169,25 +171,33 @@ struct Known {
     past: Option<usize>,
     /// Of each break.
     counts: Vec<Option<Count>>,
+    /// The refusals of the breaks that name some shapes of their parts, by the places of the breaks.
+    named: HashMap<usize, Refused>,
     end: Option<Result<Arc<Prepared>, SharedString>>,
 }
 
 impl Known {
     fn of(told: Told, from: Option<Wanted>) -> Self {
-        let count = |made: Option<Result<Arc<InPieces>, String>>| -> Option<Count> {
+        let count = |made: Option<Result<Arc<InPieces>, Refused>>| -> Option<Count> {
             let count = made?.map(|it| Counted {
                 pieces: it.broken.pieces.len(),
                 mean: it.broken.mean_size(),
                 several: in_several(&it.broken).map(|it| sentence(&format!("it is {it}")).into()),
                 hardly: hardly_breaks(&it.broken).map(|it| sentence(&format!("it {it}")).into()),
             });
-            Some(count.map_err(SharedString::from))
+            Some(count.map_err(|why| SharedString::from(why.what)))
         };
+        let named = told.breaks.iter().enumerate().filter_map(|(at, made)| {
+            let why = made.as_ref()?.as_ref().err()?;
+            why.of.is_some().then(|| (at, why.clone()))
+        });
+        let named = named.collect();
         Self {
             from,
             parts: told.parts,
             past: told.past,
             counts: told.breaks.into_iter().map(count).collect(),
+            named,
             end: told.end.map(|end| end.map_err(SharedString::from)),
         }
     }
@@ -293,6 +303,20 @@ struct OnePiece {
     neighbours: usize,
     /// Those of them that are outlined: see [`MOST_OUTLINED`].
     touching: Vec<Drawing>,
+}
+
+/// The shapes of a part that a refusal names, once a hand followed it, with those beside them. They go with the
+/// refusal: a script that ran again may have other shapes at those places.
+struct ShapesShown {
+    /// The model, by its number.
+    of: u64,
+    part: usize,
+    /// By their ranks.
+    #[cfg(test)]
+    shapes: Vec<u32>,
+    own: Vec<Drawing>,
+    /// Those whose boxes meet theirs: nothing says what touches in a part that is not broken.
+    beside: Vec<Drawing>,
 }
 
 /// The lines of a piece, in the space of its part. They are still seen while they go away, when nothing is
@@ -458,6 +482,11 @@ pub struct Breaking {
     has_piece: bool,
     /// How much of its lines is there, and of its envelope.
     piece_shown: [f32; 2],
+    /// The shapes that a refusal named, or did: their lines go away after them.
+    shapes: Option<ShapesShown>,
+    has_shapes: bool,
+    /// How much of their lines is there.
+    shapes_shown: f32,
     /// The lines that were laid last: they are the same as long as nothing moves.
     laid: Option<(Laying, Rc<Laid>)>,
     laid_carriers: Option<LaidCarriers>,
@@ -498,6 +527,9 @@ impl Default for Breaking {
             piece: None,
             has_piece: false,
             piece_shown: [0.0; 2],
+            shapes: None,
+            has_shapes: false,
+            shapes_shown: 0.0,
             laid: None,
             laid_carriers: None,
             clicked: None,
@@ -710,6 +742,7 @@ impl ModelView {
         if made.is_some() {
             self.breaking.piece = made;
             self.breaking.has_piece = true;
+            self.breaking.has_shapes = false;
             self.breaking.clicked = Some((part, number));
             cx.notify();
         }
@@ -718,6 +751,11 @@ impl ModelView {
     /// Whether there was one to let go of, in the picture.
     pub(super) fn let_go_of_piece(&mut self, cx: &mut Context<Self>) -> bool {
         let breaking = &mut self.breaking;
+        if breaking.has_shapes {
+            breaking.has_shapes = false;
+            cx.notify();
+            return true;
+        }
         if !breaking.has_piece || breaking.look.target() == 0.0 {
             return false;
         }
@@ -762,6 +800,111 @@ impl ModelView {
             fade("piece-there", is_seen, HOVER, window, cx),
             fade("piece-envelope", has_envelope, HOVER, window, cx),
         ];
+        let model = self.shown.as_ref().map(Model::id);
+        let shapes = self.breaking.shapes.as_ref();
+        let is_there = shapes.is_some_and(|it| Some(it.of) == model && Some(it.part) == part);
+        self.breaking.has_shapes &= is_there;
+        let is_seen = self.breaking.has_shapes && !self.comparing.is_on();
+        self.breaking.shapes_shown = fade("shapes-there", is_seen, HOVER, window, cx);
+    }
+
+    /// A link of a refusal: goes near the shapes of the part that it names, and outlines them with those beside them.
+    fn show_shapes(&mut self, part: usize, shapes: &[u32], cx: &mut Context<Self>) {
+        let Some(shown) = self.shown.as_ref() else {
+            return;
+        };
+        let known = &self.breaking.known;
+        let at = known.parts.get(part).and_then(Option::as_ref);
+        let refused = at.and_then(|at| known.named.get(at.as_ref().ok()?));
+        let Some(of) = refused.and_then(|refused| refused.of.clone()) else {
+            return;
+        };
+        let rest = (*shown.ready).as_ref().piece_apart(part, [0.0; 3], 0.0);
+        let model = shown.id();
+        let drawing = |shape: &solids::Solid| Drawing {
+            lines: shape.outline(),
+            rest,
+            way: Vec3::ZERO,
+        };
+        let all = &of.shapes;
+        let named = shapes.iter().filter_map(|rank| all.get(*rank as usize));
+        let own: Vec<Drawing> = named.clone().map(|it| drawing(&it.shape)).collect();
+        let ends = own.iter().flat_map(|it| it.lines.iter().flatten());
+        let ends = ends.map(|end| rest.transform_point3(*end));
+        let around = ends
+            .map(|at| Around { min: at, max: at })
+            .reduce(Around::and);
+        let boxes: Vec<Option<[Vec3; 2]>> = all.iter().map(|it| it.shape.placed_box()).collect();
+        let theirs: Vec<[Vec3; 2]> = shapes
+            .iter()
+            .filter_map(|rank| *boxes.get(*rank as usize)?)
+            .collect();
+        let meets = |[low, high]: [Vec3; 2]| {
+            let touches = |[its_low, its_high]: &[Vec3; 2]| {
+                (low - BESIDE).cmple(*its_high).all() && (*its_low - BESIDE).cmple(high).all()
+            };
+            theirs.iter().any(touches)
+        };
+        let beside = (0..all.len()).filter(|rank| !shapes.contains(&(*rank as u32)));
+        let beside: Vec<usize> = beside
+            .filter(|rank| boxes[*rank].is_some_and(&meets))
+            .collect();
+        let triangles = named.map(|it| it.shape.triangle_count());
+        let around_them = beside.iter().map(|rank| all[*rank].shape.triangle_count());
+        let triangles = triangles.chain(around_them).sum::<usize>();
+        let beside = match triangles <= MOST_OUTLINED {
+            true => beside
+                .iter()
+                .map(|rank| drawing(&all[*rank].shape))
+                .collect(),
+            false => Vec::new(),
+        };
+        if let Some(around) = around {
+            self.come_near(&around, cx);
+        }
+        self.breaking.has_piece = false;
+        self.breaking.shapes = Some(ShapesShown {
+            of: model,
+            part,
+            #[cfg(test)]
+            shapes: shapes.to_vec(),
+            own,
+            beside,
+        });
+        self.breaking.has_shapes = true;
+        cx.notify();
+    }
+
+    /// Lays out the lines of the shapes that a refusal named over a picture that is there in the window, while the
+    /// parts are where the model has them.
+    pub(super) fn lay_shapes(&self, bounds: Bounds<Pixels>, window: &Window) -> Option<PieceLines> {
+        let shapes = self.breaking.shapes.as_ref()?;
+        let shown = self.breaking.shapes_shown;
+        let is_there = self.shown.as_ref().is_some_and(|it| it.id() == shapes.of);
+        if shown <= 0.0 || !is_there || self.breaking.is_apart(self.now) {
+            return None;
+        }
+        let (seen, mask) = self.seen_over(bounds, window);
+        let growth = self.growth(self.now);
+        let lay = |all: &[Drawing], most: usize| {
+            let mut lines = Vec::new();
+            for it in all.iter() {
+                if lines.len() < most {
+                    lines.extend(it.laid(&it.lines, (0.0, growth), &seen));
+                }
+            }
+            lines
+        };
+        let lines = [
+            lay(&shapes.own, usize::MAX),
+            lay(&shapes.beside, MOST_TOUCHING),
+            Vec::new(),
+        ];
+        Some(PieceLines {
+            lines: Rc::new(lines),
+            shown: [shown, shown, 0.0],
+            mask,
+        })
     }
 
     /// Lays out the lines of the piece over a picture that is there in the window.
@@ -1847,6 +1990,108 @@ impl ModelView {
         own.into_any_element()
     }
 
+    /// Why a part cannot be broken, when it names some of its shapes: each number is a link that goes near those it
+    /// stands for, and `<>` to the line that made the first one.
+    fn refused_said(
+        &self,
+        part: usize,
+        why: &str,
+        named: &Refused,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Div {
+        let said = sentence(why);
+        let Some(words) = linked(&said, &named.shapes) else {
+            return says("pieces-why", why, cx);
+        };
+        let colors = palette(cx);
+        let word = |text: &str| div().child(text.to_owned()).into_any_element();
+        let mut all: Vec<AnyElement> = Vec::new();
+        // A link, with what follows it before a space: a line does not begin with its comma.
+        let mut held: Option<AnyElement> = None;
+        let mut links = 0;
+        for (text, shapes) in words {
+            if shapes.is_empty() {
+                let mut text = text.as_str();
+                if let Some(link) = held.take() {
+                    let (stuck, rest) =
+                        text.split_at(text.find(' ').map_or(text.len(), |at| at + 1));
+                    all.push(
+                        div()
+                            .flex()
+                            .child(link)
+                            .child(word(stuck))
+                            .into_any_element(),
+                    );
+                    text = rest;
+                }
+                all.extend(text.split_inclusive(' ').map(word));
+                continue;
+            }
+            all.extend(held.take());
+            let id = format!("pieces-why-shape-{links}");
+            links += 1;
+            let label = match shapes[..] {
+                [one] => format!("Shape {}: go near it, and outline it", one + 1),
+                _ => format!(
+                    "All {} shapes: go near them, and outline them",
+                    shapes.len()
+                ),
+            };
+            let link = div()
+                .id(SharedString::from(id.clone()))
+                .role(Role::Button)
+                .aria_label(SharedString::from(label))
+                .rounded(px(4.0))
+                .cursor_pointer()
+                .underline()
+                .text_color(colors.text)
+                .on_click(cx.listener(move |view, _, _, cx| view.show_shapes(part, &shapes, cx)))
+                .child(text);
+            let link = sections::keyed(link, &id, window, cx);
+            let link = hoverable(link, move |link, hover| {
+                link.bg(colors.hover.opacity(hover))
+            });
+            held = Some(link.into_any_element());
+        }
+        all.extend(held);
+        let first = named.shapes.first().copied();
+        let line = self.shown.as_ref().filter(|_| self.scripting.has_script());
+        let line = line.and_then(|shown| shown.lines.of_shape(part, first?)?.first().copied());
+        let code = line.map(|line| {
+            let shapes = named.shapes.clone();
+            let what = "Its line in the script";
+            Button::icon("pieces-why-lines", Icon::Lucide("code"), what).on_click(cx.listener(
+                move |view, _, window, cx| {
+                    view.show_shapes(part, &shapes, cx);
+                    view.turn_side(true, false, window, cx);
+                    view.goes_to_shape(line);
+                },
+            ))
+        });
+        let text = div()
+            .id("pieces-why")
+            .role(Role::Label)
+            .aria_label(SharedString::from(said))
+            .flex_1()
+            .min_w_0()
+            .flex()
+            .flex_wrap()
+            .children(all)
+            .test_support();
+        div()
+            .flex()
+            .items_start()
+            .gap(px(4.0))
+            .px(px(SIDE))
+            .py(px(4.0))
+            .text_size(px(12.0))
+            .line_height(px(17.0))
+            .text_color(colors.mute)
+            .child(text)
+            .children(code)
+    }
+
     /// Those of the part that is chosen. None for several, for a zone, and for one that only holds others.
     fn pieces_of_part(
         &self,
@@ -1866,17 +2111,19 @@ impl ModelView {
             _ => None,
         };
         let before = made_of.not_broken.get(part).copied().flatten();
-        let why = match (before, own, count) {
-            (Some(why), ..) => Some(why.to_string()),
-            (None, Some(Err(why)), _) => Some(why.clone()),
-            (None, _, Some(Err(why))) => Some(why.to_string()),
-            _ => None,
+        let (why, named) = match (before, own, count) {
+            (Some(why), ..) => (Some(why.to_string()), None),
+            (None, Some(Err(why)), _) => (Some(why.clone()), None),
+            (None, Some(Ok(at)), Some(Err(why))) => (Some(why.to_string()), known.named.get(at)),
+            (None, _, Some(Err(why))) => (Some(why.to_string()), None),
+            _ => (None, None),
         };
         if let Some(why) = why {
-            return Some((
-                Some("Cannot be broken".into()),
-                div().child(says("pieces-why", &why, cx)),
-            ));
+            let said = match named {
+                Some(named) => self.refused_said(part, &why, named, window, cx),
+                None => says("pieces-why", &why, cx),
+            };
+            return Some((Some("Cannot be broken".into()), div().child(said)));
         }
         if facts.get(part)?.triangles == 0 {
             return None;
@@ -2080,6 +2327,24 @@ impl ModelView {
         laid.map_or([0; 3], |laid| laid.lines.each_ref().map(Vec::len))
     }
 
+    /// The shapes of the part that are outlined, by their ranks.
+    #[cfg(test)]
+    pub fn shapes_outlined(&self) -> Vec<u32> {
+        let shapes = self
+            .breaking
+            .shapes
+            .as_ref()
+            .filter(|_| self.breaking.has_shapes);
+        shapes.map(|it| it.shapes.clone()).unwrap_or_default()
+    }
+
+    /// How many lines of them are over the picture, and of the shapes beside them.
+    #[cfg(test)]
+    pub fn shape_lines_drawn(&mut self, window: &Window) -> [usize; 2] {
+        let laid = self.lay_shapes(self.picture(), window);
+        laid.map_or([0; 2], |laid| [laid.lines[0].len(), laid.lines[1].len()])
+    }
+
     /// How many lines are over the picture of the pieces that carry the fixing that is lit, and how many times they
     /// were laid.
     #[cfg(test)]
@@ -2135,6 +2400,24 @@ impl PieceLines {
 fn cubic(volume: f64) -> String {
     let digits = (2.0 - volume.log10().floor()).clamp(0.0, 9.0) as usize;
     format!("{volume:.digits$} m³")
+}
+
+/// The words of the sentence of a refusal that names some shapes of its part, in turn, each with those it stands
+/// for: none for plain words. None when the sentence does not begin with them, as one that says more before.
+fn linked(said: &str, shapes: &[u32]) -> Option<Vec<(String, Vec<u32>)>> {
+    let naming = solids::naming(shapes);
+    let head: String = naming.iter().map(|(words, _)| words.as_str()).collect();
+    let rest = said.strip_prefix(&format!("In {head}, "))?;
+    let mut all: Vec<(String, Vec<u32>)> = vec![("In ".to_owned(), Vec::new())];
+    for (words, of) in naming {
+        match all.last_mut() {
+            // Plain words that follow each other are one.
+            Some((before, none)) if of.is_empty() && none.is_empty() => before.push_str(&words),
+            _ => all.push((words, of.to_vec())),
+        }
+    }
+    all.push((format!(", {rest}"), Vec::new()));
+    Some(all)
 }
 
 /// A sentence of the section.
@@ -2355,5 +2638,26 @@ mod tests {
             assert_eq!(one.touching.len(), outlined);
             assert_eq!(one.own.lines.len(), 12);
         }
+    }
+
+    #[test]
+    fn more_refused_shapes_are_one_link_to_all() {
+        let said = "In its shapes 2, 3 and 3 more, it is refused.";
+        let plain = |text: &str| (text.to_owned(), Vec::new());
+        let words = [
+            plain("In its shapes "),
+            ("2".to_owned(), vec![1]),
+            plain(", "),
+            ("3".to_owned(), vec![2]),
+            plain(" and "),
+            ("3 more".to_owned(), vec![1, 2, 3, 4, 5]),
+            plain(", it is refused."),
+        ];
+        assert_eq!(linked(said, &[1, 2, 3, 4, 5]), Some(words.to_vec()));
+        // What says more before them leads nowhere.
+        assert_eq!(
+            linked("Too much: in its shape 3, it is refused.", &[2]),
+            None
+        );
     }
 }

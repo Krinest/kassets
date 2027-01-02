@@ -702,6 +702,7 @@ impl<'a> Split<'a> {
                         grouped(left)
                     ),
                     over_budget: true,
+                    shapes: Vec::new(),
                 })?;
                 let numbers: Vec<u32> = corners
                     .iter()

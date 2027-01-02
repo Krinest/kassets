@@ -703,6 +703,7 @@ impl Prepared {
                 return Err(Refusal {
                     what: "it was stopped".to_owned(),
                     over_budget: false,
+                    shapes: Vec::new(),
                 });
             }
             let (own, cracks) = match laid.get(&Arc::as_ptr(given)) {

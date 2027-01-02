@@ -309,6 +309,7 @@ fn a_bent_open_skin_keeps_its_outside() {
                 Err(Refusal {
                     what: "not of the shape".to_owned(),
                     over_budget: false,
+                    shapes: Vec::new(),
                 })
             }
         });

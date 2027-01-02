@@ -156,7 +156,7 @@ pub type Current = Box<dyn Fn() -> Option<Box<dyn Shared>>>;
 /// What is over the picture, laid out before it is painted.
 type Laid = (
     Vec<Overlay>,
-    [Option<PieceLines>; 2],
+    [Option<PieceLines>; 3],
     Option<Marks>,
     Option<Sweep>,
     Option<Ring>,
@@ -1325,6 +1325,7 @@ impl ModelView {
         let pieces = [
             self.lay_carriers(bounds, window),
             self.lay_piece(bounds, window),
+            self.lay_shapes(bounds, window),
         ];
         let sweep = self.lay_swept(bounds, window);
         let ring = self.lay_ring(bounds, window);
