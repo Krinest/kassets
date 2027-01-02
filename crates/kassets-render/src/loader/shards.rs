@@ -16,6 +16,7 @@ use kassets_core::zones::{self, Worked};
 
 use super::{Asked, Loaded, Loader, Shared, lock, panicked, spawn};
 use crate::broken::{MOST, Worn, check, past_the_card, worn};
+use crate::freed;
 use crate::script::Who;
 use crate::{InPieces, Prepared};
 
@@ -149,7 +150,11 @@ impl Drop for Inner {
         let gone = mem::take(made.unwrap_or_else(|error| error.into_inner()));
         if !gone.known.is_empty() {
             // Thousands of shapes: not on the thread that draws. Without another one they are freed here.
-            let _ = spawn("free pieces", move || drop(gone));
+            let _ = spawn("free pieces", move || {
+                drop(gone);
+                // Those of a large model are hundreds of megabytes, which glibc would keep.
+                freed::give_back();
+            });
         }
     }
 }
