@@ -254,6 +254,7 @@ fn read(document: &Table) -> FolderState {
         list_width: width("list"),
         grid_width: width("grid"),
         is_grid: widths.is_some_and(|widths| is(widths, "is_grid")),
+        worn: BTreeMap::new(),
         favourites: paths(document, "favourites"),
     }
 }
