@@ -3,6 +3,7 @@
 
 use std::collections::BTreeSet;
 
+use gpui_kit::{KeyDownEvent, KeyUpEvent, Keystroke, PlatformInput};
 use kassets_core::Role;
 use kassets_core::changes::{LayerChange, Said, Setting, Target, Worn};
 use kassets_core::engine::breaks::{hardly_breaks, in_several};
@@ -12,7 +13,7 @@ use kassets_render::{Breaking, InPieces, Noting, Shards};
 
 use super::again::paint;
 use super::by_hand::{enters, pivot, reading};
-use super::scripts::trusted;
+use super::scripts::{a_box, trusted};
 use super::*;
 use crate::inspect;
 use crate::window::choice::How;
@@ -79,6 +80,14 @@ impl Bench {
             let last = view.card().and_then(|card| card.pictures.last().copied());
             last.map(|(id, _)| id) == view.shown().map(|shown| shown.id())
         })
+    }
+
+    /// The window takes each picture to be drawn in so long, as on a software driver.
+    fn sees_pictures_take(&mut self, time: Duration) {
+        let view = self
+            .library
+            .read_with(&self.cx, |library, _| library.view.clone());
+        view.update(&mut self.cx, |view, _| view.pictures_take = time);
     }
 
     /// The maps of the light that each picture drew, and whether the last one has the exact light.
@@ -281,6 +290,42 @@ fn a_step_of_apart_does_not_draw_the_whole_light_again(cx: &mut TestAppContext) 
     }
     bench.settle();
     assert!(bench.lights().1);
+}
+
+/// A window draws before it reads a key when something is to be drawn, and shows that image only once
+/// no key waits: on a slow card, each of the keys that wait would give an image nobody sees.
+#[gpui_kit::test]
+fn steps_that_follow_each_other_are_drawn_once(cx: &mut TestAppContext) {
+    let (mut bench, _) = yard(ON, cx);
+    bench.breaks();
+    bench.slides("pieces-apart", &[0.2, 0.5]);
+    bench.sees_pictures_take(Duration::from_secs(1));
+    bench.tap("right");
+    bench.pass(16);
+    bench.settle();
+    let before = bench.lights().0.len();
+    let was = bench.pieces_drawn().expect("the pieces").apart;
+    let right = Keystroke::parse("right").unwrap();
+    bench.cx.update(|window, cx| {
+        for _ in 0..4 {
+            let pressed = KeyDownEvent {
+                keystroke: right.clone(),
+                is_held: false,
+                prefer_character_input: false,
+            };
+            window.dispatch_event(PlatformInput::KeyDown(pressed), cx);
+            let released = KeyUpEvent {
+                keystroke: right.clone(),
+            };
+            window.dispatch_event(PlatformInput::KeyUp(released), cx);
+        }
+    });
+    bench.cx.run_until_parked();
+    bench.pass(1000);
+    let drawn = bench.lights().0.len() - before;
+    let apart = bench.pieces_drawn().expect("the pieces").apart;
+    assert_eq!(drawn, 1);
+    assert!((apart - was - 0.04).abs() < 1e-4, "{was} {apart}");
 }
 
 #[gpui_kit::test]
@@ -854,12 +899,18 @@ end }})
 
 /// The yard with its pieces all the way apart: the camera stepped back for them.
 fn walls_apart(cx: &mut TestAppContext) -> (Bench, PathBuf) {
+    walls_apart_beside(&[], cx)
+}
+
+/// The same, with other files in the folder.
+fn walls_apart_beside(others: &[(&str, &str)], cx: &mut TestAppContext) -> (Bench, PathBuf) {
     let wall = wall(0.5);
-    let files = [
+    let mut files = vec![
         ("yard.kasset", WALLS),
         ("yard_wall.kasset", &*wall),
         ("kassets.toml", ON),
     ];
+    files.extend_from_slice(others);
     let (mut bench, folder) = trusted(&files, cx);
     bench.wait("the yard", |bench| bench.shown().as_deref() == Some("yard"));
     bench.resize(1500.0, 1200.0);
@@ -937,6 +988,53 @@ fn a_placed_model_that_changes_keeps_the_pieces_apart_until_the_new_ones_are_the
     bench.settle();
     let drawn = bench.pieces_drawn().expect("the new pieces");
     assert!((drawn.apart - apart).abs() < 1e-4, "{drawn:?}");
+}
+
+/// A building that is chosen away from while it breaks again goes as it is seen: in the pieces of before, until
+/// the other model is there.
+#[gpui_kit::test]
+fn a_building_that_is_left_is_not_seen_whole(cx: &mut TestAppContext) {
+    let stool = a_box("1");
+    let (mut bench, folder) = walls_apart_beside(&[("zinc.kasset", &stool)], cx);
+    let apart = bench.pieces_drawn().expect("the pieces").apart;
+    let yard = |bench: &Bench| bench.sees_in(|view| view.shown().map(Model::id));
+    let before = yard(&bench);
+    bench.save(&folder.join("yard_wall.kasset"), &wall(0.1));
+    let start = Instant::now();
+    while yard(&bench) == before {
+        assert!(start.elapsed() < Duration::from_secs(60), "the yard again");
+        thread::sleep(Duration::from_millis(5));
+        bench.library.update(&mut bench.cx, Library::woken);
+        bench.pass(16);
+    }
+    let at = bench
+        .names()
+        .iter()
+        .position(|name| name == "zinc")
+        .unwrap();
+    bench.library.update(&mut bench.cx, |library, cx| {
+        library.show(at, How::Alone, cx);
+    });
+    let mut images = Vec::new();
+    // Until the box is read, the window has time to show what it left.
+    for _ in 0..10 {
+        bench.pass(100);
+        images.push((bench.shown(), bench.pieces_drawn()));
+    }
+    let start = Instant::now();
+    while bench.shown().as_deref() != Some("zinc") {
+        assert!(start.elapsed() < Duration::from_secs(60), "the box");
+        thread::sleep(Duration::from_millis(5));
+        bench.library.update(&mut bench.cx, Library::woken);
+        bench.pass(16);
+        images.push((bench.shown(), bench.pieces_drawn()));
+    }
+    let is_apart =
+        |drawn: &Option<Breaking>| drawn.is_some_and(|drawn| (drawn.apart - apart).abs() < 1e-4);
+    let whole = images
+        .iter()
+        .position(|(shown, drawn)| shown.as_deref() == Some("yard") && !is_apart(drawn));
+    assert!(whole.is_none(), "{whole:?} of {}: {images:?}", images.len());
 }
 
 #[gpui_kit::test]

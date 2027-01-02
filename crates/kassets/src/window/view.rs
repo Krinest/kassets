@@ -307,6 +307,9 @@ pub struct ModelView {
     /// picture does not wait for a whole one.
     #[cfg(test)]
     pub coarse: u32,
+    /// How long a picture takes, for the window: a card of a test draws at once.
+    #[cfg(test)]
+    pub pictures_take: Duration,
     _wake: Subscription,
 }
 
@@ -413,6 +416,8 @@ impl ModelView {
             said: Vec::new(),
             #[cfg(test)]
             coarse: 1,
+            #[cfg(test)]
+            pictures_take: Duration::ZERO,
             _wake: wake,
         }
     }
