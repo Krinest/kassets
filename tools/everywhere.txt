@@ -2,6 +2,7 @@
 # files (tools/changed-tests.py): what breaks them may be anywhere, so no file that changes would choose
 # them. A file of tests, or the name of a test or of a module. Those of the crate of the scripts are
 # not here: its page, it and the core are all that can break them, and each runs its job (ci-plan.sh).
+# A line `<file>: <name>...` takes its names only when that file changes.
 # The skill names commands and runs its scripts through them.
 crates/kassets/tests/skill.rs
 # An icon that is asked for in any file of the window.
@@ -10,3 +11,7 @@ every_icon_that_is_asked_for_is_there
 the_wall_with_a_window_of_the_document_is_broken
 the_assemblies_of_the_document_that_run_today_do
 a_source_inside_a_source_says_by_which
+# The room of the panel decides which rows of the list and which controls of the look of a part are in
+# sight in a low window: the tests that press them are far from it and name nothing of it.
+crates/kassets/src/window/view/panel.rs: window::tests::changes history::ctrl_z_is_for_the_field_it_is_typed_in scripts::a_script_shows_its_model kept::a_click_shorter_than_an_image_is_kept lines::a_part_shows_the_lines_that_made_it
+crates/kassets/src/window/view/sections.rs: window::tests::changes history::ctrl_z_is_for_the_field_it_is_typed_in scripts::a_script_shows_its_model kept::a_click_shorter_than_an_image_is_kept lines::a_part_shows_the_lines_that_made_it

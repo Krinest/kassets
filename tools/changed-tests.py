@@ -7,7 +7,8 @@ tools/test-share.sh.
 The listing has a test by line: the file of its binary from the root of the repository (as
 crates/kassets/src/main.rs), a tab, its name. What is asked is files that changed, from the root, and
 names of tests or of their modules (as window::tests::glide), those of the line `Tests:`; the lines of
-tools/everywhere.txt are added, which hold a rule over the whole repository and no file chooses.
+tools/everywhere.txt are added, which hold a rule over the whole repository and no file chooses. A line
+`<file>: <name>...` there adds its names only when that file is asked.
 
 A file of `src/` takes the tests of its module; past MANY, as for src/main.rs and src/window.rs, whose
 modules are most of the program, only those written in the file itself. With none, it takes those of a
@@ -122,6 +123,18 @@ def main(listed, asked):
     }
     rules = [line.strip() for line in EVERYWHERE.read_text().splitlines()]
     rules = [line for line in rules if line and not line.startswith("#")]
+    beside = {}
+    for line in rules:
+        if ": " in line:
+            path, _, names = line.partition(": ")
+            beside[path] = names.split()
+    rules = [line for line in rules if ": " not in line]
+    # Each is checked, as a rule is, though few pull requests take it.
+    for path, names in beside.items():
+        for name in names:
+            if not (NAME.fullmatch(name) and any(holds(test, name.split("::")) for _, test in listing)):
+                fail(f"{name} of {path} in tools/everywhere.txt has no test")
+    asked = [*asked, *(name for what in asked for name in beside.get(what, []))]
     chosen = {}
     for what in [*rules, *asked]:
         if FILE.fullmatch(what):
