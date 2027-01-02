@@ -1231,3 +1231,103 @@ fn a_section_that_opens_shows_its_last_line(cx: &mut TestAppContext) {
     assert!(title.bottom() <= last.top(), "{title:?} {last:?}");
     assert!(last.bottom() <= under.top(), "{last:?} {under:?}");
 }
+
+/// Measures, for the issue of the pieces that turn by jerks: not a test to keep.
+#[gpui_kit::test]
+fn measure_a_large_building_turning(cx: &mut TestAppContext) {
+    let block = "\
+local stone = ka.matter('stone', { pieces = 1 })
+return ka.model({ version = 1,
+settings = { ka.length('grow', 0, { min = 0, max = 1 }) },
+make = function(s)
+return ka.part('block', {
+ka.part('stone', { ka.box(12 + s.grow, 12, 12):move(0, 6, 0) }),
+ka.part('cap', { ka.box(2, 0.5, 2):move(0, 12.25, 0) }),
+}, { matter = stone })
+end })
+";
+    let yard = "\
+local block = require('./yard_block.kasset')
+return ka.model({ version = 1, make = function()
+local blocks = {}
+for at = 1, 12 do
+blocks[at] = block:make({ grow = at / 100 }):move(at * 20, 0, 0):named('block_' .. at)
+end
+return ka.part('yard', blocks)
+end })
+";
+    let files = [
+        ("yard.kasset", yard),
+        ("yard_block.kasset", block),
+        ("kassets.toml", ON),
+    ];
+    let (mut bench, _) = trusted(&files, cx);
+    bench.wait("the yard", |bench| bench.shown().as_deref() == Some("yard"));
+    bench.resize(1500.0, 1200.0);
+    bench.press("enter");
+    bench.calm(true);
+    let turn = |bench: &mut Bench| {
+        let turn = |library: &mut Library, cx: &mut Context<Library>| {
+            let act = Act::Turn(3.0, 0.0);
+            library.view.update(cx, |view, cx| view.act(act, cx));
+        };
+        bench.library.update(&mut bench.cx, turn);
+        bench.cx.run_until_parked();
+    };
+    let measure = |bench: &mut Bench, what: &str| {
+        for _ in 0..3 {
+            turn(bench);
+        }
+        let (draws, counts) = (bench.draws(), bench.sees_in(|view| view.counts_of_pieces()));
+        let mut all = Vec::new();
+        for _ in 0..20 {
+            let start = Instant::now();
+            turn(bench);
+            all.push(start.elapsed().as_secs_f64() * 1e3);
+        }
+        all.sort_by(f64::total_cmp);
+        let counts_after = bench.sees_in(|view| view.counts_of_pieces());
+        eprintln!(
+            "MEASURE {what}: median {:.1} ms a turn, most {:.1}, {} images, counts {counts:?} then {counts_after:?}",
+            all[10],
+            all[19],
+            bench.draws() - draws
+        );
+    };
+    bench.settle();
+    measure(&mut bench, "whole, panel open");
+    bench.press("p");
+    bench.settle();
+    measure(&mut bench, "whole, panel closed");
+    bench.press("p");
+    bench.settle();
+    bench.press("shift-b");
+    let start = Instant::now();
+    while !bench
+        .shards()
+        .is_some_and(|shards| shards.told().end.is_some())
+    {
+        assert!(start.elapsed() < Duration::from_secs(240), "the end");
+        thread::sleep(Duration::from_millis(5));
+        bench.library.update(&mut bench.cx, Library::woken);
+        bench.cx.run_until_parked();
+    }
+    bench.waits_for_pieces();
+    let told = bench.shards().unwrap().told();
+    let count: usize = told
+        .breaks
+        .iter()
+        .flatten()
+        .map(|made| made.as_ref().map_or(0, |made| made.broken.pieces.len()))
+        .sum();
+    eprintln!("MEASURE {count} pieces of the breaks");
+    measure(&mut bench, "pieces together, panel open");
+    bench.slides("pieces-apart", &[0.2, 0.5]);
+    bench.settle();
+    measure(&mut bench, "pieces apart, panel open");
+    let apart = bench.pieces_drawn().unwrap().apart;
+    eprintln!("MEASURE apart {apart}");
+    bench.press("p");
+    bench.settle();
+    measure(&mut bench, "pieces, panel closed");
+}
