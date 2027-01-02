@@ -1655,6 +1655,8 @@ it. The script is not touched, but for the line that asks for that text, the fir
   moved: yard.kasset does not follow.` Only a piece that the model does not have asks for a run: one that is put down, as
   soon as it is chosen in the list, those of `Repeat`, and one that the last run took away and that comes back. So does
   one that was put down and is not there any more: given up, taken back or taken away, the script runs again without it.
+  One that a hand put down, and that the places do not give any more, is not chosen from then on, though the model has
+  it until that run is over.
 - **A piece of a loop is moved alone**: `One of 12 that yard.kasset:26 places. The others stay.`
 - **An arrow goes along the axis of the model that is the nearest to its way in the picture.** With nothing chosen, the
   arrows turn the camera.
