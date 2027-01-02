@@ -898,14 +898,23 @@ fn unfolded_in_a_low_window(bench: &mut Bench) -> Home {
     github
 }
 
-/// Whether `id` is wholly inside the card, which is wholly inside the window.
+/// Whether `id` is wholly in the window, and wholly in the area that scrolls it when it is in one.
 fn is_in_sight(bench: &mut Bench, id: &str) -> bool {
-    let (card, it) = (bench.bounds_of("version-card-content"), bench.bounds_of(id));
+    let it = bench.bounds_of(id);
     let window = bench.cx.update(|window, _| window.viewport_size());
-    card.bottom() <= window.height
-        && it.top() >= card.top()
-        && it.bottom() <= card.bottom()
-        && it.bottom() > it.top()
+    let is_in_window = it.top() >= px(0.0) && it.bottom() <= window.height - px(4.0);
+    let holder = match id {
+        "version-notes" => "version-middle",
+        "version-looks" | "version-channel-stable" | "version-channel-beta" => {
+            "version-channels-body"
+        }
+        _ => "",
+    };
+    let is_in_area = !bench.sees(holder) || {
+        let area = bench.bounds_of(holder);
+        it.top() >= area.top() && it.bottom() <= area.bottom()
+    };
+    is_in_window && is_in_area && it.bottom() > it.top()
 }
 
 #[gpui_kit::test]
@@ -917,7 +926,7 @@ fn the_card_of_a_version_scrolls_in_a_low_window(cx: &mut TestAppContext) {
         assert!(is_in_sight(&mut bench, id), "{id}");
     }
     // The wheel over the channels brings the switch into sight.
-    let at = bench.bounds_of("version-channel").center();
+    let at = bench.bounds_of("version-channel-beta").center();
     bench.cx.simulate_event(ScrollEvent {
         position: at,
         delta: ScrollDelta::Pixels(point(px(0.0), px(-10_000.0))),
