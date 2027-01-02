@@ -105,7 +105,7 @@ pub use made_of::{OpenSource, UsedBy};
 #[cfg(test)]
 pub use marking::{ARROW, Drawn, DrawnPoint, Face};
 use marking::{Marking, Marks};
-use more::BarMenu;
+pub use more::{Line, More};
 use motions::Motions;
 pub use motions::{NoteMotions, WantMotions};
 use nearing::Nearing;
@@ -279,7 +279,7 @@ pub struct ModelView {
     /// The references of the project, and the name that is asked for a new one.
     referring: Referring,
     /// What the bar has no room for.
-    bar_menu: BarMenu,
+    bar_menu: Entity<More>,
     /// The last click, until the card is asked what is under it.
     click: Option<Click>,
     /// The one that was asked about: the camera of the user, then what the picture was drawn with.
@@ -397,7 +397,7 @@ impl ModelView {
             guesting: Guesting::default(),
             placing: Placing::default(),
             referring: Referring::new(window, cx),
-            bar_menu: BarMenu::new(window, cx),
+            bar_menu: Self::new_bar_menu(window, cx),
             click: None,
             asked: None,
             outlined: (Vec::new(), 0.0),
@@ -1613,7 +1613,7 @@ impl Render for ModelView {
             guest: self.guest_row(window, cx).into_any_element(),
             is_sizing: self.scaling.is_open(),
             sizing: self.size_row(window, cx),
-            more: self.more_in_bar(),
+            more: self.more_in_bar(cx),
             copy: self.command_in_bar(cx),
         };
         let prepare = {
