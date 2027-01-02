@@ -1,21 +1,9 @@
 # The longest scenes of the window (tools/ci-window-smoke.py) and the longest of its tests, each with
 # its seconds on CI: tools/deal.sh gives them out first. What is not here is dealt out all the same,
 # without its time. A run says the seconds of its scenes at its end.
-178 variants_dark
 154 given_dark
-154 parts_dark
-153 shapes_dark
-130 checks_dark
 125 settings_dark
-118 compared_dark
-110 library_of_variants_dark
-106 eyes_dark
-105 limits_dark
-104 changes_dark
 101 references_dark
-96 inscribed_dark
-93 exports_dark
-89 layers_dark
 87 scripts_dark
 86 kept_dark
 84 objects_dark
