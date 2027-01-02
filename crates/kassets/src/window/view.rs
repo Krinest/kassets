@@ -530,7 +530,8 @@ impl ModelView {
         self.deciding.leave();
         self.stop_playing(cx);
         self.leave_motions(cx);
-        self.breaking.let_go();
+        // What is in the picture stays until the other model is there, which lets go of it.
+        self.breaking.give_up();
         self.measure(&name, cx);
         self.name = name;
         self.is_gone = false;

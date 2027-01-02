@@ -572,7 +572,7 @@ impl Breaking {
     }
 
     /// What is made of them is kept, for the next ones.
-    fn give_up(&mut self) {
+    pub(super) fn give_up(&mut self) {
         if let Some(work) = &self.work {
             work.0.stop();
         }
