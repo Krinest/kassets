@@ -741,7 +741,7 @@ impl Scene {
             .collect();
         // Of all that its pieces reach, so that the light does not move with them.
         let (center, radius, ground) = ball(prepared.bounds_apart(1.0).as_ref());
-        let mut scene = Self {
+        Ok(Self {
             id: prepared.id,
             pieces: pieces.collect(),
             shapes,
@@ -786,8 +786,7 @@ impl Scene {
             queue: queue.clone(),
             memory,
             findings,
-        };
-        Ok(scene)
+        })
     }
 
     /// Says whether a hand is changing what the model is made with. What takes long then waits for it
@@ -1010,6 +1009,9 @@ fn send_shapes(
     Ok(sent.into_iter().map(|sent| sent.map(Arc::new)).collect())
 }
 
+/// A piece that is the only one of its shape, by its number.
+type Alone<'a> = (u32, &'a Arc<Shape>);
+
 /// Which pieces are drawn at once with pieces of other shapes: those that are each the only one of their shape,
 /// in a room where there are several of them. Adds the piece of each vertex of such a room to `firsts`, from
 /// its first vertex on, and gives the number of each piece that is: see [`BY_VERTEX`]. A room that would make
@@ -1029,7 +1031,7 @@ fn by_vertex(
         *count.entry(at(shape)).or_default() += 1;
     }
     // Of each room, the pieces that are alone with their shape, and where they are drawn at once.
-    let mut rooms: Vec<(&Arc<Room>, Vec<(u32, &Arc<Shape>)>)> = Vec::new();
+    let mut rooms: Vec<(&Arc<Room>, Vec<Alone>)> = Vec::new();
     for (index, piece) in (0_u32..).zip(&prepared.pieces) {
         let look = &prepared.materials[piece.material];
         let Some(shape) = shapes[piece.shape].as_ref() else {
