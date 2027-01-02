@@ -605,6 +605,13 @@ impl Tree {
         self.above(row).find(|up| self.source_of(*up).is_some())
     }
 
+    /// What says whose a row is, where its name is not enough: the nearest occurrence that it is in,
+    /// or the part that holds it.
+    pub fn whose(&self, row: usize) -> Option<&Part> {
+        let up = self.around(row).or_else(|| self.parts.get(row)?.up)?;
+        self.parts.get(up)
+    }
+
     /// The rows that are folded until a hand unfolds them: all but those that hold an occurrence.
     fn folded_at_first(&self) -> &HashSet<usize> {
         self.folded.get_or_init(|| {

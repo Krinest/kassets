@@ -1,7 +1,10 @@
 //! The points of a model and the pivot of a part, over the picture.
 
+use std::collections::BTreeMap;
+
 use gpui_kit::Bounds;
 
+use super::by_hand::{goes_to, lets_go, presses_at};
 use super::scripts::trusted;
 use super::*;
 use crate::window::tests::difference;
@@ -28,7 +31,12 @@ const PLUG_AT: Vec3 = Vec3::new(0.5, 0.0, 0.0);
 
 /// The model of a script in its tab, where all of its list is in sight.
 fn marked(text: &str, cx: &mut TestAppContext) -> Bench {
-    let (mut bench, _) = trusted(&[("a.kasset", text)], cx);
+    marked_of(&[("a.kasset", text)], cx)
+}
+
+/// The same, of the first of these scripts.
+fn marked_of(files: &[(&str, &str)], cx: &mut TestAppContext) -> Bench {
+    let (mut bench, _) = trusted(files, cx);
     bench.wait("the model", |bench| bench.draws() > 0);
     bench.resize(1500.0, 1200.0);
     bench.press("enter");
@@ -36,17 +44,37 @@ fn marked(text: &str, cx: &mut TestAppContext) -> Bench {
     bench
 }
 
-/// A long board with so many points along it, the first at its left.
-fn with_points(count: usize) -> String {
+/// A board with so many points across and down it, each named from its place.
+fn board(across: usize, down: usize, named: &str) -> String {
+    let share = |at: usize, count: usize| match count {
+        1 => 0.5,
+        _ => at as f32 / (count - 1) as f32,
+    };
+    let mut points = String::new();
+    for column in 0..across {
+        for row in 0..down {
+            let (x, y) = (
+                share(column, across) * 4.0 - 2.0,
+                share(row, down) * 2.0 - 1.0,
+            );
+            points += &format!(",\nka.point('{named}{column}_{row}'):move({x}, {y}, 0.06)");
+        }
+    }
     format!(
         "return ka.model({{ version = 1, make = function()
-local things = {{ ka.box(4, 0.1, 0.4) }}
-for i = 1, {count} do
-table.insert(things, ka.point('place_' .. i):move((i - 1) / ({count} - 1) * 4 - 2, 0.05, 0))
-end
-return ka.part('board', things)
+return ka.part('board', {{ ka.box(4, 2, 0.1){points} }})
 end }})
 "
+    )
+}
+
+/// Ten points in a row, whose names are longer than what is between two of them, before a pole that makes
+/// the row small in the picture: none of their names is near its edges.
+fn long_names() -> String {
+    let row = board(10, 1, "a_rather_long_name_of_a_place_");
+    row.replace(
+        "ka.box(4, 2, 0.1),",
+        "ka.box(4, 2, 0.1), ka.box(0.1, 8, 0.1):move(0, 0, -1),",
     )
 }
 
@@ -108,6 +136,24 @@ impl Bench {
     fn click_mark(&mut self, at: Point<Pixels>, held: Modifiers) {
         self.cx.simulate_click(at, held);
         self.settle();
+    }
+
+    /// The names that are read, each with where it is from its point.
+    fn names_from_points(&self) -> BTreeMap<usize, (f32, f32)> {
+        let points = self.marks_drawn().points.into_iter();
+        let from = points.filter_map(|point| {
+            let away = point.name_at?.center() - point.at;
+            Some((point.row, (f32::from(away.x), f32::from(away.y))))
+        });
+        from.collect()
+    }
+
+    /// One image, and no more.
+    fn one_image(&mut self) {
+        self.cx.executor().advance_clock(Duration::from_millis(16));
+        self.cx.run_until_parked();
+        self.cx.update(|window, cx| window.simulate_next_frame(cx));
+        self.cx.run_until_parked();
     }
 }
 
@@ -204,28 +250,139 @@ fn a_mark_chooses_its_part(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
-fn many_points_do_not_cover_the_model_with_names(cx: &mut TestAppContext) {
-    let mut bench = marked(&with_points(12), cx);
-    bench.press("shift-p");
-    assert_eq!(bench.names_drawn().len(), 12);
-
-    let mut bench = marked(&with_points(13), cx);
+fn no_name_of_a_mark_is_over_another(cx: &mut TestAppContext) {
+    let mut bench = marked(&long_names(), cx);
     bench.press("shift-p");
     let points = bench.marks_drawn().points;
-    assert_eq!(points.len(), 13);
-    assert!(bench.names_drawn().is_empty());
-    // The one under the pointer, and the one that is chosen.
-    let mut rows: Vec<usize> = points.iter().map(|point| point.row).collect();
-    rows.sort_unstable();
-    let at = bench.mark_of(rows[2]).at;
-    bench.cx.simulate_mouse_move(at, None, Modifiers::none());
+    let read: Vec<(usize, Bounds<Pixels>)> = points
+        .iter()
+        .filter_map(|point| Some((point.row, point.name_at?)))
+        .collect();
+    assert!(read.len() >= 2 && read.len() < points.len(), "{read:?}");
+    for (row, name) in &read {
+        for (other, its) in read.iter().filter(|(other, _)| other != row) {
+            assert!(!name.intersects(its), "{row} {name:?} over {other} {its:?}");
+        }
+        for mark in points.iter().filter(|mark| mark.row != *row) {
+            let is_over = name.contains(&mark.at) || name.contains(&mark.dot);
+            assert!(!is_over, "{row} {name:?} over the mark of {}", mark.row);
+        }
+    }
+}
+
+#[gpui_kit::test]
+fn the_names_of_the_marks_leave_the_picture_to_the_model(cx: &mut TestAppContext) {
+    let mut bench = marked(&board(12, 8, "place_"), cx);
+    bench.press("shift-p");
+    let points = bench.marks_drawn().points;
+    assert_eq!(points.len(), 96);
+    let names: Vec<Bounds<Pixels>> = points.iter().filter_map(|point| point.name_at).collect();
+    // No number of points takes them all away: it is the room that decides.
+    assert!(names.len() > 12 && names.len() < 96, "{}", names.len());
+    let area =
+        |bounds: &Bounds<Pixels>| f32::from(bounds.size.width) * f32::from(bounds.size.height);
+    let covered: f32 = names.iter().map(area).sum();
+    let picture = area(&bench.picture_of_marks());
+    assert!(covered <= picture / 20.0, "{covered} of {picture}");
+}
+
+/// A desk with two lamps that each have a bulb in their shade, and a plug.
+const DESK: &str = "\
+local lamp = require('./lamp.kasset')
+return ka.model({ version = 1, make = function()
+local one = lamp:make()
+return ka.part('desk', {
+ka.part('top', { ka.box(2, 0.1, 0.8) }),
+one:move(-0.6, 0.1, 0):named('lamp_1'),
+one:move(0.6, 0.1, 0):named('lamp_2'),
+ka.point('plug'):move(0, 0, 0.5) })
+end })
+";
+const DESK_LAMP: &str = "\
+return ka.model({ version = 1, make = function()
+return ka.part('lamp', {
+ka.part('body', { ka.box(0.2, 0.2, 0.2) }),
+ka.part('shade', { ka.box(0.1, 0.1, 0.1):move(0, 0.2, 0), ka.point('bulb'):move(0, 0.3, 0) }) })
+end })
+";
+
+#[gpui_kit::test]
+fn a_name_on_several_marks_says_whose_each_is(cx: &mut TestAppContext) {
+    let mut bench = marked_of(&[("desk.kasset", DESK), ("lamp.kasset", DESK_LAMP)], cx);
+    bench.press("shift-p");
+    // By the occurrence it is in, and not by the shade that holds it.
+    assert_eq!(
+        bench.names_drawn(),
+        ["bulb · lamp_1", "bulb · lamp_2", "plug"]
+    );
+}
+
+#[gpui_kit::test]
+fn a_name_without_room_comes_under_the_pointer(cx: &mut TestAppContext) {
+    let mut bench = marked(&long_names(), cx);
+    bench.press("shift-p");
+    let points = bench.marks_drawn().points;
+    let before = bench.names_from_points();
+    let silent = points.iter().find(|point| point.name.is_none());
+    let silent = silent.expect("a mark whose name has no room").clone();
+    bench
+        .cx
+        .simulate_mouse_move(silent.at, None, Modifiers::none());
     bench.settle();
-    assert_eq!(bench.names_drawn(), ["place_3"]);
-    let other = bench.mark_of(rows[7]).at;
-    bench.click_mark(other, Modifiers::none());
-    bench.cx.simulate_mouse_move(at, None, Modifiers::none());
+    let name = bench.mark_of(silent.row).name;
+    assert!(name.is_some_and(|name| name.starts_with("a_rather_long_name")));
+    // The others stay where they are.
+    let mut now = bench.names_from_points();
+    now.remove(&silent.row);
+    assert_eq!(now, before);
+
+    let away = silent.at + point(px(0.0), px(300.0));
+    bench.cx.simulate_mouse_move(away, None, Modifiers::none());
     bench.settle();
-    assert_eq!(bench.names_drawn(), ["place_3", "place_8"]);
+    assert_eq!(bench.mark_of(silent.row).name, None);
+    assert_eq!(bench.names_from_points(), before);
+}
+
+#[gpui_kit::test]
+fn the_names_keep_their_places_while_the_model_turns(cx: &mut TestAppContext) {
+    let mut bench = marked(&long_names(), cx);
+    bench.press("2");
+    bench.press("shift-p");
+    let before = bench.names_from_points();
+    let is_under = |(across, down): &(f32, f32)| across.abs() < 0.5 && *down > 0.0;
+    assert!(!before.values().all(is_under), "all are under: {before:?}");
+    let points = bench.marks_drawn().points;
+    let left = points.iter().map(|point| f32::from(point.at.x));
+    let left = left.fold(f32::INFINITY, f32::min);
+    let from = point(px(left - 100.0), points[0].at.y + px(300.0));
+    presses_at(&mut bench, from);
+    for step in 1..=5 {
+        goes_to(&mut bench, from + point(px(20.0 * step as f32), px(0.0)));
+        bench.one_image();
+        let now = bench.names_from_points();
+        // No name comes, none goes, and each is where it was from its point.
+        assert_eq!(
+            now.keys().collect::<Vec<_>>(),
+            before.keys().collect::<Vec<_>>(),
+            "{step}"
+        );
+        for (row, (across, down)) in &now {
+            let (was_across, was_down) = before[row];
+            let moved = (across - was_across).abs().max((down - was_down).abs());
+            assert!(moved < 0.5, "{step}: {row} moved by {moved}");
+        }
+    }
+    let turned = bench.mark_of(points[0].row).at;
+    assert!(apart(turned, points[0].at) > 1.0, "the model turned");
+    // Once the hand rests, they are laid out again for what is seen.
+    lets_go(&mut bench, from + point(px(100.0), px(0.0)));
+    let round = |names: BTreeMap<usize, (f32, f32)>| -> Vec<(usize, i32, i32)> {
+        let names = names.into_iter();
+        names
+            .map(|(row, (across, down))| (row, across.round() as i32, down.round() as i32))
+            .collect()
+    };
+    assert_ne!(round(bench.names_from_points()), round(before));
 }
 
 #[gpui_kit::test]

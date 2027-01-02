@@ -747,8 +747,8 @@ those whose two ends are inside it after them; for a point its own. The title co
 - **As long as the section is open, each of them has a mark at its point**: a square frame, with its name. It needs no
   [`Points`](#points-and-pivots); with them, the dot of the point is in its frame, or beside it on [a
   rope](#what-only-pulls), where it takes a click as the frame does. That of the line that is lit has the colour of what is
-  chosen, and is over the others. With more than 12, only the name of the one under the pointer and of the one that is lit
-  are read. A mark goes as that of a point does: with a part that is hidden, and while the pieces are
+  chosen, and is over the others. Their names are read as [those of the points](#points-and-pivots) are, by the same rule,
+  the one that is lit first. A mark goes as that of a point does: with a part that is hidden, and while the pieces are
   apart.
 - **Once [the parts are broken](#what-a-model-breaks-into), the piece that carries each end is lit** in the place of its
   part, and the line has its number, as `ka inspect --pieces` says it. Until the pieces are made, it has the parts alone.
@@ -1185,6 +1185,23 @@ and leaves its roof where it is. It has no direction: the light does not turn me
 It is kept with the camera of each tab, and with [a view](#a-view-under-a-name). The small pictures of the list
 are always in the usual light.
 
+### Going near a part
+
+A click on a line of `Fixings` or of what is to know goes near what it is about, and glides there: from a little
+above, on its side of the model, near enough for it and for what is around it to tell which one it is.
+
+- **What is before it is gone around.** When something of the model is between the camera and the part, the other sides
+  are tried at the same height, the nearest first. A thin beam before it is not in the way: most of it has to be seen.
+- **Under a roof, the camera comes in.** When no side is free and something covers the part, the camera is under it,
+  at the height of the part, looking across: as far as it takes to see the part whole, or as the room behind lets it.
+  In a crate it is as close as the wall behind, never in it. When nothing works, it goes where it goes from outside.
+- **The light of the inside is on while the camera is there**, and a short line at the top of the picture says it,
+  `Under roof  Inside until the camera leaves`. A hand on the camera, `Centre`, a view or another line leave, and the
+  light is given back as it was. It is not what is kept: the next start has the light of before. A hand on `Inside`
+  meanwhile wins, and nothing is given back then.
+- The first time, the model may not yet be known well enough for it: the camera goes as from outside, then on once it
+  is.
+
 ### Points and pivots
 
 `Points`, in the bar, or Shift P, shows over the picture where the [points](assemblies.md#points-pivots-what-comes-off-volumes)
@@ -1211,8 +1228,15 @@ They are seen through the model. A click on a mark, or on its name, chooses the 
 with Ctrl it is one more. A part that is hidden takes its points with it. One that [holds two
 parts](#what-holds-two-parts-together) has its line chosen in place of its row, while that is listed.
 
-**Up to 12 points in the model, all have their names.** With more, the names would hide it: only the one under the
-pointer and the one that is chosen are read.
+**No name is over another, nor over another mark.** The names are laid out one after the other: that of the one that
+is chosen, or lit, then that of the one under the pointer, then the nearest. Each goes under its point, or where that is
+taken over it, then at its right, then at its left. A name that has no room is not read: its mark stays, and its name
+comes under the pointer, over the others. All of them together cover a twentieth of the picture at most, so that the
+model stays seen in a small window: it is the room that decides, and not the number of points. A name that several
+points have says whose each is, by the occurrence it is in or the part that holds it: `latch · shed_2`.
+
+While a hand or a glide moves the camera, each name keeps its side of its point, and one whose point leaves the picture
+goes. Once the camera rests, they are laid out again for what is seen, and fade to their places.
 
 It holds from a model to the next, and is gone with the window. The marks are over the picture and never in it: not
 in one that is written, nor in the small ones, nor beside [a model that is compared](#comparing-two-models).
@@ -1313,7 +1337,7 @@ words. There is no line when there is nothing to know. While the panel is away, 
 | Open what is said of several parts, or fold it | Its arrow | ← → |
 | Let go of it, then of the list | | Escape |
 
-- **A click chooses the part and goes near it**, on its side of the model. `Centre` shows the whole model again. What
+- **A click chooses the part and [goes near it](#going-near-a-part)**, on its side of the model. `Centre` shows the whole model again. What
   is about no part, as a unit that may be wrong, moves nothing.
 - **For a script it also goes to the line that made the part**, as [`<>`](#from-a-part-to-its-lines-and-back) does:
   the list is over both sides of the panel, and stays there. Where there is no room for the text, the model goes to

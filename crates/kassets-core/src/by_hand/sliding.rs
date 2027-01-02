@@ -431,6 +431,12 @@ impl Under {
         self.nearest(line, is_seen).met
     }
 
+    /// The same, with how far along the line it is, in lengths of its way.
+    pub fn met(&self, line: (Vec3, Vec3), is_seen: impl Fn(usize) -> bool) -> Option<(usize, f64)> {
+        let nearest = self.nearest(line, is_seen);
+        nearest.met.map(|part| (part, nearest.far))
+    }
+
     fn nearest(&self, line: (Vec3, Vec3), is_seen: impl Fn(usize) -> bool) -> Nearest<usize> {
         let line = (line.0.as_dvec3(), line.1.as_dvec3());
         let Puts { moved, gone } = &*self.puts;
