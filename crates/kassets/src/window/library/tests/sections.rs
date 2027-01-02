@@ -386,14 +386,17 @@ fn the_last_title_opens_with_its_lines_in_sight(cx: &mut TestAppContext) {
     assert_eq!(bench.expanded("look"), Some(false));
     bench.click("look");
     assert_eq!(bench.expanded("look"), Some(true));
-    // Its title is at its place, and its lines are seen under it, as many as fit.
+    // Its title is at its place, and its lines are seen under it: all of them, or as many as fit from the top.
     let (title, room) = (bench.bounds("look"), bench.bounds("sections-scroll"));
-    let (lines, place) = (
-        bench.bounds("part-controls-around"),
-        bench.bounds("section-look"),
+    let (first, last) = (
+        bench.bounds("part-tint-line"),
+        bench.bounds("part-metal-line"),
     );
+    let place = bench.bounds("section-look");
     assert!(title.top() - place.top() < px(TITLE), "{title:?} {place:?}");
-    let seen = lines.bottom().min(room.bottom()) - lines.top();
-    let fits = lines.size.height.min(room.size.height - px(2.0 * TITLE));
-    assert!(seen >= fits, "{seen:?} of {fits:?}: {lines:?} in {room:?}");
+    assert!(title.bottom() <= first.top(), "{title:?} {first:?}");
+    assert!(first.bottom() <= room.bottom(), "{first:?} in {room:?}");
+    let is_all = last.bottom() <= room.bottom();
+    let is_top = title.top() - room.top() <= px(1.0);
+    assert!(is_all || is_top, "{title:?} {last:?} in {room:?}");
 }
