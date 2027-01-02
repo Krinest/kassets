@@ -87,64 +87,6 @@ fn a_small_shape_does_not_keep_a_large_room() {
     );
 }
 
-// Temporary: what rooms cost a picture of parts that are all different.
-#[test]
-fn measure_parts_that_are_all_different() {
-    use crate::{Camera, Request, View};
-    let gpu = Gpu::open(Driver::Software).expect("the tests need lavapipe");
-    let mut renderer = Renderer::new(&gpu.device, &gpu.queue, COLOR_FORMAT).unwrap();
-    let mut said = Vec::new();
-    for (count, corners) in [(2000, 0), (2000, 500), (500, 500)] {
-        let side = (count as f32).sqrt().ceil() as usize;
-        let sizes: Vec<f64> = (0..count).map(|at| 2.0 + at as f64 * 1e-4).collect();
-        let mut model = model(&sizes);
-        for (at, part) in model.parts.iter_mut().enumerate() {
-            let x = (at % side) as f32 * 2.5;
-            let z = (at / side) as f32 * 0.5;
-            part.world = Mat4::from_translation(Vec3::new(x, 0.75, z));
-            part.local = part.world;
-        }
-        let mut prepared = prepare(&model);
-        if corners > 0 {
-            for shape in Arc::make_mut(&mut prepared.shapes) {
-                Arc::make_mut(shape)
-                    .vertices
-                    .resize(corners, [0.0; VERTEX_FLOATS]);
-            }
-        }
-        let scene = renderer.upload(&prepared).unwrap();
-        let rooms: HashSet<_> = scene
-            .shapes
-            .iter()
-            .flatten()
-            .map(|shape| Arc::as_ptr(&shape.room))
-            .collect();
-        let bounds = prepared.bounds_apart(0.5).unwrap();
-        let camera = Camera::named(View::Front, &bounds, 1.25);
-        let mut request = Request::new(camera, 320, 240);
-        renderer.picture(&scene, &request).unwrap();
-        let mut best = (f64::MAX, f64::MAX, 0);
-        for _ in 0..4 {
-            request.camera.yaw += 1.0;
-            renderer.picture(&scene, &request).unwrap();
-            let took = renderer.took();
-            best.0 = best.0.min(took.commands.as_secs_f64() * 1e3);
-            best.1 = best.1.min(took.sent.as_secs_f64() * 1e3);
-            best.2 = took.draws;
-        }
-        said.push(format!(
-            "{count} parts, {corners} corners: {} rooms, {} MB, {} draws, commands {:.2} ms, sent {:.2} ms",
-            rooms.len(),
-            scene.memory >> 20,
-            best.2,
-            best.0,
-            best.1
-        ));
-        scene.free();
-    }
-    panic!("MEASURED\n{}", said.join("\n"));
-}
-
 /// A card may let a shader read less of a buffer than a room holds: the layers read a room whole, so a room
 /// that is past it holds the one shape that it is made for.
 #[test]
