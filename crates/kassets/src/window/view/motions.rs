@@ -646,17 +646,23 @@ impl ModelView {
         );
         let time = (there > 0.0).then(|| {
             let time = self.motion_time(motion, &words, there, cx);
-            let id = format!("motion-{name}-time");
-            let time = sections::holds(&id, time, window, cx);
-            time.children(self.sections.measuring(&id))
+            sections::holds(&format!("motion-{name}-time"), time, window, cx)
         });
+        // The line and what comes under it: the slider of its time is out of sight when the line is at the foot, and
+        // is not drawn there, so that it is the whole that says where it comes.
+        let measure = time
+            .is_some()
+            .then(|| self.sections.measuring(&format!("motion-{name}-time")))
+            .flatten();
         div()
+            .relative()
             .flex()
             .flex_col()
             .child(line)
             .children(why)
             .children(said)
             .children(time)
+            .children(measure)
             .into_any_element()
     }
 

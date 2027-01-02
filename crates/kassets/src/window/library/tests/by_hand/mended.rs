@@ -821,21 +821,21 @@ fn a_model_gone_as_it_is_chosen_is_said_by_its_name(cx: &mut TestAppContext) {
 
 #[gpui_kit::test]
 fn a_letter_goes_first_to_a_name_that_begins_with_it(cx: &mut TestAppContext) {
-    // `bench_crate` comes first, and has a `c` inside; the fillers have none.
+    // `yard_zone` comes first, and has a `z` inside; the fillers have none.
     let fillers: Vec<String> = (0..10)
-        .map(|rank| format!("pillar_{rank:02}.kasset"))
+        .map(|rank| format!("yb_pillar_{rank:02}.kasset"))
         .collect();
     let mut files = vec![
         ("yard.kasset", YARD),
         ("yard_crate.kasset", CRATE),
         ("yard_shed.kasset", SHED),
-        ("bench_crate.kasset", CRATE),
-        ("crate_front.kasset", CRATE),
+        ("yard_zone.kasset", CRATE),
+        ("z_post.kasset", CRATE),
     ];
     files.extend(fillers.iter().map(|name| (&**name, CRATE)));
     let (mut bench, folder) = placing_in(&files, cx);
     bench.click("put-down-open");
-    bench.write("c");
+    bench.write("z");
     bench.press("enter");
     bench.wait("the piece", |bench| {
         of_view(bench, ModelView::has_new_piece)
@@ -843,7 +843,7 @@ fn a_letter_goes_first_to_a_name_that_begins_with_it(cx: &mut TestAppContext) {
     bench.press("enter");
     let text = unsaved(&bench, &folder).expect("it is put down");
     assert!(
-        text.contains("crate_front.kasset") && !text.contains("bench_crate"),
+        text.contains("z_post.kasset") && !text.contains("yard_zone"),
         "{text}"
     );
 }
