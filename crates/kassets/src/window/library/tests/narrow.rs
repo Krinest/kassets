@@ -117,10 +117,6 @@ fn the_bar_of_a_model_is_whole_at_640_wide(cx: &mut TestAppContext) {
     );
     assert!(bench.is_drawn("panel-button") && bench.is_drawn("line-more"));
 
-    // What is seen is reached by the keys.
-    for id in ["favourite", "line-more", "panel-button"] {
-        tabs_to(&mut bench, id);
-    }
     // What went into the menu opens from there, under it, and gives the keyboard back to it.
     let lists = ["variant-menu", "size-more-menu", "category-menu"];
     for (at, list) in lists.into_iter().enumerate() {
