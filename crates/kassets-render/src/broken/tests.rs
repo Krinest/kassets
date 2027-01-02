@@ -1199,3 +1199,63 @@ fn measure_pieces_turning() {
         }
     }
 }
+
+/// So many walls of one mesh in a row, and the pieces of the wall on each.
+fn walls(count: usize) -> (Model, Vec<(usize, Arc<InPieces>)>) {
+    let mut model = model([(vec![surface(&wall(), PAINT)], Mat4::IDENTITY)]);
+    let first = model.parts[0].clone();
+    model.parts = (0..count)
+        .map(|at| {
+            let world = Mat4::from_translation(Vec3::new(at as f32 * 2.5, 0.75, 0.0));
+            Part {
+                rank: at + 1,
+                local: world,
+                world,
+                ..first.clone()
+            }
+        })
+        .collect();
+    let given = Arc::new(pieces());
+    (model, (0..count).map(|at| (at, given.clone())).collect())
+}
+
+#[test]
+fn turning_a_model_in_pieces_works_out_nothing_again() {
+    let mut renderer = renderer();
+    // The draws of an image and what its light asked, while the camera turns around the walls.
+    let mut turning = |count: usize, is_broken: bool| {
+        let (model, parts) = walls(count);
+        let whole = prepare(&model);
+        let prepared = match is_broken {
+            true => whole.with_pieces(&model, &parts).unwrap(),
+            false => whole,
+        };
+        let scene = renderer.upload(&prepared).unwrap();
+        let bounds = prepared.bounds_apart(0.5).unwrap();
+        let camera = Camera::named(View::Front, &bounds, 1.25);
+        let mut request = at(&Request::new(camera, 160, 120), 0.5, 0.0);
+        renderer.picture(&scene, &request).unwrap();
+        scene.asked.take();
+        scene.lighting.forget_asked();
+        let mut all = Vec::new();
+        for _ in 0..3 {
+            request.camera.yaw += 2.0;
+            renderer.picture(&scene, &request).unwrap();
+            all.push((scene.asked.take()[0], scene.lighting.forget_asked()));
+        }
+        all
+    };
+    let whole = turning(8, false);
+    let [few, many] = [4, 8].map(|count| turning(count, true));
+    // Nothing of the light, and as many draws for twice as many parts: one for each mesh, as for the
+    // model whole, whose one mesh is now the outside and the inside.
+    assert_eq!(few, many);
+    assert_eq!(
+        many,
+        whole
+            .iter()
+            .map(|(draws, light)| (draws * 2, *light))
+            .collect::<Vec<_>>()
+    );
+    assert!(many.iter().all(|(_, light)| *light == 0), "{many:?}");
+}
