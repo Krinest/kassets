@@ -889,7 +889,15 @@ fn send_shapes(
     let device = &common.device;
     let limits = device.limits();
     let bytes = |[vertices, indexes]: [u64; 2]| [vertices * VERTEX_BYTES, indexes * INDEX_BYTES];
-    let most = [ROOM_VERTICES, ROOM_INDEXES];
+    // A room is read whole by the layers, whose binding may be smaller than a room: a room that is
+    // larger than it holds the one shape that it is made for, and no other.
+    let binding = limits
+        .max_storage_buffer_binding_size
+        .min(limits.max_buffer_size);
+    let most = [
+        ROOM_VERTICES.min(binding / VERTEX_BYTES),
+        ROOM_INDEXES.min(binding / INDEX_BYTES),
+    ];
     let mut sent: Vec<Option<Shape>> = (0..shapes.len()).map(|_| None).collect();
     let mut left = Vec::new();
     // A room that is mostly free is left to go: what it holds keeps all of it.
