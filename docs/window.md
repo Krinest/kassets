@@ -679,6 +679,12 @@ They are drawn in place of the model: with its cracks, then away from each other
 - **A part whose pieces are in several groups that touch nowhere is said**, with what to do, once they are there: on its
   line, and for the part, in the words of [`ka inspect --pieces`](broken.md#several-shapes). So is one whose shapes go
   through each other into a piece that is most of it.
+- **The shapes that a part cannot be broken by are links**, where what is said names them by their places in the
+  script, `in its shape 125` or `in its shapes 2 and 3`, under `Cannot be broken`. A click on one, or Enter once Tab is
+  on it, goes near that shape and outlines it as a piece that is chosen is, those whose boxes meet it thinly, through
+  what covers it; `and 3 more` does so with all of them. `<>` at the end goes to the line of the script that made the
+  first one: a part of a file has none. The outline goes with the part, with the model it was said of and with Escape,
+  and is not drawn while the parts are apart. The words are those of the command line.
 - **[What the pieces of two parts rest on](pieces.md#what-rests-on-another-part) is said once all the pieces are made**,
   in the words of [`ka inspect --pieces`](cli.md#inspect): for the whole model, how many two pieces rest, of how many two
   parts, then how many two parts go too deep into each other to rest, with the deepest two, and how many nearly touch, with the nearest two. When it takes too long, the

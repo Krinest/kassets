@@ -211,6 +211,8 @@ impl Break {
                 "{has} {own} triangles, and to break {it} counts each several times, up to {most} in \
                  all. Make {it} of fewer, as with a larger length in :divided"
             ),
+            // The sentence says no shape by its place any more.
+            shapes: Vec::new(),
             ..why
         }
     }
@@ -428,11 +430,12 @@ impl Together {
                     Err(_) if !go_on() => return Err(Unbroken::Stopped),
                     Err(why) if !why.over_budget => return Err(Unbroken::Alone(why)),
                     Err(why) if self.heavy == Self::MOST_HEAVY => {
+                        let why = own.blamed(why, &self.whole);
                         let what = format!(
                             "{} of the parts before it are each too much to be broken, and no more of them are \
                              looked at. This one is too much too: {}",
                             Self::MOST_HEAVY,
-                            own.blamed(why.clone(), &self.whole)
+                            why.what
                         );
                         return Err(Unbroken::Heavy(Refusal { what, ..why }));
                     }

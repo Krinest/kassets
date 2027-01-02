@@ -35,7 +35,7 @@ use mesh::{Cut, ON};
 
 use crate::model::Surface;
 use crate::shape::Groups;
-pub use broken::several::{Bit, BrokenPart, Inside, PartPiece};
+pub use broken::several::{Bit, BrokenPart, Inside, PartPiece, naming};
 pub use broken::{
     Broken, Contact, Form, Piece, Pieces, Rested, Resting, Touch, Unrested, rests,
     too_many_at_one_place,
@@ -723,6 +723,17 @@ impl Solid {
 
     pub fn triangle_count(&self) -> usize {
         self.geometry.triangles.len()
+    }
+
+    /// The box around it, as [`Self::surface`] places it: its lowest corner, then its highest. None for one
+    /// without a point.
+    pub fn ends(&self) -> Option<[Vec3; 2]> {
+        let places = self.geometry.vertices.iter();
+        let places = places.map(|vertex| rounded(self.place.point(vertex.place)));
+        places.fold(None, |ends, at| match ends {
+            None => Some([at, at]),
+            Some([low, high]) => Some([low.min(at), high.max(at)]),
+        })
     }
 
     /// Whether [`Self::broken`] would leave it in one piece, whatever the number of chance: its box is one square

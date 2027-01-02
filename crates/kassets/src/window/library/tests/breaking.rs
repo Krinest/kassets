@@ -1278,15 +1278,11 @@ impl Bench {
         })
     }
 
-    /// Goes with the Tab key until this has the keyboard.
+    /// Goes with the Tab key until this has the keyboard: its ring is there.
     fn tabs_to(&mut self, id: &str) {
-        let id = SharedString::from(id.to_owned());
+        let ring = format!("{id}-focus-ring");
         for _ in 0..200 {
-            let has_keys = self.cx.update(|window, _| {
-                let found = window.try_find(id.clone());
-                found.is_some_and(|it| it.try_focused() == Ok(Some(true)))
-            });
-            if has_keys {
+            if self.sees(&ring) {
                 return;
             }
             self.tap("tab");

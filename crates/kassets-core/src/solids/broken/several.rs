@@ -338,18 +338,34 @@ fn seed_in(seed: u64, rank: usize) -> u64 {
 
 /// A refusal, with the shapes of the part that it is of, by their places in the script. `of` has their ranks.
 fn said_in(of: &[u32], why: Refusal) -> Refusal {
-    let shapes = match *of {
-        [] => return why,
-        [one] => format!("its shape {}", one + 1),
-        [one, other] => format!("its shapes {} and {}", one + 1, other + 1),
-        [one, other, ref more @ ..] => {
-            let (one, other) = (one + 1, other + 1);
-            format!("its shapes {one}, {other} and {} more", more.len())
-        }
-    };
+    if of.is_empty() {
+        return why;
+    }
+    let shapes: String = naming(of).into_iter().map(|(words, _)| words).collect();
     Refusal {
         what: format!("in {shapes}, {}", why.what),
+        shapes: of.to_vec(),
         ..why
+    }
+}
+
+/// How a refusal says the shapes of a part that it is of, in turn: plain words, or those that stand for some of them,
+/// with their ranks. `its shapes 2, 3 and 4 more`: the last words stand for all of them.
+pub fn naming(of: &[u32]) -> Vec<(String, &[u32])> {
+    let plain = |words: &str| (words.to_owned(), &[][..]);
+    let one = |at: usize| ((of[at] + 1).to_string(), &of[at..=at]);
+    match of.len() {
+        0 => Vec::new(),
+        1 => vec![plain("its "), (format!("shape {}", of[0] + 1), of)],
+        2 => vec![plain("its shapes "), one(0), plain(" and "), one(1)],
+        count => vec![
+            plain("its shapes "),
+            one(0),
+            plain(", "),
+            one(1),
+            plain(" and "),
+            (format!("{} more", count - 2), of),
+        ],
     }
 }
 
@@ -372,6 +388,20 @@ fn in_order(mut contact: Contact) -> Contact {
         contact.way = contact.way.map(|along| -along);
     }
     contact
+}
+
+impl Solid {
+    /// Its edges, as those of a piece are drawn: where its faces meet at an angle.
+    pub fn outline(&self) -> Vec<[Vec3; 2]> {
+        // No more than what it was made in.
+        let surfaces = self.surfaces(|_| None, &mut Budget::default());
+        let surfaces = surfaces.unwrap_or_default();
+        let triangles = surfaces.iter().flat_map(|(_, surface)| {
+            let corners = |at: &[u32; 3]| at.map(|index| surface.positions[index as usize]);
+            surface.triangles.iter().map(move |at| (corners(at), 0))
+        });
+        edges(triangles, Some(SHARP_DEGREES))
+    }
 }
 
 impl PartPiece {
