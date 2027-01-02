@@ -860,7 +860,7 @@ impl ModelView {
             false => Vec::new(),
         };
         if let Some(around) = around {
-            self.pose.come_near(&around, moment(cx));
+            self.come_near(&around, cx);
         }
         self.breaking.has_piece = false;
         self.breaking.shapes = Some(ShapesShown {
