@@ -276,7 +276,7 @@ fn lay_out(marks: &[Nameable], pointed: Option<usize>, room: Vec2) -> HashMap<us
     };
     let mut order: Vec<&Nameable> = marks.iter().collect();
     order.sort_by(|one, other| {
-        let by_rank = rank(*one).cmp(&rank(*other));
+        let by_rank = rank(one).cmp(&rank(other));
         by_rank.then(one.depth.total_cmp(&other.depth))
     });
     let most = room.x * room.y * NAMES_COVER;
@@ -363,8 +363,6 @@ struct Marked {
     at: Vec2,
     /// Whether it is lit or chosen: its name comes first.
     is_first: bool,
-    /// Whether its frame is the one that is lit.
-    is_lit: bool,
     name: Option<SharedString>,
 }
 
@@ -679,7 +677,6 @@ impl ModelView {
                 there: if is_held { shown.max(held) } else { shown },
                 at,
                 is_first: lit == Some(object) || chosen == Some(object),
-                is_lit,
                 name: name_of_row(*row),
             });
         }
@@ -697,9 +694,9 @@ impl ModelView {
 
         let room = Vec2::new(free, height);
         let pointed = over.0.filter(|_| over.1 > 0.0);
-        // While a hand or a glide moves the camera, or a part, a name that jumps from a side to another at
-        // each image would be worse than one that is not read.
-        let is_held = self.hand.is_holding() || self.is_piece_held();
+        // While a hand or a glide moves the camera, or a hand or a setting that plays moves the parts, a name
+        // that jumps from a side to another at each image would be worse than one that is not read.
+        let is_held = self.hand.is_holding() || self.is_piece_held() || self.is_setting_moved();
         let is_still = !is_held && !self.pose.is_moving(self.now);
         let now = moment(cx);
         self.settle_names(&points, (pointed, is_still), room, window, cx);
@@ -745,7 +742,9 @@ impl ModelView {
                 axes: one.mark.axes.map(|end| end.map(in_window)),
                 face: one.mark.face.map(|face| face.drawn(in_window(one.mark.at))),
                 is_held: frames.iter().any(|(place, _)| *place == one.at),
-                is_lit: one.is_lit,
+                is_lit: frames
+                    .iter()
+                    .any(|(place, is_lit)| *place == one.at && *is_lit),
             });
             #[cfg(not(test))]
             let _ = name_at;
@@ -868,7 +867,7 @@ impl ModelView {
                 let middle = name_middle(mark.at, side, half, room);
                 (middle - half, middle + half)
             };
-            let read = marking.names.iter().filter(|(_, named)| is_read(*named));
+            let read = marking.names.iter().filter(|(_, named)| is_read(named));
             let read = read.filter_map(|(row, named)| Some(corners(*by_row.get(row)?, named.side)));
             let mut taken = taken_by(&marks, read, room);
             for row in coming {

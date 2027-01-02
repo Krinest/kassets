@@ -44,20 +44,6 @@ fn marked_of(files: &[(&str, &str)], cx: &mut TestAppContext) -> Bench {
     bench
 }
 
-/// A long board with so many points along it, the first at its left.
-fn with_points(count: usize) -> String {
-    format!(
-        "return ka.model({{ version = 1, make = function()
-local things = {{ ka.box(4, 0.1, 0.4) }}
-for i = 1, {count} do
-table.insert(things, ka.point('place_' .. i):move((i - 1) / ({count} - 1) * 4 - 2, 0.05, 0))
-end
-return ka.part('board', things)
-end }})
-"
-    )
-}
-
 /// A board with so many points across and down it, each named from its place.
 fn board(across: usize, down: usize, named: &str) -> String {
     let share = |at: usize, count: usize| match count {
