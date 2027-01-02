@@ -1,0 +1,135 @@
+//! A model in its pieces whose tab is closed: nothing of its pieces stays, what they took goes back to the
+//! system, and opening it again and again keeps no more than the first time.
+
+use std::sync::Weak;
+
+use kassets_render::{InPieces, Shards};
+
+use super::breaking::{ON, YARD};
+use super::scripts::{a_box, trusted};
+use super::*;
+
+/// What is held of the yard in its pieces, by who else holds it.
+struct Held {
+    in_pieces: Weak<Prepared>,
+    pieces: Vec<Weak<InPieces>>,
+}
+
+impl Held {
+    /// What of it is still there.
+    fn alive(&self) -> Vec<&'static str> {
+        let mut alive = Vec::new();
+        if self.in_pieces.strong_count() > 0 {
+            alive.push("the model in its pieces");
+        }
+        if self.pieces.iter().any(|it| it.strong_count() > 0) {
+            alive.push("the pieces of a break");
+        }
+        alive
+    }
+}
+
+/// What the window keeps on purpose for the next time.
+#[derive(Debug, PartialEq)]
+struct Stays {
+    /// The models seen, and their bytes.
+    seen: (usize, u64),
+    /// The models on the card, and their bytes.
+    card: (usize, u64),
+    /// The bytes of the shapes and the meshes of the scripts.
+    remembered: u64,
+}
+
+/// The yard, and a box after it in the list. The yard is shown.
+fn yard_and_a_box(cx: &mut TestAppContext) -> Bench {
+    let stool = a_box("1");
+    let files = [
+        ("yard.kasset", YARD),
+        ("zinc.kasset", stool.as_str()),
+        ("kassets.toml", ON),
+    ];
+    let (mut bench, _) = trusted(&files, cx);
+    bench.wait("the yard", |bench| bench.shown().as_deref() == Some("yard"));
+    bench.settle();
+    bench.resize(1500.0, 1200.0);
+    bench
+}
+
+impl Bench {
+    /// The yard in its tab and in its pieces, then its tab closed, and the box chosen in the list.
+    fn breaks_and_closes(&mut self) -> Held {
+        self.press("enter");
+        self.breaks();
+        let held = Held {
+            in_pieces: Arc::downgrade(&self.in_pieces()),
+            pieces: self.pieces_made().iter().map(Arc::downgrade).collect(),
+        };
+        self.press("ctrl-w");
+        assert!(self.tabs().0.is_empty());
+        self.press("down");
+        let is_the_box = |bench: &Self| bench.shown().is_some_and(|shown| shown != "yard");
+        self.wait("the box", is_the_box);
+        self.settle();
+        held
+    }
+
+    fn back_to_the_yard(&mut self) {
+        self.press("up");
+        self.wait("the yard", |bench| bench.shown().as_deref() == Some("yard"));
+        self.settle();
+    }
+
+    /// What is still there of it once the threads that free had the time to.
+    fn lets_go_of(&mut self, held: &Held) -> Vec<&'static str> {
+        let start = Instant::now();
+        while !held.alive().is_empty() && start.elapsed() < Duration::from_secs(10) {
+            thread::sleep(Duration::from_millis(20));
+            self.settle();
+        }
+        held.alive()
+    }
+
+    fn what_stays(&self) -> Stays {
+        self.library.read_with(&self.cx, |library, cx| {
+            let card = library.view.read(cx).card();
+            Stays {
+                seen: library.loader.kept(),
+                card: card.map(|card| card.seen()).unwrap_or_default(),
+                remembered: library.loader.scripts().remembered(),
+            }
+        })
+    }
+}
+
+#[gpui_kit::test]
+fn a_model_in_pieces_that_is_closed_leaves_nothing(cx: &mut TestAppContext) {
+    let mut bench = yard_and_a_box(cx);
+    let given_back = Shards::given_back();
+    let held = bench.breaks_and_closes();
+    assert_eq!(bench.lets_go_of(&held), Vec::<&str>::new());
+    assert!(bench.shards().is_none());
+    // Away from the window, once they are freed: glibc would keep what they took.
+    let start = Instant::now();
+    while Shards::given_back() == given_back {
+        assert!(
+            start.elapsed() < Duration::from_secs(10),
+            "nothing is given back"
+        );
+        thread::sleep(Duration::from_millis(20));
+    }
+}
+
+#[gpui_kit::test]
+fn opening_it_again_holds_no_more_than_the_first_time(cx: &mut TestAppContext) {
+    let mut bench = yard_and_a_box(cx);
+    let mut all = Vec::new();
+    for time in 0..4 {
+        if time > 0 {
+            bench.back_to_the_yard();
+        }
+        let held = bench.breaks_and_closes();
+        assert_eq!(bench.lets_go_of(&held), Vec::<&str>::new(), "at {time}");
+        all.push(bench.what_stays());
+    }
+    assert!(all.iter().all(|stays| *stays == all[0]), "{all:?}");
+}

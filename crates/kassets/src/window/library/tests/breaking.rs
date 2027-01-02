@@ -23,7 +23,7 @@ pub(super) const ON: &str = "[modules]\ndestruction = true\n";
 
 /// A wall whose pieces have the size that a setting gives, its coping of another matter, steps of which
 /// one shape of two is open, and a lamp that is only named.
-const YARD: &str = "\
+pub(super) const YARD: &str = "\
 local raw = ka.material('raw', { tint = '#c01010', roughness = 1 })
 local plaster = ka.material('plaster', { tint = '#b0b0b0', roughness = 1 })
 local stone = ka.matter('stone', { pieces = 0.5 })
@@ -81,12 +81,12 @@ impl Bench {
         })
     }
 
-    fn shards(&self) -> Option<Shards> {
+    pub(super) fn shards(&self) -> Option<Shards> {
         self.sees_in(ModelView::shards)
     }
 
     /// The pieces are asked for, made, and in the picture.
-    fn breaks(&mut self) {
+    pub(super) fn breaks(&mut self) {
         self.press("shift-b");
         self.waits_for_pieces();
     }
@@ -97,7 +97,7 @@ impl Bench {
     }
 
     /// The pieces of each break.
-    fn pieces_made(&self) -> Vec<Arc<InPieces>> {
+    pub(super) fn pieces_made(&self) -> Vec<Arc<InPieces>> {
         let told = self.shards().expect("they were asked for").told();
         assert!(matches!(told.end, Some(Ok(_))), "they are not there");
         let made = told.breaks.into_iter().flatten().map(Result::unwrap);
@@ -105,7 +105,7 @@ impl Bench {
     }
 
     /// The model in its pieces.
-    fn in_pieces(&self) -> Arc<Prepared> {
+    pub(super) fn in_pieces(&self) -> Arc<Prepared> {
         let told = self.shards().expect("they were asked for").told();
         told.end.expect("they are there").expect("they are made")
     }

@@ -295,6 +295,12 @@ impl Drop for Turn<'_> {
 }
 
 impl Scripts {
+    /// The bytes of the shapes and the meshes kept for the next runs.
+    #[doc(hidden)]
+    pub fn remembered(&self) -> u64 {
+        self.0.remembered.weight()
+    }
+
     pub fn new(trust: Option<Trust>) -> Self {
         Self(Arc::new(Inner {
             trust,
