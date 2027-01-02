@@ -454,3 +454,15 @@ fn what_is_hidden_alone_or_pointed_is_drawn_as_before() {
         "it has no outline"
     );
 }
+
+#[test]
+fn a_place_that_is_no_number_hides_nothing_around_it() {
+    let box_around = |middle: f32| [-0.5, 0.5].map(|side| Vec3::splat(middle + side));
+    let view = Mat4::IDENTITY;
+    let sound = [box_around(0.0), box_around(40.0)].concat();
+    assert!(!is_away(&around(sound.iter()), &view, WIDER));
+    // The one in sight comes before the one that is no number, and the one after is out of sight.
+    let mixed = [box_around(0.0), [Vec3::NAN; 2], box_around(40.0)].concat();
+    let corners = around(mixed.iter());
+    assert!(!is_away(&corners, &view, WIDER) && !is_within(&corners, &view));
+}

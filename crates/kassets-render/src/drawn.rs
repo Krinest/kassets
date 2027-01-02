@@ -388,11 +388,18 @@ fn is_within(corners: &[Vec3; 8], view: &Mat4) -> bool {
     })
 }
 
-/// The corners of the box around these points.
+/// The corners of the box around these points. A point that is no number makes them so, and what is in the
+/// box is then always looked for piece by piece: it would hide the points before it from the lowest and the
+/// highest.
 fn around<'a>(points: impl Iterator<Item = &'a Vec3>) -> [Vec3; 8] {
-    let (low, high) = points.fold((Vec3::MAX, Vec3::MIN), |(low, high), point| {
-        (low.min(*point), high.max(*point))
+    let none = (Vec3::MAX, Vec3::MIN, true);
+    let (low, high, is_finite) = points.fold(none, |(low, high, is_finite), point| {
+        let is_finite = is_finite && point.is_finite();
+        (low.min(*point), high.max(*point), is_finite)
     });
+    if !is_finite {
+        return [Vec3::NAN; 8];
+    }
     std::array::from_fn(|corner| {
         let pick = |bit: usize, axis: usize| match corner >> bit & 1 {
             0 => low[axis],
