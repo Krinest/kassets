@@ -257,10 +257,14 @@ fn what_wears_a_texture_is_drawn_alone() {
         bench.picture();
         bench.scene.asked.take()[0]
     };
-    // The nine of them, for their depth then for their light; their depth is still asked at once.
+    // The nine of them, for their depth then for their light.
     assert_eq!(draws(&mut bench), 2);
     bench.wear(3);
-    assert_eq!(draws(&mut bench), 1 + 9);
+    // Each alone, with what it wears: the card is asked for them at once, as they wear the same.
+    assert_eq!(draws(&mut bench), 2);
+    bench.scene.one_by_one.set(true);
+    assert_eq!(draws(&mut bench), 18);
+    bench.scene.one_by_one.set(false);
     let bare = bench.places.looks(&Changes::default());
     bench.wardrobe.dress(&mut bench.scene, &bench.folder, &bare);
     assert_eq!(draws(&mut bench), 2);

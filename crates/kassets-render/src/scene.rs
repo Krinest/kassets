@@ -285,7 +285,7 @@ impl Room {
                 u64::from(indexes) * INDEX_BYTES,
                 wgpu::BufferUsages::INDEX,
             ),
-            free: Mutex::new([vec![0..vertices], vec![0..indexes]]),
+            free: Mutex::new([Vec::from([0..vertices]), Vec::from([0..indexes])]),
         }
     }
 
@@ -849,6 +849,10 @@ fn colours(prepared: &Prepared, side: u32) -> Result<Option<(u32, Vec<u32>)>, St
     Ok(Some((width as u32, words)))
 }
 
+/// The shapes that a new room is made for, by their place and their counts of vertices and of indexes, and
+/// all of these counts.
+type NewRoom = (Vec<(usize, [u32; 2])>, [u32; 2]);
+
 /// Those shapes on the card: where others gave room back, then in new rooms, each as large as a binding may
 /// be. None, and a finding, for one that is too large for the card, and for one without triangles.
 fn send_shapes(
@@ -886,7 +890,7 @@ fn send_shapes(
         }
     }
     // Those that follow each other share a room as long as it is not too large, or the first is alone.
-    let mut rooms: Vec<(Vec<(usize, [u32; 2])>, [u32; 2])> = Vec::new();
+    let mut rooms: Vec<NewRoom> = Vec::new();
     for (at, count) in left {
         let fits = rooms.last().is_some_and(|(_, total)| {
             let after = [0, 1].map(|one| u64::from(total[one]) + u64::from(count[one]));

@@ -1202,27 +1202,29 @@ fn write_asks<'a, 'b>(
     if scene.alone.get() || scene.one_by_one.get() {
         return None;
     }
-    let args = runs.map(|run| {
-        let shape = scene.shapes[run.piece.shape].as_ref();
-        let args = shape.map(|shape| wgpu::util::DrawIndexedIndirectArgs {
-            index_count: shape.count,
-            instance_count: run.numbers.len() as u32,
-            first_index: shape.first_index,
-            base_vertex: shape.first_vertex as i32,
-            first_instance: run.numbers.start,
-        });
-        // One without a shape is not drawn.
-        args.unwrap_or(wgpu::util::DrawIndexedIndirectArgs {
-            index_count: 0,
-            instance_count: 0,
-            first_index: 0,
-            base_vertex: 0,
-            first_instance: 0,
+    let args: Vec<_> = runs
+        .map(|run| {
+            let shape = scene.shapes[run.piece.shape].as_ref();
+            let args = shape.map(|shape| wgpu::util::DrawIndexedIndirectArgs {
+                index_count: shape.count,
+                instance_count: run.numbers.len() as u32,
+                first_index: shape.first_index,
+                base_vertex: shape.first_vertex as i32,
+                first_instance: run.numbers.start,
+            });
+            // One without a shape is not drawn.
+            args.unwrap_or(wgpu::util::DrawIndexedIndirectArgs {
+                index_count: 0,
+                instance_count: 0,
+                first_index: 0,
+                base_vertex: 0,
+                first_instance: 0,
+            })
         })
-    });
-    let bytes: Vec<u8> = args.flat_map(|args| args.as_bytes().to_vec()).collect();
-    if !bytes.is_empty() {
-        common.queue.write_buffer(&scene.asks_in_sight, 0, &bytes);
+        .collect();
+    if !args.is_empty() {
+        let bytes = bytemuck::cast_slice(&args);
+        common.queue.write_buffer(&scene.asks_in_sight, 0, bytes);
     }
     Some((&scene.asks_in_sight, 0))
 }
@@ -1275,7 +1277,7 @@ fn put_runs(
             let own = key(run);
             let is_with = |next: &Run| alone(next).is_none() && key(next) == own;
             let next = runs[end..].iter().copied();
-            end += next.take_while(|next| is_with(*next)).count();
+            end += next.take_while(|next| is_with(next)).count();
         }
         let together = &runs[first..end];
         let at_once = asks.map(|(asks, at)| (asks, at + first));
