@@ -717,7 +717,8 @@ impl ModelView {
         if self.panel.said.of.is_some() {
             return share;
         }
-        let under = (room - self.changing.head() - self.sections.height()).max(LIST_LEAST);
+        let left = room - self.changing.head() - self.sections.height();
+        let under = left.max(LIST_LEAST.min(rows));
         // It comes and goes with the words, as the panel's other heights do.
         let at = moment(cx);
         let wanted = f32::from(self.parts.found().is_some());
