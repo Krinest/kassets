@@ -40,8 +40,16 @@ fn gone(place: Place, middle: vec3<f32>) -> vec3<f32> {
     return vec3(dot(place.x.xyz, way), dot(place.y.xyz, way), dot(place.z.xyz, way));
 }
 
-// The rows of `Place`, of each piece, for those that are drawn together: see `together.wgsl`.
+// The rows of `Place`, of each piece, for those that are drawn together, and where its shape starts: see
+// `together.wgsl`. Then in a list, what the corners of the shapes in pieces have of them, as a `Broken`:
+// the middle, then the colour in a word.
 @group(3) @binding(0) var<storage, read> places: array<array<vec4<f32>, 6>>;
+@group(3) @binding(1) var<storage, read> firsts: array<vec2<u32>>;
+@group(3) @binding(2) var<storage, read> corners: array<vec4<u32>>;
+
+// Where the corners of a shape that is whole start: they all have the first one. The same as in
+// `broken.rs`.
+const WHOLE_CORNERS: u32 = 0xffffffffu;
 
 @vertex
 fn broken(
@@ -56,10 +64,15 @@ fn broken(
 // The same for the pieces of one mesh and one material, drawn together: each instance says which piece
 // it is.
 @vertex
-fn broken_together(in: Vertex, @location(11) piece: u32, corner: Broken) -> BrokenPoint {
+fn broken_together(in: Vertex, @location(11) piece: u32) -> BrokenPoint {
     let rows = places[piece];
     let place = Place(rows[0], rows[1], rows[2], rows[3], rows[4], rows[5]);
-    return broken_at(in, place, corner, piece);
+    let first = firsts[piece];
+    var own = in;
+    own.index = in.index - first.x;
+    let word = corners[select(first.y + own.index, 0u, first.y == WHOLE_CORNERS)];
+    let corner = Broken(bitcast<vec3<f32>>(word.xyz), unpack4x8unorm(word.w));
+    return broken_at(own, place, corner, piece);
 }
 
 fn broken_at(in: Vertex, place: Place, corner: Broken, piece: u32) -> BrokenPoint {

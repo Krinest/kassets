@@ -628,24 +628,31 @@ impl Recorder {
             return;
         };
         self.group(1, scene.values(piece));
+        // Its own part of its room.
         let buffers = &mut self.calls.buffers;
-        set(buffers, &mut self.vertices[0], at(&shape.vertices));
+        set(buffers, &mut self.vertices[0], at(&**shape));
         set(buffers, &mut self.vertices[1], at(&scene.places));
-        set(buffers, &mut self.index, at(&shape.triangles));
+        set(buffers, &mut self.index, at(&**shape));
     }
 
-    /// As `renderer::put_run`.
+    /// As `renderer::put_run`, which asks only for what changes.
     fn put_run(&mut self, scene: &Scene, run: &Run, pipeline: &wgpu::RenderPipeline) {
         self.pipeline(pipeline);
         let Some(shape) = &scene.shapes[run.piece.shape] else {
             return;
         };
         self.group(1, scene.values(run.piece));
-        self.group(3, &scene.places_group);
-        let buffers = &mut self.calls.buffers;
-        set(buffers, &mut self.vertices[0], at(&shape.vertices));
-        set(buffers, &mut self.vertices[1], at(&scene.numbers_in_sight));
-        set(buffers, &mut self.index, at(&shape.triangles));
+        let places = scene.places_group(run.piece);
+        if self.groups[3] != at(places) {
+            self.group(3, places);
+        }
+        let room = &shape.room;
+        if self.vertices[0] != at(&room.vertices) {
+            let buffers = &mut self.calls.buffers;
+            set(buffers, &mut self.vertices[0], at(&room.vertices));
+            set(buffers, &mut self.vertices[1], at(&scene.numbers_in_sight));
+            set(buffers, &mut self.index, at(&room.triangles));
+        }
     }
 
     fn put_with(&mut self, scene: &Scene, piece: &Piece, pipeline: &wgpu::RenderPipeline) {

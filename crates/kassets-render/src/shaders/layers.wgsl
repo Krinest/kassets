@@ -52,6 +52,8 @@ const OCCLUSION: u32 = 16u;
 // The shape, for a triangle that has to know its rank.
 @group(3) @binding(8) var<storage, read> vertices: array<f32>;
 @group(3) @binding(9) var<storage, read> triangles: array<u32>;
+// They are those of the shapes of a room: where the shape starts, in vertices then in indexes.
+@group(3) @binding(10) var<uniform> firsts: vec4<u32>;
 
 // ---- The vertices ----
 
@@ -142,8 +144,8 @@ fn zone_by_faces(
 }
 
 fn point_by_faces(place: Place, corner: u32, piece: u32, amount: f32) -> LayeredPoint {
-    let index = triangles[corner];
-    let at = index * VERTEX_FLOATS;
+    let index = triangles[firsts.y + corner];
+    let at = (firsts.x + index) * VERTEX_FLOATS;
     let in = Vertex(
         index,
         vec3(vertices[at], vertices[at + 1u], vertices[at + 2u]),

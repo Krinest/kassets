@@ -122,17 +122,19 @@ fn a_model_of_five_million_triangles_holds_in_its_memory() {
     };
     assert!(scene.findings.is_empty(), "{:?}", scene.findings);
     let buffers = scene.shapes.iter().flatten();
-    let buffers = buffers.map(|shape| shape.vertices.size() + shape.triangles.size());
+    let buffers = buffers.map(|shape| shape.memory);
     assert_eq!(buffers.sum::<u64>(), geometry);
     // As many again for what does not move: they are too much for one image.
     let few = lighting::few(5_000_000, 1, TRIANGLES_AN_IMAGE);
     let usual: u64 = scene.pictures.iter().map(|picture| picture.memory).sum();
-    // Its place, its number among those whose shadows are drawn, then among those in sight, its change.
-    let piece = (PLACE_FLOATS * 4 + 4 + 4 + size_of::<Change>()) as u64;
+    // Its place, its number among those whose shadows are drawn, then among those in sight, its change,
+    // where its shape starts; and what stands for the corners of pieces of a model that has none.
+    let piece = (PLACE_FLOATS * 4 + 4 + 4 + size_of::<Change>() + 8) as u64;
     let expected = geometry
         + lighting::memory(Shadows::EXACT.maps, Shadows::EXACT.ground, few, few)
         + usual
-        + piece;
+        + piece
+        + 16;
     assert_eq!(scene.memory, expected);
     assert!(scene.memory <= ON_CARD, "{} bytes", scene.memory);
     // The window never waits behind more than one of them.

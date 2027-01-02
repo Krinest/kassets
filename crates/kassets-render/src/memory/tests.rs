@@ -34,7 +34,7 @@ fn the_memory_of_a_model_is_known_without_a_card() {
 
         let scene = renderer.upload(&prepared).unwrap();
         let shapes = scene.shapes.iter().flatten();
-        let shapes = shapes.map(|shape| shape.vertices.size() + shape.triangles.size());
+        let shapes = shapes.map(|shape| shape.memory);
         let pictures = scene.pictures[USUAL..].iter();
         let on_card = Memory {
             shapes: shapes.sum(),

@@ -1,8 +1,10 @@
 //! A model on the graphics card.
 
 use std::cell::Cell;
+use std::collections::hash_map::Entry;
 use std::collections::{HashMap, HashSet};
-use std::sync::{Arc, Weak};
+use std::ops::Range;
+use std::sync::{Arc, Mutex, PoisonError, Weak};
 
 use kassets_core::changes::{LayerLook, Worn};
 use kassets_core::coordinates::Coordinates;
@@ -12,7 +14,7 @@ use kassets_core::solids::grouped;
 use kassets_core::{Finding, FindingKind};
 use wgpu::util::DeviceExt;
 
-use crate::broken::Pieces;
+use crate::broken::{Pieces, WHOLE_CORNERS};
 use crate::camera;
 use crate::draft::Draft;
 use crate::gpu::with_memory;
@@ -25,7 +27,8 @@ use crate::pipelines::{COLOURS_FORMAT, Layouts};
 use crate::pixels::{Kind, Pixels};
 use crate::posed::{Moment, Posed};
 use crate::prepared::{
-    self, FIRST_FACE, LENGTH, Look, LookKind, LookValues, PLACE_FLOATS, Prepared, ROLES, Tree, told,
+    self, FIRST_FACE, LENGTH, Look, LookKind, LookValues, PLACE_FLOATS, Prepared, ROLES, Tree,
+    VERTEX_FLOATS, told,
 };
 use crate::renderer::Common;
 use crate::sending::{Steps, Stop, wait};
@@ -76,8 +79,9 @@ pub struct Scene {
     pub(crate) order: Vec<u32>,
     /// Of those that a picture draws together, the ones in sight: written for each picture.
     pub(crate) numbers_in_sight: wgpu::Buffer,
-    /// Where the pieces are, for them.
-    pub(crate) places_group: wgpu::BindGroup,
+    /// Where the pieces are, for them, with where the vertices of their shapes start in their rooms: one for
+    /// each list of [`Pieces::corner_lists`], else one.
+    pub(crate) places_groups: Vec<wgpu::BindGroup>,
     /// What each of them has in place of what its material says.
     pub(crate) changed: Changed,
     /// The ball around the model.
@@ -200,12 +204,140 @@ pub(crate) struct Over {
     pub weights: wgpu::Buffer,
 }
 
+/// A shape on the card, in a room that it may share with others.
 pub(crate) struct Shape {
-    pub vertices: wgpu::Buffer,
-    pub triangles: wgpu::Buffer,
+    pub room: Arc<Room>,
+    /// The first of its vertices in the room, and of its indexes, which count from its own first vertex.
+    pub first_vertex: u32,
+    pub first_index: u32,
+    pub vertex_count: u32,
+    /// Of its indexes.
     pub count: u32,
     /// The bytes of both.
     pub memory: u64,
+}
+
+/// Buffers that the shapes of a renderer share, so that a draw of a shape after another one of the same
+/// room binds nothing. It goes with the last of its shapes, and what one gives back is taken by the next.
+pub(crate) struct Room {
+    pub vertices: wgpu::Buffer,
+    pub triangles: wgpu::Buffer,
+    /// What is free, in vertices and in indexes, in their order.
+    free: Mutex<[Vec<Range<u32>>; 2]>,
+}
+
+/// The bytes of a vertex.
+const VERTEX_BYTES: u64 = (VERTEX_FLOATS * 4) as u64;
+/// Those of an index.
+const INDEX_BYTES: u64 = 4;
+
+impl Shape {
+    pub fn vertices(&self) -> wgpu::BufferSlice<'_> {
+        let first = u64::from(self.first_vertex) * VERTEX_BYTES;
+        let end = first + u64::from(self.vertex_count) * VERTEX_BYTES;
+        self.room.vertices.slice(first..end)
+    }
+
+    pub fn triangles(&self) -> wgpu::BufferSlice<'_> {
+        let first = u64::from(self.first_index) * INDEX_BYTES;
+        let end = first + u64::from(self.count) * INDEX_BYTES;
+        self.room.triangles.slice(first..end)
+    }
+
+    /// Its indexes in the room.
+    pub fn indexes(&self) -> Range<u32> {
+        self.first_index..self.first_index + self.count
+    }
+}
+
+impl Drop for Shape {
+    fn drop(&mut self) {
+        let vertices = self.first_vertex..self.first_vertex + self.vertex_count;
+        self.room.give_back([vertices, self.indexes()]);
+    }
+}
+
+impl Room {
+    /// Room for so many vertices and indexes.
+    fn new(device: &wgpu::Device, [vertices, indexes]: [u32; 2]) -> Self {
+        let buffer = |label, size, usage| {
+            device.create_buffer(&wgpu::BufferDescriptor {
+                label: Some(label),
+                size,
+                // Read by the shader too, for some layers.
+                usage: usage | wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
+                mapped_at_creation: false,
+            })
+        };
+        Self {
+            vertices: buffer(
+                "vertices",
+                u64::from(vertices) * VERTEX_BYTES,
+                wgpu::BufferUsages::VERTEX,
+            ),
+            triangles: buffer(
+                "triangles",
+                u64::from(indexes) * INDEX_BYTES,
+                wgpu::BufferUsages::INDEX,
+            ),
+            free: Mutex::new([vec![0..vertices], vec![0..indexes]]),
+        }
+    }
+
+    /// Takes room for so many vertices and indexes, if there is.
+    fn take(self: &Arc<Self>, counts: [u32; 2]) -> Option<Shape> {
+        let mut free = self.free.lock().unwrap_or_else(PoisonError::into_inner);
+        let [vertices, indexes] = &mut *free;
+        let first_vertex = take(vertices, counts[0])?;
+        let Some(first_index) = take(indexes, counts[1]) else {
+            give(vertices, first_vertex..first_vertex + counts[0]);
+            return None;
+        };
+        Some(Shape {
+            room: self.clone(),
+            first_vertex,
+            first_index,
+            vertex_count: counts[0],
+            count: counts[1],
+            memory: u64::from(counts[0]) * VERTEX_BYTES + u64::from(counts[1]) * INDEX_BYTES,
+        })
+    }
+
+    fn give_back(&self, [vertices, indexes]: [Range<u32>; 2]) {
+        // Nothing that can panic is done while it is held.
+        let mut free = self.free.lock().unwrap_or_else(PoisonError::into_inner);
+        give(&mut free[0], vertices);
+        give(&mut free[1], indexes);
+    }
+}
+
+/// The first of so many that are free, taken.
+fn take(free: &mut Vec<Range<u32>>, count: u32) -> Option<u32> {
+    let at = free.iter().position(|it| it.end - it.start >= count)?;
+    let first = free[at].start;
+    free[at].start += count;
+    if free[at].is_empty() {
+        free.remove(at);
+    }
+    Some(first)
+}
+
+/// Those are free again, with those beside them.
+fn give(free: &mut Vec<Range<u32>>, given: Range<u32>) {
+    if given.is_empty() {
+        return;
+    }
+    let at = free.partition_point(|it| it.start < given.start);
+    free.insert(at, given);
+    if free
+        .get(at + 1)
+        .is_some_and(|next| next.start == free[at].end)
+    {
+        free[at].end = free.remove(at + 1).end;
+    }
+    if at > 0 && free[at - 1].end == free[at].start {
+        free[at - 1].end = free.remove(at).end;
+    }
 }
 
 /// The shapes of the scenes whose memory was counted: see [`Scene::memory_beside`].
@@ -374,26 +506,28 @@ impl Scene {
                 .collect()
         };
         let mut here: HashMap<usize, Option<Arc<Shape>>> = HashMap::new();
-        let mut new_shapes = Vec::new();
-        let mut shapes = Vec::with_capacity(prepared.shapes.len());
+        let mut missing = Vec::new();
         for (shape, found) in prepared.shapes.iter().zip(found) {
-            if let Some(there) = here.get(&at(shape)) {
-                shapes.push(there.clone());
-                continue;
-            }
-            let there = match found {
-                Some(found) => Some(found),
-                None => {
-                    let sent = send_shape(device, &mut steps, shape, &mut findings)?;
-                    if let Some(sent) = &sent {
-                        new_shapes.push((Arc::downgrade(shape), Arc::downgrade(sent)));
-                    }
-                    sent
+            if let Entry::Vacant(entry) = here.entry(at(shape)) {
+                if found.is_none() {
+                    missing.push(shape);
                 }
-            };
-            here.insert(at(shape), there.clone());
-            shapes.push(there);
+                entry.insert(found);
+            }
         }
+        let mut new_shapes = Vec::new();
+        let sent = send_shapes(common, &mut steps, &missing, &mut findings)?;
+        for (shape, sent) in missing.into_iter().zip(sent) {
+            if let Some(sent) = &sent {
+                new_shapes.push((Arc::downgrade(shape), Arc::downgrade(sent)));
+            }
+            here.insert(at(shape), sent);
+        }
+        let shapes: Vec<_> = prepared
+            .shapes
+            .iter()
+            .map(|shape| here[&at(shape)].clone())
+            .collect();
         memory += here
             .values()
             .flatten()
@@ -473,6 +607,31 @@ impl Scene {
         memory += numbers_in_sight.size();
         let bytes: &[u8] = bytemuck::cast_slice(&changes);
         let buffer = filled(device, &mut steps, "changes", bytes, storage)?;
+        let corners_of = |shape| {
+            let own = apart.as_ref();
+            own.map_or((0, WHOLE_CORNERS), |own| own.corners_of(shape))
+        };
+        // Of each piece, where the vertices of its shape start in its room, and its corners in their list: see
+        // `together.wgsl`. The same: never empty.
+        let mut firsts: Vec<[u32; 2]> = prepared
+            .pieces
+            .iter()
+            .map(|piece| {
+                let shape = shapes[piece.shape].as_ref();
+                [
+                    shape.map_or(0, |shape| shape.first_vertex),
+                    corners_of(piece.shape).1,
+                ]
+            })
+            .collect();
+        if firsts.is_empty() {
+            firsts.push([0; 2]);
+        }
+        let firsts: &[u8] = bytemuck::cast_slice(&firsts);
+        let no_corners = [0_u8; 16];
+        memory += (firsts.len() + no_corners.len()) as u64;
+        let firsts = filled(device, &mut steps, "firsts", firsts, storage)?;
+        let no_corners = filled(device, &mut steps, "no corners", &no_corners, storage)?;
         steps.go()?;
         // Not before: another scene would be drawn without them.
         common.sent().keep(new);
@@ -503,8 +662,16 @@ impl Scene {
             is_hidden: false,
             is_gone: false,
         });
-        let resources = vec![places.as_entire_binding()];
-        let places_group = bind(device, "places", &layouts.places, resources);
+        let lists = apart
+            .as_ref()
+            .map_or(std::slice::from_ref(&no_corners), |own| own.corner_lists());
+        let places_groups = lists
+            .iter()
+            .map(|corners| {
+                let resources = [&places, &firsts, corners].map(|it| it.as_entire_binding());
+                bind(device, "places", &layouts.places, resources.to_vec())
+            })
+            .collect();
         // Of all that its pieces reach, so that the light does not move with them.
         let (center, radius, ground) = ball(prepared.bounds_apart(1.0).as_ref());
         let mut scene = Self {
@@ -528,7 +695,7 @@ impl Scene {
             casters_buffer,
             order: Vec::new(),
             numbers_in_sight,
-            places_group,
+            places_groups,
             changed: Changed::new(buffer, changes),
             center,
             radius,
@@ -664,32 +831,80 @@ fn colours(prepared: &Prepared, side: u32) -> Result<Option<(u32, Vec<u32>)>, St
     Ok(Some((width as u32, words)))
 }
 
-/// A shape on the card. None, and a finding, when it is too large for it.
-fn send_shape(
-    device: &wgpu::Device,
+/// Those shapes on the card: where others gave room back, then in new rooms, each as large as a binding may
+/// be. None, and a finding, for one that is too large for the card, and for one without triangles.
+fn send_shapes(
+    common: &Common,
     steps: &mut Steps,
-    shape: &prepared::Shape,
+    shapes: &[&Arc<prepared::Shape>],
     findings: &mut Vec<Finding>,
-) -> Result<Option<Arc<Shape>>, Stop> {
-    let vertices: &[u8] = bytemuck::cast_slice(&shape.vertices);
-    let triangles: &[u8] = bytemuck::cast_slice(&shape.triangles);
-    if vertices.len().max(triangles.len()) as u64 > device.limits().max_buffer_size {
-        findings.push(reduced(format!(
-            "a surface of {} triangles is too large for this graphics card: it is not shown",
-            grouped(shape.triangles.len() as u64)
-        )));
-        return Ok(None);
+) -> Result<Vec<Option<Arc<Shape>>>, Stop> {
+    let device = &common.device;
+    let limits = device.limits();
+    // A room is read whole by the layers: see `layers.rs`.
+    let largest = limits
+        .max_storage_buffer_binding_size
+        .min(limits.max_buffer_size);
+    let bytes = |[vertices, indexes]: [u64; 2]| [vertices * VERTEX_BYTES, indexes * INDEX_BYTES];
+    let mut sent: Vec<Option<Shape>> = (0..shapes.len()).map(|_| None).collect();
+    let mut left = Vec::new();
+    let there = common.rooms();
+    for (at, shape) in shapes.iter().enumerate() {
+        let count = [shape.vertices.len(), shape.triangles.len() * 3].map(|count| count as u64);
+        if count.contains(&0) {
+            continue;
+        }
+        if bytes(count).into_iter().max().unwrap_or(0) > limits.max_buffer_size {
+            findings.push(reduced(format!(
+                "a surface of {} triangles is too large for this graphics card: it is not shown",
+                grouped(shape.triangles.len() as u64)
+            )));
+            continue;
+        }
+        let count = count.map(|count| count as u32);
+        match there.iter().find_map(|room| room.take(count)) {
+            Some(shape) => sent[at] = Some(shape),
+            None => left.push((at, count)),
+        }
     }
-    // Read by the shader too, for some layers.
-    let storage = wgpu::BufferUsages::STORAGE;
-    let index = wgpu::BufferUsages::INDEX | storage;
-    let vertex = wgpu::BufferUsages::VERTEX | storage;
-    Ok(Some(Arc::new(Shape {
-        vertices: filled(device, steps, "vertices", vertices, vertex)?,
-        triangles: filled(device, steps, "triangles", triangles, index)?,
-        count: shape.triangles.len() as u32 * 3,
-        memory: (vertices.len() + triangles.len()) as u64,
-    })))
+    // Those that follow each other share a room as long as it is not too large, or the first is alone.
+    let mut rooms: Vec<(Vec<(usize, [u32; 2])>, [u32; 2])> = Vec::new();
+    for (at, count) in left {
+        let fits = rooms.last().is_some_and(|(_, total)| {
+            let after = [0, 1].map(|one| u64::from(total[one]) + u64::from(count[one]));
+            bytes(after).into_iter().all(|bytes| bytes <= largest)
+        });
+        if !fits {
+            rooms.push((Vec::new(), [0; 2]));
+        }
+        let (own, total) = rooms.last_mut().expect("there is one");
+        own.push((at, count));
+        *total = [total[0] + count[0], total[1] + count[1]];
+    }
+    for (own, total) in rooms {
+        let room = Arc::new(with_memory(device, || Room::new(device, total))?);
+        for (at, count) in own {
+            sent[at] = room.take(count);
+        }
+        common.keep_room(&room);
+    }
+    for (shape, sent) in shapes.iter().zip(&sent) {
+        if let Some(sent) = sent {
+            let vertices = u64::from(sent.first_vertex) * VERTEX_BYTES;
+            let indexes = u64::from(sent.first_index) * INDEX_BYTES;
+            steps.buffer_at(
+                &sent.room.vertices,
+                vertices,
+                bytemuck::cast_slice(&shape.vertices),
+            )?;
+            steps.buffer_at(
+                &sent.room.triangles,
+                indexes,
+                bytemuck::cast_slice(&shape.triangles),
+            )?;
+        }
+    }
+    Ok(sent.into_iter().map(|sent| sent.map(Arc::new)).collect())
 }
 
 /// A buffer with those bytes in it.

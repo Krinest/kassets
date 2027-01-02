@@ -58,6 +58,9 @@ const HUES: [[u8; 3]; 8] = [
 ];
 /// That of what is not broken.
 const WHOLE: [u8; 3] = [150, 150, 150];
+/// Where the corners of a shape that is whole start, which all have the first one of a list. The same as in
+/// `broken.wgsl`.
+pub(crate) const WHOLE_CORNERS: u32 = u32::MAX;
 
 /// A shape in its pieces, and what they show.
 #[derive(Clone, Debug)]
@@ -606,8 +609,12 @@ pub(crate) struct Pieces {
     pipelines: Arc<Broken>,
     foot: Vec3,
     ways: Vec<Way>,
-    /// Of each shape. None for one that is whole.
-    corners: Vec<Option<wgpu::Buffer>>,
+    /// What the corners of the shapes in pieces have of them, those of a shape after the other, after one as
+    /// those of `whole`: the pieces drawn together read them as a list, and the others a shape at a time. In
+    /// several lists when one would be too long to be read at once.
+    corners: Vec<wgpu::Buffer>,
+    /// Of each shape, its list and its corners there. None for one that is whole.
+    starts: Vec<Option<(usize, Range<u32>)>>,
     /// The same: the card never has them.
     numbers: Vec<Option<Numbers>>,
     /// The same.
@@ -645,32 +652,56 @@ impl Pieces {
         shapes: &[Arc<Shape>],
     ) -> Result<Self, Stop> {
         let device = &common.device;
+        let limits = device.limits();
         let mut memory = 0;
-        let mut sent = |bytes: &[u8]| {
+        let mut sent = |bytes: &[u8], usage| {
             memory += bytes.len() as u64;
-            filled(device, steps, "pieces", bytes, wgpu::BufferUsages::VERTEX)
+            filled(device, steps, "pieces", bytes, usage)
         };
-        let mut corners = Vec::with_capacity(apart.corners.len());
+        let grey = Corner::new(Vec3::ZERO, WHOLE);
+        let longest = limits
+            .max_storage_buffer_binding_size
+            .min(limits.max_buffer_size);
+        let longest = (longest / size_of::<Corner>() as u64) as usize;
+        let mut lists = vec![vec![grey]];
+        let mut starts = Vec::with_capacity(apart.corners.len());
         for own in &apart.corners {
-            corners.push(match own {
-                Some(own) => Some(sent(cast_slice(own))?),
-                None => None,
-            });
+            let Some(own) = own else {
+                starts.push(None);
+                continue;
+            };
+            // A shape is never too long alone: its vertices are longer.
+            if lists
+                .last()
+                .is_some_and(|list| list.len() > 1 && list.len() + own.len() > longest)
+            {
+                lists.push(vec![grey]);
+            }
+            let list = lists.last_mut().expect("there is one");
+            let start = list.len() as u32;
+            list.extend_from_slice(own);
+            starts.push(Some((lists.len() - 1, start..list.len() as u32)));
+        }
+        let mut corners = Vec::with_capacity(lists.len());
+        for list in &lists {
+            let usage = wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::STORAGE;
+            corners.push(sent(cast_slice(list), usage)?);
         }
         let whole = shapes.iter().zip(&apart.corners);
         let whole = whole.filter(|(_, own)| own.is_none());
         let longest = whole.map(|(shape, _)| shape.vertices.len()).max();
         let whole = match longest {
             Some(count) => {
-                let still = vec![Corner::new(Vec3::ZERO, WHOLE); count];
-                Some(sent(cast_slice(&still))?)
+                let still = vec![grey; count];
+                Some(sent(cast_slice(&still), wgpu::BufferUsages::VERTEX)?)
             }
             None => None,
         };
         let mut cracks = Vec::new();
         // A buffer is never empty.
         for own in apart.cracks.iter().filter(|own| !own.lines.is_empty()) {
-            let lines = sent(cast_slice(own.lines.as_flattened().as_flattened()))?;
+            let lines = own.lines.as_flattened().as_flattened();
+            let lines = sent(cast_slice(lines), wgpu::BufferUsages::VERTEX)?;
             cracks.push((lines, own.lines.len() as u32 * 2, own.pieces.clone()));
         }
         Ok(Self {
@@ -678,6 +709,7 @@ impl Pieces {
             foot: apart.foot,
             ways: apart.ways.clone(),
             corners,
+            starts,
             numbers: apart.numbers.clone(),
             runs: apart.runs.clone(),
             whole,
@@ -686,6 +718,18 @@ impl Pieces {
             count: apart.count,
             memory,
         })
+    }
+
+    /// The lists of what the corners have of the broken pieces, as the pieces drawn together read them.
+    pub fn corner_lists(&self) -> &[wgpu::Buffer] {
+        &self.corners
+    }
+
+    /// The list that the corners of a shape are in, and where they start there: see [`WHOLE_CORNERS`] for one
+    /// that is whole.
+    pub fn corners_of(&self, shape: usize) -> (usize, u32) {
+        let own = self.starts[shape].as_ref();
+        own.map_or((0, WHOLE_CORNERS), |(list, corners)| (*list, corners.start))
     }
 
     fn way(&self, piece: &Piece) -> Way {
@@ -787,10 +831,24 @@ impl Scene {
     }
 
     /// What the pipelines of [`Self::pipelines`] read in their third buffer: what the corners of a piece have of
-    /// the broken ones. None for a model that is whole, whose pipelines have two.
-    pub(crate) fn third(&self, piece: &Piece) -> Option<&wgpu::Buffer> {
+    /// the broken ones. None for a model that is whole, whose pipelines have two. Those that draw pieces
+    /// together read [`Pieces::corner_lists`].
+    pub(crate) fn third(&self, piece: &Piece) -> Option<wgpu::BufferSlice<'_>> {
         let own = self.apart.as_ref()?;
-        own.corners[piece.shape].as_ref().or(own.whole.as_ref())
+        match &own.starts[piece.shape] {
+            Some((list, corners)) => {
+                let bytes = |corner: u32| u64::from(corner) * size_of::<Corner>() as u64;
+                Some(own.corners[*list].slice(bytes(corners.start)..bytes(corners.end)))
+            }
+            None => own.whole.as_ref().map(|whole| whole.slice(..)),
+        }
+    }
+
+    /// What the pipelines that draw pieces together read of where the pieces are, for these.
+    pub(crate) fn places_group(&self, piece: &Piece) -> &wgpu::BindGroup {
+        let own = self.apart.as_ref();
+        let (list, _) = own.map_or((0, 0), |own| own.corners_of(piece.shape));
+        &self.places_groups[list]
     }
 
     /// Which of the broken pieces each vertex of a piece is of. None for one that is whole.

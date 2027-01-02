@@ -22,7 +22,7 @@ use crate::pipelines::{
     Tones, Zones,
 };
 use crate::prepared::{self, LookKind};
-use crate::scene::{OnCard, Piece, Samplers, Sent, Shape, bind};
+use crate::scene::{OnCard, Piece, Room, Samplers, Sent, Shape, bind};
 use crate::sending::{Stop, wait};
 use crate::studio::{self, SIDE};
 use crate::{
@@ -104,6 +104,8 @@ pub(crate) struct Common {
     sent: Mutex<Sent<Packed, OnCard>>,
     /// Their shapes.
     shapes: Mutex<Sent<prepared::Shape, Shape>>,
+    /// Where those are.
+    rooms: Mutex<Vec<Weak<Room>>>,
 }
 
 impl Deref for Common {
@@ -265,6 +267,20 @@ impl Common {
     pub fn shapes(&self) -> MutexGuard<'_, Sent<prepared::Shape, Shape>> {
         // The same.
         self.shapes.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// The rooms of the shapes that are there.
+    pub fn rooms(&self) -> Vec<Arc<Room>> {
+        // The same.
+        let mut all = self.rooms.lock().unwrap_or_else(PoisonError::into_inner);
+        all.retain(|room| room.strong_count() > 0);
+        all.iter().filter_map(Weak::upgrade).collect()
+    }
+
+    pub fn keep_room(&self, room: &Arc<Room>) {
+        // The same.
+        let mut all = self.rooms.lock().unwrap_or_else(PoisonError::into_inner);
+        all.push(Arc::downgrade(room));
     }
 }
 
@@ -491,6 +507,7 @@ impl Renderer {
                 shadows,
                 sent: Mutex::default(),
                 shapes: Mutex::default(),
+                rooms: Mutex::default(),
             }),
         }
     }
@@ -793,9 +810,10 @@ impl Renderer {
         });
         within(&mut pass);
         bind_frame(&mut pass, scene, frame_group);
+        let bound = &mut Bound::default();
         for run in runs_of(LookKind::Opaque) {
             pass.set_pipeline(pipelines.depth.get(scene.cull(run.piece)));
-            put_run(&mut pass, scene, run);
+            put_run(&mut pass, scene, run, bound);
         }
         drop(pass);
 
@@ -822,8 +840,9 @@ impl Renderer {
         });
         within(&mut pass);
         bind_frame(&mut pass, scene, frame_group);
+        let bound = &mut Bound::default();
         for run in runs_of(LookKind::Opaque) {
-            put_run_lit(&mut pass, common, scene, run, |lit| &lit.solid);
+            put_run_lit(&mut pass, (common, scene), run, |lit| &lit.solid, bound);
         }
         // In their order: a later one is over the others.
         for piece in zones_of(LookKind::Opaque) {
@@ -850,8 +869,9 @@ impl Renderer {
             }
             bind_frame(&mut pass, scene, frame_group);
         }
+        let bound = &mut Bound::default();
         for run in runs_of(LookKind::Cutout) {
-            put_run_lit(&mut pass, common, scene, run, |lit| &lit.cutout);
+            put_run_lit(&mut pass, (common, scene), run, |lit| &lit.cutout, bound);
         }
         for piece in zones_of(LookKind::Cutout) {
             put_zone(&mut pass, common, scene, piece, |zones| &zones.cutout);
@@ -1075,17 +1095,18 @@ impl Piece {
 /// Draws the light of what is solid or cut out: pieces together, or one with its layers.
 fn put_run_lit(
     pass: &mut wgpu::RenderPass,
-    common: &Common,
-    scene: &Scene,
+    (common, scene): (&Common, &Scene),
     run: &Run,
     step: fn(&Lit) -> &ByCull,
+    bound: &mut Bound,
 ) {
     let cull = scene.cull(run.piece);
     if run.piece.layered.is_some() && scene.shows_layers(run.piece) {
+        *bound = Bound::default();
         return put_lit(pass, common, scene, run.piece, step, cull);
     }
     pass.set_pipeline(step(&scene.pipelines(common).lit).get(cull));
-    put_run(pass, scene, run);
+    put_run(pass, scene, run, bound);
 }
 
 /// Draws the light of a piece alone, with its layers.
@@ -1130,13 +1151,13 @@ fn put_layered(
     scene: &Scene,
     piece: &Piece,
     layered: &Layered,
-    third: Option<&wgpu::Buffer>,
+    third: Option<wgpu::BufferSlice>,
 ) {
     if layered.shape.is_none() {
         return put_some(pass, scene, piece, 0..scene.triangles(piece), third);
     }
     if let Some(third) = third {
-        pass.set_vertex_buffer(2, third.slice(..));
+        pass.set_vertex_buffer(2, third);
     }
     pass.set_bind_group(1, scene.values(piece), &[]);
     pass.set_vertex_buffer(1, scene.places.slice(..));
@@ -1166,26 +1187,43 @@ fn put_zone(
     };
     pass.set_pipeline(step(zones).get(scene.cull(piece)));
     pass.set_bind_group(3, &layered.group, &[]);
-    put_layered(pass, scene, piece, layered, Some(&over.weights));
+    put_layered(pass, scene, piece, layered, Some(over.weights.slice(..)));
+}
+
+/// What the draws of pieces together that follow each other in a pass have bound: the next one binds only
+/// what changes, and nothing between two shapes of one room. Another draw forgets it.
+#[derive(Default)]
+struct Bound {
+    room: Option<usize>,
+    places: Option<usize>,
 }
 
 /// Draws pieces together with the pipeline that is set, one of those of [`Scene::pipelines`] that draw
 /// what is solid or cut out.
-fn put_run(pass: &mut wgpu::RenderPass, scene: &Scene, run: &Run) {
+fn put_run(pass: &mut wgpu::RenderPass, scene: &Scene, run: &Run, bound: &mut Bound) {
     let Some(shape) = &scene.shapes[run.piece.shape] else {
         return;
     };
+    // The same one again binds nothing.
     pass.set_bind_group(1, scene.values(run.piece), &[]);
-    pass.set_bind_group(3, &scene.places_group, &[]);
-    pass.set_vertex_buffer(0, shape.vertices.slice(..));
-    pass.set_vertex_buffer(1, scene.numbers_in_sight.slice(..));
-    // Of one mesh, they have the same.
-    if let Some(third) = scene.third(run.piece) {
-        pass.set_vertex_buffer(2, third.slice(..));
+    let places = scene.places_group(run.piece);
+    if bound.places.replace(at(places)) != Some(at(places)) {
+        pass.set_bind_group(3, places, &[]);
     }
-    pass.set_index_buffer(shape.triangles.slice(..), wgpu::IndexFormat::Uint32);
-    pass.draw_indexed(0..shape.count, 0, run.numbers.clone());
+    let room = &shape.room;
+    if bound.room.replace(at(&**room)) != Some(at(&**room)) {
+        pass.set_vertex_buffer(0, room.vertices.slice(..));
+        pass.set_vertex_buffer(1, scene.numbers_in_sight.slice(..));
+        pass.set_index_buffer(room.triangles.slice(..), wgpu::IndexFormat::Uint32);
+    }
+    let first_vertex = shape.first_vertex as i32;
+    pass.draw_indexed(shape.indexes(), first_vertex, run.numbers.clone());
     scene.asks(scene.triangles(run.piece) * run.numbers.len());
+}
+
+/// Where a value is.
+fn at<T>(it: &T) -> usize {
+    std::ptr::from_ref(it) as usize
 }
 
 /// Draws a piece alone with the pipeline that is set, one of the others of [`Scene::pipelines`] or of a
@@ -1202,18 +1240,18 @@ fn put_some(
     scene: &Scene,
     piece: &Piece,
     triangles: Range<usize>,
-    third: Option<&wgpu::Buffer>,
+    third: Option<wgpu::BufferSlice>,
 ) {
     let Some(shape) = &scene.shapes[piece.shape] else {
         return;
     };
     pass.set_bind_group(1, scene.values(piece), &[]);
-    pass.set_vertex_buffer(0, shape.vertices.slice(..));
+    pass.set_vertex_buffer(0, shape.vertices());
     pass.set_vertex_buffer(1, scene.places.slice(..));
     if let Some(third) = third {
-        pass.set_vertex_buffer(2, third.slice(..));
+        pass.set_vertex_buffer(2, third);
     }
-    pass.set_index_buffer(shape.triangles.slice(..), wgpu::IndexFormat::Uint32);
+    pass.set_index_buffer(shape.triangles(), wgpu::IndexFormat::Uint32);
     let corners = triangles.start as u32 * 3..triangles.end as u32 * 3;
     pass.draw_indexed(corners, 0, piece.index..piece.index + 1);
     scene.asks(triangles.len());

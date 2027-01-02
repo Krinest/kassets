@@ -69,6 +69,11 @@ impl<'a> Steps<'a> {
 
     /// Fills a buffer. The bytes are a multiple of four.
     pub fn buffer(&mut self, buffer: &wgpu::Buffer, bytes: &[u8]) -> Result<(), Stop> {
+        self.buffer_at(buffer, 0, bytes)
+    }
+
+    /// The same from this byte on, a multiple of four.
+    pub fn buffer_at(&mut self, buffer: &wgpu::Buffer, at: u64, bytes: &[u8]) -> Result<(), Stop> {
         let mut sent = 0;
         while sent < bytes.len() {
             let some = self.room(ROW)?.min(bytes.len() - sent);
@@ -77,7 +82,7 @@ impl<'a> Steps<'a> {
                 &self.staging,
                 from,
                 buffer,
-                sent as u64,
+                at + sent as u64,
                 some as u64,
             );
             sent += some;

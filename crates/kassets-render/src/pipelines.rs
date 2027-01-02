@@ -243,7 +243,14 @@ impl Layouts {
         material.extend([smooth; ROLES]);
         // See `layers.wgsl`.
         let mut layers = vec![slices; MOST_LAYERS];
-        layers.extend([smooth, values(false), numbers, numbers, numbers]);
+        layers.extend([
+            smooth,
+            values(false),
+            numbers,
+            numbers,
+            numbers,
+            values(false),
+        ]);
         Self {
             lights: layout(
                 "lights",
@@ -253,7 +260,7 @@ impl Layouts {
             material: layout("material", &material),
             frame: layout("frame", &[values(false), flat, flat]),
             layers: layout("layers", &layers),
-            places: layout("places", &[numbers]),
+            places: layout("places", &[numbers, numbers, numbers]),
             hidden: layout("hidden", &[flat]),
             tone: layout("tone", &[samples, values(false)]),
             outline: layout("outline", &[flat, values(false)]),
@@ -692,7 +699,8 @@ impl Broken {
                     &layouts.places,
                 ],
                 vertex: "broken_together",
-                reads: Reads::CastersInPieces,
+                // What the corners have of their pieces is read from a list: see `broken.wgsl`.
+                reads: Reads::ModelByNumber,
             },
             pointed: "broken_pointed",
             from_light: "broken_from_light",

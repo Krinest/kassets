@@ -392,7 +392,11 @@ impl Wardrobe {
         };
         let limits = self.shared.common.device.limits();
         let most = limits.max_storage_buffer_binding_size;
-        let is_large = |shape: &Shape| shape.vertices.size().max(shape.triangles.size()) > most;
+        // Its room is read whole.
+        let is_large = |shape: &Shape| {
+            let room = &shape.room;
+            room.vertices.size().max(room.triangles.size()) > most
+        };
         let of_piece = |piece: &Piece| {
             let shape = scene.shapes[piece.shape].as_deref();
             if all == Edges::There && shape.is_some_and(is_large) {

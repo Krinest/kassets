@@ -321,7 +321,11 @@ impl Layered {
         };
         let nothing = [&kit.nothing; 3];
         let [edges, vertices, triangles] = near.map_or(nothing, |(_, shape, near)| {
-            [&near.buffer, &shape.vertices, &shape.triangles]
+            [&near.buffer, &shape.room.vertices, &shape.room.triangles]
+        });
+        // The room is read whole: where the shape starts in it.
+        let firsts = near.map_or([0; 4], |(_, shape, _)| {
+            [shape.first_vertex, shape.first_index, 0, 0]
         });
         let texture = |index: usize| {
             let cloth = stack.cloths.get(index).and_then(Option::as_ref);
@@ -330,9 +334,17 @@ impl Layered {
         let mut resources: Vec<_> = (0..MOST_LAYERS).map(texture).collect();
         let sampler = common.samplers.get([Wrap::Repeat; 2]);
         resources.push(wgpu::BindingResource::Sampler(sampler));
-        let buffers = [&stack.buffer, edges, vertices, triangles];
-        resources.extend(buffers.map(|buffer| buffer.as_entire_binding()));
         let device = &common.device;
+        let firsts = with_memory(device, || {
+            device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                label: Some("firsts"),
+                contents: bytes_of(&firsts),
+                usage: wgpu::BufferUsages::UNIFORM,
+            })
+        });
+        let firsts = firsts.map_err(|error| error.to_string())?;
+        let buffers = [&stack.buffer, edges, vertices, triangles, &firsts];
+        resources.extend(buffers.map(|buffer| buffer.as_entire_binding()));
         let group = with_memory(device, || {
             bind(device, "layers", &common.layouts.layers, resources)
         });
