@@ -285,7 +285,7 @@ impl Room {
                 u64::from(indexes) * INDEX_BYTES,
                 wgpu::BufferUsages::INDEX,
             ),
-            free: Mutex::new([Vec::from([0..vertices]), Vec::from([0..indexes])]),
+            free: Mutex::new([vertices, indexes].map(|all| std::iter::once(0..all).collect())),
         }
     }
 

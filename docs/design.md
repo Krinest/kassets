@@ -68,7 +68,9 @@ a mesh goes by the mesh, what is found of a part by the part and where it stands
 two: a crate that a hand moved is compared with what is near it, and nothing else is looked at again. What is said is
 what is said from nothing, to the last digit, and a bound of the work counts what is known as if it was looked at.
 A picture draws the pieces of one mesh and one material together too, and leaves out those that the camera
-does not see: it asks no more of the card for what is beside it or behind it. A piece with a texture or
+does not see: it asks no more of the card for what is beside it or behind it. The meshes share the memory of the
+card, and those of one material follow each other: nothing is given to the card again between their draws, and a
+card that can be asked for several draws at once is asked for them in one. A piece with a texture or
 layers of its own is drawn alone, and so is what is seen through, the farthest first.
 The card keeps the model that is shown and, within 512 MB, the last ones before it, whatever tabs
 they are in: there is one view for all the tabs, and one that is not shown holds neither a model nor
