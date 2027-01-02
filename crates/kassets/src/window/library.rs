@@ -1418,7 +1418,7 @@ impl Library {
         self.view
             .update(cx, |view, _| view.has_width(left, !is_library, window));
         self.offer_guests(cx);
-        self.offer_to_put(cx);
+        self.offer_to_put(window, cx);
         self.tell_adrift(cx);
         let is_there = is_library || share > 0.0;
         let column = (is_there && !is_engine).then(|| {
@@ -1430,11 +1430,14 @@ impl Library {
                 self.models_pane(width, cx).into_any_element()
             }
         });
-        if column.is_none()
-            && let Some(pictures) = &mut self.pictures
-        {
-            pictures.in_sight(Vec::new());
-            pictures.end(window);
+        if column.is_none() {
+            let paths = self.with_put_first(Vec::new());
+            if let Some(pictures) = &mut self.pictures {
+                pictures.in_sight(paths);
+                if pictures.end(window) {
+                    window.request_animation_frame();
+                }
+            }
         }
         let beside = is_there.then(|| self.categories(categories, window, cx));
         let around = div().size_full().flex().overflow_hidden().child(

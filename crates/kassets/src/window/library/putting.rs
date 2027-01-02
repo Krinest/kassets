@@ -4,7 +4,7 @@
 
 use std::path::{Path, PathBuf};
 
-use gpui_kit::{AppContext, Context, SharedString};
+use gpui_kit::{AppContext, Context, SharedString, Window};
 use kassets_core::by_hand::writing::holds_itself;
 use kassets_core::glam::Vec3;
 use kassets_core::scripts::is_script;
@@ -14,6 +14,7 @@ use kassets_render::{Loaded, Loader, Unread, With};
 use super::Library;
 use super::guests::{FILES, MOST};
 use crate::output::shown;
+use crate::window::pictures::Shown;
 use crate::window::rows::Row;
 use crate::window::variants::Of;
 use crate::window::view::{Found, Offer, PutDown, Who};
@@ -26,7 +27,12 @@ pub struct Putting {
     asked: Option<(SharedString, PathBuf)>,
     /// How many were chosen, or given up: the last one is of use.
     turn: u64,
+    /// The models that the list offers, whose pictures are asked for before those of the library.
+    sight: Vec<PathBuf>,
 }
+
+/// How wide the picture of a row of the list is, as the kit draws it.
+const PICTURE: f32 = 48.0;
 
 impl Putting {
     /// Another folder is opened, or nothing is put down any more.
@@ -42,7 +48,8 @@ impl Putting {
 impl Library {
     pub(super) fn put_asked(&mut self, asked: &PutDown, cx: &mut Context<Self>) {
         match asked {
-            PutDown::List => self.offer_to_put(cx),
+            // What is offered is given at the next image, which has the window.
+            PutDown::List => {}
             PutDown::Model(file) => {
                 if let Err(why) = self.read_new(file, cx) {
                     self.new_is_read(Err(why), cx);
@@ -129,27 +136,49 @@ impl Library {
         self.view.update(cx, |view, cx| view.new_is_read(found, cx));
     }
 
-    /// Says to the view what can be put down, as long as it is asked.
-    pub(super) fn offer_to_put(&mut self, cx: &mut Context<Self>) {
+    /// Says to the view what can be put down, as long as it is asked, with the pictures that are there. They are
+    /// asked for as a list asks for its own: those at its top, in sight as it opens, first.
+    pub(super) fn offer_to_put(&mut self, window: &Window, cx: &mut Context<Self>) {
         let view = self.view.read(cx);
         if !view.is_putting_listed() {
+            self.putting.sight.clear();
             return;
         }
         let holder = view.shown().map(|shown| shown.file.clone());
-        let offers = self.offers_to_put(&holder.unwrap_or_default());
+        let (mut offers, paths): (Vec<Offer>, Vec<PathBuf>) = self
+            .offers_to_put(&holder.unwrap_or_default())
+            .into_iter()
+            .unzip();
+        if let Some(pictures) = &mut self.pictures {
+            let now = cx.background_executor().now();
+            let width = PICTURE * window.scale_factor();
+            for (offer, path) in offers.iter_mut().zip(&paths) {
+                offer.picture = match pictures.look(path, width, now) {
+                    Shown::Picture(picture, _) => Some(picture),
+                    Shown::Awaited { .. } | Shown::Unshown(..) => None,
+                };
+            }
+        }
+        self.putting.sight = paths;
         self.view.update(cx, |view, _| view.offer_to_put(offers));
+    }
+
+    /// The models in sight, after those of the list of what can be put down, which is over them.
+    pub(super) fn with_put_first(&self, paths: Vec<PathBuf>) -> Vec<PathBuf> {
+        let first = self.putting.sight.iter().cloned();
+        first.chain(paths).collect()
     }
 
     /// The last models that were looked at, then the others by name, each as it is written, but for the one
     /// that would hold them, and for the exports. The files come after the scripts, which place them, and have
-    /// some room whatever the number of these.
-    fn offers_to_put(&self, holder: &str) -> Vec<Offer> {
+    /// some room whatever the number of these. Each with the path of its model.
+    fn offers_to_put(&self, holder: &str) -> Vec<(Offer, PathBuf)> {
         let rows = &self.rows;
         let last = self.guests.last().iter();
         let last = last.filter(|row| row.place.variant.is_none());
         let last = last.filter(|row| !rows.is_export(&row.place.path));
         let kept = rows.files().take(FILES).count();
-        let mut offers: Vec<Offer> = Vec::new();
+        let mut offers = Vec::new();
         self.add_to_put(&mut offers, last.chain(rows.scripts()), holder, MOST - kept);
         self.add_to_put(&mut offers, rows.files(), holder, MOST);
         offers
@@ -158,7 +187,7 @@ impl Library {
     /// Adds these to what is offered, each once, until there are so many.
     fn add_to_put<'a>(
         &self,
-        offers: &mut Vec<Offer>,
+        offers: &mut Vec<(Offer, PathBuf)>,
         rows: impl Iterator<Item = &'a Row>,
         holder: &str,
         most: usize,
@@ -170,15 +199,15 @@ impl Library {
             let Some(file) = self.file_of(&row.place.path) else {
                 continue;
             };
-            let is_given = offers.iter().any(|offer| offer.who.of.file == file);
+            let is_given = offers.iter().any(|(offer, _)| offer.who.of.file == file);
             if !row.is_lost && *file != *holder && !is_given {
-                offers.push(self.offer_to_put_of(row, &Of::opened(&file)));
+                let offer = self.offer_to_put_of(row, &Of::opened(&file));
+                offers.push((offer, row.place.path.clone()));
             }
         }
     }
 
     fn offer_to_put_of(&self, row: &Row, of: &Of) -> Offer {
-        let pictures = self.pictures.as_ref();
         let line = match row.is_script() {
             true => row.folder.clone(),
             false => Some(match &row.folder {
@@ -194,7 +223,7 @@ impl Library {
             },
             name: row.name.clone(),
             line,
-            picture: pictures.and_then(|it| it.there(&row.place.path)),
+            picture: None,
         }
     }
 }

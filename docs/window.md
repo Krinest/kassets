@@ -1640,7 +1640,8 @@ it. The script is not touched, but for the line that asks for that text, the fir
   was, and the keys that come after it are for the piece that it put down.
   Without a pointer, it comes in the middle of the picture. It then stays there, or where an arrow moves it, when the
   camera moves, until the pointer does. Enter puts it down where it is seen.
-  The model is put down as it is written.
+  The model is put down as it is written. Each has its small picture, asked for as the list asks for its own: those at
+  the top first, and none of a script that the project does not trust.
 - Up to 15 of the 60 are files, and an export is none of them. A model that is not in the list is there, first, once it
   was looked at in the library.
 - While one is waited for, or follows the pointer, a press of the left button is for it and does not turn the camera. The
