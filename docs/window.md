@@ -672,7 +672,8 @@ They are drawn in place of the model: with its cracks, then away from each other
 - **`Apart` and `Show` are there while the pieces are.** How far apart they were is kept for when they come back. The
   section comes into sight with them, as one that a hand unfolds, when its title was held at the foot of the panel.
 - **Each step of `Apart` is lit from a few directions**, by the hand or by a key: the exact light comes over the images
-  after, and a step that comes meanwhile does not wait for it.
+  after, and a step that comes meanwhile does not wait for it. Keys that come while a slow picture is drawn, as with a
+  software driver, are taken together: the next picture is at the last of them.
 - **`Numbers` says what is drawn while the pieces are in the picture**: their triangles, and how many pieces there are,
   as `ka render --broken` draws them.
 - **The first button of the section is there for the whole model and for a part**, whatever the width of the picture:

@@ -141,6 +141,9 @@ use zoning::Zoning;
 /// A model that comes sooner is not said to be coming: nothing blinks.
 const LATE: Duration = Duration::from_millis(120);
 
+/// A picture that takes longer is slow: one of a card is far from it, one of a software driver takes a second.
+const SLOW: Duration = Duration::from_millis(100);
+
 /// The grey of the studio, seen behind a picture that is dimmed.
 const STUDIO: u32 = 0x00b0_b2b5;
 
@@ -297,6 +300,10 @@ pub struct ModelView {
     beat: Option<Beat>,
     /// Where the time of each pose goes, when it is asked.
     pub timing: Timing,
+    /// The last picture was [slow](SLOW).
+    is_slow: bool,
+    /// The image that is drawn is one that the window shows: see [`Self::paint`].
+    is_framed: bool,
     /// The pictures drawn since the start.
     #[cfg(test)]
     pub draws: usize,
@@ -410,6 +417,8 @@ impl ModelView {
             now: cx.background_executor().now(),
             beat: None,
             timing: Timing::default(),
+            is_slow: false,
+            is_framed: false,
             #[cfg(test)]
             draws: 0,
             #[cfg(test)]
@@ -1347,6 +1356,7 @@ impl ModelView {
 
     /// Shows the picture, drawn first if it is not the one that is there.
     fn paint(&mut self, bounds: Bounds<Pixels>, window: &mut Window, cx: &mut Context<Self>) {
+        let is_framed = mem::take(&mut self.is_framed);
         if self.waiting.is_none()
             && self.coming.is_none()
             && let Some(beat) = &mut self.beat
@@ -1456,8 +1466,21 @@ impl ModelView {
             self.click.take_if(|click| click.at.x >= line);
         }
         let mut painted = Ok(());
-        if card.is_new(id, &request, &outline, part) {
+        // The window draws before it reads each key that waits, and shows none of these images: a slow picture
+        // would make the keys wait for pictures nobody sees. They are taken together, and the picture waits for
+        // an image that is shown.
+        let is_held_back = self.is_slow && !is_framed;
+        if !is_held_back && card.is_new(id, &request, &outline, part) {
+            let start = Instant::now();
             let drawn = card.draw(id, &request, &outline, part, window);
+            let took = start.elapsed();
+            // A card of a test draws at once: how long it takes is said.
+            #[cfg(test)]
+            let took = {
+                let _ = took;
+                self.pictures_take
+            };
+            self.is_slow = took > SLOW;
             painted = drawn.map(|measuring| {
                 self.losing.draws(self.now);
                 if let Some(beat) = &mut self.beat {
@@ -1469,12 +1492,15 @@ impl ModelView {
             {
                 self.draws += 1;
             }
-        } else {
+        } else if !is_held_back {
             card.go_on(id, &request, part);
         }
-        if painted.is_ok() && card.is_unfinished() {
-            // The light of a large model takes several images.
-            cx.on_next_frame(window, |_, _, cx| cx.notify());
+        if painted.is_ok() && (is_held_back || card.is_unfinished()) {
+            // The light of a large model takes several images, and a picture held back is drawn in the next.
+            cx.on_next_frame(window, |view, _, cx| {
+                view.is_framed = true;
+                cx.notify();
+            });
         }
         if painted.is_ok()
             && !card.is_asked()
