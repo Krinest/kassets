@@ -7,7 +7,7 @@
 use std::collections::HashMap;
 use std::rc::Rc;
 
-use gpui_design_system::motion::{HOVER, Motion};
+use gpui_design_system::motion::{HOVER, Motion, PANEL};
 use gpui_design_system::theme::radius;
 use gpui_design_system::{Button, Icon, Type, fade, palette};
 use gpui_kit::{
@@ -56,6 +56,9 @@ const NAME_BESIDE: f32 = 14.0;
 const APART: f32 = 6.0;
 /// The width of a name, at most.
 const LONGEST: f32 = 220.0;
+/// Of the depth that the marks span, how much nearer one has to be to take the place of a name that is read:
+/// after a small turn, the names that were read still are.
+const READ_AHEAD: f32 = 0.2;
 /// The side of the squares in which what is near a name is looked for: there may be hundreds of marks.
 const CELL: f32 = 64.0;
 
@@ -139,6 +142,8 @@ struct Named {
     /// them.
     is_laid: bool,
     there: Motion,
+    /// The side it goes to once it has left this one: a name that jumps is read on the wrong mark.
+    coming: Option<Side>,
 }
 
 /// Where a name is, around its point.
@@ -170,6 +175,8 @@ struct Nameable {
     /// Whether it is lit or chosen.
     is_first: bool,
     room: Vec2,
+    /// The side of its name, when it is read.
+    was: Option<Side>,
 }
 
 /// What is already over the picture, in squares of it: a name is only tried against what is near it.
@@ -244,7 +251,8 @@ fn name_middle(at: Vec2, side: Side, half: Vec2, room: Vec2) -> Vec2 {
 /// The first side of a mark where its name is free.
 fn free_side(mark: &Nameable, taken: &Taken, room: Vec2) -> Option<Side> {
     let half = mark.room / 2.0;
-    SIDES.into_iter().find(|side| {
+    // A name that is read keeps its side while it is free.
+    mark.was.into_iter().chain(SIDES).find(|side| {
         let middle = name_middle(mark.at, *side, half, room);
         taken.is_free(mark.row, middle - half, middle + half)
     })
@@ -266,7 +274,8 @@ fn taken_by(marks: &[Nameable], names: impl Iterator<Item = (Vec2, Vec2)>, room:
 }
 
 /// Where each name goes, one after the other: those that are lit, the one under the pointer, then the
-/// nearest. One that has no room is not read, but for the first two: they are under their points.
+/// nearest, one that is read being nearer by a share of what they span. One that has no room is not read,
+/// but for the first two: they are under their points.
 fn lay_out(marks: &[Nameable], pointed: Option<usize>, room: Vec2) -> HashMap<usize, Side> {
     let mut taken = taken_by(marks, std::iter::empty(), room);
     let rank = |mark: &Nameable| match (mark.is_first, pointed == Some(mark.row)) {
@@ -274,10 +283,18 @@ fn lay_out(marks: &[Nameable], pointed: Option<usize>, room: Vec2) -> HashMap<us
         (false, true) => 1,
         (false, false) => 2,
     };
+    let span =
+        |(near, far): (f32, f32), mark: &Nameable| (near.min(mark.depth), far.max(mark.depth));
+    let (near, far) = marks.iter().fold((f32::INFINITY, f32::NEG_INFINITY), span);
+    let ahead = (far - near).max(0.0) * READ_AHEAD;
+    let depth = |mark: &Nameable| match mark.was {
+        Some(_) => mark.depth - ahead,
+        None => mark.depth,
+    };
     let mut order: Vec<&Nameable> = marks.iter().collect();
     order.sort_by(|one, other| {
         let by_rank = rank(one).cmp(&rank(other));
-        by_rank.then(one.depth.total_cmp(&other.depth))
+        by_rank.then(depth(one).total_cmp(&depth(other)))
     });
     let most = room.x * room.y * NAMES_COVER;
     let mut used = 0.0;
@@ -821,33 +838,56 @@ impl ModelView {
                 depth: one.mark.depth,
                 is_first: one.is_first,
                 room: room_of(rooms, name, window, cx),
+                was: None,
             });
             named.collect::<Vec<_>>()
         };
-        let show = |named: &mut Named, on: bool| {
+        let show = |named: &mut Named, on: bool, over| {
             let to = if on { 1.0 } else { 0.0 };
             if named.there.target() != to {
-                named.there.animate(to, HOVER, at.now, at.is_calm);
+                named.there.animate(to, over, at.now, at.is_calm);
             }
         };
         if is_still && marking.laid_from.as_ref() != Some(&from) {
-            let marks = nameable(&mut marking.rooms, window);
+            let mut marks = nameable(&mut marking.rooms, window);
+            for mark in &mut marks {
+                let named = marking.names.get(&mark.row);
+                let named = named.filter(|named| named.is_laid && named.there.value(at.now) > 0.0);
+                mark.was = named.map(|named| named.coming.unwrap_or(named.side));
+            }
             let laid = lay_out(&marks, pointed, room);
             for (row, named) in &mut marking.names {
                 let is_laid = laid.contains_key(row);
                 named.is_laid = is_laid;
-                show(named, is_laid);
+                named.coming = None;
+                show(named, is_laid, PANEL);
             }
             for (row, side) in laid {
                 let named = marking.names.entry(row).or_insert_with(|| Named {
                     side,
                     is_laid: true,
                     there: Motion::settled(0.0),
+                    coming: None,
                 });
-                named.side = side;
-                show(named, true);
+                match named.side != side && named.there.value(at.now) > 0.0 {
+                    // It leaves, then comes.
+                    true => {
+                        named.coming = Some(side);
+                        show(named, false, HOVER);
+                    }
+                    false => {
+                        named.side = side;
+                        show(named, true, PANEL);
+                    }
+                }
             }
             marking.laid_from = Some(from);
+        }
+        for named in marking.names.values_mut() {
+            if named.coming.is_some() && named.there.value(at.now) <= 0.0 {
+                named.side = named.coming.take().unwrap_or(named.side);
+                show(named, true, HOVER);
+            }
         }
 
         let is_brought = |one: &&Marked| one.is_first || pointed == Some(one.row);
@@ -885,15 +925,16 @@ impl ModelView {
                     side,
                     is_laid: false,
                     there: Motion::settled(0.0),
+                    coming: None,
                 });
-                named.side = side;
-                show(named, true);
+                (named.side, named.coming) = (side, None);
+                show(named, true, HOVER);
             }
         }
         // What only the light or the pointer brought goes with them.
         for (row, named) in &mut marking.names {
             if !named.is_laid && !brought.contains(row) {
-                show(named, false);
+                show(named, false, HOVER);
             }
         }
         marking
