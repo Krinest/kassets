@@ -58,7 +58,7 @@ use crate::script::{Given, How, Who};
 use crate::thumbnails::{Stamp, Version as Files};
 use crate::{Prepared, Scripted, Scripts, Unread, With, with_signs_shown};
 use shards::ToBreak;
-pub use shards::{Shards, Told};
+pub use shards::{Refused, Shards, Told};
 
 /// How many models of one script are kept, each with its settings: what a hand just undid, and the
 /// variants that are looked at in turn, come back without a run.
@@ -694,6 +694,13 @@ impl Loader {
     /// The answer to the last model asked for, once, when it is there. Never waits.
     pub fn take(&self) -> Option<Result<Loaded, Unread>> {
         self.shared.lock().answer.take()
+    }
+
+    /// How many models are kept for the next time, and the bytes they are counted for.
+    #[doc(hidden)]
+    pub fn kept(&self) -> (usize, u64) {
+        let state = self.shared.lock();
+        (state.seen.len(), held(&state.seen))
     }
 
     /// What runs the scripts it reads.

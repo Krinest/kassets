@@ -6,6 +6,7 @@ use std::collections::BTreeSet;
 use kassets_core::Role;
 use kassets_core::changes::{LayerChange, Said, Setting, Target, Worn};
 use kassets_core::engine::breaks::{hardly_breaks, in_several};
+use kassets_core::solids::grouped;
 use kassets_core::watch::Changes;
 use kassets_render::{Breaking, InPieces, Noting, Shards};
 
@@ -22,7 +23,7 @@ pub(super) const ON: &str = "[modules]\ndestruction = true\n";
 
 /// A wall whose pieces have the size that a setting gives, its coping of another matter, steps of which
 /// one shape of two is open, and a lamp that is only named.
-const YARD: &str = "\
+pub(super) const YARD: &str = "\
 local raw = ka.material('raw', { tint = '#c01010', roughness = 1 })
 local plaster = ka.material('plaster', { tint = '#b0b0b0', roughness = 1 })
 local stone = ka.matter('stone', { pieces = 0.5 })
@@ -80,12 +81,22 @@ impl Bench {
         })
     }
 
-    fn shards(&self) -> Option<Shards> {
+    /// The maps of the light that each picture drew, and whether the last one has the exact light.
+    fn lights(&self) -> (Vec<usize>, bool) {
+        self.sees_in(|view| {
+            let card = view.card().expect("a card");
+            let last = card.pictures.last().map(|(id, _)| *id);
+            let rests = last.and_then(|id| card.rests(id));
+            (card.lights.clone(), rests.is_some_and(|[is_lit, _]| is_lit))
+        })
+    }
+
+    pub(super) fn shards(&self) -> Option<Shards> {
         self.sees_in(ModelView::shards)
     }
 
     /// The pieces are asked for, made, and in the picture.
-    fn breaks(&mut self) {
+    pub(super) fn breaks(&mut self) {
         self.press("shift-b");
         self.waits_for_pieces();
     }
@@ -96,7 +107,7 @@ impl Bench {
     }
 
     /// The pieces of each break.
-    fn pieces_made(&self) -> Vec<Arc<InPieces>> {
+    pub(super) fn pieces_made(&self) -> Vec<Arc<InPieces>> {
         let told = self.shards().expect("they were asked for").told();
         assert!(matches!(told.end, Some(Ok(_))), "they are not there");
         let made = told.breaks.into_iter().flatten().map(Result::unwrap);
@@ -104,7 +115,7 @@ impl Bench {
     }
 
     /// The model in its pieces.
-    fn in_pieces(&self) -> Arc<Prepared> {
+    pub(super) fn in_pieces(&self) -> Arc<Prepared> {
         let told = self.shards().expect("they were asked for").told();
         told.end.expect("they are there").expect("they are made")
     }
@@ -243,6 +254,33 @@ fn the_pieces_of_a_wall_are_seen_apart_and_back_together(cx: &mut TestAppContext
     assert!(bench.choices().is_empty() && !bench.can_undo());
     assert!(!bench.is_dotted(&folder.join("yard.kasset")));
     assert_eq!(content(&folder), before);
+}
+
+/// A step of a key is over before the next image when an image is slow, as without a card: no hand holds
+/// the pieces then. Their light is of a few directions, and the exact one comes over the images after.
+#[gpui_kit::test]
+fn a_step_of_apart_does_not_draw_the_whole_light_again(cx: &mut TestAppContext) {
+    // One direction of four: 32 of the 128 maps of what comes from around, 16 of the 64 of the main light.
+    const COARSE_MAPS: usize = 48;
+    let (mut bench, _) = yard(ON, cx);
+    bench.breaks();
+    bench.slides("pieces-apart", &[0.2, 0.5]);
+    assert!(bench.lights().1);
+    for _ in 0..2 {
+        let before = bench.lights().0.len();
+        let was = bench.pieces_drawn().expect("the pieces").apart;
+        bench.tap("right");
+        bench.pass(1000);
+        let apart = bench.pieces_drawn().expect("the pieces").apart;
+        assert!((apart - was - 0.01).abs() < 1e-4, "{was} {apart}");
+        let (lights, is_exact) = bench.lights();
+        let step = &lights[before..];
+        let is_coarse = |maps: &usize| *maps <= COARSE_MAPS;
+        assert!(!step.is_empty() && step.iter().all(is_coarse), "{step:?}");
+        assert!(!is_exact);
+    }
+    bench.settle();
+    assert!(bench.lights().1);
 }
 
 #[gpui_kit::test]
@@ -794,6 +832,134 @@ end,
     assert!(!bench.sees_in(ModelView::is_ready_to_place));
 }
 
+/// A yard of two walls of another script, placed by it.
+const WALLS: &str = "\
+local wall = require('./yard_wall.kasset')
+return ka.model({ version = 1, make = function()
+return ka.part('yard', { wall:make():named('wall_1'), wall:make():move(3, 0, 0):named('wall_2') })
+end })
+";
+
+/// The wall, in pieces of this size: of a tenth, they take seconds to be made.
+fn wall(pieces: f32) -> String {
+    format!(
+        "\
+local concrete = ka.matter('concrete', {{ pieces = {pieces} }})
+return ka.model({{ version = 1, make = function()
+return ka.part('wall', {{ ka.box(2, 1.5, 0.2):move(0, 0.75, 0) }}, {{ matter = concrete }})
+end }})
+"
+    )
+}
+
+/// The yard with its pieces all the way apart: the camera stepped back for them.
+fn walls_apart(cx: &mut TestAppContext) -> (Bench, PathBuf) {
+    let wall = wall(0.5);
+    let files = [
+        ("yard.kasset", WALLS),
+        ("yard_wall.kasset", &*wall),
+        ("kassets.toml", ON),
+    ];
+    let (mut bench, folder) = trusted(&files, cx);
+    bench.wait("the yard", |bench| bench.shown().as_deref() == Some("yard"));
+    bench.resize(1500.0, 1200.0);
+    bench.rests();
+    let whole = bench.looks().0;
+    bench.breaks();
+    bench.slides("pieces-apart", &[0.5, 1.0]);
+    assert!(bench.looks().0.distance > whole.distance);
+    (bench, folder)
+}
+
+impl Bench {
+    /// The wall is saved with smaller pieces: the images of the window until its new pieces are in the picture,
+    /// and for a second after: see [`Self::image`].
+    fn breaks_again(&mut self, folder: &std::path::Path) -> Vec<(Option<Breaking>, Camera, bool)> {
+        let old = self.in_pieces().id;
+        self.save(&folder.join("yard_wall.kasset"), &wall(0.1));
+        let mut images = Vec::new();
+        let start = Instant::now();
+        loop {
+            assert!(start.elapsed() < Duration::from_secs(120), "the new pieces");
+            thread::sleep(Duration::from_millis(5));
+            self.library.update(&mut self.cx, Library::woken);
+            self.pass(16);
+            images.push(self.image());
+            let new = self.shards().and_then(|shards| match shards.told().end {
+                Some(Ok(made)) => Some(made.id).filter(|id| *id != old),
+                _ => None,
+            });
+            let drawn = self.sees_in(|view| {
+                let card = view.card().and_then(|card| card.pictures.last().copied());
+                card.map(|(id, _)| id)
+            });
+            if new.is_some() && drawn == new {
+                break;
+            }
+        }
+        // What moves once they are there.
+        for _ in 0..60 {
+            self.pass(16);
+            images.push(self.image());
+        }
+        images
+    }
+
+    /// How far apart the pieces of the last image were, where the camera was, and whether they were dimmed.
+    fn image(&self) -> (Option<Breaking>, Camera, bool) {
+        let is_dimmed = self.library.read_with(&self.cx, |library, cx| {
+            let now = cx.background_executor().now();
+            library.view.read(cx).are_pieces_old(now)
+        });
+        (self.pieces_drawn(), self.looks().0, is_dimmed)
+    }
+}
+
+/// Of a building whose placed model is saved while it is apart, what is in the picture stays until the new pieces
+/// take its place.
+#[gpui_kit::test]
+fn a_placed_model_that_changes_keeps_the_pieces_apart_until_the_new_ones_are_there(
+    cx: &mut TestAppContext,
+) {
+    let (mut bench, folder) = walls_apart(cx);
+    let apart = bench.pieces_drawn().expect("the pieces").apart;
+    let images = bench.breaks_again(&folder);
+    let is_apart = |(drawn, _, _): &(Option<Breaking>, Camera, bool)| {
+        drawn.is_some_and(|drawn| (drawn.apart - apart).abs() < 1e-4)
+    };
+    let whole = images.iter().position(|image| !is_apart(image));
+    assert!(whole.is_none(), "{whole:?} of {}: {images:?}", images.len());
+    // The new ones take seconds: those of before are dimmed meanwhile.
+    assert!(
+        images.iter().any(|(_, _, is_dimmed)| *is_dimmed),
+        "{images:?}"
+    );
+    bench.settle();
+    let drawn = bench.pieces_drawn().expect("the new pieces");
+    assert!((drawn.apart - apart).abs() < 1e-4, "{drawn:?}");
+}
+
+#[gpui_kit::test]
+fn the_camera_stays_while_a_building_is_broken_again(cx: &mut TestAppContext) {
+    let (mut bench, folder) = walls_apart(cx);
+    let camera = bench.looks().0;
+    let images = bench.breaks_again(&folder);
+    let moved = images.iter().position(|(_, at, _)| {
+        (at.distance - camera.distance).abs() > 1e-3 || at.target.distance(camera.target) > 1e-3
+    });
+    assert!(
+        moved.is_none(),
+        "{moved:?} of {}: {camera:?} {images:?}",
+        images.len()
+    );
+    bench.settle();
+    assert!(
+        bench.is_back_at(&camera),
+        "{camera:?} {:?}",
+        bench.looks().0
+    );
+}
+
 #[gpui_kit::test]
 fn a_click_on_a_whole_model_is_as_before(cx: &mut TestAppContext) {
     let (mut bench, _) = yard(ON, cx);
@@ -1177,4 +1343,182 @@ end })
     let inspected = inspect::said_in_pieces(&folder.join("yard.kasset"));
     assert!(inspected.contains(&said[1..said.len() - 1]), "{inspected}");
     assert!(!bench.sees("pieces-rests") && !bench.sees("pieces-sunk"));
+}
+
+#[gpui_kit::test]
+fn the_numbers_are_those_of_the_pieces_that_are_drawn(cx: &mut TestAppContext) {
+    let (mut bench, _) = yard(ON, cx);
+    let whole = bench.label("model-triangles");
+    bench.breaks();
+    let drawn = bench.in_pieces().triangles_drawn();
+    let made = bench.pieces_made();
+    let pieces: usize = made.iter().map(|made| made.broken.pieces.len()).sum();
+    let [drawn, pieces] = [drawn, pieces].map(|count| grouped(count as u64));
+    let said = format!("Triangles: {drawn} drawn, {pieces} pieces");
+    assert_eq!(bench.label("model-triangles"), said);
+    assert_ne!(said, whole);
+    // Those of the model again, once it is there.
+    bench.press("shift-b");
+    bench.wait("the model", Bench::is_whole_drawn);
+    bench.settle();
+    assert_eq!(bench.label("model-triangles"), whole);
+}
+
+/// The yard with as many more settings as hold the title of its pieces at the foot of a window of 1400 x 900.
+fn yard_under_settings(cx: &mut TestAppContext) -> Bench {
+    let more =
+        (1..=20).map(|at| format!("ka.length('length_{at}', 1, {{ min = 0.5, max = 3 }}), "));
+    let text = YARD.replace(
+        "settings = { ",
+        &format!("settings = {{ {}", more.collect::<String>()),
+    );
+    let (mut bench, _) = of_script(&text, ON, cx);
+    bench.resize(1400.0, 900.0);
+    bench.settle();
+    bench
+}
+
+#[gpui_kit::test]
+fn a_section_that_opens_shows_its_last_line(cx: &mut TestAppContext) {
+    let mut bench = yard_under_settings(cx);
+    let (title, place) = (bench.bounds("pieces"), bench.bounds("section-pieces"));
+    assert!(
+        title.top() < place.top(),
+        "not held at the foot: {title:?} {place:?}"
+    );
+    bench.breaks();
+    // What the pieces open in it is in sight, to its last line, between its title and those held under it.
+    let (title, last) = (
+        bench.bounds("pieces"),
+        bench.bounds("pieces-show-materials"),
+    );
+    let under = bench.bounds("look");
+    assert!(title.bottom() <= last.top(), "{title:?} {last:?}");
+    assert!(last.bottom() <= under.top(), "{last:?} {under:?}");
+}
+
+/// Parts that cannot be broken by some of their shapes. The third one of `rods` has too many sides for an engine,
+/// inside the first box; the last two of `pair` go through each other, and are one piece of too many corners.
+const RODS: &str = "\
+local stone = ka.matter('stone', { pieces = 5 })
+local concrete = ka.matter('concrete', { pieces = 0.5 })
+return ka.model({ version = 1, make = function()
+return ka.part('yard', {
+ka.part('rods', {
+ka.box(1, 1, 1),
+ka.box(1, 1, 1):move(5, 0, 0),
+ka.turned({ { 0.1, 0 }, { 0.1, 1 } }, { sides = 200 }),
+}, { matter = stone }),
+ka.part('pair', {
+ka.box(1, 1, 1):move(0, 0, -5),
+ka.turned({ { 0.1, 0 }, { 0.1, 1 } }, { sides = 120 }):move(0, 0, 5),
+ka.turned({ { 0.09, 0 }, { 0.09, 2 } }, { sides = 120 }):move(0, 0, 5),
+}, { matter = stone }),
+ka.part('wall', { ka.box(2, 1.5, 0.2):move(0, 0.75, -3) }, { matter = concrete }) })
+end })
+";
+const RODS_ROW: usize = 1;
+const PAIR: usize = 2;
+/// Where the third shape of `rods` is made.
+const ROD_LINE: usize = 8;
+
+/// The rods, once their pieces were asked for: what refuses them is known then.
+fn rods(cx: &mut TestAppContext) -> Bench {
+    let (mut bench, _) = of_script(RODS, ON, cx);
+    bench.breaks();
+    bench
+}
+
+impl Bench {
+    fn shapes_outlined(&self) -> Vec<u32> {
+        self.sees_in(ModelView::shapes_outlined)
+    }
+
+    /// The lines over the picture: of the shapes, and of those beside them.
+    fn shape_lines(&mut self) -> [usize; 2] {
+        let library = self.library.clone();
+        self.cx.update(|window, cx| {
+            let view = library.read(cx).view.clone();
+            view.update(cx, |view, _| view.shape_lines_drawn(window))
+        })
+    }
+
+    /// Goes with the Tab key until this has the keyboard: its ring is there.
+    fn tabs_to(&mut self, id: &str) {
+        let ring = format!("{id}-focus-ring");
+        for _ in 0..200 {
+            if self.sees(&ring) {
+                return;
+            }
+            self.tap("tab");
+            self.settle();
+        }
+        panic!("the Tab key does not go to {id}");
+    }
+}
+
+#[gpui_kit::test]
+fn the_shape_of_a_refusal_is_a_link_that_shows_it(cx: &mut TestAppContext) {
+    let mut bench = rods(cx);
+    bench.chooses_row(RODS_ROW);
+    let why = bench.label("pieces-why");
+    assert!(
+        why.starts_with("In its shape 3, the envelope of a piece has "),
+        "{why}"
+    );
+    assert_eq!(
+        bench.label("pieces-why-shape-0"),
+        "Shape 3: go near it, and outline it"
+    );
+    assert!(bench.shapes_outlined().is_empty());
+    assert_eq!(bench.shape_lines(), [0; 2]);
+    let before = bench.looks().0;
+    bench.click("pieces-why-shape-0");
+    assert_eq!(bench.parts_of_choice(), [RODS_ROW]);
+    assert_eq!(bench.shapes_outlined(), [2]);
+    // Near the rod, which is inside the first box.
+    let rod = Vec3::new(0.0, 0.5, 0.0);
+    let now = bench.looks().0;
+    assert!(now.distance < before.distance, "{now:?} {before:?}");
+    assert!(
+        now.target.distance(rod) < before.target.distance(rod),
+        "{now:?} {before:?}"
+    );
+    // The box it is in is beside it, thinly; the other one is away.
+    let [own, beside] = bench.shape_lines();
+    assert!(own > beside && beside > 0, "{own} {beside}");
+}
+
+#[gpui_kit::test]
+fn the_lines_of_a_refused_shape_are_one_click_away(cx: &mut TestAppContext) {
+    let mut bench = rods(cx);
+    bench.chooses_row(RODS_ROW);
+    bench.click("pieces-why-lines");
+    assert!(bench.is_on_script());
+    assert_eq!(bench.place().0, ROD_LINE);
+    assert_eq!(bench.parts_of_choice(), [RODS_ROW]);
+    assert_eq!(bench.shapes_outlined(), [2]);
+}
+
+#[gpui_kit::test]
+fn two_refused_shapes_are_two_links(cx: &mut TestAppContext) {
+    let mut bench = rods(cx);
+    bench.chooses_row(PAIR);
+    let why = bench.label("pieces-why");
+    assert!(
+        why.starts_with("In its shapes 2 and 3, the envelope of a piece has "),
+        "{why}"
+    );
+    for (at, shape) in [(0, 2), (1, 3)] {
+        let said = format!("Shape {shape}: go near it, and outline it");
+        assert_eq!(bench.label(&format!("pieces-why-shape-{at}")), said);
+    }
+    bench.click("pieces-why-shape-0");
+    assert_eq!(bench.shapes_outlined(), [1]);
+    // By the keys, and each is beside the other.
+    bench.tabs_to("pieces-why-shape-1");
+    bench.press("enter");
+    assert_eq!(bench.shapes_outlined(), [2]);
+    let [own, beside] = bench.shape_lines();
+    assert!(own > 0 && beside > 0, "{own} {beside}");
 }

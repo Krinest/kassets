@@ -27,7 +27,7 @@ use kassets_core::solids::grouped;
 use kassets_core::{Finding, FindingKind};
 use kassets_render::{Judged, PieceKey};
 
-use super::{Model, ModelView, OnLimits, Waiting, moment, sections};
+use super::{Model, ModelView, OnLimits, Waiting, sections};
 use crate::window::known::{Known, LimitOf, Line, Spot, Words};
 use crate::window::parts::Tree;
 
@@ -840,7 +840,7 @@ impl ModelView {
         let shown = self.shown.as_ref();
         let around = shown.and_then(|shown| (*shown.ready).as_ref().bounds_of(&pieces));
         if let Some(around) = around {
-            self.pose.come_near(&around, moment(cx));
+            self.come_near(&around, cx);
         }
     }
 }

@@ -25,6 +25,7 @@ impl Pose {
     /// Without them, nothing moves. The camera of before is kept until [`Self::leave_alone`].
     pub fn look_alone(&mut self, bounds: Option<Bounds>, at: Moment) {
         self.free_camera(at);
+        self.leave_near(at);
         let bounds = bounds.unwrap_or(self.bounds);
         match &mut self.alone {
             Some(alone) => alone.bounds = bounds,
@@ -61,6 +62,7 @@ impl Pose {
             return;
         };
         self.free_camera(at);
+        self.leave_near(at);
         self.back_from(alone);
         self.travel(COVER, at);
         self.glide(COVER, at);

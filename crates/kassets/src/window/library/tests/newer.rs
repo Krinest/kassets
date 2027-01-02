@@ -7,6 +7,7 @@ use std::process::Command;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, UNIX_EPOCH};
 
+use gpui_kit::{ScrollDelta, ScrollEvent};
 use kassets_core::state::VersionFound;
 
 use super::kept::chair;
@@ -322,6 +323,27 @@ fn once_it_is_installed_the_window_opens_again_where_it_was(cx: &mut TestAppCont
     let root = fs::canonicalize(&folder).unwrap();
     assert_eq!(opened.folder.as_deref(), Some(root.as_path()));
     assert_eq!(opened.tabs.len(), 1);
+}
+
+#[gpui_kit::test]
+fn open_again_comes_back_on_the_variant_that_was_worn(cx: &mut TestAppContext) {
+    let (mut bench, file) = chair(cx);
+    let program = bench.follows();
+    let (blue, _, on_blue) = bench.tries_twice(&file);
+    bench.wears(Some(&blue));
+    assert_eq!(bench.tried(), on_blue);
+    let mut github = Home::new("old");
+    github.publish("1.2.0");
+    bench.is_told_it_runs(github.here(RUNS), true);
+    bench.click("version");
+    bench.click("version-install");
+    bench.click_once("version-again");
+    assert!(program.opened().is_some(), "it is not opened again");
+
+    let home = bench.left();
+    let mut bench = Bench::starts(home, file.parent().unwrap(), cx);
+    assert_eq!(bench.worn(), "Variant: Blue, changed");
+    assert_eq!(bench.tried(), on_blue);
 }
 
 #[gpui_kit::test]
@@ -641,10 +663,26 @@ fn an_older_version_is_not_announced(cx: &mut TestAppContext) {
     assert!(!bench.sees("version-dot-new"));
     // The card alone offers it, and asks.
     bench.click("version");
-    assert_eq!(bench.label("version-title"), "Kassets 1.2.0 is out");
     assert_eq!(
         bench.label("version-older"),
         "1.2.0 is older than 1.3.0-beta.1. Install it?"
+    );
+    assert_eq!(bench.label("version-install"), "Install 1.2.0");
+}
+
+#[gpui_kit::test]
+fn the_card_does_not_say_out_of_an_older_version(cx: &mut TestAppContext) {
+    let mut bench = bench(cx);
+    bench.with_a_folder();
+    let mut github = Home::new("old");
+    github.publish("1.2.0");
+    fs::create_dir_all(github.settings().parent().unwrap()).unwrap();
+    fs::write(github.settings(), "channel = \"stable\"\n").unwrap();
+    bench.is_told_it_runs(github.here("1.3.0-beta.1"), true);
+    bench.click("version");
+    assert_eq!(
+        bench.label("version-title"),
+        "1.2.0 is the last stable version"
     );
     assert_eq!(bench.label("version-install"), "Install 1.2.0");
 }
@@ -844,4 +882,143 @@ fn a_version_of_a_package_is_not_looked_for(cx: &mut TestAppContext) {
         "From a package of the system: it is updated with the other packages, not from here."
     );
     assert!(!bench.sees("version-look") && !bench.sees("version-channels"));
+}
+
+/// The window is made as low as the trial found it, and the card of a version with many notes is
+/// open, its channels unfolded.
+fn unfolded_in_a_low_window(bench: &mut Bench) -> Home {
+    bench.with_a_folder();
+    bench.cx.simulate_resize(size(px(640.0), px(420.0)));
+    let mut github = Home::new("old");
+    let notes: String = (0..9).map(|at| format!("- feat: change {at}\n")).collect();
+    github.publish_saying("1.2.0", "kassets 1.2.0 (beta, 0123456789ab)", &notes);
+    bench.is_told_it_runs(github.here(RUNS), true);
+    bench.click("version");
+    bench.click("version-channels");
+    github
+}
+
+/// Whether `id` is in the window, and in the area that scrolls it when it is in one: all of it, or
+/// only its first line (`first_line`) for a stop that is taller than what the area leaves it.
+fn is_in_sight(bench: &mut Bench, id: &str, first_line: bool) -> bool {
+    let it = bench.bounds_of(id);
+    let window = bench.cx.update(|window, _| window.viewport_size());
+    let holder = match id {
+        "version-notes" => "version-middle",
+        "version-looks" | "version-channel-stable" | "version-channel-beta" => {
+            "version-channels-body"
+        }
+        _ => "",
+    };
+    let (top, bottom) = match bench.sees(holder) {
+        true => {
+            let area = bench.bounds_of(holder);
+            (area.top(), area.bottom().min(window.height - px(4.0)))
+        }
+        false => (px(0.0), window.height - px(4.0)),
+    };
+    let end = match first_line {
+        true => it.top() + px(20.0),
+        false => it.bottom(),
+    };
+    it.top() >= top && end <= bottom && it.bottom() > it.top()
+}
+
+#[gpui_kit::test]
+fn the_card_of_a_version_scrolls_in_a_low_window(cx: &mut TestAppContext) {
+    let mut bench = bench(cx);
+    let _github = unfolded_in_a_low_window(&mut bench);
+    // The head and the button that matters stay in sight, whatever is unfolded.
+    for id in ["version-title", "version-install", "version-channels"] {
+        assert!(is_in_sight(&mut bench, id, false), "{id}");
+    }
+    // The wheel over the channels brings the switch into sight.
+    let at = bench.bounds_of("version-channel-beta").center();
+    bench.cx.simulate_event(ScrollEvent {
+        position: at,
+        delta: ScrollDelta::Pixels(point(px(0.0), px(-10_000.0))),
+        ..ScrollEvent::default()
+    });
+    bench.settle();
+    assert!(is_in_sight(&mut bench, "version-looks", false));
+    assert!(is_in_sight(&mut bench, "version-install", false));
+
+    // The keys bring what they go to into sight too.
+    bench.press("escape");
+    bench.click("version");
+    for _ in 0..12 {
+        bench.press("tab");
+        let key = bench.key_in_card();
+        if key.is_empty() {
+            continue;
+        }
+        let is_in = is_in_sight(&mut bench, &key, true);
+        let (it, area) = (
+            bench.bounds_of(&key),
+            bench.bounds_of("version-channels-body"),
+        );
+        assert!(is_in, "{key} {it:?} in {area:?}");
+    }
+}
+
+#[gpui_kit::test]
+fn what_unfolds_the_channels_has_its_chevron(cx: &mut TestAppContext) {
+    let mut bench = bench(cx);
+    bench.with_a_folder();
+    let mut github = Home::new("old");
+    github.publish("1.2.0");
+    bench.is_told_it_runs(github.here(RUNS), true);
+    bench.click("version");
+    // Folded and unfolded, at the end of the line, inside it.
+    for is_unfolded in [false, true] {
+        assert_eq!(bench.sees("version-looks"), is_unfolded);
+        assert!(bench.sees("version-channels-chevron"));
+        let (line, chevron) = (
+            bench.bounds_of("version-channels"),
+            bench.bounds_of("version-channels-chevron"),
+        );
+        assert!(chevron.left() > line.center().x, "{chevron:?} {line:?}");
+        assert!(chevron.right() <= line.right(), "{chevron:?} {line:?}");
+        assert!(chevron.top() >= line.top() && chevron.bottom() <= line.bottom());
+        // A click on it is one on the line.
+        bench.click("version-channels-chevron");
+    }
+    assert!(!bench.sees("version-looks"));
+}
+
+#[gpui_kit::test]
+fn a_channel_that_cannot_be_asked_keeps_what_was_found(cx: &mut TestAppContext) {
+    let mut bench = bench(cx);
+    bench.with_a_folder();
+    let mut github = Home::new("old");
+    github.publish("1.2.0");
+    bench.is_told_it_runs(github.here(RUNS), true);
+    assert_eq!(bench.label("version"), "1.2.0 is out");
+    bench.click("version");
+    bench.click("version-channels");
+
+    // Without network, the beta channel says nothing of what the stable channel gave.
+    fs::write(github.path("offline"), "").unwrap();
+    bench.click("version-channel-beta");
+    assert_eq!(bench.label("version"), RUNS);
+    assert!(!bench.sees("version-install"));
+    let why = bench.label("version-sub");
+    assert!(why.contains("GitHub cannot be reached"), "{why}");
+
+    // Back on the stable one, what was found for it is said still, and that the look failed too.
+    bench.click("version-channel-stable");
+    assert_eq!(bench.label("version"), "1.2.0 is out");
+    assert_eq!(bench.label("version-title"), "Kassets 1.2.0 is out");
+    assert_eq!(bench.label("version-install"), "Install 1.2.0");
+    let why = bench.label("version-unreached");
+    assert!(why.contains("GitHub cannot be reached"), "{why}");
+
+    // An answer that says there is nothing newer takes it away.
+    fs::remove_file(github.path("offline")).unwrap();
+    fs::write(github.path("releases-1.json"), "[]").unwrap();
+    bench.click("version-channel-beta");
+    bench.click("version-channel-stable");
+    assert_eq!(bench.label("version"), RUNS);
+    assert!(!bench.sees("version-install"));
+    assert!(!bench.sees("version-unreached"));
 }

@@ -2,7 +2,10 @@
 //! The script and the noting of its movements run for real; the time of the window is given by the
 //! test.
 
-use gpui_kit::{Modifiers, MouseButton, MouseDownEvent, MouseUpEvent, PlatformInput, px, size};
+use gpui_kit::{
+    Modifiers, MouseButton, MouseDownEvent, MouseUpEvent, PlatformInput, ScrollDelta, ScrollEvent,
+    px, size,
+};
 use kassets_core::glam::Vec3;
 use kassets_render::{Noting, Wanted};
 
@@ -1059,4 +1062,81 @@ fn a_movement_that_is_refused_is_not_exported_by_the_window(cx: &mut TestAppCont
         "{said}"
     );
     assert!(!folder.join("lid.glb").exists());
+}
+
+/// The door, among so many settings that its movements are far down the panel.
+fn far_door() -> String {
+    let settings = (1..=24)
+        .map(|at| format!("ka.length('length_{at}', 1, {{ min = 0.5, max = 3 }}), "))
+        .collect::<String>();
+    DOOR.replace("settings = { ", &format!("settings = {{ {settings}"))
+}
+
+#[gpui_kit::test]
+fn a_movement_that_is_played_has_its_cursor_in_sight(cx: &mut TestAppContext) {
+    let (mut bench, _) = opened("door.kasset", &far_door(), cx);
+    bench.noted();
+    bench.resize(1280.0, 700.0);
+    bench.settle();
+    // The movements are the last that are unfolded: at the end of the panel, their last line is just over the titles
+    // held at the foot. A title that is not in sight first goes there, then folds.
+    let after = [
+        "pieces", "fixings", "rope", "look", "by-hand", "numbers", "made-of",
+    ];
+    for title in after {
+        for _ in 0..2 {
+            if bench.sees(title) && bench.expanded(title) == Some(true) {
+                bench.click(title);
+            }
+        }
+    }
+    let room = bench.bounds("sections-scroll");
+    bench.cx.simulate_event(ScrollEvent {
+        position: room.center(),
+        delta: ScrollDelta::Pixels(gpui_kit::point(px(0.0), px(-10_000.0))),
+        ..ScrollEvent::default()
+    });
+    bench.settle();
+    let under = after.into_iter().find(|title| bench.sees(title));
+    let under = bench
+        .bounds(under.expect("a title after the movements"))
+        .top();
+    let line = bench.bounds("motion-close-line");
+    let is_in = line.top() >= room.top() + px(36.0) && line.bottom() <= under;
+    assert!(
+        is_in && under - line.bottom() < px(31.0),
+        "{line:?} over {under:?}, in {room:?}"
+    );
+    assert!(!bench.sees("motion-close-again"));
+
+    bench.presses("motion-close-play");
+    bench.settle();
+    let said = [
+        "motion-close-line",
+        "motion-close-time-within",
+        "motion-close-again",
+    ]
+    .map(|id| (id, bench.sees(id)));
+    let now = (
+        bench.bounds("motion-close-line"),
+        bench.label("motion-close-play"),
+    );
+    for id in ["motion-close-time-track", "motion-close-again"] {
+        assert!(
+            bench.sees(id),
+            "{id} is not drawn: {said:?} {now:?} {room:?} {under:?}"
+        );
+    }
+    let (track, again) = (
+        bench.bounds("motion-close-time-track"),
+        bench.bounds("motion-close-again"),
+    );
+    for (name, seen) in [("its slider", track), ("its loop", again)] {
+        let is_in = seen.top() >= room.top() && seen.bottom() <= under;
+        assert!(
+            is_in,
+            "{name} is at {seen:?}, and the panel is seen from {:?} to {under:?}",
+            room.top()
+        );
+    }
 }

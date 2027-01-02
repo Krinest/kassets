@@ -254,6 +254,8 @@ fn the_layers_of_a_trial_are_there_at_the_next_start(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 fn a_click_shorter_than_an_image_is_kept(cx: &mut TestAppContext) {
     let (mut bench, file) = chair(cx);
+    // The whole look of a part is in sight from 700 high; lower, it scrolls under the list.
+    bench.resize(1000.0, 700.0);
     for key in ["p", "down", "down"] {
         bench.press(key);
     }

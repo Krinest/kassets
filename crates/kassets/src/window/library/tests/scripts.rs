@@ -243,6 +243,8 @@ fn a_script_shows_its_model(cx: &mut TestAppContext) {
     assert!(bench.draws() > 0);
 
     // As any other: its parts, a change that is compared, and the eye level.
+    // The whole look of a part is in sight from 700 high; lower, it scrolls under the list.
+    bench.resize(1000.0, 700.0);
     bench.press("p");
     bench.press("down");
     bench.press("down");

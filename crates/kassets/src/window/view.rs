@@ -23,6 +23,7 @@ mod made_of;
 mod marking;
 mod more;
 mod motions;
+mod nearing;
 mod numbers;
 mod panel;
 mod pixels;
@@ -104,9 +105,10 @@ pub use made_of::{OpenSource, UsedBy};
 #[cfg(test)]
 pub use marking::{ARROW, Drawn, DrawnPoint, Face};
 use marking::{Marking, Marks};
-use more::BarMenu;
+pub use more::{Line, More};
 use motions::Motions;
 pub use motions::{NoteMotions, WantMotions};
+use nearing::Nearing;
 use panel::Panel;
 pub use pixels::KeepPixels;
 use pixels::Pixels as Seeing;
@@ -154,7 +156,7 @@ pub type Current = Box<dyn Fn() -> Option<Box<dyn Shared>>>;
 /// What is over the picture, laid out before it is painted.
 type Laid = (
     Vec<Overlay>,
-    [Option<PieceLines>; 2],
+    [Option<PieceLines>; 3],
     Option<Marks>,
     Option<Sweep>,
     Option<Ring>,
@@ -228,6 +230,7 @@ pub struct ModelView {
     occurrence: Option<Occurrence>,
     /// What is chosen, seen alone.
     lonely: Lonely,
+    nearing: Nearing,
     /// The last occurrence that what was chosen was in, still said while its line goes away.
     around: Option<Around>,
     /// The models of the folder that place the one that is shown.
@@ -276,7 +279,7 @@ pub struct ModelView {
     /// The references of the project, and the name that is asked for a new one.
     referring: Referring,
     /// What the bar has no room for.
-    bar_menu: BarMenu,
+    bar_menu: Entity<More>,
     /// The last click, until the card is asked what is under it.
     click: Option<Click>,
     /// The one that was asked about: the camera of the user, then what the picture was drawn with.
@@ -364,6 +367,7 @@ impl ModelView {
             sections: Sections::new(),
             occurrence: None,
             lonely: Lonely::default(),
+            nearing: Nearing::default(),
             around: None,
             used_by: UsedBy::default(),
             deciding: Deciding::new(cx),
@@ -393,7 +397,7 @@ impl ModelView {
             guesting: Guesting::default(),
             placing: Placing::default(),
             referring: Referring::new(window, cx),
-            bar_menu: BarMenu::new(window, cx),
+            bar_menu: Self::new_bar_menu(window, cx),
             click: None,
             asked: None,
             outlined: (Vec::new(), 0.0),
@@ -1032,7 +1036,11 @@ impl ModelView {
         if matches!(act, Act::Centre | Act::Look(_)) {
             self.frame_alone_now();
         }
+        let was = self.lit_near();
         self.pose.act(act, act.duration(), moment(cx));
+        if matches!(act, Act::Turn(..) | Act::Move(..) | Act::Closer { .. }) {
+            self.stay_lit(was, cx);
+        }
         cx.notify();
     }
 
@@ -1162,7 +1170,9 @@ impl ModelView {
             return cx.notify();
         }
         if !self.drag_reference(event, cx) {
+            let was = self.lit_near();
             self.hand.follow(event, &mut self.pose, moment(cx));
+            self.stay_lit(was, cx);
         }
         cx.notify();
     }
@@ -1235,7 +1245,9 @@ impl ModelView {
             true => cut.guest,
             false => cut.host,
         });
+        let was = self.lit_near();
         self.hand.scroll(event, &mut self.pose, aside, moment(cx));
+        self.stay_lit(was, cx);
         cx.notify();
     }
 
@@ -1321,6 +1333,7 @@ impl ModelView {
         let pieces = [
             self.lay_carriers(bounds, window),
             self.lay_piece(bounds, window),
+            self.lay_shapes(bounds, window),
         ];
         let sweep = self.lay_swept(bounds, window);
         let ring = self.lay_ring(bounds, window);
@@ -1570,6 +1583,7 @@ impl Render for ModelView {
         self.settle_marks(window, cx);
         let hidden = self.all_hidden(window, cx);
         let alone = self.alone_line(window, cx);
+        let roofed = self.under_line(window, cx);
         let not_there = self.lost_card(window, cx);
         let unmet = self.unmet(cx);
         let strange = self.strange_card(window, cx);
@@ -1608,7 +1622,7 @@ impl Render for ModelView {
             guest: self.guest_row(window, cx).into_any_element(),
             is_sizing: self.scaling.is_open(),
             sizing: self.size_row(window, cx),
-            more: self.more_in_bar(),
+            more: self.more_in_bar(cx),
             copy: self.command_in_bar(cx),
         };
         let prepare = {
@@ -1671,6 +1685,8 @@ impl Render for ModelView {
         // Of this model: the one that takes its place is not dimmed, not even for a moment.
         let id = shown.map(Model::id);
         let late = fade(("late", id.unwrap_or(u64::MAX)), is_late, PANEL, window, cx);
+        let is_old = self.are_pieces_old(moment(cx).now);
+        let old = fade("pieces-old", is_old, PANEL, window, cx);
         // The same as long as something is in the picture: the words then go away by themselves.
         let place = ("coming", u64::from(id.is_some()));
         // Over a picture they are where a run is said: that one can be stopped, and has the name too.
@@ -1716,6 +1732,7 @@ impl Render for ModelView {
             .items_center()
             .gap(space::SM)
             .children(alone)
+            .children(roofed)
             .children(told)
             .children(met);
         // One under the other, however tall each is: none of them is over another one.
@@ -1771,7 +1788,7 @@ impl Render for ModelView {
                 div()
                     .absolute()
                     .inset_0()
-                    .opacity(1.0 - (1.0 - DIMMED) * late)
+                    .opacity(1.0 - (1.0 - DIMMED) * late.max(old))
                     .child(picture.size_full()),
             )
             .children(reference_over)

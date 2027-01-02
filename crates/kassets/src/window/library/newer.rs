@@ -8,16 +8,16 @@ use std::sync::atomic::Ordering;
 use std::sync::{Arc, mpsc};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use gpui_design_system::motion::HOVER;
+use gpui_design_system::motion::{HOVER, PANEL};
 use gpui_design_system::popover::Toggle;
 use gpui_design_system::{
-    Button, Icon, Popover, Progress, ProgressRing, Switch, Toast, Type, changed, enter, fade,
-    growing, icon, look, palette, presence, pressable, toast,
+    Button, FollowFocus, Icon, Popover, Progress, ProgressRing, ScrollArea, Switch, Toast, Type,
+    changed, enter, fade, growing, icon, look, palette, presence, pressable, toast,
 };
 use gpui_kit::{
     AnyElement, App, AppContext, Context, Div, ElementId, Entity, FocusHandle, Hsla,
-    InteractiveElement, IntoElement, ParentElement, Role, SharedString, StatefulInteractiveElement,
-    Styled, TestSupportExt, Window, div, px,
+    InteractiveElement, IntoElement, ParentElement, Role, ScrollHandle, SharedString,
+    StatefulInteractiveElement, Styled, TestSupportExt, Transformation, Window, div, px, radians,
 };
 use kassets_core::settings::Channel;
 use kassets_core::solids::grouped;
@@ -39,6 +39,14 @@ const MOST_CHANGES: usize = 6;
 const MOST_KEPT: usize = 4;
 /// The width of what the card holds.
 const WIDTH: f32 = 324.0;
+/// What is under the card and above it in the window: the row of the tabs, the gap and a margin. The
+/// card is never taller than what is left.
+const AROUND: f32 = 72.0;
+/// What stays in sight whatever the room: the head, the buttons and the line of the channels.
+const FIXED: f32 = 152.0;
+/// The least that each of the two parts that scroll keeps, and how tall the channels are when whole.
+const LEAST: f32 = 72.0;
+const CHANNELS_WHOLE: f32 = 176.0;
 /// How often a download is looked at.
 const BEAT: Duration = Duration::from_millis(100);
 /// How long a window that closes waits for a download it stops: curl is ended within a beat of it.
@@ -94,6 +102,13 @@ pub struct Newer {
     stops: HashMap<&'static str, FocusHandle>,
     /// Closed once the install that runs has ended, whatever it did.
     installing: Option<mpsc::Receiver<()>>,
+    /// What each channel gave when it was last answered, by its name: one that cannot be asked says
+    /// it again until an answer takes it away. Never said for another channel.
+    found: HashMap<&'static str, Update>,
+    /// That the look of the channel in use failed, while what was found for it is said.
+    unreached: Option<Why>,
+    /// What lies between the head and the buttons, and what lies under the line of the channels.
+    scroll: (ScrollHandle, ScrollHandle),
 }
 
 enum Stage {
@@ -103,6 +118,31 @@ enum Stage {
     Fetching(Update, Arc<Watch>),
     Installed(Update),
     Failed(Update, Why),
+}
+
+/// The card in three: the head and the buttons stay in sight, what lies between them scrolls.
+struct Inside {
+    head: Div,
+    middle: Option<Div>,
+    acts: Option<Div>,
+}
+
+impl Inside {
+    fn of(head: Div, middle: impl IntoElement, acts: Div) -> Self {
+        Self {
+            head,
+            middle: Some(div().child(middle)),
+            acts: Some(acts),
+        }
+    }
+
+    fn head(head: Div) -> Self {
+        Self {
+            head,
+            middle: None,
+            acts: None,
+        }
+    }
 }
 
 /// What went wrong, in plain words, and what the tool said of it.
@@ -159,6 +199,9 @@ impl Newer {
             aim: 0,
             stops: stops.into_iter().collect(),
             installing: None,
+            found: HashMap::new(),
+            unreached: None,
+            scroll: (ScrollHandle::new(), ScrollHandle::new()),
         }
     }
 
@@ -203,6 +246,8 @@ impl Library {
         self.newer.here = Some(here.clone());
         // What was known of another build is of no use.
         self.newer.stage = Stage::Quiet(None);
+        self.newer.found.clear();
+        self.newer.unreached = None;
         self.newer.aim += 1;
         self.newer.is_looking = false;
         cx.notify();
@@ -310,12 +355,28 @@ impl Library {
         if !matches!(newer.stage, Stage::Quiet(_) | Stage::Out(_)) {
             return;
         }
+        let channel = newer.channel.map_or("", Channel::name);
+        newer.unreached = None;
         newer.stage = match found {
-            Ok(found) if found.action == Action::Available => Stage::Out(found),
-            Ok(found) => Stage::Quiet(Some(Why::plain(match found.action {
-                Action::NoVersion => format!("No version in the {} channel yet.", found.channel),
-                _ => format!("The latest {}.", found.channel),
-            }))),
+            Ok(found) if found.action == Action::Available => {
+                newer.found.insert(channel, found.clone());
+                Stage::Out(found)
+            }
+            // Nothing newer is an answer: what was found before is gone.
+            Ok(found) => {
+                newer.found.remove(channel);
+                Stage::Quiet(Some(Why::plain(match found.action {
+                    Action::NoVersion => {
+                        format!("No version in the {} channel yet.", found.channel)
+                    }
+                    _ => format!("The latest {}.", found.channel),
+                })))
+            }
+            // What is said of the channel stays, and that it could not be asked is said beside.
+            Err(why) if is_asked && matches!(newer.stage, Stage::Out(_)) => {
+                newer.unreached = Some(why);
+                return;
+            }
             Err(why) if is_asked => Stage::Quiet(Some(why)),
             Err(_) => return,
         };
@@ -430,7 +491,12 @@ impl Library {
         }
         self.newer.channel = Some(channel);
         if matches!(self.newer.stage, Stage::Quiet(_) | Stage::Out(_)) {
-            self.newer.stage = Stage::Quiet(None);
+            // What was found for this channel, and nothing of what was found for another.
+            self.newer.unreached = None;
+            self.newer.stage = match self.newer.found.get(channel.name()) {
+                Some(found) => Stage::Out(found.clone()),
+                None => Stage::Quiet(None),
+            };
             self.look_for_versions(true, cx);
         }
         cx.notify();
@@ -588,15 +654,41 @@ impl Library {
         let colors = palette(cx);
         let mut drawn = Vec::new();
         let inside = self.inside_of_card(&mut drawn, cx);
-        let foot = self.foot_of_card(&mut drawn, cx);
+        // A window that is low: the head, the buttons and the line of the channels stay, and what is
+        // between them and the channels scroll, each in the room that is left.
+        let room = f32::from(window.viewport_size().height) - AROUND - FIXED;
+        let room = room.max(2.0 * LEAST);
+        // The same whether it is unfolded or folding: the channels do not jump while they fold.
+        let channels = CHANNELS_WHOLE.min(room - LEAST);
+        let foot = self.foot_of_card(&mut drawn, channels, window, cx);
+        let channels = if self.newer.is_unfolded {
+            channels
+        } else {
+            0.0
+        };
         self.keep_keys_in_card(&drawn, window, cx);
+        let middle = inside.middle.map(|middle| {
+            let scroll = &self.newer.scroll.0;
+            let area = ScrollArea::new("version-middle", scroll, px(room - channels));
+            let area = area.fading(colors.card).child(middle);
+            FollowFocus::new("version-middle", scroll, area)
+        });
+        let column = div()
+            .px(px(14.0))
+            .pt(px(13.0))
+            .pb(px(12.0))
+            .flex()
+            .flex_col()
+            .child(inside.head)
+            .children(middle)
+            .children(inside.acts);
         div()
             .w(px(WIDTH))
             .flex()
             .flex_col()
             .ui_text()
             .text_color(colors.text)
-            .child(growing("version-card-size", inside))
+            .child(growing("version-card-size", column))
             .children(foot)
             .into_any_element()
     }
@@ -624,17 +716,12 @@ impl Library {
         button.track_focus(&self.newer.stops[id])
     }
 
-    fn inside_of_card(&self, drawn: &mut Vec<&'static str>, cx: &mut Context<Self>) -> Div {
+    fn inside_of_card(&self, drawn: &mut Vec<&'static str>, cx: &mut Context<Self>) -> Inside {
         let colors = palette(cx);
         let version = self.newer.version();
         let channel = self.newer.channel.map_or("", Channel::name);
         let have = format!("You have {version}, on the {channel} channel");
-        let card = div()
-            .px(px(14.0))
-            .pt(px(13.0))
-            .pb(px(12.0))
-            .flex()
-            .flex_col();
+        let card = div().flex().flex_col();
         let to = |found: &Update| found.to.clone().unwrap_or_default();
         match &self.newer.stage {
             Stage::Quiet(why) => {
@@ -654,12 +741,12 @@ impl Library {
                     None => "Not looked for: it is off below.".to_owned(),
                 };
                 let detail = why.as_ref().and_then(|why| why.detail.clone());
-                let card = card
+                let head = card
                     .child(title("version-title", format!("Kassets {version}"), None))
                     .child(line("version-sub", sub, colors.faint, 12.0, 0.0))
                     .children(detail.map(|detail| said_by_the_tool(detail, cx)));
                 if !self.newer.is_updated_here() {
-                    return card;
+                    return Inside::head(head);
                 }
                 let looking = presence(
                     "version-looking",
@@ -682,20 +769,37 @@ impl Library {
                 let look = look.on_click(cx.listener(|library, _, _, cx| {
                     library.look_for_versions(true, cx);
                 }));
-                card.child(looking).child(acts(
-                    look.into_any_element(),
-                    Some("ka update --check"),
-                    cx,
-                ))
+                let acts = acts(look.into_any_element(), Some("ka update --check"), cx);
+                Inside::of(head, looking, acts)
             }
             Stage::Out(found) => {
                 let to = to(found);
-                let mut card = card
-                    .child(title("version-title", format!("Kassets {to} is out"), None))
-                    .child(line("version-sub", have, colors.faint, 12.0, 0.0));
+                // What a channel gives that is older than what runs is not out: it is the last one.
+                let said = match found.older {
+                    true => format!("{to} is the last {channel} version"),
+                    false => format!("Kassets {to} is out"),
+                };
+                let sub = line("version-sub", have, colors.faint, 12.0, 0.0);
+                let head = card.child(title("version-title", said, None)).child(sub);
+                let mut middle = div().flex().flex_col();
                 if found.older {
                     let asked = format!("{to} is older than {version}. Install it?");
-                    card = card.child(line("version-older", asked, colors.wait, 12.5, 8.0));
+                    middle = middle.child(line("version-older", asked, colors.wait, 12.5, 8.0));
+                }
+                // What could not be asked is said again, as the last look said it.
+                if let Some(why) = &self.newer.unreached {
+                    let said = line(
+                        "version-unreached",
+                        why.said.clone(),
+                        colors.fail,
+                        12.5,
+                        8.0,
+                    );
+                    middle = middle.child(said).children(
+                        why.detail
+                            .clone()
+                            .map(|detail| said_by_the_tool(detail, cx)),
+                    );
                 }
                 let install = Button::primary("version-install", format!("Install {to}"))
                     .leading(Icon::Lucide("download"));
@@ -703,11 +807,9 @@ impl Library {
                 let install = install.on_click(cx.listener(|library, _, _, cx| {
                     library.install_version(cx);
                 }));
-                card.child(self.changes(found, drawn, cx)).child(acts(
-                    install.into_any_element(),
-                    Some("ka update"),
-                    cx,
-                ))
+                let middle = middle.child(self.changes(found, drawn, cx));
+                let acts = acts(install.into_any_element(), Some("ka update"), cx);
+                Inside::of(head, middle, acts)
             }
             Stage::Fetching(found, watch) => {
                 let to = to(found);
@@ -731,11 +833,17 @@ impl Library {
                 let stop = self.button("version-stop", stop, drawn);
                 let stop =
                     stop.on_click(cx.listener(|library, _, _, cx| library.stop_fetching(cx)));
-                card.child(title("version-title", format!("Fetching {to}"), None))
-                    .child(line("version-sub", have, colors.faint, 12.0, 0.0))
-                    .child(div().pt(px(12.0)).child(bar))
-                    .child(line("version-how-far", said, colors.mute, 12.5, 8.0))
-                    .child(acts(stop.into_any_element(), None, cx))
+                let head = card
+                    .child(title("version-title", format!("Fetching {to}"), None))
+                    .child(line("version-sub", have, colors.faint, 12.0, 0.0));
+                let middle = div().child(div().pt(px(12.0)).child(bar)).child(line(
+                    "version-how-far",
+                    said,
+                    colors.mute,
+                    12.5,
+                    8.0,
+                ));
+                Inside::of(head, middle, acts(stop.into_any_element(), None, cx))
             }
             Stage::Installed(found) => {
                 let to = to(found);
@@ -751,14 +859,15 @@ impl Library {
                     library.open_again(window, cx);
                 }));
                 let sub = format!("This window goes on with {version} until it opens again.");
-                card.child(title(
-                    "version-title",
-                    format!("Kassets {to} is installed"),
-                    Some(glyph.into_any_element()),
-                ))
-                .child(line("version-sub", sub, colors.faint, 12.0, 0.0))
-                .child(self.what_comes_back(cx))
-                .child(acts(again.into_any_element(), None, cx))
+                let head = card
+                    .child(title(
+                        "version-title",
+                        format!("Kassets {to} is installed"),
+                        Some(glyph.into_any_element()),
+                    ))
+                    .child(line("version-sub", sub, colors.faint, 12.0, 0.0));
+                let acts = acts(again.into_any_element(), None, cx);
+                Inside::of(head, self.what_comes_back(cx), acts)
             }
             Stage::Failed(found, why) => {
                 let to = to(found);
@@ -773,26 +882,29 @@ impl Library {
                 }));
                 let before =
                     format!("{version} is as it was. `ka update`, in a terminal, says the same.");
-                card.child(title(
-                    "version-title",
-                    format!("{to} is not installed"),
-                    Some(glyph.into_any_element()),
-                ))
-                .child(line("version-sub", have, colors.faint, 12.0, 0.0))
-                .child(line(
-                    "version-why",
-                    why.said.clone(),
-                    colors.fail,
-                    12.5,
-                    8.0,
-                ))
-                .children(
-                    why.detail
-                        .clone()
-                        .map(|detail| said_by_the_tool(detail, cx)),
-                )
-                .child(line("version-before", before, colors.mute, 12.5, 8.0))
-                .child(acts(retry.into_any_element(), None, cx))
+                let head = card
+                    .child(title(
+                        "version-title",
+                        format!("{to} is not installed"),
+                        Some(glyph.into_any_element()),
+                    ))
+                    .child(line("version-sub", have, colors.faint, 12.0, 0.0));
+                let middle = div()
+                    .child(line(
+                        "version-why",
+                        why.said.clone(),
+                        colors.fail,
+                        12.5,
+                        8.0,
+                    ))
+                    .children(
+                        why.detail
+                            .clone()
+                            .map(|detail| said_by_the_tool(detail, cx)),
+                    )
+                    .child(line("version-before", before, colors.mute, 12.5, 8.0));
+                let acts = acts(retry.into_any_element(), None, cx);
+                Inside::of(head, middle, acts)
             }
         }
     }
@@ -955,9 +1067,15 @@ impl Library {
         })
     }
 
-    /// The channel and the switch, folded at the foot. Not while it is fetched, nor where nothing is
-    /// looked for.
-    fn foot_of_card(&self, drawn: &mut Vec<&'static str>, cx: &mut Context<Self>) -> Option<Div> {
+    /// The channel and the switch, folded at the foot, `room` tall at most once unfolded. Not while it is
+    /// fetched, nor where nothing is looked for.
+    fn foot_of_card(
+        &self,
+        drawn: &mut Vec<&'static str>,
+        room: f32,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Option<Div> {
         let colors = palette(cx);
         let channel = self
             .newer
@@ -982,6 +1100,25 @@ impl Library {
             library.newer.is_unfolded = !library.newer.is_unfolded;
             cx.notify();
         }));
+        // The kit's own chevron is drawn by its lines only: this one is drawn over the end of the
+        // button, which has its clicks, in the ink of the faint text, and turns as the channels unfold.
+        let turned = fade("version-channels-turned", is_unfolded, PANEL, window, cx);
+        let turn = Transformation::rotate(radians(std::f32::consts::PI * turned));
+        let chevron = icon(Icon::Chevron)
+            .size(px(12.0))
+            .text_color(colors.faint)
+            .with_transformation(turn);
+        let chevron = div()
+            .id("version-channels-chevron")
+            .absolute()
+            .top_0()
+            .bottom_0()
+            .right(px(12.0))
+            .flex()
+            .items_center()
+            .child(chevron)
+            .test_support();
+        let line_of = div().relative().w_full().child(line_of).child(chevron);
         let choices: Vec<Button> = CHANNELS
             .iter()
             .map(|(it, name, _)| {
@@ -1020,8 +1157,6 @@ impl Library {
         .tab_stop()
         .on_click(cx.listener(|library, _, _, cx| library.switch_looking(cx)));
         let body = div()
-            .px(px(14.0))
-            .pb(px(12.0))
             .flex()
             .flex_col()
             .gap(px(8.0))
@@ -1049,6 +1184,11 @@ impl Library {
                     .border_color(colors.line)
                     .child(switch),
             );
+        let scroll = &self.newer.scroll.1;
+        let area = ScrollArea::new("version-channels-body", scroll, px(room.max(LEAST)));
+        let area = area.fading(colors.card).child(body);
+        let area = FollowFocus::new("version-channels-body", scroll, area);
+        let body = div().px(px(14.0)).pb(px(12.0)).child(area);
         Some(
             div()
                 .border_t_1()

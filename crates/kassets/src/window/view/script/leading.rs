@@ -7,6 +7,7 @@ use gpui_design_system::{Button, Icon};
 use gpui_kit::{App, Context, Focusable, Window};
 use kassets_core::unsaved::number_of;
 use kassets_render::PieceKey;
+use kassets_script::Line;
 
 use super::super::ModelView;
 
@@ -18,6 +19,8 @@ type Of = (u64, Vec<usize>, PathBuf, bool);
 pub struct Leading {
     /// A part was chosen by hand: the text still has to go to its first line.
     pub goes: bool,
+    /// The line to go to instead, that of one of its shapes.
+    to: Option<Line>,
     of: Option<Of>,
     /// The line of the caret, in a script and for a model, and what it makes.
     caret: Option<((u64, PathBuf, usize), Vec<PieceKey>)>,
@@ -27,6 +30,13 @@ impl ModelView {
     /// The text goes to the line of the part that is chosen, once it is the text that ran.
     pub fn goes_to_part(&mut self) {
         self.scripting.leading.goes = true;
+        self.scripting.leading.to = None;
+    }
+
+    /// The same, to the line that made one of the shapes of the part.
+    pub fn goes_to_shape(&mut self, line: Line) {
+        self.scripting.leading.goes = true;
+        self.scripting.leading.to = Some(line);
     }
 
     /// Whether the text that is shown of a script is the one that the model comes from.
@@ -62,7 +72,10 @@ impl ModelView {
             return;
         };
         let lines = shown.lines.clone();
-        let made = self.parts.tree().lines_of(on, &lines);
+        let made = match self.scripting.leading.to {
+            Some(to) => vec![to],
+            None => self.parts.tree().lines_of(on, &lines),
+        };
         let is_here = |script: &PathBuf| made.iter().any(|line| lines.is_of(*line, script));
         if self.scripting.path().is_some_and(is_here) {
             return;
@@ -117,7 +130,9 @@ impl ModelView {
             && let Some(editor) = self.scripting.editor().cloned()
         {
             self.scripting.leading.goes = false;
-            if let Some(line) = first {
+            let to = self.scripting.leading.to.take();
+            let to = to.filter(|to| lines.is_of(*to, &script));
+            if let Some(line) = to.map(|to| to.line as usize).or(first) {
                 editor.update(cx, |editor, cx| editor.go_to_line(line, cx));
             }
         }

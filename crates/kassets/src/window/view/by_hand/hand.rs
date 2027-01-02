@@ -730,6 +730,11 @@ impl ModelView {
 
     /// The part that is seen under a line.
     fn part_under(&mut self, trees: &Arc<Trees>, line: (Vec3, Vec3)) -> Option<usize> {
+        self.under_now(trees).first(line, self.is_part_seen())
+    }
+
+    /// What a line meets, where the picture shows the pieces.
+    pub(in crate::window::view) fn under_now(&mut self, trees: &Arc<Trees>) -> Arc<Under> {
         // While a movement plays, the pieces are seen where the last run had them.
         let is_moving = self.moment_now().is_some();
         // The gate that `See it` opens is taken where it is seen.
@@ -743,15 +748,20 @@ impl ModelView {
             .filter(|it| it.is_of(trees, &puts));
         let under = known.unwrap_or_else(|| Arc::new(Under::new(trees.clone(), puts)));
         self.by_hand.under = Some(under.clone());
+        under
+    }
+
+    /// Whether the picture shows a part: it is not hidden, nor left out by what is seen alone.
+    pub(in crate::window::view) fn is_part_seen(&self) -> impl Fn(usize) -> bool + '_ {
         let looks = self.trials.looks();
         let alone = self.lonely.is_on().then(|| {
             let pieces = self.alone_pieces().into_iter();
             pieces.map(|piece| piece.part).collect::<HashSet<_>>()
         });
-        under.first(line, |part| {
+        move |part| {
             let is_hidden = looks.is_some_and(|looks| looks.hides(part));
             !is_hidden && alone.as_ref().is_none_or(|alone| alone.contains(&part))
-        })
+        }
     }
 
     /// The piece that a part is, or is in, with its key. None for one that the script draws.

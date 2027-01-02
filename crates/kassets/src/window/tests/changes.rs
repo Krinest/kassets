@@ -65,10 +65,17 @@ fn moved(one: &Picture, other: &Picture) -> Vec<usize> {
     moved.map(|(at, _)| at).collect()
 }
 
-/// The boxes in a window as low as a row of the list and the whole look of a part leave it.
+/// The low window is as wide for its height as the picture of `ON_LEFT`: the boxes grow with it
+/// and stay out of the panel, which would make them glide and the pictures differ.
+const LOW: f32 = 496.0 / 400.0;
+/// On a side of each box, there.
+const LOW_LEFT: (f32, f32) = (ON_LEFT.0 * LOW, ON_LEFT.1 * LOW);
+const LOW_RIGHT: (f32, f32) = (ON_RIGHT.0 * LOW, ON_RIGHT.1 * LOW);
+
+/// The boxes in a window as low as three rows of the list and the whole look of a part leave it.
 fn open_low(cx: &mut TestAppContext) -> (Screen, Entity<ModelView>, VisualTestContext) {
     let (screen, view, mut cx) = open_boxes(cx);
-    cx.simulate_resize(around(1500.0, 440.0));
+    cx.simulate_resize(around(1500.0 * LOW, 400.0 * LOW));
     settle(&mut cx);
     (screen, view, cx)
 }
@@ -104,7 +111,7 @@ fn ctrl() -> Modifiers {
 fn a_part_changes_and_nothing_else_does(cx: &mut TestAppContext) {
     let (screen, view, mut cx) = open_low(cx);
     let before = screen.picture();
-    click_at(ON_LEFT, Modifiers::none(), &mut cx);
+    click_at(LOW_LEFT, Modifiers::none(), &mut cx);
     // On the middle of the line: 50 %. The outline is not there while the hand is on it.
     click("part-metal-track", &mut cx);
     let after = screen.picture();
@@ -142,7 +149,7 @@ fn a_material_is_changed_wherever_it_is(cx: &mut TestAppContext) {
     let (screen, view, mut cx) = open_low(cx);
     let before = screen.picture();
     // What the box on the left has of its own does not hold against its material.
-    click_at(ON_LEFT, Modifiers::none(), &mut cx);
+    click_at(LOW_LEFT, Modifiers::none(), &mut cx);
     click("part-roughness-track", &mut cx);
     click("part-metal-track", &mut cx);
     press("m", &mut cx);
@@ -170,9 +177,9 @@ fn a_material_is_changed_wherever_it_is(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 fn several_parts_take_the_same_value(cx: &mut TestAppContext) {
     let (_, view, mut cx) = open_low(cx);
-    click_at(ON_LEFT, Modifiers::none(), &mut cx);
+    click_at(LOW_LEFT, Modifiers::none(), &mut cx);
     click("part-metal-track", &mut cx);
-    click_at(ON_RIGHT, ctrl(), &mut cx);
+    click_at(LOW_RIGHT, ctrl(), &mut cx);
     let shown = values(&view, &cx);
     assert_eq!(shown.metallic.word, Some("mixed"));
     assert_eq!(shown.roughness.word, None);
@@ -248,7 +255,7 @@ fn a_hidden_part_is_found_again(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 fn a_change_is_seen_at_the_next_image(cx: &mut TestAppContext) {
     let (screen, view, mut cx) = open_low(cx);
-    click_at(ON_LEFT, Modifiers::none(), &mut cx);
+    click_at(LOW_LEFT, Modifiers::none(), &mut cx);
     let track = cx.update(|window, _| window.try_find("part-metal-track"));
     let line = track.expect("there is a control").bounds();
     let none = Modifiers::none();
@@ -358,7 +365,7 @@ fn the_colour_that_is_picked_is_the_one_that_is_drawn(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 fn the_changes_come_back_with_the_model(cx: &mut TestAppContext) {
     let (screen, view, mut cx) = open_low(cx);
-    click_at(ON_LEFT, Modifiers::none(), &mut cx);
+    click_at(LOW_LEFT, Modifiers::none(), &mut cx);
     click("part-metal-track", &mut cx);
     let changed = (changes(&view, &cx), screen.picture());
 
@@ -401,7 +408,7 @@ fn a_control_and_the_view_do_not_share_their_keys(cx: &mut TestAppContext) {
     cx.update(|window, _| window.activate_window());
     let camera = state(&view, &cx).0;
     let roughness = |cx: &VisualTestContext| values(&view, cx).roughness.value.get();
-    click_at(ON_LEFT, Modifiers::none(), &mut cx);
+    click_at(LOW_LEFT, Modifiers::none(), &mut cx);
     click("part-roughness-track", &mut cx);
     cx.update(|window, cx| window.press("right", cx));
     settle(&mut cx);
@@ -437,7 +444,7 @@ fn a_control_and_the_view_do_not_share_their_keys(cx: &mut TestAppContext) {
 fn the_outline_is_not_there_while_a_hand_is_on_a_control(cx: &mut TestAppContext) {
     let (screen, _, mut cx) = open_low(cx);
     let before = screen.picture();
-    click_at(ON_LEFT, Modifiers::none(), &mut cx);
+    click_at(LOW_LEFT, Modifiers::none(), &mut cx);
     let outlined = screen.picture();
     assert!(!moved(&before, &outlined).is_empty());
     cx.update(|window, cx| window.hover("part-metal", cx));
@@ -656,7 +663,7 @@ fn line_of(id: &'static str, cx: &mut VisualTestContext) -> Bounds<Pixels> {
 #[gpui_kit::test]
 fn one_gesture_is_one_step(cx: &mut TestAppContext) {
     let (_, view, mut cx) = open_low(cx);
-    click_at(ON_LEFT, Modifiers::none(), &mut cx);
+    click_at(LOW_LEFT, Modifiers::none(), &mut cx);
     let line = line_of("part-metal-track", &mut cx);
     let none = Modifiers::none();
     cx.simulate_mouse_move(line.center(), None, none);
@@ -682,7 +689,7 @@ fn one_gesture_is_one_step(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 fn an_undone_change_is_done_again(cx: &mut TestAppContext) {
     let (screen, view, mut cx) = open_low(cx);
-    click_at(ON_LEFT, Modifiers::none(), &mut cx);
+    click_at(LOW_LEFT, Modifiers::none(), &mut cx);
     click("part-metal-track", &mut cx);
     let changed = (changes(&view, &cx), screen.picture());
     click_id("part-undo", &mut cx);
@@ -705,7 +712,7 @@ fn an_undone_change_is_done_again(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 fn one_setting_goes_back_alone(cx: &mut TestAppContext) {
     let (_, view, mut cx) = open_low(cx);
-    click_at(ON_LEFT, Modifiers::none(), &mut cx);
+    click_at(LOW_LEFT, Modifiers::none(), &mut cx);
     assert!(!has("part-metal-back", &mut cx));
     let line = line_of("part-metal-track", &mut cx);
     click("part-roughness-track", &mut cx);
@@ -769,10 +776,10 @@ fn before_shows_the_model_as_it_was_opened(cx: &mut TestAppContext) {
     let opened = screen.picture();
     let is_opened = |screen: &Screen| difference(&opened, &screen.picture()) == 0.0;
     assert!(!has("before", &mut cx));
-    click_at(ON_LEFT, Modifiers::none(), &mut cx);
+    click_at(LOW_LEFT, Modifiers::none(), &mut cx);
     click("part-metal-track", &mut cx);
     press("h", &mut cx);
-    click_at(ON_RIGHT, Modifiers::none(), &mut cx);
+    click_at(LOW_RIGHT, Modifiers::none(), &mut cx);
     let changed = screen.picture();
     let tried = changes(&view, &cx);
     let history = view.read_with(&cx, |view, _| view.trials.history());
@@ -831,10 +838,10 @@ fn all_as_opened_can_be_undone(cx: &mut TestAppContext) {
     let (screen, view, mut cx) = open_low(cx);
     open_the_panel(&view, &mut cx);
     let opened = screen.picture();
-    click_at(ON_LEFT, Modifiers::none(), &mut cx);
+    click_at(LOW_LEFT, Modifiers::none(), &mut cx);
     click("part-metal-track", &mut cx);
     press("h", &mut cx);
-    click_at(ON_RIGHT, Modifiers::none(), &mut cx);
+    click_at(LOW_RIGHT, Modifiers::none(), &mut cx);
     click("part-roughness-track", &mut cx);
     let tried = changes(&view, &cx);
 
@@ -853,7 +860,7 @@ fn all_as_opened_can_be_undone(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 fn what_a_step_changes_is_chosen(cx: &mut TestAppContext) {
     let (_, view, mut cx) = open_low(cx);
-    click_at(ON_LEFT, Modifiers::none(), &mut cx);
+    click_at(LOW_LEFT, Modifiers::none(), &mut cx);
     click("part-metal-track", &mut cx);
     // High enough for the whole list: no picture is looked at here.
     cx.simulate_resize(around(1500.0, 700.0));

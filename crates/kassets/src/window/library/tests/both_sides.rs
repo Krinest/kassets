@@ -225,8 +225,9 @@ fn a_variant_changed_while_the_window_was_closed_asks(cx: &mut TestAppContext) {
     let theirs = metal(BACK, 0.75);
     another_writes(&file, &blue, &theirs);
     let mut bench = Bench::starts(home, file.parent().unwrap(), cx);
-    assert_eq!(bench.is_asked_of(), None);
-    bench.wears(Some(&blue));
+    // What was worn comes back at the start: the window asks once the variants are read, after the
+    // model.
+    bench.wait_to_see(ASKS);
     assert_eq!(bench.tried(), tried);
     assert_eq!(bench.is_asked_of().as_deref(), Some(CHANGED));
     bench.click("variant-take");

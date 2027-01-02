@@ -1,0 +1,470 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Kassets mockup: finding one's way in a large model</title>
+<style>
+*{box-sizing:border-box;margin:0}
+body{background:#3b3f46;color:#f2f3f5;font:13px/1.5 Geist,system-ui,sans-serif;font-feature-settings:"tnum"}
+button,input{font:inherit;color:inherit}
+/* ---- outside of the window: what is asked, the switches of the mockup, what is decided */
+.ask{display:flex;flex-wrap:wrap;gap:10px 24px;align-items:flex-start;justify-content:space-between;padding:14px 18px;background:#24272c;border-bottom:1px solid #41454d}
+.ask ol{max-width:820px;padding-left:20px;font-size:14px;line-height:21px}.ask b{color:#fff}
+.part{padding:22px 0 8px}.part>h2,.part>p{padding:0 18px}.part>h2{font-size:17px;font-weight:600}.part>p{max-width:900px;color:#c4c8cf;font-size:13px}
+.mock{display:flex;flex-wrap:wrap;gap:4px 18px;align-items:center;margin-top:10px;padding:8px 14px;background:#2c2f35;font-size:12px}
+.mock div{display:flex;flex-wrap:wrap;gap:2px;align-items:center}.mock em{font-style:normal;color:#a9aeb7;padding:0 4px}
+.mock button{border:0;background:none;padding:3px 8px;border-radius:5px;cursor:pointer;color:#d3d6db}
+.mock button:hover{background:#41454d}.mock button[aria-pressed=true]{background:#f2f3f5;color:#17181a}
+.mock button:focus-visible{outline:2px solid #fff;outline-offset:1px}
+.said{padding:6px 18px 8px;background:#2c2f35;border-top:1px solid #41454d;font-size:12.5px;color:#d3d6db}.said b{color:#fff;font-weight:600}
+.stage{overflow:auto;padding:14px}.stage>.win{margin:0 auto}
+/* ---- the window: every colour is a token of the kit */
+.win{--body:#0b0b0b;--bg:#141414;--rail:#101010;--side:#121212;--card:#1b1b1b;--card2:#222;--line:#262626;--line2:#303030;--hover:#212121;--sel:#262626;--text:#ececec;--mute:#a3a3a3;--faint:#8a8a8a;--acc:#ececec;--on-acc:#111;--field:#121212;--field-line:#2a2a2a;--focus-line:#3a3a3a;--wait:#f5a524;--fail:#f87171;--shadow:#000;
+--ease:cubic-bezier(.215,.61,.355,1);--panel:280ms;--hov:140ms;
+position:relative;width:1280px;height:800px;display:flex;flex-direction:column;overflow:hidden;background:var(--bg);color:var(--text);font-size:13.5px;box-shadow:0 12px 40px #0005;user-select:none}
+.win.small{width:1000px;height:640px}
+.win[data-theme=light]{--body:#ebebea;--bg:#fbfbfa;--rail:#f2f2f1;--side:#f5f5f4;--card:#f4f4f3;--card2:#ebebea;--line:#e2e2e0;--line2:#d4d4d2;--hover:#ededec;--sel:#e5e5e3;--text:#171717;--mute:#4f4f4e;--faint:#636362;--acc:#1c1c1c;--on-acc:#fafafa;--field:#fdfdfd;--field-line:#dadad8;--focus-line:#b8b8b6;--wait:#8f5200;--fail:#b3261e;--shadow:#0000004d}
+.win :focus{outline:none}.win :focus-visible{outline:2px solid var(--text);outline-offset:1px}
+svg.i{width:15px;height:15px;flex:none;fill:none;stroke:currentColor;stroke-width:1.75;stroke-linecap:round;stroke-linejoin:round}
+.mono{font-family:"Geist Mono",ui-monospace,monospace;font-size:11.5px}
+.cut{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.dot{flex:none;width:6px;height:6px;border-radius:50%;background:var(--text)}
+.tabs{flex:none;display:flex;align-items:stretch;height:40px;padding:0 8px;background:var(--rail);border-bottom:1px solid var(--line)}
+.tab{display:flex;align-items:center;gap:8px;padding:0 12px;border:0;border-bottom:2px solid transparent;background:none;color:var(--faint);font-size:12.5px;cursor:pointer}
+.tab[aria-selected=true]{color:var(--text);border-color:var(--acc)}
+.body{flex:1;min-height:0;display:flex}
+.view{flex:1;min-width:0;display:flex;flex-direction:column}
+.who{flex:none;display:flex;align-items:center;gap:8px;height:46px;padding:0 10px 0 16px;border-bottom:1px solid var(--line)}
+.who>div{flex:1;min-width:0;line-height:17px}.who b{font-weight:600}.who .mono{display:block;color:var(--faint);font-size:11px}
+.pill{display:flex;align-items:center;gap:6px;height:28px;padding:0 9px;border:1px solid var(--field-line);border-radius:7px;background:var(--field);font-size:12.5px;white-space:nowrap}.pill svg.i{width:12px;height:12px;color:var(--faint)}
+.btn{display:inline-flex;align-items:center;gap:6px;height:28px;padding:0 11px;border-radius:7px;border:1px solid var(--line2);background:transparent;font-size:12.5px;font-weight:500;cursor:pointer;white-space:nowrap;transition:background var(--hov)}
+.btn:hover{background:var(--hover)}
+.icon{flex:none;width:26px;height:26px;display:grid;place-items:center;border:0;border-radius:7px;background:none;color:var(--mute);cursor:pointer;transition:background var(--hov),color var(--hov)}
+.icon:hover,.icon[aria-pressed=true]{background:var(--hover);color:var(--text)}
+.link{border:0;padding:0;background:none;color:var(--text);font:inherit;text-decoration:underline;text-decoration-color:var(--faint);text-underline-offset:2px;cursor:pointer}.link:hover{text-decoration-color:var(--text)}
+/* the picture: its colours never change with the theme */
+.pic{position:relative;flex:1;min-height:0;overflow:hidden;background:#b0b2b5}
+.pic svg.scene *{vector-effect:non-scaling-stroke}.pic svg.scene,.pic svg.inside{position:absolute;inset:0;width:100%;height:100%}
+.pic svg.inside{opacity:0;transform:scale(1.35);transition:opacity 480ms var(--ease),transform 600ms var(--ease)}.pic.in svg.inside{opacity:1;transform:none}
+.pic svg.scene{transition:opacity 480ms var(--ease)}.pic.in svg.scene{opacity:0}
+.roof{transition:opacity 480ms var(--ease)}.roof.open{opacity:.14}.roof .edge{fill:none;stroke:#2d2a28;stroke-width:1;opacity:0;transition:opacity 480ms var(--ease)}.roof.open .edge{opacity:1}
+.chosen{filter:drop-shadow(0 0 1.5px #fff) drop-shadow(0 0 1.5px #fff)}
+.chosen-line{fill:none;stroke:#111;stroke-width:2.5;stroke-linejoin:round;paint-order:stroke;filter:drop-shadow(0 0 1.2px #fff) drop-shadow(0 0 1.2px #fff)}
+.near-line{fill:none;stroke:#111;stroke-width:1;stroke-dasharray:3 2;opacity:.8}
+.bar{position:absolute;left:50%;bottom:14px;transform:translateX(-50%);display:flex;gap:2px;padding:4px;background:var(--card);border:1px solid var(--line2);border-radius:10px;box-shadow:0 8px 24px #0004;z-index:6}
+.marks{position:absolute;inset:0;pointer-events:none}
+.mk{position:absolute;width:17px;height:17px;margin:-8.5px 0 0 -8.5px;border:2.5px solid #ffffffe6;border-radius:3px;pointer-events:auto;cursor:pointer;padding:0;background:none}
+.mk::after{content:"";position:absolute;inset:0;border:2px solid #000;border-radius:2px}
+.mk.lit::after{background:var(--acc);border-color:var(--acc)}.mk.lit{z-index:3}
+.nm{position:absolute;max-width:220px;padding:1px 7px;border:1px solid var(--line2);border-radius:999px;background:var(--card);color:var(--text);font-size:11.5px;line-height:17px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;transition:opacity var(--hov);pointer-events:auto;cursor:pointer}
+.nm.lit{z-index:4}.nm .of{color:var(--faint)}
+.leads{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+.leads path{fill:none;stroke:#1d1d1d;stroke-width:1;opacity:.55}
+.over{position:absolute;left:50%;top:12px;transform:translateX(-50%);display:flex;align-items:center;gap:10px;padding:5px 6px 5px 12px;background:var(--card);border:1px solid var(--line2);border-radius:9px;font-size:12.5px;white-space:nowrap;box-shadow:0 8px 24px #0003;opacity:0;visibility:hidden;transition:opacity var(--panel) var(--ease),visibility 0s var(--panel);z-index:6}
+.over.on{opacity:1;visibility:visible;transition-delay:0s}.over .mono{color:var(--faint)}
+/* the panel */
+.panel{flex:none;width:300px;display:flex;flex-direction:column;min-height:0;background:var(--side);border-left:1px solid var(--line)}
+.phead{flex:none;display:flex;align-items:center;gap:8px;height:46px;padding:0 10px 0 14px;border-bottom:1px solid var(--line)}
+.phead b{flex:1;font-size:13px;font-weight:600;white-space:nowrap}
+.find{flex:none;width:150px;display:flex;align-items:center;gap:6px;height:28px;padding:0 8px;border:1px solid var(--field-line);border-radius:7px;background:var(--field);color:var(--faint)}.find:focus-within{border-color:var(--focus-line)}
+.find input{flex:1;width:0;min-width:0;border:0;background:none;color:var(--text);font-size:12.5px;outline:none;user-select:text}.find input::placeholder{color:var(--faint)}
+.list{position:relative;flex:none;overflow:auto;padding:0 6px;border-bottom:1px solid var(--line);transition:height var(--panel) var(--ease)}
+.list>div{padding:6px 0}
+.row{display:flex;align-items:center;gap:6px;width:100%;height:28px;padding:0 8px;border:0;border-radius:6px;background:none;text-align:left;font-size:12.5px;cursor:pointer;transition:background var(--hov)}
+.row:hover{background:var(--hover)}.row[aria-selected=true]{background:var(--sel)}.row svg.i{width:12px;height:12px;color:var(--faint)}.row .src{color:var(--faint);font-size:11.5px;margin-left:auto}
+.row .tw{width:12px;flex:none;color:var(--faint)}.row .tw svg.i{transition:transform var(--hov)}.row .tw.shut svg.i{transform:rotate(-90deg)}
+.path{flex:none;display:flex;align-items:center;gap:6px;height:36px;padding:0 8px 0 14px;border:0;border-bottom:1px solid var(--line);background:none;width:100%;text-align:left;font-size:12.5px;color:var(--mute);cursor:pointer}.path:hover{color:var(--text)}.path b{color:var(--text);font-weight:500}.path svg.i{width:13px;height:13px;margin-left:auto;transition:transform var(--panel) var(--ease)}.path[aria-expanded=true] svg.i{transform:rotate(180deg)}
+.layer{position:absolute;left:0;right:0;z-index:5;background:var(--side);border-bottom:1px solid var(--line2);box-shadow:0 10px 20px color-mix(in srgb,var(--shadow) 35%,transparent);overflow:auto;padding:0 6px;clip-path:inset(0 0 100% 0);visibility:hidden;transition:clip-path var(--panel) var(--ease),visibility 0s var(--panel)}
+.layer.on{clip-path:inset(0 0 -30px 0);visibility:visible;transition-delay:0s}
+.what{flex:none;padding:9px 14px 8px;border-bottom:1px solid var(--line)}.what h2{font-size:13.5px;font-weight:600;line-height:20px}.what div{color:var(--faint);font-size:12px;line-height:17px}
+.rest{position:relative;flex:1;min-height:0;overflow:auto;scroll-behavior:smooth}
+.sec{display:contents}.sec h3{position:sticky;top:0;z-index:2;display:flex;align-items:center;gap:8px;height:36px;padding:0 10px 0 14px;font-size:12.5px;font-weight:600;background:var(--side);border-top:1px solid var(--line);cursor:pointer}
+.sec h3 .mono{color:var(--faint);font-weight:400}.sec h3 svg.i{width:13px;height:13px;margin-left:auto;color:var(--faint);transition:transform var(--panel) var(--ease)}.sec.shut h3 svg.i{transform:rotate(-90deg)}
+.sec .in{display:grid;grid-template-rows:1fr;transition:grid-template-rows var(--panel) var(--ease)}.sec.shut .in{grid-template-rows:0fr}.sec .in>div{overflow:hidden}
+.fx{display:block;width:100%;padding:5px 10px 5px 14px;border:0;background:none;text-align:left;cursor:pointer;transition:background var(--hov)}
+.fx:hover,.fx.lit{background:var(--hover)}.fx.on{background:var(--sel)}
+.fx b{display:flex;gap:6px;font-weight:500;font-size:12.5px;line-height:18px}.fx b .of{color:var(--faint);font-weight:400}.fx b .role{margin-left:auto;color:var(--faint);font-weight:400;font-size:12px}
+.fx .mono{display:block;color:var(--faint);line-height:17px}
+.kv{display:flex;align-items:center;gap:8px;padding:4px 14px;font-size:12.5px;color:var(--mute)}.kv span:last-child{margin-left:auto;color:var(--text)}
+.kv .sl{margin-left:auto;width:120px;height:4px;border-radius:2px;background:var(--line2);position:relative}.kv .sl i{position:absolute;left:0;top:0;bottom:0;border-radius:2px;background:var(--text)}
+.note{padding:2px 14px 6px;font-size:12px;line-height:17px;color:var(--mute)}.note.why{color:var(--mute)}
+.acts{display:flex;flex-wrap:wrap;gap:6px;padding:4px 14px 10px}
+.refused{padding:6px 14px 8px;font-size:12.5px;line-height:18px}.refused b{font-weight:500}.refused p{color:var(--mute);font-size:12px;line-height:17px}
+.refused.on{background:var(--sel)}
+.code{padding:6px 0;font:11.5px/19px "Geist Mono",ui-monospace,monospace;color:var(--mute);white-space:pre}.code div{padding:0 14px}.code .at{background:var(--sel);color:var(--text)}.code i{display:inline-block;width:26px;color:var(--faint);font-style:normal}
+@media (prefers-reduced-motion:reduce){.win *{transition:none!important;animation:none!important;scroll-behavior:auto!important}}
+</style>
+</head>
+<body>
+<header class="ask" lang="fr">
+<ol>
+<li><b>Quatre choses qui perdent dans un grand modèle</b>, une par partie ci-dessous. Chacune a l'état d'aujourd'hui, puis ce qui est proposé : A, et B quand il y a deux façons. Dites oui, non, ou la lettre choisie.</li>
+<li><b>Essayez à la main</b> : passer sur les lignes de <code>Fixings</code>, cliquer dessus, taper dans la recherche, ouvrir les titres. Tout se fait aussi au clavier (le README dit les touches).</li>
+<li><b>Aux deux tailles</b>, 1280 x 800 et 1000 x 640, en clair et en sombre.</li>
+</ol>
+<div class="mock" style="margin:0;background:none;padding:0"><div id="themes"></div><div id="sizes"></div></div>
+</header>
+
+<section class="part" id="p-marks">
+<h2>1. The names of the marks</h2>
+<p>A yard that places three sheds: twelve fixings, as many marks while <code>Fixings</code> is open. Point at a line or a mark; a click lights it.</p>
+<div class="mock"><div id="st-marks"><em>States</em></div></div>
+<div class="said" id="said-marks"></div>
+<div class="stage"><div class="win" id="w-marks" data-theme="dark"></div></div>
+</section>
+
+<section class="part" id="p-list">
+<h2>2. The list of the parts, beside a long panel</h2>
+<p>The hook of <code>shed_2</code> is chosen: its look, its pieces, its fixings, its rope and the settings of <code>shed_2</code> make a long panel. Type <code>latch</code> in the search; open <code>Settings</code>, at the foot.</p>
+<div class="mock"><div id="st-list"><em>States</em></div></div>
+<div class="said" id="said-list"></div>
+<div class="stage"><div class="win" id="w-list" data-theme="dark"></div></div>
+</section>
+
+<section class="part" id="p-near">
+<h2>3. Going near what is under a roof</h2>
+<p>A click on a line of <code>Fixings</code> goes near it. Click <code>hook · shed_2</code>, which is under the roof; <code>Centre</code>, or 0, shows the whole model again.</p>
+<div class="mock"><div id="st-near"><em>States</em></div></div>
+<div class="said" id="said-near"></div>
+<div class="stage"><div class="win" id="w-near" data-theme="dark"></div></div>
+</section>
+
+<section class="part" id="p-where">
+<h2>4. A warning that names a place</h2>
+<p>Under <code>Pieces</code>, the wall cannot be broken, because of one of its 140 shapes. Click what is said.</p>
+<div class="mock"><div id="st-where"><em>States</em></div></div>
+<div class="said" id="said-where"></div>
+<div class="stage"><div class="win" id="w-where" data-theme="dark"></div></div>
+</section>
+
+<script>
+const I={search:'<path d="m21 21-4.34-4.34"/><circle cx="11" cy="11" r="8"/>',chev:'<path d="m6 9 6 6 6-6"/>',
+star:'<path d="M11.5 2.3a.5.5 0 0 1 1 0l2.3 4.7a2.1 2.1 0 0 0 1.6 1.1l5.2.8a.5.5 0 0 1 .3.9l-3.8 3.6a2.1 2.1 0 0 0-.6 1.9l.9 5.1a.5.5 0 0 1-.8.6l-4.6-2.4a2.1 2.1 0 0 0-2 0l-4.6 2.4a.5.5 0 0 1-.8-.6l.9-5.1a2.1 2.1 0 0 0-.6-1.9L2.2 9.8a.5.5 0 0 1 .3-.9l5.2-.8a2.1 2.1 0 0 0 1.6-1.1z"/>',
+centre:'<path d="M3 7V5a2 2 0 0 1 2-2h2M17 3h2a2 2 0 0 1 2 2v2M21 17v2a2 2 0 0 1-2 2h-2M7 21H5a2 2 0 0 1-2-2v-2"/>',eye:'<path d="M2 12.3a1 1 0 0 1 0-.6 10.8 10.8 0 0 1 20 0 1 1 0 0 1 0 .6 10.8 10.8 0 0 1-20 0"/><circle cx="12" cy="12" r="3"/>',
+ruler:'<path d="M21.3 15.3a2.4 2.4 0 0 1 0 3.4l-2.6 2.6a2.4 2.4 0 0 1-3.4 0L2.7 8.7a2.4 2.4 0 0 1 0-3.4l2.6-2.6a2.4 2.4 0 0 1 3.4 0Z"/><path d="m14.5 12.5 2-2M11.5 9.5l2-2M8.5 6.5l2-2M17.5 15.5l2-2"/>',
+sun:'<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2m-7.07-14.07 1.41 1.41m11.32 11.32 1.41 1.41M2 12h2m16 0h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/>',
+inside:'<path d="M15 21v-8a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v8"/><path d="M3 10a2 2 0 0 1 .7-1.5l7-6a2 2 0 0 1 2.6 0l7 6A2 2 0 0 1 21 10v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>',
+points:'<circle cx="12" cy="12" r="2"/><path d="M12 2v4M12 18v4M2 12h4M18 12h4"/>',panel:'<rect width="18" height="18" x="3" y="3" rx="2"/><path d="M15 3v18"/>',
+sign:'<path d="M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z"/>',
+code:'<path d="m16 18 6-6-6-6M8 6l-6 6 6 6"/>',x:'<path d="M18 6 6 18M6 6l12 12"/>'};
+const icon=n=>`<svg class="i" viewBox="0 0 24 24" aria-hidden="true">${I[n]}</svg>`;
+const $=(q,r=document)=>r.querySelector(q),$$=(q,r=document)=>[...r.querySelectorAll(q)];
+let theme='dark',size='wide';
+
+/* ---- the model: a yard made for the mockup, that places a shed three times. Seen from above, at three quarters. */
+const S=20,P=(x,y,z)=>[(x-z)*.866*S,(x+z)*.5*S-y*S];
+const pts=a=>a.map(p=>P(...p).map(v=>v.toFixed(1)).join(',')).join(' ');
+const poly=(a,fill,more='')=>`<polygon points="${pts(a)}" fill="${fill}" ${more}/>`;
+function box(x0,x1,y0,y1,z0,z1,c){return poly([[x0,y1,z0],[x1,y1,z0],[x1,y1,z1],[x0,y1,z1]],c[0])+poly([[x1,y0,z0],[x1,y0,z1],[x1,y1,z1],[x1,y1,z0]],c[1])+poly([[x0,y0,z1],[x1,y0,z1],[x1,y1,z1],[x0,y1,z1]],c[2])}
+const SHED=i=>{const x0=2+5.5*i,z0=2;return{x0,z0,x1:x0+4,z1:z0+3.5,zm:z0+1.75}};
+function shed(i,o){
+  const {x0,x1,z0,z1,zm}=SHED(i),h=2.2,r=3.2,e=.25,id='shed_'+(i+1);
+  let g='';
+  // Inside, seen only when its roof is not.
+  g+=poly([[x0,0,z0],[x1,0,z0],[x1,0,z1],[x0,0,z1]],'#c9b89a')+poly([[x0,0,z0],[x1,0,z0],[x1,h,z0],[x0,h,z0]],'#7a5d41')+poly([[x0,0,z0],[x0,0,z1],[x0,h,z1],[x0,h,z0]],'#6c5139');
+  g+=box(x0+.4,x0+1.3,0,.8,z0+.4,z0+1.3,['#b08a5a','#8f6f48','#a27f52']);
+  g+=poly([[x0,2,zm-.1],[x1,2,zm-.1],[x1,2,zm+.1],[x0,2,zm+.1]],'#4f3c2a')+poly([[x0,1.85,zm+.1],[x1,1.85,zm+.1],[x1,2,zm+.1],[x0,2,zm+.1]],'#3e2f21');
+  const [ax,ay]=P(x0+2,1.85,zm),[bx,by]=P(x0+2,1.2,zm);
+  const hook=`<path d="M${ax} ${ay}V${by}" stroke="#e8dcb8" stroke-width="2"/><path d="M${bx} ${by}q0 7-5 6q-4-1-3-4" fill="none" stroke="#2f2f2f" stroke-width="2"/>`;
+  g+=`<g class="${o.chosen===id+'/hook'?'chosen':''}">${hook}</g>`;
+  // Outside.
+  g+=poly([[x1,0,z0],[x1,0,z1],[x1,h,z1],[x1,h,z0]],'#8a6a4a')+poly([[x0,0,z1],[x1,0,z1],[x1,h,z1],[x0,h,z1]],'#a07c56')+poly([[x0+1.2,0,z1],[x0+2.2,0,z1],[x0+2.2,1.9,z1],[x0+1.2,1.9,z1]],'#5e4733');
+  const back=[[x0-e,h,z0-e],[x1+e,h,z0-e],[x1+e,r,zm],[x0-e,r,zm]],end=[[x1,h,z0],[x1,r,zm],[x1,h,z1]],front=[[x0-e,r,zm],[x1+e,r,zm],[x1+e,h,z1+e],[x0-e,h,z1+e]];
+  g+=`<g class="roof${o.open===id?' open':''}" data-roof="${id}">${poly(back,'#7d6e66')+poly(end,'#94735a')+poly(front,'#6b5d55')}<polygon class="edge" points="${pts(back)}"/><polygon class="edge" points="${pts(front)}"/></g>`;
+  return `<g data-part="${id}">${g}</g>`;
+}
+/* The wall: 128 bricks, then 12 round stones on its top, shapes 121 to 132 of its script: 140 shapes. */
+function wall(o){
+  const x0=3,x1=15,z0=12,z1=12.6,h=1.4;
+  let g=box(x0,x1,0,h,z0,z1,['#cbbdaf','#a89a8c','#b8a99a']);
+  for(let y=.175;y<h;y+=.175)g+=`<path d="M${P(x0,y,z1)}L${P(x1,y,z1)}" stroke="#9b8b7c" stroke-width=".8"/>`;
+  for(let x=x0+.75,k=0;x<x1;x+=.75,k++)for(let y=0;y<h-.1;y+=.35){const dx=(Math.round(y/.175)%2)?.375:0;g+=`<path d="M${P(x-dx,y,z1)}L${P(x-dx,y+.175,z1)}" stroke="#9b8b7c" stroke-width=".8"/>`}
+  for(let k=0;k<12;k++){const [cx,cy]=P(x0+.5+k,h,(z0+z1)/2),n=121+k;g+=`<g data-shape="${n}"><ellipse cx="${cx}" cy="${cy}" rx="8" ry="4.5" fill="#7f817c"/><path d="M${cx-8} ${cy}a8 7 0 0 1 16 0" fill="#9a9c96"/></g>`}
+  const line=o.chosen==='wall'?`<polygon class="chosen-line" points="${pts([[x0,0,z1],[x0,h,z1],[x0,h,z0],[x1,h,z0],[x1,0,z0],[x1,0,z1]])}"/>`:'';
+  let stone='';
+  if(o.chosen==='stone'){const [cx,cy]=P(x0+4.5,h,(z0+z1)/2);stone=`<path class="chosen-line" d="M${cx-8.5} ${cy}a8.5 7.5 0 0 1 17 0a8.5 4.8 0 0 1-17 0Z"/>`;
+    for(const k of [3,5]){const [nx,ny]=P(x0+.5+k,h,(z0+z1)/2);stone+=`<path class="near-line" d="M${nx-8} ${ny}a8 7 0 0 1 16 0a8 4.5 0 0 1-16 0Z"/>`}}
+  return `<g data-part="wall">${g}${line}${stone}</g>`;
+}
+function gate(){
+  return box(16.8,17.2,0,1.8,12.1,12.5,['#6f6a63','#57534d','#625d57'])+box(20.8,21.2,0,1.8,12.1,12.5,['#6f6a63','#57534d','#625d57'])
+    +box(17.2,20.8,.5,.65,12.25,12.35,['#8d7a5f','#6e5f4a','#7d6c54'])+box(17.2,20.8,1.2,1.35,12.25,12.35,['#8d7a5f','#6e5f4a','#7d6c54']);
+}
+function scene(o={}){
+  const ground=poly([[0,0,0],[23,0,0],[23,0,15],[0,0,15]],'#9ea394');
+  return `<svg class="scene" viewBox="${VIEW.join(' ')}" preserveAspectRatio="xMidYMid meet" aria-label="The model yard">${ground}${shed(0,o)}${shed(1,o)}${shed(2,o)}${wall(o)}${gate()}</svg>`;
+}
+const VIEW=[-190,-50,480,400];
+/* Under the roof: the camera is in the shed, at the height of the hook, in the light of the inside. */
+function inside(){
+  return `<svg class="inside" viewBox="0 0 400 260" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
+<rect width="400" height="260" fill="#8d6c4b"/><path d="M0 0h400L330 50H70Z" fill="#6f5640"/><path d="M0 0 70 50v150L0 260Z" fill="#7a5d41"/><path d="M400 0l-70 50v150l70 60Z" fill="#846548"/>
+<rect x="70" y="50" width="260" height="150" fill="#9a7856"/><path d="M0 260 70 200h260l70 60Z" fill="#c9b89a"/>
+<path d="M350 70v150l30 24V50Z" fill="#5e4733"/><path d="M352 74l26-18v184l-26-20Z" fill="#d9cdb0" opacity=".35"/>
+<rect x="0" y="62" width="400" height="16" fill="#4f3c2a"/><rect x="0" y="78" width="400" height="6" fill="#3e2f21"/>
+<path d="M200 84v62" stroke="#e8dcb8" stroke-width="4"/><path d="M200 146q0 20-14 18q-10-2-8-11" fill="none" stroke="#2f2f2f" stroke-width="5" stroke-linecap="round"/>
+<path d="M92 200v-46h58v46Z" fill="#a27f52"/><path d="M92 154l14-10h58l-14 10Z" fill="#b08a5a"/><path d="M150 154l14-10v46l-14 10Z" fill="#8f6f48"/></svg>`;
+}
+
+/* ---- the fixings of the yard: those of the three sheds that it places, and its own */
+const FIX=[];
+for(let i=0;i<3;i++){const {x0,z1,zm}=SHED(i),of='shed_'+(i+1);
+  FIX.push({id:of+'/latch',name:'latch',of,role:'bolt',ends:'door · frame',at:[x0+2.1,1,z1]},
+    {id:of+'/hinge_top',name:'hinge_top',of,role:'hinge',ends:'door · frame',at:[x0+1.25,1.6,z1]},
+    {id:of+'/hinge_low',name:'hinge_low',of,role:'hinge',ends:'door · frame',at:[x0+1.25,.35,z1]},
+    {id:of+'/hook',name:'hook',of,role:'hook',ends:'beam · rope',at:[x0+2,1.2,zm],under:of})}
+const depth=f=>f.at[0]+f.at[2];
+const twice=n=>FIX.filter(f=>f.name===n).length>1;
+
+/* ---- one window, drawn the same way in the four parts: the tab of the model */
+function frame(o){
+  const tabs=`<div class="tabs" role="tablist"><button class="tab" role="tab" aria-selected="false">Library</button><button class="tab" role="tab" aria-selected="true">yard</button><button class="tab" role="tab" aria-selected="false">shed</button></div>`;
+  const bar=`<div class="bar" role="toolbar" aria-label="Picture"><button class="icon" data-act="centre" title="Centre (0)" aria-label="Centre">${icon('centre')}</button><button class="icon" title="Eye level (E)" aria-label="Eye level">${icon('eye')}</button><button class="icon" title="Sizes (S)" aria-label="Sizes">${icon('ruler')}</button><button class="icon" title="Turn the light (L)" aria-label="Turn the light">${icon('sun')}</button><button class="icon" data-act="inside" title="Inside (Shift I)" aria-label="Inside" aria-pressed="${!!o.inside}">${icon('inside')}</button><button class="icon" title="Points (Shift P)" aria-label="Points">${icon('points')}</button></div>`;
+  return `${tabs}<div class="body"><div class="view"><div class="who"><div><b>yard</b><span class="mono cut">yard.kasset</span></div><span class="pill">As opened${icon('chev')}</span><button class="icon" aria-label="Favourite" title="Favourite (F)">${icon('star')}</button><button class="icon" aria-label="Panel" title="Panel (P)" aria-pressed="true">${icon('panel')}</button></div>
+<div class="pic">${scene(o.scene||{})}${inside()}<svg class="leads" aria-hidden="true"></svg><div class="marks"></div><div class="over" role="status"></div>${bar}</div></div>
+<div class="panel">${o.panel}</div></div>`;
+}
+/* Where a point of the model is, in the picture, as the scene is framed now. */
+function place(w,at){
+  const svg=$('svg.scene',w),pic=$('.pic',w).getBoundingClientRect(),m=svg.getScreenCTM(),p=svg.createSVGPoint();
+  [p.x,p.y]=P(...at);const q=p.matrixTransform(m);return [q.x-pic.left,q.y-pic.top];
+}
+/* The camera glides: the frame of the scene goes from one to the other, in the time of the kit. */
+function glide(w,to,then){
+  const svg=$('svg.scene',w),from=svg.getAttribute('viewBox').split(' ').map(Number),t0=performance.now();
+  const still=matchMedia('(prefers-reduced-motion:reduce)').matches,T=still?0:600;
+  cancelAnimationFrame(w._glide);
+  const step=now=>{const k=T?Math.min(1,(now-t0)/T):1,e=1-Math.pow(1-k,3);
+    svg.setAttribute('viewBox',from.map((v,i)=>v+(to[i]-v)*e).join(' '));w._draw&&w._draw();
+    if(k<1)w._glide=requestAnimationFrame(step);else then&&then()};
+  w._glide=requestAnimationFrame(step);
+}
+const around=(at,wide)=>{const [x,y]=P(...at);return [x-wide/2,y-wide*.34,wide,wide*.68]};
+const fxLine=(f,o)=>`<button class="fx${o.on===f.id?' on':''}" data-fx="${f.id}"><b><span class="cut">${f.name}</span>${f.of&&o.whose?`<span class="of">${f.of}</span>`:''}<span class="role">${f.role}</span></b><span class="mono cut">${f.ends}</span></button>`;
+const sec=(title,body,shut,count='')=>`<section class="sec${shut?' shut':''}"><h3 tabindex="0" role="button" aria-expanded="${!shut}">${title}${count?` <span class="mono">${count}</span>`:''}${icon('chev')}</h3><div class="in"><div>${body}</div></div></section>`;
+const kv=(k,v)=>`<div class="kv"><span>${k}</span><span class="mono">${v}</span></div>`;
+const sl=(k,p)=>`<div class="kv"><span>${k}</span><span class="sl"><i style="width:${p}%"></i></span></div>`;
+function treeRows(chosen){
+  const R=[['Whole model','yard',0],['ground','',0]];
+  for(let i=1;i<=3;i++){R.push(['shed_'+i,'shed.kasset',0,i===2?'open':'shut']);if(i===2)for(const p of ['walls','floor','roof','door','latch','hinge','beam','hook','crate'])R.push([p,'',1,'',`shed_2/${p}`])}
+  for(const p of ['wall','gate','post_a','post_b','bar_low','bar_high','lamp','bench'])R.push([p,'',0]);
+  return R.map(([n,src,d,tw,id])=>`<button class="row" role="treeitem" aria-level="${d+1}" aria-selected="${(id||n)===chosen}" style="padding-left:${8+d*16}px"><span class="tw${tw==='shut'?' shut':''}">${tw?icon('chev'):''}</span>${n==='Whole model'?'':icon('sign')}<span class="cut">${n}</span><span class="src">${src}</span></button>`).join('');
+}
+/* The lines of a list: ↑ ↓ Home End go from one to the next. */
+function listKeys(w,sel){
+  w.addEventListener('keydown',e=>{const all=$$(sel,w).filter(b=>b.offsetParent),i=all.indexOf(document.activeElement);if(i<0)return;
+    const to={ArrowDown:i+1,ArrowUp:i-1,Home:0,End:all.length-1}[e.key];if(to===undefined)return;e.preventDefault();all[Math.max(0,Math.min(all.length-1,to))].focus()});
+}
+function folding(w,onOpen){
+  $$('.sec h3',w).forEach(h=>{const go=()=>{const s=h.parentElement,shut=s.classList.toggle('shut');h.setAttribute('aria-expanded',!shut);if(!shut&&onOpen)onOpen(s)};h.onclick=go;h.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();go()}}});
+}
+
+/* ---- 1. the names of the marks */
+const MARKS={today:['Today'],a:['A, advised: no name over another'],b:['B: the names at the edges']};
+const MARKS_SAID={today:'<b>Today.</b> Up to 12 marks, all have their names, under their points: they cover each other, then the model. Three <code>latch</code> do not say whose each is.',
+  a:'<b>A, advised.</b> A name is read only where it covers no other one: the one that is lit first, then the one under the pointer, then the nearest. The others keep their frame, and their name comes under the pointer. A name that is there twice says whose it is. It costs the least, and nothing new is learned.',
+  b:'<b>B.</b> The names go to the edges of the picture, in two columns, each with a thin line to its mark: all are read and none is over the model. The lines cross the model, and the eye goes back and forth.'};
+let mk={way:'today',lit:null,over:null};
+function drawMarks(){
+  const w=$('#w-marks'),whose=mk.way!=='today';
+  const rest=sec('Settings','',true)+sec('Fixings',FIX.map(f=>fxLine(f,{on:mk.lit,whose})).join(''),false,FIX.length)+sec('Look','',true)+sec('Numbers','',true);
+  const panel=`<div class="phead"><b>61 parts</b><label class="find">${icon('search')}<input placeholder="Search" aria-label="Search the parts"></label></div><div class="list" style="height:190px" role="tree" aria-label="Parts"><div>${treeRows('Whole model')}</div></div><div class="what"><h2>Whole model</h2><div>yard</div></div><div class="rest">${rest}</div>`;
+  w.dataset.theme=theme;w.className='win'+(size==='small'?' small':'');w.innerHTML=frame({panel});
+  w._draw=()=>names(w);names(w);
+  $$('.fx',w).forEach(b=>{b.onmouseenter=b.onfocus=()=>{mk.over=b.dataset.fx;names(w)};b.onmouseleave=b.onblur=()=>{mk.over=null;names(w)};b.onclick=()=>{mk.lit=mk.lit===b.dataset.fx?null:b.dataset.fx;$$('.fx',w).forEach(x=>x.classList.toggle('on',x.dataset.fx===mk.lit));names(w)}});
+  folding(w);
+}
+function names(w){
+  const layer=$('.marks',w),pic=$('.pic',w),W=pic.clientWidth,H=pic.clientHeight,whose=mk.way!=='today';
+  const all=FIX.map(f=>({f,at:place(w,f.at)}));
+  layer.innerHTML=all.map(({f,at})=>`<button class="mk${mk.lit===f.id?' lit':''}" data-fx="${f.id}" style="left:${at[0]}px;top:${at[1]}px" aria-label="${f.name}${f.of?' of '+f.of:''}"></button>`).join('')
+    +all.map(({f})=>`<span class="nm${mk.lit===f.id?' lit':''}" data-fx="${f.id}">${f.name}${whose&&f.of&&twice(f.name)?` <span class="of">· ${f.of}</span>`:''}</span>`).join('');
+  const leads=$('.leads',w);leads.innerHTML='';
+  const nm=id=>layer.querySelector(`.nm[data-fx="${id}"]`);
+  const put=(e,x,y)=>{const r=[Math.max(8,Math.min(W-8-e.offsetWidth,x-e.offsetWidth/2)),Math.max(8,Math.min(H-8-e.offsetHeight,y))];e.style.left=r[0]+'px';e.style.top=r[1]+'px';return [r[0],r[1],e.offsetWidth,e.offsetHeight]};
+  if(mk.way==='today'){
+    // 12 at most: all are named, under their points. The one that is lit is over the others.
+    for(const {f,at} of all)put(nm(f.id),at[0],at[1]+12);
+  }else if(mk.way==='a'){
+    const first=id=>id===mk.lit?0:id===mk.over?1:2;
+    const order=[...all].sort((p,q)=>first(p.f.id)-first(q.f.id)||depth(q.f)-depth(p.f));
+    // Past a twentieth of the picture, names hide the model whatever their places: the nearest are read.
+    const taken=[],gap=6,most=W*H/20;let used=0;
+    for(const {f,at} of order){
+      const e=nm(f.id),wd=e.offsetWidth,ht=e.offsetHeight;
+      // Under its point first, as today; then over it, then at its right and at its left.
+      const tries=[[at[0],at[1]+12],[at[0],at[1]-12-ht],[at[0]+14+wd/2,at[1]-ht/2],[at[0]-14-wd/2,at[1]-ht/2]];
+      const free=r=>!taken.some(t=>r[0]<t[0]+t[2]+gap&&t[0]<r[0]+r[2]+gap&&r[1]<t[1]+t[3]+gap&&t[1]<r[1]+r[3]+gap)
+        // A frame is a place too: a name over another mark would hide it.
+        &&!all.some(o=>o.f.id!==f.id&&o.at[0]>r[0]-6&&o.at[0]<r[0]+r[2]+6&&o.at[1]>r[1]-6&&o.at[1]<r[1]+r[3]+6);
+      let r=null;if(used+wd*ht<=most)for(const [x,y] of tries){const t=put(e,x,y);if(free(t)){r=t;break}}
+      const keep=!!r||first(f.id)<2;if(!r)r=put(e,at[0],at[1]+12);
+      e.style.opacity=keep?1:0;e.style.pointerEvents=keep?'auto':'none';if(keep){taken.push(r);used+=r[2]*r[3]}
+    }
+  }else{
+    // Two columns, each sorted by height, with a line to its mark.
+    const mid=W/2,cols=[all.filter(a=>a.at[0]<mid),all.filter(a=>a.at[0]>=mid)];
+    let d='';
+    cols.forEach((col,side)=>{col.sort((p,q)=>p.at[1]-q.at[1]);let y=14;const step=Math.min(26,(H-80)/Math.max(1,col.length));
+      for(const {f,at} of col){const e=nm(f.id),wd=e.offsetWidth,x=side?W-14-wd:14;y=Math.max(y,Math.min(at[1]-9,H-70-(col.length-col.indexOf(col.find(c=>c.f===f)))*step));
+        e.style.left=x+'px';e.style.top=y+'px';const ex=side?x:x+wd;d+=`<path d="M${ex} ${y+9.5}L${at[0]} ${at[1]}"/>`;y+=step}});
+    leads.innerHTML=d;
+  }
+  $$('.mk,.nm',layer).forEach(e=>{e.onmouseenter=()=>{if(mk.over!==e.dataset.fx){mk.over=e.dataset.fx;lightLine(w);names(w)}};e.onmouseleave=()=>{mk.over=null;lightLine(w);names(w)};e.onclick=()=>{mk.lit=mk.lit===e.dataset.fx?null:e.dataset.fx;drawMarks()}});
+  if(mk.over)$$('.mk',layer).forEach(e=>e.classList.toggle('lit',e.dataset.fx===mk.over||e.dataset.fx===mk.lit));
+}
+function lightLine(w){$$('.fx',w).forEach(b=>b.classList.toggle('lit',b.dataset.fx===mk.over))}
+
+/* ---- 2. the list of the parts */
+const LIST={today:['Today: the list is gone'],foot:['Today: a title at the foot'],a:['A, advised: three rows at least'],b:['B: the list folds to its path']};
+const LIST_SAID={today:'<b>Today.</b> The look of the part takes all of the panel: the list is gone until the part is let go. <code>latch</code> in the search finds three, and shows none.',
+  foot:'<b>Today.</b> <code>Settings</code>, at the foot, unfolds under itself: its lines are out of sight until the panel is scrolled.',
+  a:'<b>A, advised.</b> The list keeps three rows for a part too, and the look scrolls under. A search that is typed gives the list back its share, with what it finds; Escape gives the look its room again. A title that is opened glides to the top, its lines under it. The rule of today, with one more case.',
+  b:'<b>B.</b> The list folds to one line, the path of what is chosen. A click on it, or a search that is typed, unfolds the list over the look; Escape folds it. The look keeps all its room, but the list is one more gesture away.'};
+const FOUND=['shed_1/latch','shed_2/latch','shed_3/latch'];
+let ls={way:'today',q:''};
+function drawList(){
+  const w=$('#w-list');w.dataset.theme=theme;w.className='win'+(size==='small'?' small':'');
+  const look=sec('Look',`<div class="kv"><span>Material</span><span>iron</span></div><div class="kv"><span>Colour</span><span class="mono">#2f2f2f</span></div>${sl('Rough',62)}${sl('Metal',90)}${sl('Opacity',100)}${sl('Emits',0)}${sl('Bumps',35)}${kv('Texture','none')}${kv('Scale of its texture','1 m')}<p class="note" style="padding-top:6px">Layers: rust, at 40 % · dirt, in its hollows</p><div class="acts"><button class="btn">Choose a texture</button><button class="btn">Layers</button></div><p class="note">On 3 objects of the model: the hooks of the three sheds.</p>`,false);
+  const pieces=sec('Pieces',`<div class="acts"><button class="btn">Show the pieces</button></div><p class="note">iron, whole: 1 piece. Not broken, as its matter asks.</p>`,false);
+  const fixings=sec('Fixings',FIX.filter(f=>f.id==='shed_2/hook').map(f=>fxLine(f,{whose:1})).join(''),false,1);
+  const rope=sec('Rope',kv('Long','62 cm')+kv('Wide','1.2 cm')+kv('Hangs','taut')+`<p class="note">Tied to: beam, at its start · hook, at its end</p>`,false);
+  const settings=sec('Settings',`<p class="note">What <b>shed_2</b> was placed with, by yard.kasset:31.</p>${kv('width','4 m')}${kv('depth','3.5 m')}${kv('height','2.2 m')}${kv('door','closed')}${kv('roof pitch','30°')}${kv('beam','true')}`,true,'of shed_2');
+  const secs=[look,pieces,fixings,rope,settings];
+  const found=ls.q?FOUND.filter(id=>id.includes(ls.q.toLowerCase())):null;
+  const rows=found?found.map(id=>`<button class="row" role="treeitem" aria-selected="false">${icon('sign')}<span class="cut">${id.split('/').pop()}</span><span class="src">${id.includes('/')?id.split('/')[0]:''}</span></button>`).join('')||`<p class="note" style="padding:6px 8px">“${ls.q}” is not in yard</p>`:treeRows('shed_2/hook');
+  const count=found?`${found.length} found`:'61 parts';
+  let list='';
+  if(ls.way==='b')list=`<button class="path" id="path" aria-expanded="${!!ls.open}"><span class="cut">shed_2 / beam / <b>hook</b></span>${icon('chev')}</button>`;
+  else list=`<div class="list" role="tree" aria-label="Parts" style="height:0"><div>${rows}</div></div>`;
+  const panel=`<div class="phead"><b>${count}</b><label class="find">${icon('search')}<input id="q" placeholder="Search" aria-label="Search the parts" value="${ls.q}"></label></div><div style="position:relative;flex:none">${list}${ls.way==='b'?`<div class="layer${ls.open?' on':''}" role="tree" aria-label="Parts" style="top:36px;max-height:${size==='small'?260:330}px"><div style="padding:6px 0">${rows}</div></div>`:''}</div><div class="what"><h2>hook</h2><div>shed_2 / beam / hook</div></div><div class="rest">${secs.join('')}</div>`;
+  w.innerHTML=frame({panel,scene:{chosen:'shed_2/hook'}});
+  titles(w);
+  const L=$('.list',w);
+  if(L){const h=listHeight(w,!!found),sel=$('.row[aria-selected=true]',L);requestAnimationFrame(()=>{L.style.height=h+'px';if(sel)L.scrollTop=sel.offsetTop-34})}
+  const q=$('#q',w);q.oninput=()=>{ls.q=q.value;if(ls.way==='b')ls.open=!!ls.q;const at=q.selectionStart;drawList();const n=$('#q',w);n.focus();n.setSelectionRange(at,at)};
+  q.onkeydown=e=>{if(e.key==='Escape'){ls.q='';ls.open=0;drawList();$('#q',w).focus()}};
+  const lay=$('.layer',w),ls2=lay&&$('.row[aria-selected=true]',lay);if(ls2)lay.scrollTop=ls2.offsetTop-90;
+  if($('#path',w))$('#path',w).onclick=()=>{ls.open=!ls.open;drawList();$('#path',w).focus()};
+  // A title that a hand opens glides to the top, its first lines under it.
+  folding(w,s=>{if(ls.way==='a'||ls.way==='b'){const r=$('.rest',w);setTimeout(()=>{r.scrollTop=$('.in',s).offsetTop-36},290)}});
+}
+/* What the list is given, as the panel shares its height today, and as A would. */
+function listHeight(w,searching){
+  const rows=w.querySelectorAll('.list .row').length*28+12,room=$('.panel',w).clientHeight-46;
+  if(ls.way==='today'||ls.way==='foot')return 0;
+  return searching?Math.min(rows,Math.max(room*.36,96)):Math.min(rows,96);
+}
+/* The titles stay in sight: those that are further down wait at the foot, one over the other. */
+function titles(w){const hs=$$('.sec h3',w);hs.forEach((h,i)=>{h.style.bottom=(hs.length-1-i)*36+'px'})}
+
+/* ---- 3. going near */
+const NEAR={today:['Today'],a:['A, advised: under the roof'],b:['B: the roof fades']};
+const NEAR_SAID={today:'<b>Today.</b> The camera goes near from a little above, as for anything: it is over the roof, and sees the roof. The mark is seen through it.',
+  a:'<b>A, advised.</b> When what is between is a roof, the camera comes in under it, at the height of the thing, with <code>Inside</code> on until it leaves. What is seen is true, and <code>Inside</code> is already there.',
+  b:'<b>B.</b> The camera goes where it goes today, and what is between it and the thing fades until the camera moves. It works from every side, but the picture is not the model any more, and the fading is new to draw.'};
+let nr={way:'today',near:null};
+function drawNear(){
+  const w=$('#w-near');w.dataset.theme=theme;w.className='win'+(size==='small'?' small':'');
+  const rest=sec('Settings','',true)+sec('Fixings',FIX.map(f=>fxLine(f,{on:nr.near,whose:1})).join(''),false,FIX.length)+sec('Look','',true)+sec('Numbers','',true);
+  const panel=`<div class="phead"><b>61 parts</b><label class="find">${icon('search')}<input placeholder="Search" aria-label="Search the parts"></label></div><div class="list" style="height:160px" role="tree" aria-label="Parts"><div>${treeRows('Whole model')}</div></div><div class="what"><h2>Whole model</h2><div>yard</div></div><div class="rest">${rest}</div>`;
+  w.innerHTML=frame({panel});
+  w._draw=()=>frames(w);frames(w);folding(w);
+  $$('.fx',w).forEach(b=>b.onclick=()=>goNear(w,b.dataset.fx));
+  $('[data-act=centre]',w).onclick=()=>centre(w);
+  w.onkeydown=e=>{if(e.key==='0'&&!e.target.matches('input'))centre(w)};
+}
+function frames(w){
+  const layer=$('.marks',w),isIn=$('.pic',w).classList.contains('in');
+  if(isIn){const pic=$('.pic',w),f=FIX.find(x=>x.id===nr.near);
+    // In the shed, the hook is where the inside picture has it: 200 x 164 of its 400 x 260.
+    const sc=Math.max(pic.clientWidth/400,pic.clientHeight/260),x=pic.clientWidth/2+(200-200)*sc,y=pic.clientHeight/2+(150-130)*sc;
+    layer.innerHTML=`<button class="mk lit" style="left:${x}px;top:${y}px" aria-label="${f.name}"></button><span class="nm lit" style="left:${x-30}px;top:${y+12}px">${f.name} <span class="of">· ${f.of}</span></span>`;return}
+  layer.innerHTML=FIX.map(f=>{const [x,y]=place(w,f.at),lit=nr.near===f.id;return `<button class="mk${lit?' lit':''}" data-fx="${f.id}" style="left:${x}px;top:${y}px" aria-label="${f.name}"></button>`+(lit?`<span class="nm lit" style="left:${x-42}px;top:${y+12}px">${f.name} <span class="of">· ${f.of||'yard'}</span></span>`:'')}).join('');
+  $$('.mk',layer).forEach(e=>e.onclick=()=>goNear(w,e.dataset.fx));
+}
+function goNear(w,id){
+  const f=FIX.find(x=>x.id===id),pic=$('.pic',w);nr.near=id;
+  $$('.fx',w).forEach(b=>b.classList.toggle('on',b.dataset.fx===id));
+  $$('.roof',w).forEach(r=>r.classList.remove('open'));pic.classList.remove('in');$('[data-act=inside]',w).setAttribute('aria-pressed','false');
+  const over=$('.over',w);over.classList.remove('on');
+  if(f.under&&nr.way==='a'){
+    // Under a roof: the camera goes in, at the height of the thing, and the inside is lit.
+    glide(w,around(f.at,110),()=>{pic.classList.add('in');$('[data-act=inside]',w).setAttribute('aria-pressed','true');frames(w);over.innerHTML=`Under the roof of ${f.of} <span class="mono">Inside, until the camera leaves</span>`;over.classList.add('on')});
+    return;
+  }
+  // From a little above: over a roof, as today.
+  glide(w,around(f.at,190),()=>{
+    if(f.under&&nr.way==='b'){$(`[data-roof="${f.of}"]`,w).classList.add('open');over.innerHTML=`The roof of ${f.of} fades <span class="mono">until the camera moves</span>`;over.classList.add('on')}
+  });
+}
+function centre(w){const pic=$('.pic',w);pic.classList.remove('in');$$('.roof',w).forEach(r=>r.classList.remove('open'));$('.over',w).classList.remove('on');$('[data-act=inside]',w).setAttribute('aria-pressed','false');glide(w,VIEW,()=>frames(w))}
+
+/* ---- 4. a warning that names a place */
+const WHERE={today:['Today'],a:['Proposed: the shape is a link']};
+const WHERE_SAID={today:'<b>Today.</b> What is said names the shape by its place in the script: <code>shape 125</code>. Nothing says where that is in the picture, nor which line made it. A click on the line chooses the whole wall.',
+  a:'<b>Proposed.</b> The number is a link: a click chooses the wall, goes near the shape, and outlines it as a piece is, its neighbours thinly. <code>&lt;&gt;</code> at the end goes to the line of the script that made it. Several shapes are several links. One way only: the other, words for where it is, has nothing to say them with.'};
+let wh={way:'today',on:0,script:0};
+function drawWhere(){
+  const w=$('#w-where');w.dataset.theme=theme;w.className='win'+(size==='small'?' small':'');
+  const why=wh.way==='a'?`in its <button class="link" id="shape" title="Go near shape 125, and outline it">shape 125</button>, the envelope of a piece has 480 corners`:'in its shape 125, the envelope of a piece has 480 corners';
+  const code=wh.way==='a'?`<button class="icon" id="toline" style="float:right;margin:-3px -6px 0 0" title="Its line in the script: yard.kasset:48" aria-label="Its line in the script">${icon('code')}</button>`:'';
+  const body=`<div class="acts"><button class="btn">Show the pieces</button></div>${kv('Pieces','1,284')}<p class="note">plank ×6, 24 pieces of 18 cm · door ×3, 40 pieces of 22 cm · bar ×2, 9 pieces of 41 cm</p>
+<p class="note" style="padding-top:8px;color:var(--text);font-weight:500">Cannot be broken</p><div class="refused${wh.on?' on':''}" id="refused" tabindex="0" role="button">${code}<b>wall</b><p>${why}</p></div><p class="note">roof ×3: not closed</p>`;
+  const script=`<div class="code">${[[44,'for k = 0, 11 do'],[45,'  local stone = ka.sphere(0.24, { sides = 48 })'],[46,'    :scale(1, 0.55, 1)'],[47,'    :move(3.5 + k, 1.4, 12.3)'],[48,'  wall:add(stone)   -- shapes 121 to 132'],[49,'end'],[50,''],[51,'return yard']].map(([n,t])=>`<div class="${n===48?'at':''}"><i>${n}</i>${t}</div>`).join('')}</div><p class="note">The line that made shape 125: the fifth time it ran, k = 4.</p>`;
+  const rest=wh.script?script:sec('Settings','',true)+sec('Pieces',body,false)+sec('Look','',true)+sec('Numbers','',true);
+  const chosen=wh.on;
+  const panel=`<div class="phead"><b>${wh.script?'Parts | <span style="text-decoration:underline">Script</span>':'61 parts'}</b><label class="find">${icon('search')}<input placeholder="Search" aria-label="Search the parts"></label></div><div class="list" style="height:160px" role="tree" aria-label="Parts"><div>${treeRows(chosen?'wall':'Whole model')}</div></div><div class="what"><h2>${chosen?'wall':'Whole model'}</h2><div>${chosen?'yard / wall · 140 shapes':'yard'}</div></div><div class="rest">${rest}</div>`;
+  w.innerHTML=frame({panel,scene:{chosen:wh.on==='stone'?'stone':wh.on?'wall':''}});
+  folding(w);
+  const sel=$('.list .row[aria-selected=true]',w);if(sel)$('.list',w).scrollTop=sel.offsetTop-60;
+  $('#refused',w).onclick=e=>{if(e.target.closest('#shape,#toline'))return;wh.on='wall';drawWhere();$('#refused').focus()};
+  $('#refused',w).onkeydown=e=>{if(e.target.id==='refused'&&(e.key==='Enter'||e.key===' ')){e.preventDefault();e.target.click()}};
+  if($('#shape',w))$('#shape',w).onclick=()=>{wh.on='stone';drawWhere();const x=3+4.5;glide($('#w-where'),around([x,1.4,12.3],170))};
+  if($('#toline',w))$('#toline',w).onclick=()=>{wh.script=1;wh.on='stone';drawWhere();glide($('#w-where'),around([7.5,1.4,12.3],170))};
+}
+
+/* ---- the switches of the mockup */
+function row(id,all,now,set){
+  const box=$(id),label=box.querySelector('em');box.innerHTML='';if(label)box.append(label);
+  for(const[k,v]of all){const b=document.createElement('button');b.textContent=v;b.setAttribute('aria-pressed',k===now);b.onclick=()=>set(k);box.append(b)}
+}
+function strips(){
+  row('#st-marks',Object.entries(MARKS).map(([k,v])=>[k,v[0]]),mk.way,k=>{mk.way=k;mk.over=null;drawMarks();strips()});
+  row('#st-list',Object.entries(LIST).map(([k,v])=>[k,v[0]]),ls.way,k=>{ls.way=k;ls.q=k==='today'?'latch':'';ls.open=0;drawList();strips()});
+  row('#st-near',Object.entries(NEAR).map(([k,v])=>[k,v[0]]),nr.way,k=>{nr.way=k;nr.near=null;drawNear();strips()});
+  row('#st-where',Object.entries(WHERE).map(([k,v])=>[k,v[0]]),wh.way,k=>{wh.way=k;wh.on=0;wh.script=0;drawWhere();strips()});
+  $('#said-marks').innerHTML=MARKS_SAID[mk.way];$('#said-list').innerHTML=LIST_SAID[ls.way];$('#said-near').innerHTML=NEAR_SAID[nr.way];$('#said-where').innerHTML=WHERE_SAID[wh.way];
+  row('#themes',[['dark','Dark'],['light','Light']],theme,k=>{theme=k;drawAll()});
+  row('#sizes',[['wide','1280 x 800'],['small','1000 x 640']],size,k=>{size=k;drawAll()});
+}
+function drawAll(){drawMarks();drawList();drawNear();drawWhere();strips()}
+addEventListener('keydown',e=>{
+  const w=e.target.closest&&e.target.closest('.win');if(!w||e.key!=='Escape')return;
+  if(w.id==='w-marks'&&mk.lit){mk.lit=null;drawMarks()}
+  if(w.id==='w-list'&&ls.open){ls.open=0;drawList()}
+  if(w.id==='w-near'&&nr.near){nr.near=null;centre(w);$$('.fx',w).forEach(b=>b.classList.remove('on'))}
+  if(w.id==='w-where'&&(wh.on||wh.script)){wh.on=0;wh.script=0;drawWhere()}
+});
+addEventListener('resize',()=>{names($('#w-marks'));frames($('#w-near'))});
+listKeys(document,'.fx,.row');
+/* #state=marks-a opens that state of its part, and goes to it; #theme= and #size= as in the strips. */
+const asked=new URLSearchParams(location.hash.slice(1));
+theme=asked.get('theme')==='light'?'light':theme;size=asked.get('size')==='small'?'small':size;
+const [part,way]=(asked.get('state')||'').split('-');
+if(part==='marks'&&MARKS[way])mk.way=way;
+if(part==='list'&&LIST[way])ls.way=way;
+if(part==='near'&&NEAR[way])nr.way=way;
+if(part==='where'&&WHERE[way])wh.way=way;
+if(ls.way==='today')ls.q='latch';
+drawAll();
+if(part&&$('#p-'+part))$('#p-'+part).scrollIntoView();
+/* #near=shed_2/hook goes near it at once, and #where=shape follows the link: for the pictures of a review. */
+if(asked.get('near'))setTimeout(()=>goNear($('#w-near'),asked.get('near')),100);
+if(asked.get('where')==='shape'&&$('#shape'))setTimeout(()=>$('#shape').click(),100);
+if(asked.get('q')){ls.q=asked.get('q');drawList()}
+if(asked.get('open')){const h=$$('#w-list .sec h3').find(h=>h.textContent.startsWith(asked.get('open')));if(h)setTimeout(()=>h.click(),300)}
+</script>
+</body>
+</html>

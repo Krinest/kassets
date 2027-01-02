@@ -8,7 +8,7 @@
 use std::mem;
 use std::sync::Arc;
 
-use gpui_design_system::motion::{HOVER, PANEL};
+use gpui_design_system::motion::{HOVER, Motion, PANEL};
 use gpui_design_system::{
     Button, CutText, Icon, KeyList, ListKeys, SearchField, Segmented, Tooltip, TreeNode, TreeRow,
     Type, enter, fade, follow_theme, palette, quoted_title,
@@ -23,7 +23,7 @@ use gpui_kit::{
 };
 use kassets_core::solids::grouped;
 
-use super::changing::{LOOK_END, eye};
+use super::changing::eye;
 use super::history::FOOT;
 use super::knowing::sign;
 use super::made_of::sign_of_source;
@@ -63,6 +63,8 @@ pub struct Panel {
     scroll: ScrollHandle,
     /// The height the list had.
     tall: Pixels,
+    /// How much of the share of the list a search gives back: one while something is found.
+    searched: Motion,
     /// The keys of the search that move in the list.
     keys: ListKeys,
     input: Entity<InputState>,
@@ -105,6 +107,7 @@ impl Panel {
             focus: cx.focus_handle().tab_stop(true),
             scroll: ScrollHandle::new(),
             tall: px(0.0),
+            searched: Motion::settled(0.0),
             keys: ListKeys::new(),
             input,
             _typed: typed,
@@ -661,7 +664,7 @@ impl ModelView {
         let (covered, page) = self.texture_page(window, cx);
         let (chosen, zone_page) = self.zone_page(window, cx);
         let parts = (covered.max(chosen) < 1.0).then(|| {
-            let list = self.list_height();
+            let list = self.list_height(window, cx);
             let chosen = self.chosen_part(window, cx);
             div()
                 .size_full()
@@ -702,27 +705,31 @@ impl ModelView {
     }
 
     /// For the whole model, the list keeps a share of the panel, or all of its rows when they are
-    /// fewer. For a part, it has what the look leaves, down to a row: the look is at the foot. Where
-    /// there is not even a row left, the look is whole and the list is gone, unless the colour is
-    /// unfolded: that one takes its room from the look, which scrolls.
-    fn list_height(&self) -> f32 {
+    /// fewer. For a part, it has what the look leaves, down to three rows: the look is at the foot
+    /// and scrolls under it. A search that is typed gives it the share of the whole model, with what it
+    /// finds, and the look its room again once it is empty. The colour that is unfolded takes its room
+    /// from the look, which scrolls.
+    fn list_height(&mut self, window: &mut Window, cx: &App) -> f32 {
         let height = f32::from(self.hand.picture.size.height) - self.knowing.height();
         let room = height - HEAD - FOOT;
-        match self.panel.said.of.is_some() {
-            true => {
-                let rows = self.parts.rows().all.len() as f32 * ROW + 12.0;
-                rows.min((room * LIST_SHARE).max(LIST_LEAST))
-            }
-            false => {
-                let under = room - self.changing.head() - self.sections.height();
-                let row = ROW + 12.0;
-                // What is under the last control may go under the foot.
-                match under + LOOK_END >= row || self.changing.is_picking() {
-                    true => under.max(row),
-                    false => 0.0,
-                }
-            }
+        let rows = self.parts.rows().all.len() as f32 * ROW + 12.0;
+        let share = rows.min((room * LIST_SHARE).max(LIST_LEAST));
+        if self.panel.said.of.is_some() {
+            return share;
         }
+        let left = room - self.changing.head() - self.sections.height();
+        let under = left.max(LIST_LEAST.min(rows));
+        // It comes and goes with the words, as the panel's other heights do.
+        let at = moment(cx);
+        let wanted = f32::from(self.parts.found().is_some());
+        if self.panel.searched.target() != wanted {
+            (self.panel.searched).animate(wanted, PANEL, at.now, at.is_calm);
+        }
+        if self.panel.searched.is_running(at.now) {
+            window.request_animation_frame();
+        }
+        let searched = self.panel.searched.value(at.now);
+        under + (under.max(share) - under) * searched
     }
 
     /// `script` is how much of the script is there, in the place of the parts.

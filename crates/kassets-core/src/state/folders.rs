@@ -2,7 +2,7 @@
 //! folder only. No value of it is an error: one that is absent, of another kind or out of its
 //! limits is as if it was never written.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::ffi::OsStr;
 use std::fs;
 use std::io;
@@ -57,6 +57,8 @@ pub struct FolderState {
     pub list_width: Option<f32>,
     pub grid_width: Option<f32>,
     pub is_grid: bool,
+    /// The variant that a model wears, by its file, for the models that wear one.
+    pub worn: BTreeMap<PathBuf, String>,
     /// Those whose model is not there too. Only [`keep_favourites`] changes them.
     pub favourites: BTreeSet<PathBuf>,
 }
@@ -252,8 +254,26 @@ fn read(document: &Table) -> FolderState {
         list_width: width("list"),
         grid_width: width("grid"),
         is_grid: widths.is_some_and(|widths| is(widths, "is_grid")),
+        worn: read_worn(document),
         favourites: paths(document, "favourites"),
     }
+}
+
+/// The variant of each model that wears one. A name that is not a line, or a model that is not below
+/// the folder, is left out.
+fn read_worn(document: &Table) -> BTreeMap<PathBuf, String> {
+    let worn = document.get("worn").and_then(Item::as_table_like);
+    let worn = worn.into_iter().flat_map(|worn| worn.iter());
+    let is_line = |text: &str| {
+        !text.is_empty()
+            && text.chars().count() <= MOST_LETTERS
+            && !text.chars().any(char::is_control)
+    };
+    let worn = worn.filter_map(|(name, variant)| {
+        let variant = variant.as_str().filter(|variant| is_line(variant))?;
+        Some((model(name)?, variant.to_owned()))
+    });
+    worn.take(MOST_PATHS).collect()
 }
 
 fn paths(document: &Table, key: &str) -> BTreeSet<PathBuf> {
@@ -331,6 +351,7 @@ fn write(document: &mut Table, kept: &FolderState) {
     put(widths, "list", kept.list_width.map(decimal));
     put(widths, "grid", kept.grid_width.map(decimal));
     put(widths, "is_grid", Some(kept.is_grid.into()));
+    write_worn(document, &kept.worn);
     write_look(table(document, "library"), &kept.library);
 
     let before = match document.remove("tabs") {
@@ -352,6 +373,20 @@ fn write(document: &mut Table, kept: &FolderState) {
     }
     if !tabs.is_empty() {
         document.insert("tabs", Item::ArrayOfTables(tabs));
+    }
+}
+
+/// A table of its own, so that what is not worn any more is not kept.
+fn write_worn(document: &mut Table, worn: &BTreeMap<PathBuf, String>) {
+    let mut table = Table::new();
+    for (model, variant) in worn {
+        if let Some(model) = model.to_str() {
+            drop(table.insert(model, value(variant.as_str())));
+        }
+    }
+    match table.is_empty() {
+        true => drop(document.remove("worn")),
+        false => drop(document.insert("worn", Item::Table(table))),
     }
 }
 
@@ -495,6 +530,9 @@ mod tests {
             list_width: Some(333.3),
             grid_width: Some(620.0),
             is_grid: true,
+            worn: [("seats/été.glb", "blue-2k4p"), ("lamp.fbx", "red")]
+                .map(|(model, variant)| (PathBuf::from(model), variant.to_owned()))
+                .into(),
             favourites: BTreeSet::new(),
         }
     }
@@ -552,6 +590,23 @@ mod tests {
     }
 
     #[test]
+    fn the_variant_that_was_worn_is_kept_by_its_model() {
+        let home = Home::new();
+        home.keep(&whole());
+        let text = fs::read_to_string(home.file()).unwrap();
+        assert!(text.contains("[worn]"), "{text}");
+        assert!(text.contains("\"lamp.fbx\" = \"red\""), "{text}");
+        // One that is not worn any more is not kept.
+        let mut other = whole();
+        other.worn.remove(Path::new("lamp.fbx"));
+        home.keep(&other);
+        assert_eq!(home.read(), Some(other));
+        home.keep(&FolderState::default());
+        let text = fs::read_to_string(home.file()).unwrap();
+        assert!(!text.contains("worn"), "{text}");
+    }
+
+    #[test]
     fn two_windows_do_not_lose_the_favourites_of_each_other() {
         let home = Home::new();
         let star = |paths: &[&str], are_favourites| {
@@ -591,6 +646,8 @@ mod tests {
             "chosen = \"notes.txt\"\nfirst = \"\"",
             "used = [3, \"../a.glb\", \"/etc/a.glb\", \"notes.txt\"]",
             "favourites = 3",
+            "worn = 3",
+            "[worn]\n\"../a.glb\" = \"x\"\n\"notes.txt\" = \"x\"\n\"a.glb\" = 3\n\"b.glb\" = \"\"\n\"c.glb\" = \"two\\nlines\"",
             "entry = 3\nunfolded = \"a.glb\"",
             "entry = \"\\u0007\"\nunfolded = [3, \"../a.glb\", \"notes.txt\"]",
             "favourites = [3, \"../a.glb\", \"/a.glb\", \"notes.txt\", [\"a.glb\"]]",

@@ -172,6 +172,7 @@ impl Shattered {
                             let why = Refusal {
                                 what: too_much(done.count(), to_break.count()),
                                 over_budget: true,
+                                shapes: Vec::new(),
                             };
                             return Err(Unshattered::TooMuch { part, why });
                         }
@@ -291,6 +292,7 @@ fn fits(count: u64) -> Result<(), Refusal> {
             "in its pieces, the model would show {count} triangles or more, and {most} are shown at most"
         ),
         over_budget: true,
+        shapes: Vec::new(),
     })
 }
 
@@ -518,6 +520,8 @@ pub(crate) struct Apart {
     /// The same.
     pub runs: Vec<Option<Runs>>,
     pub cracks: Vec<Cracks>,
+    /// The broken pieces of all the parts, each part as many times as it is there.
+    pub count: usize,
 }
 
 /// How a part goes away: how far from its place its origin is when `apart` is 1.
@@ -551,6 +555,7 @@ impl Apart {
             numbers: vec![None; shapes],
             runs: vec![None; shapes],
             cracks: Vec::new(),
+            count: 0,
         }
     }
 
@@ -613,6 +618,8 @@ pub(crate) struct Pieces {
     cracks: Vec<(wgpu::Buffer, u32, Vec<usize>)>,
     /// What the places on the card are those of.
     shown: Cell<Breaking>,
+    /// See [`Apart::count`].
+    pub count: usize,
     /// The bytes of its buffers.
     pub memory: u64,
 }
@@ -676,6 +683,7 @@ impl Pieces {
             whole,
             cracks,
             shown: Cell::default(),
+            count: apart.count,
             memory,
         })
     }
@@ -716,7 +724,7 @@ impl Scene {
         let places: Vec<_> = places.collect();
         self.queue
             .write_buffer(&self.places, 0, cast_slice(&places));
-        self.lighting.was_posed();
+        self.lighting.were_put_apart();
     }
 
     /// How its pieces are drawn: as nothing for a model that is whole.

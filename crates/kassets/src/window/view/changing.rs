@@ -90,11 +90,6 @@ impl Changing {
         self.head.get()
     }
 
-    /// The colour is unfolded.
-    pub fn is_picking(&self) -> bool {
-        self.is_picking
-    }
-
     /// What is unfolded folds: the controls are of something else.
     pub fn fold(&mut self) {
         self.is_picking = false;

@@ -81,8 +81,8 @@ pub use kassets_core::pixels::Filter;
 pub use laid::Laid;
 pub use lighting::Shadows;
 pub use loader::{
-    Judged, Judging, LaidOut, LayOut, Loaded, Loader, Noting, Ready, Shards, Spent, Times, Told,
-    Wanted, panicked,
+    Judged, Judging, LaidOut, LayOut, Loaded, Loader, Noting, Ready, Refused, Shards, Spent, Times,
+    Told, Wanted, panicked,
 };
 pub use memory::{memory, memory_in_picture};
 pub use offscreen::{COLOR_FORMAT, DEPTH_FORMAT, Offscreen, Picture, SAMPLES};
@@ -91,7 +91,7 @@ pub use portrait::Portrait;
 pub use posed::Posing;
 pub use prepared::Prepared;
 pub use reference::{Beside, Reference};
-pub use renderer::{Companion, Guest, Progress, Renderer, Uploader};
+pub use renderer::{Companion, Guest, Progress, Renderer, Took, Uploader};
 pub use request::{Background, Breaking, Growth, Light, Request};
 pub use scene::{Counted, Scene};
 pub use script::{Noter, Running, Scripted, Scripts, ToWrite, Unread, Untrusted, With, sources_of};

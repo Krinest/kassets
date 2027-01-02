@@ -15,14 +15,14 @@ no script made are apart, in [`Files`](#the-files). In a folder without a script
 | Several: all those on the way | Shift and click | Shift and the same keys |
 | One more, or one less | Ctrl and click | |
 | All those of the list | `Choose all`, in the menu of one: the right button | Ctrl A |
-| [`Size…`](#several-at-once) | The right button | The menu key, or Shift F10 |
+| [`Sizes…`](#several-at-once) | The right button | The menu key, or Shift F10 |
 | Back to one | Click | Escape |
 | Open it in its own tab | Double click, or `Open in a tab` in its menu | Enter |
 | From the list to the grid, and back | The button beside the search | G |
 | A wider or a narrower list | Drag the line, two clicks for its usual width | On the line: ← →, Shift ← →, Home, End |
 
 The menu of a model has, in this order and each with its key: `Open in a tab`, `Compare the two` when two are
-chosen, `Favourite`, `Category…`, `Export…` for one script whose project runs its scripts, `Choose all` and `Size…`.
+chosen, `Favourite`, `Category…`, `Export…` for one script whose project runs its scripts, `Choose all` and `Sizes…`.
 Each does what its key does.
 
 The list has the keyboard when a folder opens, and Tab goes from it to the picture, its bar, then the
@@ -86,7 +86,7 @@ whole project.
 | Put models in a new category | Drag them on `New category`, then type its name | C, then its name |
 | Rename a category | Two clicks | F2 |
 | Merge a category into another | Drag it on the other, or give it the name of the other | F2, then that name |
-| `Rename`, `As the folders`, [`Limits…`](#the-limits-of-the-project), [`Size…`](#several-at-once) | The right button, on `All` too | The menu key, or Shift F10 |
+| `Rename`, `As the folders`, [`Limits…`](#the-limits-of-the-project), [`Sizes…`](#several-at-once) | The right button, on `All` too | The menu key, or Shift F10 |
 | Undo | `Undo`, for four seconds | Ctrl Z, as long as the folder is open |
 
 The models that are chosen are carried together, with how many they are. Another one is carried
@@ -438,6 +438,15 @@ is there in the library and in the tab of a model.
 | [Export](#exporting-a-script) a script | `Export`, after the star, or `Export…` in the menu of the model | Tab, then Enter |
 | Open [the panel](#the-panel), or close it | The button at the end | P |
 | Undo a change of category | `Undo`, for four seconds | Ctrl Z, as long as the folder is open |
+| What has no room in the line | `More`, before the button of the panel | Tab, then Enter, ↑ ↓, Enter |
+
+When the line is narrow, what it has no room for goes into `More`, at its end: the category first, then
+the size that is corrected, then the variant, by the room that is left once all that the model has is
+counted. The name, the star, `Export` and the button of the panel stay, the name cut in its middle. What
+goes slides away and leaves its room to the name; a model with less to say keeps all of it. In the menu
+each has its line, with what it is now under its word: `Variants…`, `Size corrected ×0.5`,
+`Category…`. A line closes the menu and opens its list under `More`, where C opens the categories too;
+Escape gives the keyboard back to `More`. Tab goes through what is seen, then `More`.
 
 What is chosen changes together, in one step to undo. Models of several categories say how many
 there are. A model that is not in the list, because of the search or of the category that is looked at,
@@ -607,6 +616,8 @@ for any number that has both limits, whatever it is for.
 after its settings: a line for each, with the button that plays it or stops it, its name, and how long it lasts.
 The one that was played last, or whose line was chosen, has the slider of its time under its line, and beside it
 the button that plays it again and again. The section is there only for a script that declares some.
+A movement that is played from its line has its slider and its button brought into sight, once, as a section that a
+hand unfolds comes into sight; a hand that scrolls meanwhile is not opposed.
 
 | | Mouse | Keys |
 |---|---|---|
@@ -658,7 +669,12 @@ They are drawn in place of the model: with its cracks, then away from each other
 | Choose a piece, with its part | Click on it in the picture | ↑ ↓, with the keyboard in the line of the piece |
 | Let go of the piece | The cross of its line | Escape |
 
-- **`Apart` and `Show` are there while the pieces are.** How far apart they were is kept for when they come back.
+- **`Apart` and `Show` are there while the pieces are.** How far apart they were is kept for when they come back. The
+  section comes into sight with them, as one that a hand unfolds, when its title was held at the foot of the panel.
+- **Each step of `Apart` is lit from a few directions**, by the hand or by a key: the exact light comes over the images
+  after, and a step that comes meanwhile does not wait for it.
+- **`Numbers` says what is drawn while the pieces are in the picture**: their triangles, and how many pieces there are,
+  as `ka render --broken` draws them.
 - **The first button of the section is there for the whole model and for a part**, whatever the width of the picture:
   it does what Shift B does. When no part that is seen can be broken, it waits, and its tip says why.
 - **Everything goes away from the foot of the model**, what is not broken too: nothing goes through anything. When the
@@ -676,6 +692,12 @@ They are drawn in place of the model: with its cracks, then away from each other
 - **A part whose pieces are in several groups that touch nowhere is said**, with what to do, once they are there: on its
   line, and for the part, in the words of [`ka inspect --pieces`](broken.md#several-shapes). So is one whose shapes go
   through each other into a piece that is most of it.
+- **The shapes that a part cannot be broken by are links**, where what is said names them by their places in the
+  script, `in its shape 125` or `in its shapes 2 and 3`, under `Cannot be broken`. A click on one, or Enter once Tab is
+  on it, goes near that shape and outlines it as a piece that is chosen is, those whose boxes meet it thinly, through
+  what covers it; `and 3 more` does so with all of them. `<>` at the end goes to the line of the script that made the
+  first one: a part of a file has none. The outline goes with the part, with the model it was said of and with Escape,
+  and is not drawn while the parts are apart. The words are those of the command line.
 - **[What the pieces of two parts rest on](pieces.md#what-rests-on-another-part) is said once all the pieces are made**,
   in the words of [`ka inspect --pieces`](cli.md#inspect): for the whole model, how many two pieces rest, of how many two
   parts, then how many two parts go too deep into each other to rest, with the deepest two, and how many nearly touch, with the nearest two. When it takes too long, the
@@ -703,8 +725,10 @@ They are drawn in place of the model: with its cracks, then away from each other
   whole model.** The pieces come back once the hand rests, or out of that mode, as far as they were, and only the shapes
   that changed are broken again. They are where a hand put what they are of, saved or not: the script runs once for it. A movement that is played, or
   gone along by hand, puts the model together first, and lets go of the pieces.
-- **A script that is saved with its pieces apart is seen whole at once**, without a fade: two models are not held for it.
-  The new pieces then go away from each other as the first ones did.
+- **A script that is saved with its pieces apart keeps them in the picture until the new ones are there**, where they
+  are, dimmed once that lasts, and the camera does not move: the building of a placed model that is saved is not seen
+  whole while it breaks again. The new pieces then take their place, as far apart. When the new model cannot be
+  broken, or has other settings, the model is seen whole.
 - **The layers and the zones of a part are not drawn on its pieces**, and the section says of which parts: the first ones,
   or how many when it is all of them.
 - **It is looked at, and never kept**: no trial, no dot on the tab, no history, nothing written. Nothing falls: what
@@ -738,8 +762,8 @@ those whose two ends are inside it after them; for a point its own. The title co
 - **As long as the section is open, each of them has a mark at its point**: a square frame, with its name. It needs no
   [`Points`](#points-and-pivots); with them, the dot of the point is in its frame, or beside it on [a
   rope](#what-only-pulls), where it takes a click as the frame does. That of the line that is lit has the colour of what is
-  chosen, and is over the others. With more than 12, only the name of the one under the pointer and of the one that is lit
-  are read. A mark goes as that of a point does: with a part that is hidden, and while the pieces are
+  chosen, and is over the others. Their names are read as [those of the points](#points-and-pivots) are, by the same rule,
+  the one that is lit first. A mark goes as that of a point does: with a part that is hidden, and while the pieces are
   apart.
 - **Once [the parts are broken](#what-a-model-breaks-into), the piece that carries each end is lit** in the place of its
   part, and the line has its number, as `ka inspect --pieces` says it. Until the pieces are made, it has the parts alone.
@@ -1060,7 +1084,8 @@ channel chosen on a beta gives, is not announced: the card alone offers it. A cl
 closes; each of its buttons is a stop of the Tab key.
 
 - **What changed**, as [`ka update`](cli.md#update) says it: six lines at most, the newest first, then how many more
-  and all the notes of the version. A channel that gives an older version says so, and asks.
+  and all the notes of the version. A channel that gives an older version does not say it is out: its title says
+  that it is the last one of the channel, `1.2.0 is the last stable version`, and the card asks.
 - **`Install 1.8.0` does what `ka update` does**, with the same code: the sum is checked, the new program started,
   and only then is the file replaced. How far it is, in the card and in the row, and `Stop fetching`, which leaves
   everything as it was. A failure says why in the plain sentence of the command, `GitHub cannot be reached, there
@@ -1073,10 +1098,18 @@ closes; each of its buttons is a stop of the Tab key.
   is kept beside it: a window that opens later that day says it without asking, and one that opens while another
   asks waits for its answer. A computer without a network sees nothing of it; `Look now` says why, and keeps
   what it finds of the channel in use the same way, or takes away what was found before when it finds nothing.
-- **At the foot of the card, folded: the channel and the switch.** Stable, beta or next, each with its sentence,
+- **What was found for a channel stays said for it** until an answer of that channel replaces it, also when another
+  channel is looked at meanwhile and the network is away: back on `Stable`, the card still offers the version it
+  found, and says under its title that the last look could not be made. Never what was found for one channel is
+  said for another. An answer that says there is nothing newer takes it away.
+- **At the foot of the card, folded: the channel and the switch.** A chevron at the end of the line turns as they
+  unfold. Stable, beta or next, each with its sentence,
   looked at at once, and kept in `settings.toml` only once a version of it is installed, as `ka update --channel`
   keeps it: the card says so meanwhile, and a card closed without an install leaves `ka update` as it was. `Look
   for a new version at start` turns the look at start off.
+- **In a low window the card never reaches past it.** Its head, its buttons and the line of the channels stay in
+  sight; what is between them, and the channels once unfolded, scroll inside it, and the Tab key brings what it goes
+  to into sight.
 - A Kassets that a package of the system put there, out of the home folder, says its version, and no other is looked
   for: it is updated with the other packages. One that was not published says its version too.
 
@@ -1086,6 +1119,8 @@ A folder that is opened again is as it was left, at the next start of the window
 
 - its tabs in their order, the one that was shown, and the camera, the light, the sizes and the eye
   level of each;
+- the [variant](#keeping-it-as-a-variant) that each model wore, for the models that wore one: one that is gone
+  meanwhile leaves the model as it is written, and nothing is said;
 - the model that was chosen, the category or the other entry of the column, the
   [objects](#the-objects-and-their-pieces) that were unfolded, the words that were looked for, the place in the list,
   and the widths of the list and of the grid.
@@ -1173,6 +1208,35 @@ and leaves its roof where it is. It has no direction: the light does not turn me
 It is kept with the camera of each tab, and with [a view](#a-view-under-a-name). The small pictures of the list
 are always in the usual light.
 
+### Going near a part
+
+A click on a line of `Fixings` or of what is to know goes near what it is about, and glides there: from a little
+above, on its side of the model, near enough for it and for what is around it to tell which one it is. For a fixing,
+what is gone near is its point, with what is around it of the smaller part it holds: a bolt or a lamp whole, and of the
+foot of a long wall or of a beam, what is near the point, by the size of the model and of the part. Both parts are lit,
+as ever. The line under a roof names what is over the eye: the lid of a crate the camera is in, the roof of a room.
+While the pieces are drawn apart, the point is not where they are: the camera goes near the smaller part, or
+near both when they are about as large.
+
+- **The point is in the picture, and nothing is before it**, beside the panel that covers a part of the picture. What
+  the fixing holds, and the larger part where it touches the point, are not in the way. A part that is not of a fixing
+  has the same for its middle, and what is against it is not in the way either.
+- **What is before it is gone around.** When something of the model is between the camera and the point, the other
+  sides are tried at the same height, the nearest first.
+- **Under a roof, the camera comes in.** When no side is free and something covers the part, the camera is under it,
+  at the height of the part, looking across: as far as it takes to see the part whole, or as the room behind lets it.
+  The eye is never in the part, nor under the ground; in a crate it is as close as the wall behind. When no place shows
+  the point, it goes where it goes from outside, and the mark of the point is seen through the model.
+- **The light of the inside is on while something of the model is over the eye**, and a short line at the top of the
+  picture says it, `Under roof  Inside until the camera leaves`. A support on the ground seen from outside is not under
+  anything: nothing is said. `Centre`, a view or another line leave, and the light is given back as it was. A hand on
+  the camera leaves too, but the light stays while something is still over the eye: in a closed room, the light of
+  outside would give a black picture. It is not what is kept: the next start has the light of before. A hand on
+  `Inside` meanwhile wins, and nothing is given back then.
+- Another model is framed as if the camera had not come near: from where it was before.
+- The first time, the model may not yet be known well enough for it: the camera goes as from outside, then on once it
+  is.
+
 ### Points and pivots
 
 `Points`, in the bar, or Shift P, shows over the picture where the [points](assemblies.md#points-pivots-what-comes-off-volumes)
@@ -1199,8 +1263,18 @@ They are seen through the model. A click on a mark, or on its name, chooses the 
 with Ctrl it is one more. A part that is hidden takes its points with it. One that [holds two
 parts](#what-holds-two-parts-together) has its line chosen in place of its row, while that is listed.
 
-**Up to 12 points in the model, all have their names.** With more, the names would hide it: only the one under the
-pointer and the one that is chosen are read.
+**No name is over another, nor over another mark.** The names are laid out one after the other: that of the one that
+is chosen, or lit, then that of the one under the pointer, then the nearest. Each goes under its point, or where that is
+taken over it, then at its right, then at its left. A name that has no room is not read: its mark stays, and its name
+comes under the pointer, over the others. All of them together cover a twentieth of the picture at most, so that the
+model stays seen in a small window: it is the room that decides, and not the number of points. A name that several
+points have says whose each is, by the occurrence it is in or the part that holds it: `latch · shed_2`.
+
+While a hand or a glide moves the camera, each name keeps its side of its point, and one whose point leaves the picture
+goes. Once the camera rests, they are laid out again for what is seen. A name that was read keeps its place unless one
+clearly nearer needs it, by a fifth of the depth that the marks span, and keeps its side while that is free: a small
+turn changes few names, a large one gives them to what is in front. What changes fades, and a name that goes to another
+side leaves the first before it comes on the second.
 
 It holds from a model to the next, and is gone with the window. The marks are over the picture and never in it: not
 in one that is written, nor in the small ones, nor beside [a model that is compared](#comparing-two-models).
@@ -1282,8 +1356,9 @@ model that is shown, from a file or from a script, in the library and in a tab.
   a hand unfolds, by its title or by the keyboard, comes into sight: the panel glides until its title is at its place and
   as many of its first lines as fit are seen. One that unfolds by itself moves nothing. Each
   stays folded or unfolded as the hand left it, until another model is shown. The list keeps about a third of
-  the panel for the whole model, and gives way to the look of a part, down to a row; in a window too low for
-  that row, the look is whole and the list goes until the part is let go, but for a colour that unfolds.
+  the panel for the whole model, and gives way to the look of a part, down to three rows, with the row of the part in
+  sight: the look scrolls under it. A search that is typed gives the list back its share, with what it finds, and
+  Escape in the search gives the look its room again. The list grows and shrinks over the panel's time.
 - There is nothing at its place while no model is shown: before the first one, in an empty folder, for a model
   that cannot be read or a script that may not run. It stays, with what it holds, while the next model is read.
 - The first model is beside it from its first picture. Then the panel moves only [what it would
@@ -1301,7 +1376,7 @@ words. There is no line when there is nothing to know. While the panel is away, 
 | Open what is said of several parts, or fold it | Its arrow | ← → |
 | Let go of it, then of the list | | Escape |
 
-- **A click chooses the part and goes near it**, on its side of the model. `Centre` shows the whole model again. What
+- **A click chooses the part and [goes near it](#going-near-a-part)**, on its side of the model. `Centre` shows the whole model again. What
   is about no part, as a unit that may be wrong, moves nothing.
 - **For a script it also goes to the line that made the part**, as [`<>`](#from-a-part-to-its-lines-and-back) does:
   the list is over both sides of the panel, and stays there. Where there is no room for the text, the model goes to
@@ -1637,7 +1712,11 @@ it. The script is not touched, but for the line that asks for that text, the fir
   was, and the keys that come after it are for the piece that it put down.
   Without a pointer, it comes in the middle of the picture. It then stays there, or where an arrow moves it, when the
   camera moves, until the pointer does. Enter puts it down where it is seen.
-  The model is put down as it is written.
+  The model is put down as it is written. Each has its small picture, asked for as the list asks for its own: those at
+  the top first, and none of a script that the project does not trust.
+  A model whose file is gone is not in it, from the moment that the window sees it go. One that goes as it is chosen
+  is said by the name that the list had, and never by the path of a file: `yard_crate is not put down: it is not there
+  any more`.
 - Up to 15 of the 60 are files, and an export is none of them. A model that is not in the list is there, first, once it
   was looked at in the library.
 - While one is waited for, or follows the pointer, a press of the left button is for it and does not turn the camera. The
@@ -1651,6 +1730,8 @@ it. The script is not touched, but for the line that asks for that text, the fir
   moved: yard.kasset does not follow.` Only a piece that the model does not have asks for a run: one that is put down, as
   soon as it is chosen in the list, those of `Repeat`, and one that the last run took away and that comes back. So does
   one that was put down and is not there any more: given up, taken back or taken away, the script runs again without it.
+  One that a hand put down, and that the places do not give any more, is not chosen from then on, though the model has
+  it until that run is over.
 - **A piece of a loop is moved alone**: `One of 12 that yard.kasset:26 places. The others stay.`
 - **An arrow goes along the axis of the model that is the nearest to its way in the picture.** With nothing chosen, the
   arrows turn the camera.
@@ -2374,12 +2455,12 @@ in the same way, and a tab that was not shown comes back as it was left.
 A folder, or several models, have their size corrected in a row of the bar. It opens from:
 
 - `Correct…`, over the picture of a model that is under a centimetre or over a kilometre;
-- `Size…`, in the menu of a model of the list, of those that are chosen together, or of a category, and in the one
-  of `×100` over the picture.
+- `Sizes…`, in the menu of a model of the list, of those that are chosen together, or of a category, and in the one
+  of `×100` over the picture, or under `More`: each with its key, Shift S.
 
 | | Mouse | Keys |
 |---|---|---|
-| Open the row for what is chosen, or for the category in the column | `Size…` | Shift S |
+| Open the row for what is chosen, or for the category in the column | `Sizes…` | Shift S |
 | For whom | The list at the start of the row | In the field: ↑ ↓ |
 | How many times, or a length | `×0.01` to `×100`; `Width`, `Depth`, `Height` for a length | `100`, `77 cm` |
 | See the others | Click on them in the list | In the list: ↑ ↓ |
@@ -2527,8 +2608,14 @@ does not move for the pointer.
 
 With `KASSETS_TIMES=1` in the environment, the window writes on the error output:
 
-- `picture: 1960 x 1508 in 4.10 ms, 0.60 of them in the interface`: a picture of the model, once the
-  card has drawn it, and the part of that time that the thread of the window gave to it;
+- `picture: 1960 x 1508 in 4.10 ms, 0.60 of them in the interface: light 0.05, commands 0.40, sent 0.15, for
+  52 draws of 20,784 pieces`: a picture of the model, once the card has drawn it, and the part of that time that
+  the thread of the window gave to it, step by step: its light, what is in sight chosen and the commands of its draws
+  written, then these commands checked and given to the card; and how many draws it asked, of how many pieces for a
+  model [in its pieces](#what-a-model-breaks-into). Of a picture with a model beside it, the steps are those of the
+  one on the right. The pieces of the parts that are placed with one mesh are drawn together, as the parts are: only
+  the camera moving works out nothing again, and the draws are those of the meshes, not of the pieces. What is seen
+  through is drawn a piece after the other, the farthest first;
 - `interface: stopped for 6.3 ms at most while chair came, in 840 ms`: from the choice of a model to its
   first picture, the longest time during which the window could not have answered. What is only spent
   to measure is left out.
@@ -2604,6 +2691,7 @@ What the window holds in the memory of the machine, beside what is on the card:
 | What was checked of these meshes, for the next model to be judged sooner | The same, 40,000 of them at most: past that, all are forgotten |
 | What was found of the parts where they stand, and of those that are near each other: how their pictures lie, the planes they share, the boxes around them and the gaps between them | Another model is judged, which leaves what its parts have not, or no model of a script is among the last ones seen. It counts once in their 1 GiB. 64 MiB at most, by estimate, a quarter for each of the four: past that, one is looked at each time. A model that is judged while another one still is leaves nothing there |
 | The [pictures of the list](thumbnails.md#where-they-are-kept) and of the textures | 96 MiB of each, those in sight and those seen last |
+| The [pieces](#what-a-model-breaks-into) of the model that is shown, and that model read once more for them | They are let go of: another model or another tab is shown, or the tab is closed. Nothing of them is kept for the next time |
 
 **Two poses of a script share what did not change.** A shape whose mesh is the same to the last bit, as
 its number says (a SHA-256 of all of it), is neither laid out nor sent again: the poses that have it hold
@@ -2618,5 +2706,5 @@ that the card still has decodes nothing, and neither does a trial, a tint, the f
 a comparison: the card alone reads the textures of the model. An export reads the files.
 
 **What is freed goes back to the system**, which glibc does not do by itself: a block of 128 KB or more
-at once, and what is left between the others two seconds after the last model that was freed, and ten
-seconds after the last picture of a list was made.
+at once, and what is left between the others two seconds after the last model that was freed, as soon as
+the pieces of a model are, and ten seconds after the last picture of a list was made.

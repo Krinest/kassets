@@ -224,6 +224,13 @@ impl Laid {
     }
 }
 
+/// A line that a hand asked to see: which it is, and where it was drawn last, from the top of the sections.
+#[derive(Default)]
+struct Line {
+    id: Option<SharedString>,
+    at: Option<(f32, f32)>,
+}
+
 pub struct Sections {
     scroll: ScrollHandle,
     laid: Rc<RefCell<Laid>>,
@@ -237,6 +244,8 @@ pub struct Sections {
     glide: Option<Motion>,
     /// A section that a hand unfolded, to bring into sight once what it holds is laid out.
     opening: Option<Section>,
+    /// A line that is not drawn yet, or not where it is seen, that a hand asked for: it comes into sight once.
+    line: Rc<RefCell<Line>>,
     /// What they were of: the scroll starts at the top for something else.
     of: Option<(bool, Vec<usize>)>,
     followed: Rc<RefCell<Followed>>,
@@ -252,6 +261,7 @@ impl Sections {
             titles: HashMap::new(),
             glide: None,
             opening: None,
+            line: Rc::default(),
             of: None,
             followed: Rc::default(),
         }
@@ -263,7 +273,14 @@ impl Sections {
         self.long.clear();
         self.glide = None;
         self.opening = None;
+        *self.line.borrow_mut() = Line::default();
         self.of = None;
+    }
+
+    /// A hand scrolls: what was on its way to be seen is not any more.
+    fn let_hand_win(&mut self) {
+        self.glide = None;
+        *self.line.borrow_mut() = Line::default();
     }
 
     /// The focus of the title of a section.
@@ -293,6 +310,44 @@ impl Sections {
     /// Unfolds a section, as a hand would.
     pub fn unfold(&mut self, section: Section, is_whole: bool) {
         self.by_hand.insert((section, is_whole), true);
+    }
+
+    /// A hand asked for more of a section that is open: it comes into sight as one that a hand unfolds.
+    pub fn bring_up(&mut self, section: Section, is_whole: bool) {
+        if self.is_open(section, is_whole) {
+            self.laid.borrow_mut().bodies.remove(&section);
+            self.opening = Some(section);
+        }
+    }
+
+    /// A hand asked for a line that may not be drawn yet, as a movement is played whose slider comes under its line: it
+    /// comes into sight once it is, and not again.
+    pub fn bring_line(&mut self, id: &str) {
+        *self.line.borrow_mut() = Line {
+            id: Some(id.to_owned().into()),
+            at: None,
+        };
+    }
+
+    /// What says where the line `id` is drawn, for as long as it is the one that a hand asked for.
+    pub fn measuring(&self, id: &str) -> Option<AnyElement> {
+        if self.line.borrow().id.as_deref() != Some(id) {
+            return None;
+        }
+        let (line, laid) = (self.line.clone(), self.laid.clone());
+        let measure = canvas(
+            move |bounds: Bounds<Pixels>, window: &mut Window, _: &mut App| {
+                let top = f32::from(bounds.top()) - laid.borrow().origin;
+                let at = Some((top, top + f32::from(bounds.size.height)));
+                let mut line = line.borrow_mut();
+                if line.at != at {
+                    line.at = at;
+                    window.request_animation_frame();
+                }
+            },
+            |_, (), _, _| {},
+        );
+        Some(measure.absolute().size_full().into_any_element())
     }
 
     /// What of a section is in sight, from the top of what it holds: the rest need not be drawn.
@@ -462,6 +517,11 @@ impl ModelView {
         }
         sections.opening = Option::filter(sections.opening, |it| sections.is_open(*it, is_whole));
         sections.bring_in(cx);
+        let asked = sections.line.borrow().at;
+        if let Some(at) = asked {
+            *sections.line.borrow_mut() = Line::default();
+            sections.follow(at, cx);
+        }
         let followed = sections.followed.borrow_mut().to.take();
         if let Some(stop) = followed {
             sections.follow(stop, cx);
@@ -649,7 +709,10 @@ impl ModelView {
             .min_h_0()
             .overflow_hidden()
             // The titles follow what is scrolled.
-            .on_scroll(cx.listener(|_, _, _, cx| cx.notify()))
+            .on_scroll(cx.listener(|view, _, _, cx| {
+                view.sections.let_hand_win();
+                cx.notify();
+            }))
             .child(measure_room)
             .child(area)
             .children(titles)

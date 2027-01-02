@@ -90,6 +90,7 @@ use self::giving::Moving;
 use self::guests::Guests;
 use self::kept::Kept;
 use self::limiting::Limiting;
+use self::line::Lined;
 use self::listing::List;
 use self::looks::Styling;
 use self::newer::Newer;
@@ -198,6 +199,8 @@ pub struct Library {
     pixels: pixels::Reading,
     /// What gives a model back as its file.
     sizing: Sizing,
+    /// The menu of the line over the picture.
+    lined: Lined,
     /// The sizes of several models at once, and what corrects them.
     scaling: Scaling,
     /// What the model is compared with.
@@ -585,6 +588,7 @@ impl Library {
             referring: Referring::default(),
             pixels: pixels::Reading::default(),
             sizing: Sizing::new(cx),
+            lined: Lined::new(window, cx),
             scaling: Scaling::default(),
             guests: Guests::default(),
             putting: Putting::default(),
@@ -1418,7 +1422,7 @@ impl Library {
         self.view
             .update(cx, |view, _| view.has_width(left, !is_library, window));
         self.offer_guests(cx);
-        self.offer_to_put(cx);
+        self.offer_to_put(window, cx);
         self.tell_adrift(cx);
         let is_there = is_library || share > 0.0;
         let column = (is_there && !is_engine).then(|| {
@@ -1430,11 +1434,14 @@ impl Library {
                 self.models_pane(width, cx).into_any_element()
             }
         });
-        if column.is_none()
-            && let Some(pictures) = &mut self.pictures
-        {
-            pictures.in_sight(Vec::new());
-            pictures.end(window);
+        if column.is_none() {
+            let paths = self.with_put_first(Vec::new());
+            if let Some(pictures) = &mut self.pictures {
+                pictures.in_sight(paths);
+                if pictures.end(window) {
+                    window.request_animation_frame();
+                }
+            }
         }
         let beside = is_there.then(|| self.categories(categories, window, cx));
         let around = div().size_full().flex().overflow_hidden().child(
@@ -1454,11 +1461,14 @@ impl Library {
             let page = self.engine_page(room, window, cx);
             return around.child(page).into_any_element();
         }
+        // As it is drawn in this image, while the list slides away or comes back too.
+        let border = f32::from(look().border);
+        let line = whole - (categories + width + border) * share;
         let rest = div()
             .size_full()
             .flex()
             .flex_col()
-            .child(self.line(window, cx))
+            .child(self.line(line, window, cx))
             .child(div().flex_1().min_h_0().child(self.view.clone()));
         if is_library && share >= 1.0 {
             let library = cx.weak_entity();

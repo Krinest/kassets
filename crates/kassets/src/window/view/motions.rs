@@ -309,6 +309,8 @@ impl ModelView {
             cx.emit(NoteMotions);
         }
         self.motions.is_drawn = true;
+        // Its slider and its loop come under its line, which may be at the foot of the panel.
+        self.sections.bring_line(&format!("motion-{name}-time"));
         self.tick_motion(cx);
         cx.notify();
     }
@@ -646,13 +648,21 @@ impl ModelView {
             let time = self.motion_time(motion, &words, there, cx);
             sections::holds(&format!("motion-{name}-time"), time, window, cx)
         });
+        // The line and what comes under it: the slider of its time is out of sight when the line is at the foot, and
+        // is not drawn there, so that it is the whole that says where it comes.
+        let measure = time
+            .is_some()
+            .then(|| self.sections.measuring(&format!("motion-{name}-time")))
+            .flatten();
         div()
+            .relative()
             .flex()
             .flex_col()
             .child(line)
             .children(why)
             .children(said)
             .children(time)
+            .children(measure)
             .into_any_element()
     }
 

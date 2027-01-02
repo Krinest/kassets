@@ -741,6 +741,9 @@ impl ModelView {
         if self.by_hand.held.is_none() {
             let is_new = self.by_hand.there.as_ref() != Some(&to);
             if is_new {
+                if let Some(from) = self.by_hand.there.clone() {
+                    self.let_go_of_unplaced(&from, &to, cx);
+                }
                 self.glide_to(to.clone(), cx);
             }
             let is_judged = |put: &Put| put.read == id && put.pieces == to;
@@ -1013,10 +1016,10 @@ impl ModelView {
     }
 
     /// The trees are made once for a reading, while the mode is on, or while the numbers of a piece are there
-    /// without it: what stands on it goes with it all the same. A hand on a setting makes many models: only
-    /// the last one has its trees.
-    fn grow_trees(&mut self, cx: &mut Context<Self>) {
-        let is_of_use = self.is_placing() || self.has_numbers();
+    /// without it: what stands on it goes with it all the same. Also for the camera to see what is before what it
+    /// went near. A hand on a setting makes many models: only the last one has its trees.
+    pub(in crate::window::view) fn grow_trees(&mut self, cx: &mut Context<Self>) {
+        let is_of_use = self.is_placing() || self.has_numbers() || self.is_near_unseen();
         if !is_of_use || self.is_setting_moved() {
             return;
         }
@@ -1047,6 +1050,7 @@ impl ModelView {
                 view.by_hand.growing = None;
                 view.by_hand.trees = Some((id, trees));
                 view.by_hand.under = None;
+                view.near_again(cx);
                 cx.notify();
             });
         });
@@ -1099,7 +1103,7 @@ impl ModelView {
     }
 
     /// The trees of the model that is shown, once they are made.
-    fn trees(&self) -> Option<Arc<Trees>> {
+    pub(in crate::window::view) fn trees(&self) -> Option<Arc<Trees>> {
         let id = self.shown.as_ref()?.read_id();
         let trees = self.by_hand.trees.as_ref().filter(|(of, _)| *of == id);
         trees.map(|(_, trees)| trees.clone())

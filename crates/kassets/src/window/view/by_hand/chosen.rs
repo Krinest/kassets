@@ -5,7 +5,7 @@ use std::collections::HashSet;
 use std::sync::Arc;
 
 use gpui_kit::Context;
-use kassets_core::by_hand::Piece;
+use kassets_core::by_hand::{Does, Piece};
 use kassets_core::solids::grouped;
 
 use super::super::ModelView;
@@ -94,6 +94,37 @@ impl ModelView {
         });
         self.by_hand.chosen = Some(chosen.clone());
         Some(chosen)
+    }
+
+    /// The pieces that a hand put down, and that the places do not have any more, are not chosen: nothing gives
+    /// them, though the model has them until the script runs again. They are those that the text `from` adds.
+    pub(super) fn let_go_of_unplaced(
+        &mut self,
+        from: &[Piece],
+        to: &[Piece],
+        cx: &mut Context<Self>,
+    ) {
+        let Some(read) = self.shown.as_ref().and_then(|shown| shown.read.as_ref()) else {
+            return;
+        };
+        let tree = self.parts.tree();
+        let rows = self.parts.chosen().iter().copied();
+        let unplaced = rows.filter(|row| {
+            let Some(part) = tree.object_of(*row) else {
+                return false;
+            };
+            let key = read.model.part_path(part);
+            let is_added = matches!(does(from, &key), Some(Does::Adds(_)));
+            is_added && does(to, &key).is_none()
+        });
+        let unplaced: Vec<usize> = unplaced.collect();
+        if unplaced.is_empty() {
+            return;
+        }
+        for row in unplaced {
+            self.parts.choose(row, How::Also);
+        }
+        self.chose(cx);
     }
 
     /// Whether a part is chosen, that a hand can move or not.

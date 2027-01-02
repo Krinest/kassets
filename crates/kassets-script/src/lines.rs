@@ -49,6 +49,8 @@ pub(crate) struct Lead {
     pub own: Vec<Calls>,
     /// Those of its shapes, shared by its copies.
     pub shapes: Arc<[Shaped]>,
+    /// Where each of its shapes was made, in their order, which its pieces and its refusals say them by.
+    pub each: Arc<[Calls]>,
 }
 
 /// The shapes of a part that have one material, by its place in the model.
@@ -92,6 +94,11 @@ impl Lines {
         let shaped = lead.flat_map(|lead| lead.shapes.iter());
         let shaped = shaped.filter(move |shaped| shaped.material == material);
         shaped.flat_map(|shaped| &shaped.calls)
+    }
+
+    /// Where a shape of a part was made, by its rank among the shapes of the part.
+    pub fn of_shape(&self, part: usize, rank: u32) -> Option<&Calls> {
+        self.parts.get(part)?.each.get(rank as usize)
     }
 }
 

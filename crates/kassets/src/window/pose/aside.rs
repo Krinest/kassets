@@ -129,6 +129,21 @@ impl Pose {
         (camera, self.across(now))
     }
 
+    /// Whether the picture shows a place beside what covers it, this share of its half height from its
+    /// edges at least.
+    #[cfg(test)]
+    pub fn shows(&self, place: Vec3, margin: f32, now: Instant) -> bool {
+        let (camera, across) = self.seen(now);
+        let [right, up, back] = camera.axes();
+        let away = place - camera.eye();
+        let half = -away.dot(back) * (camera.field_of_view.to_radians() / 2.0).tan();
+        // In halves of the height of the picture, from its middle.
+        let (x, y) = (away.dot(right) / half + 2.0 * across, away.dot(up) / half);
+        let aspect = self.aspect;
+        let end = aspect - 2.0 * self.aside.taken;
+        half > 0.0 && y.abs() <= 1.0 - margin && x >= margin - aspect && x <= end - margin
+    }
+
     /// Says how much of the right of the picture is covered. A model that this would cut glides
     /// beside it, and comes back once nothing is there.
     pub fn leave_room(&mut self, taken: f32, at: Moment) {
@@ -260,7 +275,7 @@ impl Pose {
 
     /// The two sides of what is left of the picture, from its middle. None when nothing covers it,
     /// or nearly all is.
-    fn left(&self) -> Option<[f32; 2]> {
+    pub(super) fn left(&self) -> Option<[f32; 2]> {
         let Aside { taken, aspect, .. } = self.aside;
         let is_of_use = taken > 0.0 && aspect - taken >= LEAST;
         is_of_use.then_some([-aspect / 2.0, aspect / 2.0 - taken])
@@ -357,8 +372,9 @@ impl Pose {
         };
         if self.aside.place == Place::Framed {
             let distance = |aspect| self.framed_in(aspect).0.distance;
-            // At eye level, the numbers hold the distance.
-            let back = match self.is_at_eye_level {
+            // At eye level, the numbers hold the distance. Near a part, the camera is where it sees it, in
+            // the width that is left: farther, it could be behind a wall.
+            let back = match self.is_at_eye_level || self.near.is_some() {
                 true => 1.0,
                 false => distance(end - start) / distance(self.aside.aspect),
             };

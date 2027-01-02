@@ -622,6 +622,7 @@ impl Library {
         let is_grid = self.widths.is_grid();
         self.varying.shots.in_sight(variants.collect(), is_grid);
         self.varying.shots.stay(lost);
+        let paths = self.with_put_first(paths);
         let Some(pictures) = &mut self.pictures else {
             return;
         };

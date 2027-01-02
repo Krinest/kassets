@@ -1,0 +1,355 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Kassets mockup: the line in a narrow window</title>
+<style>
+*{box-sizing:border-box;margin:0}
+body{background:#3b3f46;color:#f2f3f5;font:13px/1.5 Geist,system-ui,sans-serif;font-feature-settings:"tnum"}
+button,input{font:inherit;color:inherit}
+/* ---- outside of the window: what is asked, the switches of the mockup */
+.ask{display:flex;flex-wrap:wrap;gap:10px 24px;align-items:flex-start;justify-content:space-between;padding:14px 18px;background:#24272c;border-bottom:1px solid #41454d}
+.ask ol{max-width:760px;padding-left:20px;font-size:14px;line-height:21px}.ask b{color:#fff}
+.part{padding:22px 0 8px}.part>h2,.part>p{padding:0 18px}.part>h2{font-size:17px;font-weight:600}.part>p{max-width:860px;color:#c4c8cf;font-size:13px}
+.mock{display:flex;flex-wrap:wrap;gap:4px 18px;align-items:center;margin-top:10px;padding:8px 14px;background:#2c2f35;font-size:12px}
+.mock div{display:flex;flex-wrap:wrap;gap:2px;align-items:center}.mock em{font-style:normal;color:#a9aeb7;padding:0 4px}
+.mock button{border:0;background:none;padding:3px 8px;border-radius:5px;cursor:pointer;color:#d3d6db}
+.mock button:hover{background:#41454d}.mock button[aria-pressed=true]{background:#f2f3f5;color:#17181a}
+.mock button:focus-visible{outline:2px solid #fff;outline-offset:1px}
+.said{padding:6px 18px 8px;background:#2c2f35;border-top:1px solid #41454d;font-size:12.5px;color:#d3d6db}.said b{color:#fff;font-weight:600}
+.said .mono{font-family:"Geist Mono",ui-monospace,monospace;font-size:11.5px}
+.stage{padding:14px;overflow-x:auto}.stage>div{width:max-content;margin:0 auto;display:flex;align-items:stretch}
+/* ---- the window: every colour is a token of the kit */
+.win{--body:#0b0b0b;--bg:#141414;--rail:#101010;--side:#121212;--card:#1b1b1b;--card2:#222;--line:#262626;--line2:#303030;--hover:#212121;--sel:#262626;--text:#ececec;--mute:#a3a3a3;--faint:#8a8a8a;--acc:#ececec;--on-acc:#111;--field:#121212;--field-line:#2a2a2a;--focus-line:#3a3a3a;--wait:#f5a524;--shadow:#000;
+--ease:cubic-bezier(.215,.61,.355,1);--panel:280ms;--hov:140ms;
+position:relative;width:var(--w);height:560px;display:flex;flex-direction:column;overflow:hidden;background:var(--bg);color:var(--text);font-size:13.5px;box-shadow:0 12px 40px #0005;user-select:none}
+.win[data-theme=light]{--body:#ebebea;--bg:#fbfbfa;--rail:#f2f2f1;--side:#f5f5f4;--card:#f4f4f3;--card2:#ebebea;--line:#e2e2e0;--line2:#d4d4d2;--hover:#ededec;--sel:#e5e5e3;--text:#171717;--mute:#4f4f4e;--faint:#636362;--acc:#1c1c1c;--on-acc:#fafafa;--field:#fdfdfd;--field-line:#dadad8;--focus-line:#b8b8b6;--wait:#8f5200;--shadow:#0000004d}
+.win :focus{outline:none}.win :focus-visible{outline:2px solid var(--text);outline-offset:1px}
+svg.i{width:15px;height:15px;flex:none;fill:none;stroke:currentColor;stroke-width:1.75;stroke-linecap:round;stroke-linejoin:round}
+.mono{font-family:"Geist Mono",ui-monospace,monospace;font-size:11.5px}
+.cut{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+/* the handle that changes the width of the window */
+.grip{flex:none;width:18px;margin-left:4px;display:grid;place-items:center;border:0;border-radius:6px;background:#2c2f35;color:#a9aeb7;cursor:ew-resize}
+.grip:hover,.grip:focus-visible{background:#41454d;color:#fff;outline:none}.grip svg.i{width:12px;height:12px}
+/* the row of the tabs */
+.tabs{flex:none;display:flex;align-items:stretch;height:40px;padding:0 8px;background:var(--rail);border-bottom:1px solid var(--line)}
+.tab{display:flex;align-items:center;gap:8px;padding:0 12px;border:0;border-bottom:2px solid transparent;background:none;color:var(--faint);font-size:12.5px;cursor:pointer;white-space:nowrap}
+.tab[aria-selected=true]{color:var(--text);border-color:var(--acc)}
+.tabs .end{margin-left:auto;display:flex;align-items:center;color:var(--faint);font-size:12px}
+/* the library: its widths are those of the window */
+.body{flex:1;min-height:0;display:flex}
+.cats{flex:none;width:168px;display:flex;flex-direction:column;padding:0 8px;background:var(--rail);border-right:1px solid var(--line)}
+.models{flex:none;display:flex;flex-direction:column;background:var(--side);border-right:1px solid var(--line)}
+.away .cats,.away .models{display:none}
+.head{flex:none;display:flex;align-items:center;gap:6px;height:46px}.models .head{padding:0 8px}
+.cat{display:flex;align-items:center;width:100%;height:28px;padding:0 9px;border:0;border-radius:7px;background:none;color:var(--mute);font-size:13px;cursor:pointer}
+.cat span:first-child{flex:1;text-align:left}.cat .mono,.count{color:var(--faint)}.cat[aria-selected=true]{background:var(--sel);color:var(--text)}
+.find{flex:1;min-width:0;display:flex;align-items:center;gap:7px;height:30px;padding:0 9px;border:1px solid var(--field-line);border-radius:8px;background:var(--field);color:var(--faint)}
+.rows{flex:1;min-height:0;overflow:hidden;padding:0 8px}.rows h3{padding:0 10px;font-size:12.5px;line-height:30px;font-weight:600}
+.it{display:flex;align-items:center;gap:10px;width:100%;height:42px;padding:0 10px 0 6px;border:0;border-radius:8px;background:none;text-align:left;cursor:pointer}
+.it[aria-selected=true]{background:var(--sel)}.it i{flex:none;width:44px;height:32px;border-radius:5px;background:var(--card2);display:grid;place-items:center;color:var(--faint)}
+.it b{flex:1;font-weight:500;font-size:13px}.it .mono{color:var(--faint)}
+/* the view, and the line over the picture: what it is about */
+.view{flex:1;min-width:0;display:flex;flex-direction:column}
+.line{position:relative;flex:none;display:flex;align-items:center;height:46px;padding:0 9px 0 16px;border-bottom:1px solid var(--line);background:var(--bg)}
+.who{flex:1;min-width:0;line-height:18px}
+.who b{display:block;font-weight:600;font-size:13.5px;white-space:nowrap;overflow:hidden}
+.who .mono{display:block;color:var(--faint);font-size:11px;line-height:15px}
+/* What folds goes away in its place: its width, its gap and its ink together. */
+.fold{flex:none;display:flex;align-items:center;max-width:220px;margin-left:12px;overflow:hidden;transition:max-width var(--panel) var(--ease),margin var(--panel) var(--ease),opacity var(--panel) var(--ease),visibility 0s}
+.fold.gone{max-width:0;margin-left:0;opacity:0;visibility:hidden;transition:max-width var(--panel) var(--ease),margin var(--panel) var(--ease),opacity var(--hov),visibility 0s var(--panel)}
+.tight .fold.end{margin-left:2px}.tight .fold.end.first{margin-left:12px}
+.pill{display:flex;align-items:center;gap:6px;height:28px;padding:0 9px;border:1px solid var(--field-line);border-radius:7px;background:var(--field);font-size:11.5px;white-space:nowrap;cursor:pointer;transition:border-color var(--hov)}
+.pill:hover,.pill[aria-expanded=true]{border-color:var(--focus-line)}.pill svg.i{width:12px;height:12px;color:var(--mute)}
+.pill.mono{font-size:11.5px}
+.select{width:170px;justify-content:space-between;font-size:12.5px}
+.word{transition:opacity var(--hov)}
+.icon{flex:none;position:relative;width:28px;height:28px;display:grid;place-items:center;border:0;border-radius:7px;background:none;color:var(--mute);cursor:pointer;transition:background var(--hov),color var(--hov)}
+.icon:hover,.icon[aria-expanded=true],.icon[aria-pressed=true]{background:var(--hover);color:var(--text)}
+.icon[aria-pressed=true] svg.i{fill:currentColor}
+/* the tooltip of the kit: dark on light, light on dark */
+.tip{position:absolute;z-index:14;padding:5px 8px;background:var(--acc);color:var(--on-acc);border-radius:7px;font-size:12px;line-height:16px;white-space:nowrap;pointer-events:none;opacity:0;visibility:hidden;transform:translateY(-3px);transition:opacity var(--hov),transform var(--hov) var(--ease),visibility 0s var(--hov)}
+.tip.on{opacity:1;visibility:visible;transform:none;transition-delay:0s}
+.tip kbd{margin-left:8px;font:11px "Geist Mono",ui-monospace,monospace;opacity:.7}
+/* the menu at the end of the line, and what one of its lines opens, at the same place */
+.menu{position:absolute;top:42px;right:49px;z-index:12;width:210px;padding:4px;background:var(--card);border:1px solid var(--line2);border-radius:9px;box-shadow:0 8px 24px color-mix(in srgb,var(--shadow) 40%,transparent);opacity:0;visibility:hidden;transform:translateY(-6px);transition:opacity var(--panel) var(--ease),transform var(--panel) var(--ease),visibility 0s var(--panel)}
+.menu:focus-visible{outline:none}.menu.on{opacity:1;visibility:visible;transform:none;transition-delay:0s}
+.menu.wide{width:230px}
+.mi{display:flex;align-items:center;gap:8px;width:100%;min-height:30px;padding:5px 9px;border:0;border-radius:6px;background:none;font-size:12.5px;line-height:17px;cursor:pointer;text-align:left;transition:background var(--hov)}
+.mi:hover,.mi.at{background:var(--hover)}
+.mi>span:first-child{flex:1;min-width:0}.mi small{display:block;color:var(--faint);font-size:11.5px;line-height:15px}
+.mi kbd{font:11px "Geist Mono",ui-monospace,monospace;color:var(--faint)}
+.mi .ck{flex:none;width:14px;height:14px;opacity:0;transform:scale(.6);transition:opacity var(--panel) var(--ease),transform var(--panel) var(--ease)}.mi .ck.on{opacity:1;transform:none}
+.mi .lead{color:var(--faint)}
+.search{display:flex;align-items:center;gap:7px;height:30px;margin:0 0 4px;padding:0 9px;border:1px solid var(--field-line);border-radius:7px;background:var(--field);color:var(--faint);font-size:12.5px}
+.search input{flex:1;min-width:0;border:0;background:none;outline:none;color:var(--text)}
+.group{padding:4px 9px 2px;color:var(--faint);font-size:11.5px}
+/* the picture: its colours never change with the theme */
+.pic{position:relative;flex:1;min-width:0;overflow:hidden;background:#b0b2b5;display:grid;place-items:center}
+.pic svg.model{width:min(240px,62%);max-height:62%;overflow:visible}
+.bar{position:absolute;left:50%;bottom:14px;transform:translateX(-50%);display:flex;gap:2px;padding:4px;background:var(--card);border:1px solid var(--line2);border-radius:10px;box-shadow:0 8px 24px #0004}
+.bar .icon{width:26px;height:26px}
+@media (prefers-reduced-motion:reduce){.win *{transition:none!important;animation:none!important}}
+</style>
+</head>
+<body>
+<header class="ask" lang="fr">
+<ol>
+<li><b>Ce qui se replie, et dans quel ordre</b> : tirez la poignée à droite de la fenêtre, de 1280 à 640. D'abord la catégorie, puis la taille corrigée, puis la variante ; le nom, l'étoile, l'export et le panneau restent.</li>
+<li><b>Le menu au bout de la ligne</b> : à 640, ouvrez « More » (ou Tab jusqu'à lui, puis Entrée). Dites si un mot ou une ligne est faux.</li>
+<li><b>Deux choix</b> dans le README : replier selon ce que la ligne a (et non à des largeurs fixes comme la barre sous l'image), et un menu à la ligne plutôt que celui de cette barre.</li>
+</ol>
+<div class="mock" style="margin:0;background:none;padding:0"><div id="themes"></div></div>
+</header>
+
+<section class="part">
+<h2>The line over the picture, in a narrow window</h2>
+<p>What is used most stays longest: the name, cut in its middle and whole in its tooltip, the star, the export and the panel. The rest goes, in a fixed order and at widths that are said, into a menu at the end of the line, with the same words and the same keys as where it was.</p>
+<div class="mock"><div id="widths"><em>Window</em></div><div id="models"><em>Model</em></div><div id="where"><em>In</em></div><div id="menus"><em>Menu</em></div></div>
+<div class="said" id="said"></div>
+<div class="stage"><div><div class="win" id="win" data-theme="dark"></div><button class="grip" id="grip" role="slider" aria-label="Width of the window" aria-valuemin="640" aria-valuemax="1280" title="Drag, or the arrows"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 18-6-6 6-6M15 6l6 6-6 6"/></svg></button></div></div>
+</section>
+
+<script>
+const I={grid:'<rect width="7" height="7" x="3" y="3" rx="1"/><rect width="7" height="7" x="14" y="3" rx="1"/><rect width="7" height="7" x="14" y="14" rx="1"/><rect width="7" height="7" x="3" y="14" rx="1"/>',search:'<path d="m21 21-4.34-4.34"/><circle cx="11" cy="11" r="8"/>',box:'<path d="M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z"/><path d="m3.3 7 8.7 5 8.7-5M12 22V12"/>',
+sun:'<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2m-7.07-14.07 1.41 1.41m11.32 11.32 1.41 1.41M2 12h2m16 0h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/>',chev:'<path d="m6 9 6 6 6-6"/>',
+star:'<path d="M11.5 2.3a.5.5 0 0 1 1 0l2.3 4.7a2.1 2.1 0 0 0 1.6 1.1l5.2.8a.5.5 0 0 1 .3.9l-3.8 3.6a2.1 2.1 0 0 0-.6 1.9l.9 5.1a.5.5 0 0 1-.8.6l-4.6-2.4a2.1 2.1 0 0 0-2 0l-4.6 2.4a.5.5 0 0 1-.8-.6l.9-5.1a2.1 2.1 0 0 0-.6-1.9L2.2 9.8a.5.5 0 0 1 .3-.9l5.2-.8a2.1 2.1 0 0 0 1.6-1.1z"/>',centre:'<path d="M3 7V5a2 2 0 0 1 2-2h2M17 3h2a2 2 0 0 1 2 2v2M21 17v2a2 2 0 0 1-2 2h-2M7 21H5a2 2 0 0 1-2-2v-2"/>',eye:'<path d="M2 12.3a1 1 0 0 1 0-.6 10.8 10.8 0 0 1 20 0 1 1 0 0 1 0 .6 10.8 10.8 0 0 1-20 0"/><circle cx="12" cy="12" r="3"/>',
+ruler:'<path d="M21.3 15.3a2.4 2.4 0 0 1 0 3.4l-2.6 2.6a2.4 2.4 0 0 1-3.4 0L2.7 8.7a2.4 2.4 0 0 1 0-3.4l2.6-2.6a2.4 2.4 0 0 1 3.4 0Z"/><path d="m14.5 12.5 2-2M11.5 9.5l2-2M8.5 6.5l2-2M17.5 15.5l2-2"/>',panel:'<rect width="18" height="18" x="3" y="3" rx="2"/><path d="M15 3v18"/>',
+upload:'<path d="M12 3v12M17 8l-5-5-5 5M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>',more:'<circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/><circle cx="5" cy="12" r="1"/>',check:'<path d="M20 6 9 17l-5-5"/>',back:'<path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/>'};
+const icon=(n,c='i')=>`<svg class="${c}" viewBox="0 0 24 24" aria-hidden="true">${I[n]}</svg>`;
+const $=q=>document.querySelector(q);
+
+/* ---- the invented models: a long name, a variant, a size that is corrected */
+const MODELS={
+  arm:{name:'armchair with a high back and wide arms',file:'seats/armchair with a high back and wide arms.luau',cat:'seats',kind:'LUAU',fav:false,draw:'arm'},
+  chair:{name:'chair',file:'seats/chair.glb',cat:'seats',kind:'GLB',fav:false,size:0.5,draw:'chair'},
+  lamp:{name:'lamp',file:'lights/lamp.luau',cat:'lights',kind:'LUAU',fav:true,variants:['As written','Brass','Iron'],worn:1,draw:'lamp'},
+  desk:{name:'desk',file:'tables/desk.glb',cat:'tables',kind:'GLB',fav:false,draw:'desk'}};
+const CATS=['seats','lights','tables'];
+const DRAW={
+  lamp:'<ellipse cx="100" cy="222" rx="70" ry="12" fill="#0002"/><ellipse cx="100" cy="216" rx="46" ry="10" fill="#5d5247"/><rect x="94" y="80" width="12" height="136" rx="4" fill="#b08d57"/><path d="M52 92 74 24h52l22 68Z" fill="#d9c9a3"/><path d="M52 92h96l-3 8H55Z" fill="#bfae86"/>',
+  chair:'<ellipse cx="100" cy="226" rx="62" ry="10" fill="#0002"/><rect x="58" y="30" width="84" height="80" rx="6" fill="#8a6a4a"/><rect x="50" y="112" width="100" height="16" rx="4" fill="#9c7a56"/><rect x="56" y="128" width="10" height="96" rx="3" fill="#7a5c3e"/><rect x="134" y="128" width="10" height="96" rx="3" fill="#7a5c3e"/>',
+  arm:'<ellipse cx="100" cy="226" rx="84" ry="12" fill="#0002"/><rect x="46" y="14" width="108" height="130" rx="14" fill="#6b7f8e"/><rect x="26" y="100" width="30" height="92" rx="10" fill="#5d707e"/><rect x="144" y="100" width="30" height="92" rx="10" fill="#5d707e"/><rect x="52" y="140" width="96" height="40" rx="8" fill="#7890a0"/><rect x="40" y="190" width="10" height="32" rx="3" fill="#4a3a2a"/><rect x="150" y="190" width="10" height="32" rx="3" fill="#4a3a2a"/>',
+  desk:'<ellipse cx="100" cy="226" rx="88" ry="10" fill="#0002"/><rect x="14" y="90" width="172" height="14" rx="3" fill="#a07e58"/><rect x="24" y="104" width="10" height="118" fill="#7a5c3e"/><rect x="166" y="104" width="10" height="118" fill="#7a5c3e"/>'};
+
+/* ---- the widths, as the window computes them */
+const COLUMN=168,LIST=320,LEAST=240,LEAST_VIEW=330;
+function lineOf(w){if(away)return w;const room=w-COLUMN;const most=Math.max(LEAST,room-1-LEAST_VIEW);return room-Math.min(LIST,Math.max(LEAST,most))}
+function listOf(w){return Math.min(LIST,Math.max(LEAST,w-COLUMN-1-LEAST_VIEW))}
+/* What folds, first to last. Each has a width that is known: the category is always 170, a pill is as wide as its word.
+   What the line has is added up, the name keeping 120, and folds in this order until the rest holds. */
+const FOLDS=['category','size','variant'];
+const WIDE={variant:90,size:52,category:170,icon:28,word:76,glyph:32},NAME=120,PAD=25,GAP=12;
+const WORD=510,TIGHT=300;
+
+let W=640,theme='dark',chosen='lamp',away=false,open=null,at=0,lists={};
+
+function need(line,m,gone){
+  const gap=line<TIGHT?2:GAP,has=k=>!gone.includes(k);
+  let n=PAD+NAME;
+  if(m.variants&&has('variant'))n+=GAP+WIDE.variant;
+  if(m.size&&has('size'))n+=GAP+WIDE.size;
+  if(has('category'))n+=GAP+WIDE.category;
+  n+=GAP+WIDE.icon;
+  // Counted with its word even once it has none: what has gone into the menu does not come back as the line narrows.
+  if(m.kind==='LUAU')n+=gap+WIDE.word;
+  if(gone.length)n+=gap+WIDE.icon;
+  return n+gap+WIDE.icon;
+}
+function folded(line,m){
+  const gone=[];
+  for(const k of FOLDS){
+    if(need(line,m,gone)<=line)break;
+    if(k==='category'||(k==='size'&&m.size)||(k==='variant'&&m.variants))gone.push(k);
+  }
+  return gone;
+}
+/* The lines of the menu, in the order of the line itself. */
+function menuLines(m,gone){
+  const out=[];
+  if(gone.includes('variant'))out.push({id:'variant',word:'Variants…',detail:m.variants[m.worn]});
+  if(gone.includes('size'))out.push({id:'size',word:`Size corrected ×${m.size}`});
+  if(gone.includes('category'))out.push({id:'category',word:'Category…',detail:m.cat,key:'C'});
+  return out;
+}
+
+function frame(){
+  const m=MODELS[chosen],line=lineOf(W),gone=folded(line,m);
+  const rows=CATS.map(c=>`<h3>${c}</h3>`+Object.entries(MODELS).filter(([,x])=>x.cat===c).map(([k,x])=>`<button class="it" data-pick="${k}" aria-selected="${k===chosen}"><i>${icon('box')}</i><b class="cut">${x.name}</b><span class="mono">${x.kind}</span></button>`).join('')).join('');
+  const f=(k,html,extra='')=>`<span class="fold ${extra}${gone.includes(k)?' gone':''}" data-fold="${k}">${html}</span>`;
+  const isScript=m.kind==='LUAU',word=line>=WORD,tight=line<TIGHT,has=gone.length>0;
+  const lineHtml=`<div class="line${tight?' tight':''}" id="line">
+<div class="who"><b id="name" aria-label="${m.name}" data-whole="${m.name}"></b><span class="mono cut">${m.file.split('/')[0]}</span></div>
+${m.variants?f('variant',`<button class="pill" id="variant-pill" aria-haspopup="listbox" aria-expanded="${open==='variant'}">${m.variants[m.worn]}${icon('chev')}</button>`):''}
+${m.size?f('size',`<button class="pill mono" id="size-pill" aria-label="Size corrected ×${m.size}" data-tip="× ${m.size}, in kassets.toml">×${m.size}</button>`):''}
+${f('category',`<button class="pill select" id="category" aria-haspopup="listbox" aria-expanded="${open==='category'}"><span>${m.cat}</span>${icon('chev')}</button>`)}
+<span class="fold end first"><button class="icon" id="favourite" aria-label="Favourite" aria-pressed="${m.fav}" data-tip="Favourite" data-key="F">${icon('star')}</button></span>
+${isScript?`<span class="fold end"><button class="pill" id="export-pill" aria-label="Export" ${word?'':'data-tip="Export"'}>${icon('upload')}${word?'<span class="word">Export</span>':''}</button></span>`:''}
+<span class="fold end${has?'':' gone'}" data-fold="more"><button class="icon" id="bar-more" aria-label="More" aria-haspopup="menu" aria-expanded="${open==='more'}" ${open?'':'data-tip="More"'}>${icon('more')}</button></span>
+<span class="fold end"><button class="icon" id="panel-button" aria-label="Show the panel" data-tip="Panel" data-key="P">${icon('panel')}</button></span>
+${menuHtml(m,gone)}<div class="tip" id="tip" role="tooltip"></div></div>`;
+  const bar=`<div class="bar" role="toolbar" aria-label="Picture"><button class="icon" aria-label="Centre">${icon('centre')}</button><button class="icon" aria-label="Eye level">${icon('eye')}</button><button class="icon" aria-label="Sizes">${icon('ruler')}</button><button class="icon" aria-label="Turn the light">${icon('sun')}</button><button class="icon" aria-label="More">${icon('more')}</button></div>`;
+  const tabs=`<div class="tabs" role="tablist"><button class="tab" role="tab" aria-selected="${!away}">Library</button><button class="tab" role="tab" aria-selected="${away}">${m.name.length>18?m.name.slice(0,16)+'…':m.name}</button><div class="end mono">1.12.0</div></div>`;
+  return `${tabs}<div class="body"><div class="cats"><div class="head"><b style="padding:0 9px;font-weight:500">workshop</b></div>${['All',...CATS].map(c=>`<button class="cat" aria-selected="${c==='All'}"><span>${c}</span><span class="mono">${c==='All'?4:Object.values(MODELS).filter(x=>x.cat===c).length}</span></button>`).join('')}</div>
+<div class="models" style="width:${listOf(W)}px"><div class="head"><div class="find">${icon('search')}Search</div><span class="mono count">4</span><button class="icon" aria-label="Grid">${icon('grid')}</button></div><div class="rows">${rows}</div></div>
+<div class="view">${lineHtml}<div class="pic"><svg class="model" viewBox="0 0 200 240" aria-hidden="true">${DRAW[m.draw]}</svg>${bar}</div></div></div>`;
+}
+
+function menuHtml(m,gone){
+  const ck=on=>`<svg class="i ck${on?' on':''}" viewBox="0 0 24 24" aria-hidden="true">${I.check}</svg>`;
+  let h='',cls='menu',label='More';
+  if(open==='more'){
+    lists.more=menuLines(m,gone);
+    h=lists.more.map((l,i)=>`<button class="mi${i===at?' at':''}" role="menuitem" data-line="${l.id}" id="bar-more-${l.id}"><span>${l.word}${l.detail?`<small>${l.detail}</small>`:''}</span>${l.key?`<kbd>${l.key}</kbd>`:''}</button>`).join('');
+  }else if(open==='category'){
+    label='Category';cls+=' wide';
+    lists.category=CATS.map(c=>({id:c}));
+    h=`<div class="search">${icon('search')}<input id="cat-search" placeholder="Find or add a category" aria-label="Find or add a category"></div>`+lists.category.map((c,i)=>`<button class="mi${i===at?' at':''}" role="option" data-cat="${c.id}" aria-selected="${c.id===m.cat}"><span>${c.id}</span>${ck(c.id===m.cat)}</button>`).join('');
+  }else if(open==='variant'){
+    label='Variants';
+    lists.variant=m.variants.map((v,i)=>({id:i}));
+    h=`<div class="group">Variants</div>`+m.variants.map((v,i)=>`<button class="mi${i===at?' at':''}" role="option" data-var="${i}" aria-selected="${i===m.worn}"><span>${v}</span>${ck(i===m.worn)}</button>`).join('');
+  }else if(open==='size'){
+    label='Size';
+    lists.size=[{id:'sizes'},{id:'file'}];
+    h=`<button class="mi${at===0?' at':''}" role="menuitem" data-size="sizes">${icon('ruler','i lead')}<span>Sizes…</span><kbd>Shift S</kbd></button><button class="mi${at===1?' at':''}" role="menuitem" data-size="file">${icon('back','i lead')}<span>As its file<small>kassets.toml has ×${m.size} for it</small></span></button>`;
+  }
+  return `<div class="${cls}${open?' on':''}" id="menu" role="${open==='more'||open==='size'?'menu':'listbox'}" aria-label="${label}" tabindex="-1">${h}</div>`;
+}
+
+/* The kit's CutText: a name with no room keeps both its ends, and says itself whole in its tooltip. */
+const ctx=document.createElement('canvas').getContext('2d');
+function cutName(){
+  const b=$('#name');if(!b)return;
+  const whole=b.dataset.whole,room=b.clientWidth;
+  const st=getComputedStyle(b);ctx.font=`${st.fontWeight} ${st.fontSize} ${st.fontFamily}`;
+  let text=whole;
+  if(ctx.measureText(whole).width>room){
+    let keep=whole.length;
+    while(keep>2){keep--;const a=Math.ceil(keep/2),z=Math.floor(keep/2);text=whole.slice(0,a).trimEnd()+'…'+whole.slice(whole.length-z).trimStart();if(ctx.measureText(text).width<=room)break}
+  }
+  b.textContent=text;b.dataset.cut=text!==whole;
+}
+
+function draw(keep){
+  const w=$('#win'),focused=keep&&document.activeElement&&document.activeElement.id;
+  w.dataset.theme=theme;w.classList.toggle('away',away);w.style.setProperty('--w',W+'px');
+  w.innerHTML=frame();cutName();wire();
+  if(focused&&$('#'+focused))$('#'+focused).focus();
+  if(open&&!keep)$('#menu').focus();
+  $('#grip').setAttribute('aria-valuenow',W);
+  place();strip();
+}
+/* The list opens under what opened it, its end at the end of it: the menu's button when it is folded. */
+function place(){
+  const menu=$('#menu');if(!menu||!open)return;
+  const own={category:'category',variant:'variant-pill',size:'size-pill',more:'bar-more'}[open];
+  let a=$('#'+own);if(!a||a.closest('.gone'))a=$('#bar-more');
+  const l=$('#line').getBoundingClientRect(),r=a.getBoundingClientRect();
+  menu.style.right=Math.round(l.right-r.right)+'px';
+}
+
+/* The tooltip of the kit: under what is pointed at, or what the keys are on. */
+function tipOn(el){
+  const t=$('#tip'),line=$('#line');if(!t||!el)return;
+  let words=el.dataset.tip;
+  if(el.id==='name'){if(el.dataset.cut!=='true')return;words=el.dataset.whole}
+  if(!words)return;
+  t.innerHTML=words+(el.dataset.key?`<kbd>${el.dataset.key}</kbd>`:'');
+  const r=el.getBoundingClientRect(),l=line.getBoundingClientRect();
+  t.classList.add('on');
+  const left=Math.max(4,Math.min(r.left-l.left+r.width/2-t.offsetWidth/2,l.width-t.offsetWidth-4));
+  t.style.left=left+'px';t.style.top=(r.bottom-l.top+6)+'px';
+}
+function tipOff(){const t=$('#tip');if(t)t.classList.remove('on')}
+
+function openAs(k){open=k;at=0;draw();tipOff()}
+function close(back){const k=open;open=null;draw(true);const to=back||(k==='more'?'bar-more':k==='category'?'category':k==='variant'?'variant-pill':'size-pill');
+  const el=$('#'+to);(el&&el.offsetParent&&!el.closest('.gone')?el:$('#bar-more')).focus()}
+function pick(){
+  const m=MODELS[chosen];
+  if(open==='more'){const l=lists.more[at];if(l)openAs(l.id);return}
+  if(open==='category'){m.cat=lists.category[at].id;close();return}
+  if(open==='variant'){m.worn=at;close();return}
+  if(open==='size'){close();return}
+}
+function wire(){
+  document.querySelectorAll('#win [data-pick]').forEach(e=>e.onclick=()=>{chosen=e.dataset.pick;open=null;draw()});
+  document.querySelectorAll('#win [data-tip],#name').forEach(e=>{e.onmouseenter=()=>tipOn(e);e.onmouseleave=tipOff;e.onfocus=()=>{if(e.matches(':focus-visible'))tipOn(e)};e.onblur=tipOff});
+  const on=(q,f)=>{const e=$('#win '+q);if(e)e.onclick=f};
+  on('#bar-more',()=>open==='more'?close():openAs('more'));
+  on('#category',()=>open==='category'?close():openAs('category'));
+  on('#variant-pill',()=>open==='variant'?close():openAs('variant'));
+  on('#size-pill',()=>open==='size'?close():openAs('size'));
+  on('#favourite',()=>{MODELS[chosen].fav=!MODELS[chosen].fav;draw(true)});
+  document.querySelectorAll('#menu .mi').forEach((e,i)=>{e.onclick=()=>{at=i;pick()};e.onmouseenter=()=>{at=i;document.querySelectorAll('#menu .mi').forEach((x,j)=>x.classList.toggle('at',j===i))}});
+  const s=$('#cat-search');if(s&&open==='category')setTimeout(()=>s.focus(),0);
+}
+document.addEventListener('keydown',e=>{
+  if(!$('#win').contains(document.activeElement)&&!open){
+    if(e.key==='c'&&!e.target.closest('input')&&$('#win').contains(e.target)){openAs('category')}
+    return;
+  }
+  if(open){
+    const n=(lists[open]||[]).length;
+    if(e.key==='ArrowDown'){at=(at+1)%n;e.preventDefault();redrawMarks()}
+    else if(e.key==='ArrowUp'){at=(at+n-1)%n;e.preventDefault();redrawMarks()}
+    else if(e.key==='Enter'||(e.key===' '&&!e.target.closest('input'))){e.preventDefault();pick()}
+    else if(e.key==='Escape'){e.preventDefault();close()}
+    else if(e.key==='Tab'){e.preventDefault();const from=open==='more'?'bar-more':null;close(from);
+      // Tab goes on from the button of the menu, as it does from a select of the kit.
+      const all=[...document.querySelectorAll('#line button')].filter(b=>!b.closest('.gone')&&!b.closest('.menu'));
+      const i=all.indexOf(document.activeElement);const to=all[i+(e.shiftKey?-1:1)];if(to)to.focus()}
+    return;
+  }
+  if(e.key==='c'&&!e.target.closest('input')){
+    // C opens the list of the categories: under the menu when the select is in it.
+    e.preventDefault();openAs('category');
+  }else if(e.key==='f'){MODELS[chosen].fav=!MODELS[chosen].fav;draw(true)}
+});
+function redrawMarks(){document.querySelectorAll('#menu .mi').forEach((x,j)=>x.classList.toggle('at',j===at))}
+addEventListener('click',e=>{if(open&&!e.target.closest('#menu,#bar-more,#category,#variant-pill,#size-pill,.mock')){open=null;draw(true)}});
+
+/* ---- the handle */
+const grip=$('#grip');
+grip.onpointerdown=e=>{grip.setPointerCapture(e.pointerId);const x0=e.clientX,w0=W;
+  grip.onpointermove=m=>{const w=Math.round(Math.min(1280,Math.max(640,w0+m.clientX-x0)));if(w!==W){W=w;resize()}};
+  grip.onpointerup=()=>{grip.onpointermove=null}};
+grip.onkeydown=e=>{const by=e.shiftKey?100:10;if(e.key==='ArrowRight'||e.key==='ArrowLeft'){e.preventDefault();W=Math.min(1280,Math.max(640,W+(e.key==='ArrowRight'?by:-by)));resize()}};
+/* Only what changes is touched while the handle moves, so that the folds are seen going. */
+function resize(){
+  const m=MODELS[chosen],line=lineOf(W),gone=folded(line,m);
+  const w=$('#win');w.style.setProperty('--w',W+'px');$('.models').style.width=listOf(W)+'px';
+  document.querySelectorAll('#win [data-fold]').forEach(e=>{const k=e.dataset.fold;e.classList.toggle('gone',k==='more'?gone.length===0:gone.includes(k))});
+  $('#line').classList.toggle('tight',line<TIGHT);
+  const ex=$('#export-pill');if(ex){const word=line>=WORD,has=!!ex.querySelector('.word');if(word!==has){ex.innerHTML=icon('upload')+(word?'<span class="word">Export</span>':'');word?ex.removeAttribute('data-tip'):ex.dataset.tip='Export'}}
+  if(open==='more'){open=gone.length?'more':null;draw(true)}
+  $('#grip').setAttribute('aria-valuenow',W);
+  setTimeout(cutName,300);cutName();strip();
+}
+
+/* ---- the switches of the mockup */
+function row(id,all,now,set){
+  const box=$(id),label=box.querySelector('em');box.innerHTML='';if(label)box.append(label);
+  for(const[k,v]of all){const b=document.createElement('button');b.textContent=v;b.setAttribute('aria-pressed',k===now);b.onclick=()=>set(k);box.append(b)}
+}
+function strip(){
+  const line=lineOf(W),m=MODELS[chosen],gone=folded(line,m);
+  row('#widths',[640,800,1000,1280].map(w=>[w,String(w)]),W,k=>{W=k;open=null;draw()});
+  row('#models',Object.entries(MODELS).filter(([k])=>k!=='desk').map(([k,x])=>[k,k==='arm'?'A long name':k==='lamp'?'A variant':'A size corrected']),chosen,k=>{chosen=k;open=null;draw()});
+  row('#where',[['lib','The library'],['tab','The tab of a model']],away?'tab':'lib',k=>{away=k==='tab';draw()});
+  row('#menus',[['closed','Closed'],['more','Open']],open==='more'?'more':'closed',k=>{if(k==='more'&&!gone.length)return;open=k==='more'?'more':null;at=0;draw()});
+  const words={category:'the category',size:'the size corrected',variant:'the variant'};
+  $('#said').innerHTML=`Window <span class="mono">${W}</span>, line <span class="mono">${line}</span>. `+(gone.length?`In the menu: <b>${gone.map(k=>words[k]).reverse().join(', ')}</b>.`:'<b>Everything is in the line</b>: no menu.')+(line<WORD&&m.kind==='LUAU'?' Export is its icon.':'');
+}
+function drawAll(){draw();row('#themes',[['dark','Dark'],['light','Light']],theme,k=>{theme=k;drawAll()})}
+const asked=new URLSearchParams(location.hash.slice(1));
+theme=asked.get('theme')||theme;W=Math.min(1280,Math.max(640,+asked.get('w')||W));
+if(MODELS[asked.get('model')])chosen=asked.get('model');
+away=asked.get('in')==='tab';
+if(asked.get('menu')==='open'&&folded(lineOf(W),MODELS[chosen]).length)open='more';
+drawAll();
+</script>
+</body>
+</html>

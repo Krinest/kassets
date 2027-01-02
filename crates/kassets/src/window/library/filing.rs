@@ -230,6 +230,8 @@ pub struct Said {
     pub at: Option<usize>,
     /// What is said when there is none.
     pub word: SharedString,
+    /// The one they all are, or that word.
+    pub name: SharedString,
 }
 
 impl Filing {
@@ -259,10 +261,14 @@ impl Filing {
         let all = models.iter().map(|model| *of.get(*model)?);
         let all = all.collect::<Option<HashSet<usize>>>()?;
         let at = all.iter().next().copied().filter(|_| all.len() == 1);
+        let word: SharedString = format!("{} categories", grouped(all.len() as u64)).into();
+        let name = at.and_then(|at| self.shelf.list().get(at));
+        let name = name.map_or(word.clone(), |kind| shown(&kind.name).into());
         (!all.is_empty()).then(|| Said {
             options: self.shelf.options().to_vec(),
             at,
-            word: format!("{} categories", grouped(all.len() as u64)).into(),
+            word,
+            name,
         })
     }
 

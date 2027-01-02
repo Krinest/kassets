@@ -35,7 +35,7 @@ use mesh::{Cut, ON};
 
 use crate::model::Surface;
 use crate::shape::Groups;
-pub use broken::several::{Bit, BrokenPart, Inside, PartPiece};
+pub use broken::several::{Bit, BrokenPart, Inside, PartPiece, naming};
 pub use broken::{
     Broken, Contact, Form, Piece, Pieces, Rested, Resting, Touch, Unrested, rests,
     too_many_at_one_place,
@@ -90,6 +90,9 @@ pub struct Refusal {
     pub what: String,
     /// It could be made, and asks for more than what is left of the [`Budget`].
     pub over_budget: bool,
+    /// The shapes of a part that `what` names, by their ranks from 0: a window shows them, where a sentence
+    /// only says their places.
+    pub shapes: Vec<u32>,
 }
 
 impl Refusal {
@@ -97,6 +100,7 @@ impl Refusal {
         Self {
             what: what.into(),
             over_budget: false,
+            shapes: Vec::new(),
         }
     }
 }
@@ -139,6 +143,7 @@ impl Budget {
         let over = |what| Refusal {
             what,
             over_budget: true,
+            shapes: Vec::new(),
         };
         let left = self.triangles.min(Self::MOST);
         if triangles > left {
@@ -624,6 +629,7 @@ impl Solid {
                     "it would make {least} triangles at least, and {left} may still be made"
                 ),
                 over_budget: true,
+                shapes: Vec::new(),
             }
         };
         // It makes as many as it has at least: known before its faces are made.
@@ -717,6 +723,17 @@ impl Solid {
 
     pub fn triangle_count(&self) -> usize {
         self.geometry.triangles.len()
+    }
+
+    /// The box around it, as [`Self::surface`] places it: its lowest corner, then its highest. None for one
+    /// without a point.
+    pub fn placed_box(&self) -> Option<[Vec3; 2]> {
+        let places = self.geometry.vertices.iter();
+        let places = places.map(|vertex| rounded(self.place.point(vertex.place)));
+        places.fold(None, |ends, at| match ends {
+            None => Some([at, at]),
+            Some([low, high]) => Some([low.min(at), high.max(at)]),
+        })
     }
 
     /// Whether [`Self::broken`] would leave it in one piece, whatever the number of chance: its box is one square

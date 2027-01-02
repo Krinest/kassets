@@ -8,6 +8,7 @@ use kassets_render::{Noting, Told};
 
 use super::scripts::trusted;
 use super::*;
+use crate::window::pose::Act;
 use crate::window::view::DrawnPoint;
 
 const ON: &str = "[modules]\ndestruction = true\n";
@@ -27,6 +28,21 @@ hinge:move(0.0625, 1.1, 0):named('hinge_top'),
 hinge:move(0.0625, 0.3, 0):named('hinge_low'),
 ka.point('foot', { role = 'footing' }):anchors('post'),
 ka.part('lamp', { ka.box(0.1, 0.5, 0.1):move(5, 0.25, 0) }) })
+end })
+";
+
+/// A hook on a beam, under the roof of a shed that is closed, in a yard.
+const SHED: &str = "\
+return ka.model({ version = 1, make = function()
+local walls = ka.part('walls', {
+ka.box(0.1, 2.2, 3):move(-2, 1.1, 0), ka.box(0.1, 2.2, 3):move(2, 1.1, 0),
+ka.box(4.1, 2.2, 0.1):move(0, 1.1, -1.5), ka.box(4.1, 2.2, 0.1):move(0, 1.1, 1.5) })
+local roof = ka.part('roof', { ka.box(4.2, 0.1, 3.2):move(0, 2.25, 0) })
+local beam = ka.part('beam', { ka.box(3.8, 0.1, 0.1):move(0, 2, 0) })
+local hook = ka.part('hook', { ka.box(0.05, 0.15, 0.05):move(0.5, 1.875, 0) })
+local hold = ka.point('hold', { role = 'hinge' }):holds('beam', 'hook')
+return ka.part('shed', { walls, roof, beam, hook, hold:move(0.5, 1.95, 0),
+ka.part('yard', { ka.box(20, 0.05, 20):move(0, -0.025, 0) }) })
 end })
 ";
 
@@ -396,12 +412,10 @@ fn nothing_is_sought_before_the_section_is_open(cx: &mut TestAppContext) {
     bench.click("fixings");
     assert!(bench.of_fixings(ModelView::has_sought_fixings));
     assert!(bench.sees(TOP_LINE));
-    // More than there is room for names, but for the one that is lit.
+    // More than there is room for names: that of the one that is lit is read.
     assert_eq!(bench.fixings_marked().len(), 14);
     bench.goes_over(TOP_LINE);
-    let marks = bench.fixings_marked().into_iter();
-    let names: Vec<String> = marks.filter_map(|mark| mark.name).collect();
-    assert_eq!(names, ["hinge_top"]);
+    assert_eq!(lit_read(&bench).as_deref(), Some("hinge_top"));
 
     // A script that says none has nothing of it.
     let bare = GATE
@@ -483,10 +497,10 @@ fn a_line_that_goes_from_under_the_pointer_is_not_lit_any_more(cx: &mut TestAppC
     assert!(bench.fixing_lit().0.is_empty());
 }
 
-/// The names of the marks that are read: with many of them, those of what is lit alone.
-fn names_read(bench: &Bench) -> Vec<String> {
-    let marks = bench.fixings_marked().into_iter();
-    marks.filter_map(|mark| mark.name).collect()
+/// The name of the mark that is lit, when it is read.
+fn lit_read(bench: &Bench) -> Option<String> {
+    let mut marks = bench.fixings_marked().into_iter();
+    marks.find(|mark| mark.is_lit).and_then(|mark| mark.name)
 }
 
 /// The wheel, on this line, to the last of what the panel says.
@@ -506,10 +520,10 @@ fn a_line_that_is_scrolled_away_from_the_pointer_is_not_lit(cx: &mut TestAppCont
     let mut bench = gate(&with_more(60), ON, cx);
     bench.click("fixings");
     bench.goes_over(TOP_LINE);
-    assert_eq!(names_read(&bench), ["hinge_top"]);
+    assert_eq!(lit_read(&bench).as_deref(), Some("hinge_top"));
     scrolls_from(&mut bench, TOP_LINE);
     // Another line may be under the pointer.
-    assert_ne!(names_read(&bench), ["hinge_top"]);
+    assert_ne!(lit_read(&bench).as_deref(), Some("hinge_top"));
 }
 
 #[gpui_kit::test]
@@ -519,9 +533,9 @@ fn a_line_that_is_scrolled_away_keeps_the_keyboard(cx: &mut TestAppContext) {
     bench.click(TOP_LINE);
     scrolls_from(&mut bench, TOP_LINE);
     bench.goes_away();
-    assert_eq!(names_read(&bench), ["hinge_top"]);
+    assert_eq!(lit_read(&bench).as_deref(), Some("hinge_top"));
     bench.press("escape");
-    assert!(names_read(&bench).is_empty());
+    assert_eq!(lit_read(&bench), None);
 }
 
 #[gpui_kit::test]
@@ -986,12 +1000,12 @@ fn a_tie_that_is_pressed_leads_to_its_part(cx: &mut TestAppContext) {
     assert_eq!(bench.fixing_lit(), (vec![CORD, LAMP_OF_CORD], 0));
     bench.goes_away();
     assert!(bench.fixing_lit().0.is_empty());
-    // Its line in the list goes near all that it holds, and the cord is as long as the street.
+    // Its line in the list goes near the smaller of what it holds, the lamp: the cord is as long as the street.
     bench.click("fixing-street/cord_middle");
-    let both = bench.looks().0.distance;
+    let line = bench.looks().0.distance;
     bench.click("rope-tie-1");
     let lamp = bench.looks().0.distance;
-    assert!(lamp < both, "{lamp} is not nearer than {both}");
+    assert!((lamp - line).abs() < line * 0.01, "{lamp} and not {line}");
     bench.goes_away();
     assert_eq!(bench.fixing_lit().0, [CORD, LAMP_OF_CORD]);
     // The rope is still what is chosen.
@@ -1456,4 +1470,176 @@ fn a_yard_of_many_ropes_lists_forty_ties_and_twenty_ropes(cx: &mut TestAppContex
     assert_eq!(bench.label("rope-19-more"), "And 3 more, under Fixings.");
     assert!(!bench.sees("rope-20-length"));
     assert_eq!(bench.label("ropes-more"), "And 12 more ropes.");
+}
+
+/// What the window does of it: the camera goes as from outside until the model is known well enough, then
+/// under the roof.
+#[gpui_kit::test]
+fn a_fixing_under_a_roof_is_seen_from_under_it(cx: &mut TestAppContext) {
+    let mut bench = gate(SHED, ON, cx);
+    let under =
+        |bench: &Bench| bench.of_fixings(|view| (view.pose.is_under(), view.pose.is_inside()));
+    bench.click("fixing-shed/hold");
+    bench.wait("the camera under the roof", |bench| under(bench).0);
+    bench.settle();
+    assert!(under(&bench).1);
+    let eye = bench.looks().0.eye();
+    assert!(
+        eye.x.abs() < 1.95 && eye.y < 2.2 && eye.z.abs() < 1.45,
+        "{eye}"
+    );
+    assert_eq!(bench.label("under-said"), "Under roof");
+    let centre = |library: &mut Library, cx: &mut Context<Library>| {
+        library
+            .view
+            .update(cx, |view, cx| view.act(Act::Centre, cx));
+    };
+    bench.library.update(&mut bench.cx, centre);
+    assert_eq!(under(&bench), (false, false));
+}
+
+/// Whether the camera is under what covers the part it went near, in the light of the inside.
+fn is_under(bench: &Bench) -> (bool, bool) {
+    bench.of_fixings(|view| (view.pose.is_under(), view.pose.is_inside()))
+}
+
+/// The same shed, and a lamp held to its roof.
+fn with_lamp() -> String {
+    let hold = "hold:move(0.5, 1.95, 0),";
+    let lamp = "ka.part('lamp', { ka.box(0.1, 0.2, 0.1):move(-0.5, 2.1, 0.5) }),\n\
+        ka.point('lamp_hold'):holds('lamp', 'roof'):move(-0.5, 2.2, 0.5),";
+    SHED.replace(hold, &format!("{hold}\n{lamp}"))
+}
+
+#[gpui_kit::test]
+fn a_lamp_held_to_the_roof_is_seen_from_under_it(cx: &mut TestAppContext) {
+    let mut bench = gate(&with_lamp(), ON, cx);
+    bench.click("fixing-shed/lamp_hold");
+    bench.wait("the camera under the roof", |bench| is_under(bench).0);
+    bench.settle();
+    assert!(is_under(&bench).1);
+    let camera = bench.looks().0;
+    let eye = camera.eye();
+    assert!(
+        eye.x.abs() < 1.95 && eye.y < 2.2 && eye.z.abs() < 1.45,
+        "{eye}"
+    );
+    let lamp = Vec3::new(-0.5, 2.1, 0.5);
+    assert!(camera.target.distance(lamp) < 0.1, "{camera:?}");
+    assert_eq!(bench.label("under-said"), "Under roof");
+    // What is lit is what it holds together.
+    assert_eq!(bench.fixing_lit().0.len(), 2);
+}
+
+/// A hall, a roof on eight posts and open between them, and a beam held to the roof.
+const HALL: &str = "\
+return ka.model({ version = 1, make = function()
+local posts = {}
+for i = 0, 3 do for j = 0, 1 do
+table.insert(posts, ka.box(0.4, 8, 0.4):move(-9 + 6 * i, 4, 4 + 8 * j))
+end end
+return ka.part('hall', { ka.part('posts', posts),
+ka.part('roof', { ka.box(20, 0.4, 10):move(0, 8.2, 8) }),
+ka.part('beam', { ka.box(18, 0.3, 0.3):move(0, 7.85, 8) }),
+ka.point('beam_hold'):holds('beam', 'roof'):move(-7.5, 8, 8),
+ka.part('ground', { ka.box(40, 0.1, 24):move(0, -0.05, 8) }) })
+end })
+";
+
+#[gpui_kit::test]
+fn a_beam_under_an_open_hall_is_seen_from_its_free_side(cx: &mut TestAppContext) {
+    let mut bench = gate(HALL, ON, cx);
+    bench.click("fixing-hall/beam_hold");
+    // Out of the roof, nothing is over the eye, and it is not said under.
+    bench.wait("the camera at the height of the beam", |bench| {
+        bench.of_fixings(|view| view.pose.near().is_some() && !view.is_near_unseen())
+    });
+    bench.settle();
+    let camera = bench.looks().0;
+    let eye = camera.eye();
+    // At the height of the beam, from where nothing is over it, near the point of the fixing.
+    assert!(eye.y > 7.0 && eye.y < 8.0, "{eye}");
+    assert!(
+        camera.target.distance(Vec3::new(-7.5, 7.85, 8.0)) < 1.0,
+        "{camera:?}"
+    );
+}
+
+/// A closed crate, and a bolt held to its sides, inside.
+const CRATE: &str = "\
+return ka.model({ version = 1, make = function()
+local t = 0.03
+local sides = ka.part('sides', {
+ka.box(0.8, t, 0.6):move(0, t / 2, 0), ka.box(0.8, t, 0.6):move(0, 0.6 - t / 2, 0),
+ka.box(t, 0.6 - 2 * t, 0.6):move(-0.4 + t / 2, 0.3, 0),
+ka.box(t, 0.6 - 2 * t, 0.6):move(0.4 - t / 2, 0.3, 0),
+ka.box(0.8 - 2 * t, 0.6 - 2 * t, t):move(0, 0.3, -0.3 + t / 2),
+ka.box(0.8 - 2 * t, 0.6 - 2 * t, t):move(0, 0.3, 0.3 - t / 2) })
+local bolt = ka.part('bolt', { ka.box(0.04, 0.12, 0.04):move(0.1, t + 0.06, 0) })
+return ka.part('crate', { sides, bolt, ka.point('bolt_hold'):holds('bolt', 'sides'):move(0.1, t, 0) })
+end })
+";
+
+#[gpui_kit::test]
+fn a_bolt_of_a_closed_crate_is_seen(cx: &mut TestAppContext) {
+    let mut bench = gate(CRATE, ON, cx);
+    bench.click("fixing-crate/bolt_hold");
+    // So small a crate has no room under its lid to look across: the camera is in it, from a little above.
+    let is_in =
+        |eye: Vec3| eye.x.abs() < 0.37 && eye.y > 0.03 && eye.y < 0.57 && eye.z.abs() < 0.27;
+    bench.wait("the camera in the crate", |bench| {
+        is_in(bench.looks().0.eye())
+    });
+    bench.settle();
+    let eye = bench.looks().0.eye();
+    assert!(is_in(eye), "{eye}");
+}
+
+/// A heap of stones, which nothing covers.
+const HEAP: &str = "\
+return ka.model({ version = 1, make = function()
+local stones = {}
+for i = 0, 5 do table.insert(stones, ka.box(0.3, 0.3, 0.3):move(i * 0.5, 0.15, 0)) end
+return ka.part('heap', stones)
+end })
+";
+
+impl Bench {
+    /// Shows a model of the library, in it.
+    fn shows_alone(&mut self, name: &str) {
+        let at = self.names().iter().position(|it| it == name);
+        let at = at.expect("the model in the library");
+        let show = |library: &mut Library, cx: &mut Context<Library>| {
+            library.show(at, How::Alone, cx);
+        };
+        self.library.update(&mut self.cx, show);
+        self.wait(name, |bench| bench.shown().as_deref() == Some(name));
+        self.settle();
+    }
+}
+
+#[gpui_kit::test]
+fn another_model_is_framed_after_a_camera_under_a_roof(cx: &mut TestAppContext) {
+    let files = [
+        ("heap.kasset", HEAP),
+        ("shed.kasset", SHED),
+        ("kassets.toml", ON),
+    ];
+    let (mut bench, _) = trusted(&files, cx);
+    bench.wait("the model", |bench| bench.draws() > 0);
+    bench.resize(1500.0, 1200.0);
+    bench.shows_alone("heap");
+    let framed = bench.looks().0;
+    bench.shows_alone("shed");
+    bench.click("fixing-shed/hold");
+    bench.wait("the camera under the roof", |bench| is_under(bench).0);
+    bench.settle();
+    bench.shows_alone("heap");
+    let camera = bench.looks().0;
+    assert!(!is_under(&bench).0);
+    let is_same = (camera.yaw - framed.yaw).abs() < 0.5
+        && (camera.pitch - framed.pitch).abs() < 0.5
+        && camera.target.distance(framed.target) < 0.01
+        && (camera.distance / framed.distance - 1.0).abs() < 0.01;
+    assert!(is_same, "{camera:?}, and not {framed:?}");
 }

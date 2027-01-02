@@ -23,7 +23,7 @@ case "\$1" in
     echo 'warning: something else' >&2
     echo 'picture: 1960 x 1508 in 9.10 ms, 0.60 of them in the interface' >&2
     echo 'interface: stopped for 6.3 ms at most while sheet came, in 840 ms' >&2
-    echo 'picture: 1960 x 1508 in 12.25 ms, 0.50 of them in the interface' >&2
+    echo 'picture: 1960 x 1508 in 12.25 ms, 0.50 of them in the interface: light 0.05, commands 0.30, sent 0.15, for 52 draws' >&2
     exec sleep 60 ;;
 esac
 END

@@ -28,6 +28,23 @@ impl Bench {
         home
     }
 
+    /// The same for a window that closed itself, as `Open again` does.
+    pub(super) fn left(self) -> TempDir {
+        let Self {
+            library,
+            cx,
+            home,
+            keeper,
+            ..
+        } = self;
+        let gone = library.downgrade();
+        drop(library);
+        cx.run_until_parked();
+        assert!(gone.upgrade().is_none(), "something holds the library");
+        keeper.end();
+        home
+    }
+
     /// Long enough for what is still to be written.
     pub(super) fn rest(&mut self) {
         for _ in 0..3 {

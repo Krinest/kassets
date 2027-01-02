@@ -422,7 +422,7 @@ pub(crate) fn channel(channel: Channel) -> u32 {
 
 impl Prepared {
     /// The triangles that one drawing of it takes: those of a shape count for each piece that has it.
-    pub(crate) fn triangles_drawn(&self) -> usize {
+    pub fn triangles_drawn(&self) -> usize {
         let pieces = self.pieces.iter();
         pieces
             .map(|piece| self.shapes[piece.shape].triangles.len())
@@ -703,6 +703,7 @@ impl Prepared {
                 return Err(Refusal {
                     what: "it was stopped".to_owned(),
                     over_budget: false,
+                    shapes: Vec::new(),
                 });
             }
             let (own, cracks) = match laid.get(&Arc::as_ptr(given)) {
@@ -734,6 +735,7 @@ impl Prepared {
             if !own.is_empty() {
                 apart.cracks[cracks].pieces.push(pieces.len());
             }
+            apart.count += given.broken.pieces.len();
             for shape in own {
                 let (material, is_inside) = worn[shape - first];
                 let key = PieceKey {

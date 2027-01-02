@@ -40,6 +40,9 @@ fn gone(place: Place, middle: vec3<f32>) -> vec3<f32> {
     return vec3(dot(place.x.xyz, way), dot(place.y.xyz, way), dot(place.z.xyz, way));
 }
 
+// The rows of `Place`, of each piece, for those that are drawn together: see `together.wgsl`.
+@group(3) @binding(0) var<storage, read> places: array<array<vec4<f32>, 6>>;
+
 @vertex
 fn broken(
     in: Vertex,
@@ -47,6 +50,19 @@ fn broken(
     corner: Broken,
     @builtin(instance_index) piece: u32,
 ) -> BrokenPoint {
+    return broken_at(in, place, corner, piece);
+}
+
+// The same for the pieces of one mesh and one material, drawn together: each instance says which piece
+// it is.
+@vertex
+fn broken_together(in: Vertex, @location(11) piece: u32, corner: Broken) -> BrokenPoint {
+    let rows = places[piece];
+    let place = Place(rows[0], rows[1], rows[2], rows[3], rows[4], rows[5]);
+    return broken_at(in, place, corner, piece);
+}
+
+fn broken_at(in: Vertex, place: Place, corner: Broken, piece: u32) -> BrokenPoint {
     // A texture is laid before the corner moves: it does not slide on the piece.
     let still = point_of(in, place, piece, false);
     let world = still.position + gone(place, corner.middle);

@@ -44,7 +44,11 @@ impl ModelView {
         // Each number with what it may be, when it is over it.
         let judged = |kind: Kind, number: String| (number, over.get(&kind));
         let drawn = count(facts.triangles);
-        let triangles = if facts.unique_triangles == facts.triangles {
+        let triangles = if let Some((drawn, pieces)) = self.pieces_counted() {
+            // In its pieces, as `ka render --broken` draws it: the limits are those of the model.
+            let pieces = format!("{} pieces", count(pieces));
+            vec![(format!("{} drawn", count(drawn)), None), (pieces, None)]
+        } else if facts.unique_triangles == facts.triangles {
             // It is both numbers: the limit of either is its own.
             let most = over.get(&Kind::Triangles);
             vec![(drawn, most.or_else(|| over.get(&Kind::UniqueTriangles)))]
