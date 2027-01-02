@@ -1172,10 +1172,6 @@ fn put_zone(
 /// Draws pieces together with the pipeline that is set, one of those of [`Scene::pipelines`] that draw
 /// what is solid or cut out.
 fn put_run(pass: &mut wgpu::RenderPass, scene: &Scene, run: &Run) {
-    // Its pipelines draw a piece alone.
-    if scene.apart.is_some() {
-        return put(pass, scene, run.piece);
-    }
     let Some(shape) = &scene.shapes[run.piece.shape] else {
         return;
     };
@@ -1183,6 +1179,10 @@ fn put_run(pass: &mut wgpu::RenderPass, scene: &Scene, run: &Run) {
     pass.set_bind_group(3, &scene.places_group, &[]);
     pass.set_vertex_buffer(0, shape.vertices.slice(..));
     pass.set_vertex_buffer(1, scene.numbers_in_sight.slice(..));
+    // Of one mesh, they have the same.
+    if let Some(third) = scene.third(run.piece) {
+        pass.set_vertex_buffer(2, third.slice(..));
+    }
     pass.set_index_buffer(shape.triangles.slice(..), wgpu::IndexFormat::Uint32);
     pass.draw_indexed(0..shape.count, 0, run.numbers.clone());
     scene.asks(scene.triangles(run.piece) * run.numbers.len());

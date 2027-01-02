@@ -55,12 +55,11 @@ impl Scene {
     }
 
     /// What the pieces that follow each other have in common: their material, their mesh, and whether a
-    /// mirror turns the faces that are left out. None for one that is always drawn alone: it is a zone,
-    /// something is seen through it, or its model is in its pieces.
+    /// mirror turns the faces that are left out. None for one that is always drawn alone: it is a zone, or
+    /// something is seen through it.
     fn kind_of(&self, piece: &Piece) -> Option<(usize, usize, bool)> {
         let material = &self.materials[piece.material];
-        let is_alone =
-            self.apart.is_some() || piece.over.is_some() || material.kind == LookKind::Clear;
+        let is_alone = piece.over.is_some() || material.kind == LookKind::Clear;
         let is_turned = piece.mirrored && !material.double_sided;
         (!is_alone).then_some((piece.material, piece.shape, is_turned))
     }
