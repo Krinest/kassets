@@ -144,3 +144,31 @@ fn measure_parts_that_are_all_different() {
     }
     panic!("MEASURED\n{}", said.join("\n"));
 }
+
+/// A card may let a shader read less of a buffer than a room holds: the layers read a room whole, so a room
+/// that is past it holds the one shape that it is made for.
+#[test]
+fn a_shape_goes_in_no_room_past_a_binding() {
+    const BINDING: u64 = 1 << 20;
+    let gpu = Gpu::with_binding(Driver::Software, BINDING).expect("the tests need lavapipe");
+    let renderer = Renderer::new(&gpu.device, &gpu.queue, COLOR_FORMAT).unwrap();
+    // Four shapes of 0.4 MB of corners, and one of 1.7 MB.
+    let mut prepared = prepare(&model(&[1.0, 2.0, 3.0, 4.0, 5.0]));
+    assert_eq!(prepared.shapes.len(), 5);
+    let shapes = Arc::make_mut(&mut prepared.shapes);
+    for (at, corners) in [7_000, 7_000, 7_000, 7_000, 30_000].into_iter().enumerate() {
+        shapes[at] = shape_of(corners);
+    }
+    let scene = renderer.upload(&prepared).unwrap();
+    let mut rooms = HashSet::new();
+    for shape in scene.shapes.iter().flatten() {
+        let room = &shape.room;
+        rooms.insert(Arc::as_ptr(room));
+        let own = shape.first_vertex == 0
+            && u64::from(shape.vertex_count) * VERTEX_BYTES == room.vertices.size();
+        let size = room.vertices.size().max(room.triangles.size());
+        assert!(size <= BINDING || own, "{size} bytes, with others");
+    }
+    // Those that fit do share.
+    assert!(rooms.len() < scene.shapes.len(), "{} rooms", rooms.len());
+}

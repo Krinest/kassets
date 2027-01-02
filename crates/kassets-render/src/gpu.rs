@@ -44,8 +44,23 @@ impl Gpu {
         wgpu::Features::INDIRECT_FIRST_INSTANCE
     }
 
+    /// The same, with a card that lets a shader read so many bytes of a buffer at most.
+    #[cfg(test)]
+    pub(crate) fn with_binding(driver: Driver, bytes: u64) -> Result<Self, Error> {
+        let narrow = |limits: &mut wgpu::Limits| limits.max_storage_buffer_binding_size = bytes;
+        Self::narrowed(driver, wgpu::Features::empty(), narrow)
+    }
+
     /// Asks for those of the features that the adapter has.
     fn with(driver: Driver, wanted: wgpu::Features) -> Result<Self, Error> {
+        Self::narrowed(driver, wanted, |_| {})
+    }
+
+    fn narrowed(
+        driver: Driver,
+        wanted: wgpu::Features,
+        narrow: impl FnOnce(&mut wgpu::Limits),
+    ) -> Result<Self, Error> {
         let backends = wgpu::Backends::VULKAN;
         let instance = wgpu::Instance::new(wgpu::InstanceDescriptor {
             backends,
@@ -66,9 +81,10 @@ impl Gpu {
         };
         let adapter = &adapters[chosen];
         // The limits the window's device has: what works here works with that one.
-        let limits = wgpu::Limits::downlevel_defaults()
+        let mut limits = wgpu::Limits::downlevel_defaults()
             .using_resolution(adapter.limits())
             .using_alignment(adapter.limits());
+        narrow(&mut limits);
         let (device, queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
             label: Some("kassets"),
             required_features: adapter.features() & (wanted | Self::useful()),

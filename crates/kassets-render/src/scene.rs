@@ -236,6 +236,14 @@ const VERTEX_BYTES: u64 = (VERTEX_FLOATS * 4) as u64;
 /// Those of an index.
 const INDEX_BYTES: u64 = 4;
 
+/// The corners that a room holds at most, 16 MiB of them. A room is kept whole for as long as one shape
+/// of it is, and the shapes of the next model fill the holes of the last: the larger the rooms, the more a
+/// small shape that stays keeps of a model that is gone. A model of some millions of triangles has a
+/// dozen of them, and draws with as many changes of buffers. A shape that is larger has a room of its own.
+const ROOM_VERTICES: u64 = (16 << 20) / VERTEX_BYTES;
+/// The indexes that go with them, as a closed mesh has: two triangles for each corner.
+const ROOM_INDEXES: u64 = ROOM_VERTICES * 6;
+
 impl Shape {
     pub fn vertices(&self) -> wgpu::BufferSlice<'_> {
         let first = u64::from(self.first_vertex) * VERTEX_BYTES;
@@ -287,6 +295,23 @@ impl Room {
             ),
             free: Mutex::new([vertices, indexes].map(|all| std::iter::once(0..all).collect())),
         }
+    }
+
+    /// Whether less than a quarter of it is in use.
+    fn is_sparse(&self) -> bool {
+        let free = self.free.lock().unwrap_or_else(PoisonError::into_inner);
+        let sizes = [
+            self.vertices.size() / VERTEX_BYTES,
+            self.triangles.size() / INDEX_BYTES,
+        ];
+        let in_use = |at: usize| {
+            let free: u64 = free[at]
+                .iter()
+                .map(|free| u64::from(free.end - free.start))
+                .sum();
+            sizes[at] - free
+        };
+        (0..2).all(|at| in_use(at) * 4 < sizes[at])
     }
 
     /// Takes room for so many vertices and indexes, if there is.
@@ -853,8 +878,8 @@ fn colours(prepared: &Prepared, side: u32) -> Result<Option<(u32, Vec<u32>)>, St
 /// all of these counts.
 type NewRoom = (Vec<(usize, [u32; 2])>, [u32; 2]);
 
-/// Those shapes on the card: where others gave room back, then in new rooms, each as large as a binding may
-/// be. None, and a finding, for one that is too large for the card, and for one without triangles.
+/// Those shapes on the card: where others gave room back, then in new rooms. None, and a finding, for one that
+/// is too large for the card, and for one without triangles.
 fn send_shapes(
     common: &Common,
     steps: &mut Steps,
@@ -863,14 +888,15 @@ fn send_shapes(
 ) -> Result<Vec<Option<Arc<Shape>>>, Stop> {
     let device = &common.device;
     let limits = device.limits();
-    // A room is read whole by the layers: see `layers.rs`.
-    let largest = limits
-        .max_storage_buffer_binding_size
-        .min(limits.max_buffer_size);
     let bytes = |[vertices, indexes]: [u64; 2]| [vertices * VERTEX_BYTES, indexes * INDEX_BYTES];
+    let most = [ROOM_VERTICES, ROOM_INDEXES];
     let mut sent: Vec<Option<Shape>> = (0..shapes.len()).map(|_| None).collect();
     let mut left = Vec::new();
-    let there = common.rooms();
+    // A room that is mostly free is left to go: what it holds keeps all of it.
+    let (sparse, there): (Vec<_>, Vec<_>) = common
+        .rooms()
+        .into_iter()
+        .partition(|room| room.is_sparse());
     for (at, shape) in shapes.iter().enumerate() {
         let count = [shape.vertices.len(), shape.triangles.len() * 3].map(|count| count as u64);
         if count.contains(&0) {
@@ -889,12 +915,12 @@ fn send_shapes(
             None => left.push((at, count)),
         }
     }
-    // Those that follow each other share a room as long as it is not too large, or the first is alone.
+    // Those that follow each other share a room as long as it holds them, or the first is alone.
     let mut rooms: Vec<NewRoom> = Vec::new();
     for (at, count) in left {
         let fits = rooms.last().is_some_and(|(_, total)| {
             let after = [0, 1].map(|one| u64::from(total[one]) + u64::from(count[one]));
-            bytes(after).into_iter().all(|bytes| bytes <= largest)
+            (0..2).all(|one| after[one] <= most[one])
         });
         if !fits {
             rooms.push((Vec::new(), [0; 2]));
@@ -904,11 +930,24 @@ fn send_shapes(
         *total = [total[0] + count[0], total[1] + count[1]];
     }
     for (own, total) in rooms {
-        let room = Arc::new(with_memory(device, || Room::new(device, total))?);
-        for (at, count) in own {
-            sent[at] = room.take(count);
+        match with_memory(device, || Room::new(device, total)) {
+            Ok(room) => {
+                let room = Arc::new(room);
+                for (at, count) in own {
+                    sent[at] = room.take(count);
+                }
+                common.keep_room(&room);
+            }
+            // Without the memory for another room, one that is mostly free is better than none.
+            Err(error) => {
+                for (at, count) in own {
+                    sent[at] = sparse.iter().find_map(|room| room.take(count));
+                    if sent[at].is_none() {
+                        return Err(error.into());
+                    }
+                }
+            }
         }
-        common.keep_room(&room);
     }
     for (shape, sent) in shapes.iter().zip(&sent) {
         if let Some(sent) = sent {
