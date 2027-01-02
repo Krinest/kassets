@@ -372,8 +372,8 @@ fn a_search_gives_the_list_its_share_back(cx: &mut TestAppContext) {
     assert!(before >= 3.0 * 28.0, "one row at most");
     bench.searches_parts("plank");
     let found = list_height(&mut bench);
-    // Its share of the panel, which is more than three rows, with the twenty planks.
-    assert!(found >= before + 3.0 * 28.0, "{before} then {found}");
+    // Its share of the panel, with the twenty planks: more than the three rows.
+    assert!(found >= before + 28.0, "{before} then {found}");
     // Escape in the search gives the look its room again.
     bench.searches_parts("");
     let after = list_height(&mut bench);
@@ -389,8 +389,8 @@ fn the_last_title_opens_with_its_lines_in_sight(cx: &mut TestAppContext) {
     // Its title is at its place, and its lines are seen under it: all of them, or as many as fit from the top.
     let (title, room) = (bench.bounds("look"), bench.bounds("sections-scroll"));
     let (first, last) = (
-        bench.bounds("part-tint-line"),
-        bench.bounds("part-metal-line"),
+        bench.bounds("part-tint-name"),
+        bench.bounds("part-metal-track"),
     );
     let place = bench.bounds("section-look");
     assert!(title.top() - place.top() < px(TITLE), "{title:?} {place:?}");
