@@ -161,23 +161,41 @@ fn a_model_in_pieces_that_is_closed_leaves_nothing(cx: &mut TestAppContext) {
     assert!(bench.shards().is_none());
 }
 
-const MANY: &str = "return ka.model({ version = 1, make = function()
-local all = {}
-for at = 1, 1500 do all[at] = ka.part('p' .. at, { ka.box(0.1, 0.1 + at / 10000, 0.1):move(at * 0.2, 0, 0) }) end
-return ka.part('many', all)
-end })";
+const BLOCK: &str = "\
+local stone = ka.matter('stone', { pieces = 1 })
+return ka.model({ version = 1,
+settings = { ka.length('grow', 0, { min = 0, max = 1 }) },
+make = function(s)
+return ka.part('block', {
+ka.part('stone', { ka.box(12 + s.grow, 12, 12):move(0, 6, 0) }),
+ka.part('cap', { ka.box(2, 0.5, 2):move(0, 12.25, 0) }),
+}, { matter = stone })
+end })
+";
+
+const BUILDING: &str = "\
+local block = require('./yard_block.kasset')
+return ka.model({ version = 1, make = function()
+local blocks = {}
+for at = 1, 6 do
+blocks[at] = block:make({ grow = at / 100 }):move(at * 20, 0, 0):named('block_' .. at)
+end
+return ka.part('yard', blocks)
+end })
+";
 
 #[gpui_kit::test]
 fn opening_it_again_holds_no_more_than_the_first_time(cx: &mut TestAppContext) {
     let stool = a_box("1");
     let files = [
-        ("many.kasset", MANY),
-        ("yard.kasset", YARD),
+        ("yard.kasset", BUILDING),
+        ("yard_block.kasset", BLOCK),
         ("zinc.kasset", stool.as_str()),
         ("kassets.toml", ON),
     ];
     let (mut bench, _) = trusted(&files, cx);
-    bench.wait("many", |bench| bench.shown().as_deref() == Some("many"));
+    let is = |name: &'static str| move |bench: &Bench| bench.shown().as_deref() == Some(name);
+    bench.wait("the yard", is("yard"));
     bench.settle();
     bench.resize(1500.0, 1200.0);
     let rest = |bench: &mut Bench, what: &str| {
@@ -191,29 +209,37 @@ fn opening_it_again_holds_no_more_than_the_first_time(cx: &mut TestAppContext) {
             bench.what_stays()
         );
     };
-    let is = |name: &'static str| move |bench: &Bench| bench.shown().as_deref() == Some(name);
     rest(&mut bench, "start");
-    for time in 0..8 {
+    for time in 0..5 {
+        let began = Instant::now();
         bench.press("enter");
-        rest(&mut bench, &format!("M{time} open"));
+        bench.press("shift-b");
+        while !bench
+            .shards()
+            .is_some_and(|shards| shards.told().end.is_some())
+        {
+            assert!(began.elapsed() < Duration::from_secs(240), "the end");
+            thread::sleep(Duration::from_millis(5));
+            bench.library.update(&mut bench.cx, Library::woken);
+            bench.cx.run_until_parked();
+        }
+        bench.settle();
+        let held = Held {
+            in_pieces: Arc::downgrade(&bench.in_pieces()),
+            pieces: bench.pieces_made().iter().map(Arc::downgrade).collect(),
+        };
+        rest(
+            &mut bench,
+            &format!("L{time} pieces in {:?}", began.elapsed()),
+        );
         bench.press("ctrl-w");
         bench.press("down");
-        bench.wait("the yard", is("yard"));
-        rest(&mut bench, &format!("M{time} closed"));
-        bench.press("up");
-        bench.wait("many", is("many"));
-    }
-    bench.press("down");
-    bench.wait("the yard", is("yard"));
-    for time in 0..8 {
-        bench.press("enter");
-        rest(&mut bench, &format!("Y{time} open"));
-        bench.press("ctrl-w");
-        bench.press("down");
-        bench.wait("the box", |bench| {
+        bench.wait("the block", |bench| {
             bench.shown().is_some_and(|shown| shown != "yard")
         });
-        rest(&mut bench, &format!("Y{time} closed"));
-        bench.back_to_the_yard();
+        let alive = bench.lets_go_of(&held);
+        rest(&mut bench, &format!("L{time} closed, {alive:?}"));
+        bench.press("up");
+        bench.wait("the yard", is("yard"));
     }
 }
