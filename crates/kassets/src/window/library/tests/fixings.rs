@@ -1000,12 +1000,12 @@ fn a_tie_that_is_pressed_leads_to_its_part(cx: &mut TestAppContext) {
     assert_eq!(bench.fixing_lit(), (vec![CORD, LAMP_OF_CORD], 0));
     bench.goes_away();
     assert!(bench.fixing_lit().0.is_empty());
-    // Its line in the list goes near all that it holds, and the cord is as long as the street.
+    // Its line in the list goes near the smaller of what it holds, the lamp: the cord is as long as the street.
     bench.click("fixing-street/cord_middle");
-    let both = bench.looks().0.distance;
+    let line = bench.looks().0.distance;
     bench.click("rope-tie-1");
     let lamp = bench.looks().0.distance;
-    assert!(lamp < both, "{lamp} is not nearer than {both}");
+    assert!((lamp - line).abs() < line * 0.01, "{lamp} and not {line}");
     bench.goes_away();
     assert_eq!(bench.fixing_lit().0, [CORD, LAMP_OF_CORD]);
     // The rope is still what is chosen.
