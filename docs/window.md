@@ -671,6 +671,8 @@ They are drawn in place of the model: with its cracks, then away from each other
 
 - **`Apart` and `Show` are there while the pieces are.** How far apart they were is kept for when they come back. The
   section comes into sight with them, as one that a hand unfolds, when its title was held at the foot of the panel.
+- **Each step of `Apart` is lit from a few directions**, by the hand or by a key: the exact light comes over the images
+  after, and a step that comes meanwhile does not wait for it.
 - **`Numbers` says what is drawn while the pieces are in the picture**: their triangles, and how many pieces there are,
   as `ka render --broken` draws them.
 - **The first button of the section is there for the whole model and for a part**, whatever the width of the picture:
@@ -723,8 +725,10 @@ They are drawn in place of the model: with its cracks, then away from each other
   whole model.** The pieces come back once the hand rests, or out of that mode, as far as they were, and only the shapes
   that changed are broken again. They are where a hand put what they are of, saved or not: the script runs once for it. A movement that is played, or
   gone along by hand, puts the model together first, and lets go of the pieces.
-- **A script that is saved with its pieces apart is seen whole at once**, without a fade: two models are not held for it.
-  The new pieces then go away from each other as the first ones did.
+- **A script that is saved with its pieces apart keeps them in the picture until the new ones are there**, where they
+  are, dimmed once that lasts, and the camera does not move: the building of a placed model that is saved is not seen
+  whole while it breaks again. The new pieces then take their place, as far apart. When the new model cannot be
+  broken, or has other settings, the model is seen whole.
 - **The layers and the zones of a part are not drawn on its pieces**, and the section says of which parts: the first ones,
   or how many when it is all of them.
 - **It is looked at, and never kept**: no trial, no dot on the tab, no history, nothing written. Nothing falls: what
