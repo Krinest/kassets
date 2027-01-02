@@ -863,7 +863,6 @@ fn walls_apart(cx: &mut TestAppContext) -> (Bench, PathBuf) {
     let (mut bench, folder) = trusted(&files, cx);
     bench.wait("the yard", |bench| bench.shown().as_deref() == Some("yard"));
     bench.resize(1500.0, 1200.0);
-    bench.press("enter");
     bench.rests();
     let whole = bench.looks().0;
     bench.breaks();
