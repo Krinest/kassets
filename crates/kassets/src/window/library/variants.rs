@@ -14,8 +14,8 @@ use gpui_design_system::color::mix;
 use gpui_design_system::motion::{HOVER, PANEL};
 use gpui_design_system::popover::Toggle;
 use gpui_design_system::{
-    Align, CutText, Icon, Menu, PointedList, PointedRow, Pointing, Toast, Type, changed, enter,
-    fade, icon, look, palette, pressable, toast,
+    Align, CutText, Icon, ListAnchor, Menu, PointedList, PointedRow, Pointing, Toast, Type,
+    changed, enter, fade, icon, look, palette, pressable, toast,
 };
 use gpui_kit::{
     AnyElement, App, AppContext, Context, Div, ElementId, Entity, InteractiveElement, IntoElement,
@@ -63,7 +63,7 @@ const REFUSED: &str = "variant-not-kept";
 const MOST_HELD: usize = 256 << 20;
 
 /// The longest name over the view is cut there.
-const LONGEST: f32 = 180.0;
+pub(super) const LONGEST: f32 = 180.0;
 
 /// By how much a portrait is divided: it is seen 48 pixels wide, on a screen that may be dense.
 const SMALLER: u32 = 4;
@@ -1125,11 +1125,34 @@ impl Library {
         toast(nothing.detail(detail), cx);
     }
 
+    /// What the pill of the model says it wears, whether that is changed, and whether its name is
+    /// being typed in its place. None as long as it has no variant.
+    pub(super) fn worn_word(&self, model: &Path, cx: &App) -> Option<(SharedString, bool, bool)> {
+        let file = self.file_of(model)?;
+        let trials = &self.view.read(cx).trials;
+        let variants = trials.variants.list(&file);
+        if variants.is_empty() {
+            return None;
+        }
+        let opened = Of::opened(&file);
+        let as_opened: SharedString = match trials.is_unkept(&opened) {
+            true => NOT_KEPT.into(),
+            false => as_was(&file).into(),
+        };
+        let worn = trials.variants.worn(&file);
+        let word = variants.iter().find(|it| Of::on(&file, it) == worn);
+        let word = word.map_or(as_opened, |it| shown(&it.name).into());
+        let naming = self.varying.naming.as_ref();
+        let is_named = naming.is_some_and(|it| !it.is_row && it.on.model == model);
+        Some((word, trials.is_unkept(&worn), is_named))
+    }
+
     /// The name of what the model wears, over the view, and the list of the others. None as long as
-    /// it has no variant.
+    /// it has no variant. Its list opens `under` the menu of the line when the pill has no room there.
     pub(super) fn variant_pill(
         &mut self,
         model: &Path,
+        under: Option<&ListAnchor>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
@@ -1274,6 +1297,7 @@ impl Library {
         .current(Some(at))
         .search("Search the variants")
         .align(Align::End)
+        .under(under)
         .on_change(move |pointing, _, cx| {
             // The list may outlive the window.
             let _ = library.update(cx, |library, cx| {

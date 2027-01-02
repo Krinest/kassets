@@ -7,7 +7,8 @@ use std::path::{Path, PathBuf};
 use gpui_design_system::color::mix;
 use gpui_design_system::motion::HOVER;
 use gpui_design_system::{
-    Icon, Menu, Toast, Tooltip, Type, changed, enter, fade, look, palette, pressable, toast,
+    Icon, ListAnchor, Menu, Toast, Tooltip, Type, changed, enter, fade, look, palette, pressable,
+    toast,
 };
 use gpui_kit::{
     AnyElement, App, AppContext, Context, ElementId, Entity, FocusHandle, InteractiveElement,
@@ -36,7 +37,9 @@ const BUSY: &str = "Something else is being written.";
 pub struct Sizing {
     focus: FocusHandle,
     /// The one that was opened last.
-    menu: Option<Entity<Menu>>,
+    pub(super) menu: Option<Entity<Menu>>,
+    /// It was opened under the menu of the line.
+    pub(super) is_under: bool,
 }
 
 impl Sizing {
@@ -44,6 +47,7 @@ impl Sizing {
         Self {
             focus: cx.focus_handle(),
             menu: None,
+            is_under: false,
         }
     }
 }
@@ -304,6 +308,15 @@ impl Library {
         true
     }
 
+    /// The correction of the model that is shown, and its factor as the pill says it. None when the
+    /// project does not correct it.
+    pub(super) fn corrected(&self, row: &Row, cx: &App) -> Option<(SharedString, Correction)> {
+        let file = self.file_of(&row.place.path)?;
+        let model = self.view.read(cx).shown().filter(|it| it.file == file)?;
+        let correction = model.correction.clone().filter(|it| it.factor != 1.0)?;
+        Some((times(correction.factor).into(), correction))
+    }
+
     /// Over the picture: that the project corrects the model that is shown. A click gives it back as
     /// its file.
     pub(super) fn size_pill(
@@ -347,7 +360,7 @@ impl Library {
             .text_color(colors.text)
             .cursor_pointer()
             .on_click(cx.listener(move |library, _, window, cx| {
-                library.open_size_menu(&row, &correction, window, cx);
+                library.open_size_menu(&row, &correction, None, window, cx);
             }));
         let pill = pressable(pill, move |pill, hover, pressed| {
             let on = lit.max(hover).max(pressed);
@@ -364,11 +377,12 @@ impl Library {
     }
 
     /// What can be done of a correction here. The one of a folder is of all its models: only this one
-    /// is given back.
-    fn open_size_menu(
+    /// is given back. It opens `under` the menu of the line when the pill has no room there.
+    pub(super) fn open_size_menu(
         &mut self,
         row: &Row,
         correction: &Correction,
+        under: Option<&ListAnchor>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -384,7 +398,12 @@ impl Library {
         let (library, row) = (cx.weak_entity(), row.clone());
         let opening = library.clone();
         let menu = cx.new(|cx| {
-            let menu = Menu::new("size-more", "Size", cx).context();
+            let menu = Menu::new("size-more", "Size", cx);
+            // A menu of a context opens where it is drawn, under the pill.
+            let menu = match under {
+                Some(_) => menu,
+                None => menu.context(),
+            };
             size_entry(menu, "size-of", Of::Chosen, opening)
                 .entry(
                     "size-as-file",
@@ -399,8 +418,15 @@ impl Library {
                 )
                 .detail(detail)
         });
-        menu.update(cx, |menu, cx| menu.open_at(None, window, cx));
+        menu.update(cx, |menu, cx| match under {
+            Some(under) => {
+                menu.under(Some(under), cx);
+                menu.open(window, cx);
+            }
+            None => menu.open_at(None, window, cx),
+        });
         self.sizing.menu = Some(menu);
+        self.sizing.is_under = under.is_some();
         cx.notify();
     }
 }

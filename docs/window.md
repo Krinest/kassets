@@ -438,6 +438,15 @@ is there in the library and in the tab of a model.
 | [Export](#exporting-a-script) a script | `Export`, after the star, or `Export…` in the menu of the model | Tab, then Enter |
 | Open [the panel](#the-panel), or close it | The button at the end | P |
 | Undo a change of category | `Undo`, for four seconds | Ctrl Z, as long as the folder is open |
+| What has no room in the line | `More`, before the button of the panel | Tab, then Enter, ↑ ↓, Enter |
+
+When the line is narrow, what it has no room for goes into `More`, at its end: the category first, then
+the size that is corrected, then the variant, by the room that is left once all that the model has is
+counted. The name, the star, `Export` and the button of the panel stay, the name cut in its middle. What
+goes slides away and leaves its room to the name; a model with less to say keeps all of it. In the menu
+each has its line, with what it is now under its word: `Variants…`, `Size corrected ×0.5`,
+`Category…`. A line closes the menu and opens its list under `More`, where C opens the categories too;
+Escape gives the keyboard back to `More`. Tab goes through what is seen, then `More`.
 
 What is chosen changes together, in one step to undo. Models of several categories say how many
 there are. A model that is not in the list, because of the search or of the category that is looked at,
