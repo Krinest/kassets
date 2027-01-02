@@ -826,7 +826,9 @@ fn a_letter_goes_first_to_a_name_that_begins_with_it(cx: &mut TestAppContext) {
         .map(|rank| format!("pillar_{rank:02}.kasset"))
         .collect();
     let mut files = vec![
-        ("a_yard.kasset", CRATE),
+        ("yard.kasset", YARD),
+        ("yard_crate.kasset", CRATE),
+        ("yard_shed.kasset", SHED),
         ("bench_crate.kasset", CRATE),
         ("crate_front.kasset", CRATE),
     ];

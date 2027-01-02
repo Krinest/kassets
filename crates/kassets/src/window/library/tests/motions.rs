@@ -1102,6 +1102,12 @@ fn a_movement_that_is_played_has_its_cursor_in_sight(cx: &mut TestAppContext) {
 
     bench.presses("motion-close-play");
     bench.settle();
+    for id in ["motion-close-time-track", "motion-close-again"] {
+        assert!(
+            bench.sees(id),
+            "{id} is not drawn, under the titles held at the foot"
+        );
+    }
     let (track, again) = (
         bench.bounds("motion-close-time-track"),
         bench.bounds("motion-close-again"),
