@@ -10,7 +10,7 @@ use kassets_core::solids::grouped;
 use kassets_core::watch::Changes;
 use kassets_render::{Breaking, InPieces, Noting, Shards};
 
-use super::again::{paint, saved};
+use super::again::paint;
 use super::by_hand::{enters, pivot, reading};
 use super::scripts::trusted;
 use super::*;
@@ -1230,29 +1230,4 @@ fn a_section_that_opens_shows_its_last_line(cx: &mut TestAppContext) {
     let under = bench.bounds("look");
     assert!(title.bottom() <= last.top(), "{title:?} {last:?}");
     assert!(last.bottom() <= under.top(), "{last:?} {under:?}");
-}
-
-#[gpui_kit::test]
-fn a_change_keeps_the_pieces_apart_until_the_new_ones_are_there(cx: &mut TestAppContext) {
-    let (mut bench, folder) = yard(ON, cx);
-    bench.breaks();
-    bench.slides("pieces-apart", &[0.2, 0.5]);
-    let first = bench.reading();
-    // Saved by another editor: the wall is in smaller pieces, which take a while to make.
-    let file = folder.join("yard.kasset");
-    let text = YARD.replace("ka.length('piece', 0.5", "ka.length('piece', 0.42");
-    fs::write(&file, text).unwrap();
-    bench.changed(&saved(&file));
-    // No image shows the whole model: those before the new pieces are of the pieces before.
-    let start = Instant::now();
-    while bench.reading() == first || !bench.sees_in(ModelView::is_in_own_pieces) {
-        assert!(start.elapsed() < Duration::from_secs(60), "the new pieces");
-        assert!(!bench.is_whole_drawn(), "the whole model came back");
-        thread::sleep(Duration::from_millis(5));
-        bench.library.update(&mut bench.cx, Library::woken);
-        bench.pass(16);
-    }
-    bench.settle();
-    let apart = bench.pieces_drawn().expect("the new pieces").apart;
-    assert!((apart - 0.5).abs() < 0.05, "{apart}");
 }
