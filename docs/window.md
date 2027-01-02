@@ -1214,8 +1214,8 @@ A click on a line of `Fixings` or of what is to know goes near what it is about,
 above, on its side of the model, near enough for it and for what is around it to tell which one it is. For a fixing,
 what is gone near is its point, with what is around it of the smaller part it holds: a bolt or a lamp whole, and of the
 foot of a long wall or of a beam, what is near the point, by the size of the model and of the part. Both parts are lit,
-as ever. The line under a roof names what covers the smaller one, and the part it is held to only when nothing else
-does. While the pieces are drawn apart, the point is not where they are: the camera goes near the smaller part, or
+as ever. The line under a roof names what is over the eye: the lid of a crate the camera is in, the roof of a room.
+While the pieces are drawn apart, the point is not where they are: the camera goes near the smaller part, or
 near both when they are about as large.
 
 - **The point is in the picture, and nothing is before it**, beside the panel that covers a part of the picture. What

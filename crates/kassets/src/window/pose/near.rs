@@ -192,6 +192,11 @@ impl Pose {
             .map_or(self.part_of(self.aspect), |[start, end]| end - start)
     }
 
+    /// Where the eye goes, or went, to come near.
+    pub fn near_eye(&self) -> Vec3 {
+        self.free.camera.eye()
+    }
+
     /// What the camera came near, while it has not left.
     pub fn near(&self) -> Option<Bounds> {
         self.near.map(|near| near.part)
@@ -305,7 +310,7 @@ impl Pose {
 }
 
 /// The line that looks for what covers a part: up from the middle of its top.
-pub fn roof_line(part: &Bounds) -> (Vec3, Vec3) {
+fn roof_line(part: &Bounds) -> (Vec3, Vec3) {
     let top = middle(part).with_y(part.max.y + radius(part) * OFF);
     (top, Vec3::Y)
 }

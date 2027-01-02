@@ -10,17 +10,16 @@ use kassets_core::glam::Vec3;
 use kassets_core::model::Bounds;
 
 use super::{ModelView, moment};
-use crate::window::pose::{Point, roof_line};
+use crate::window::pose::Point;
 use crate::window::said::floating;
 
-/// What a fixing holds, when the camera goes near it.
+/// The point of a fixing, when the camera goes near it: what has to be seen.
 #[derive(Clone, Copy, Debug)]
 pub(super) struct Held {
-    /// The part it is held to: not what covers it while something else does.
-    pub to: usize,
-    /// The point of the fixing, the part that it holds there and the box of that part, whole. None while the
-    /// pieces are apart, where the point is not.
-    pub point: Option<(Vec3, usize, Bounds)>,
+    pub at: Vec3,
+    /// The part that it holds there, not in the way, and the box of that part, whole.
+    pub part: usize,
+    pub whole: Bounds,
 }
 
 #[derive(Default)]
@@ -28,7 +27,7 @@ pub(super) struct Nearing {
     /// Gone near before the model had its trees, with what holds it: done again once they are there, if the
     /// camera is still there.
     unseen: Option<(Bounds, Option<Held>)>,
-    /// The name of what covers it, still read while the line goes away.
+    /// The name of what is over the eye, still read while the line goes away.
     roof: SharedString,
 }
 
@@ -64,22 +63,19 @@ impl ModelView {
             let met = under.met((from, way), is_seen);
             met.map(|(_, far)| far as f32)
         };
-        let point = held.and_then(|held| held.point);
-        let small = point.map(|(_, small, _)| small);
+        let small = held.map(|held| held.part);
         let to_point = |from: Vec3, way: Vec3| {
             let met = under.met((from, way), |part| is_seen(part) && Some(part) != small);
             met.map(|(_, far)| far as f32)
         };
-        let point = point.map(|(at, _, part)| Point {
-            at,
-            part,
+        let point = held.map(|held| Point {
+            at: held.at,
+            part: held.whole,
             sight: &to_point,
         });
-        let held_to = held.map(|held| held.to);
         if self.pose.come_near_point(part, point, &sight, at) {
-            let other = |part: usize| is_seen(part) && Some(part) != held_to;
-            let roof = under.first(roof_line(part), other);
-            let roof = roof.or_else(|| under.first(roof_line(part), is_seen));
+            // What the line says is what is seen: over the eye, and not over the part.
+            let roof = under.first((self.pose.near_eye(), Vec3::Y), is_seen);
             let read = self.shown.as_ref().and_then(|shown| shown.read.as_ref());
             let name = read
                 .zip(roof)

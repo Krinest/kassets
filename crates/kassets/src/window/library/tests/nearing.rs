@@ -204,6 +204,8 @@ fn a_point_behind_another_wall_is_gone_around(cx: &mut TestAppContext) {
     // From the front, where the camera comes from, the long wall is before it.
     goes_near(&mut bench, "fixing-house/cross_foot");
     sees_the_point(&bench, HOUSE, "cross_wall", [0.0, 0.7, -2.5]);
+    // What is over the eye, and not the wall over the point.
+    assert_eq!(bench.label("under-said"), "Under roof");
     goes_near(&mut bench, "fixing-house/short_foot");
     sees_the_point(&bench, HOUSE, "short_wall", [-2.0, 0.7, 1.0]);
 }
@@ -227,6 +229,8 @@ fn a_bolt_of_a_crate_under_a_roof_is_seen(cx: &mut TestAppContext) {
         at.cmpgt(Vec3::new(3.63, 0.03, 2.73)).all() && at.cmplt(Vec3::new(4.37, 0.57, 3.27)).all()
     };
     assert!(is_in(eye), "{eye}");
+    // What covers it is the crate.
+    assert_eq!(bench.label("under-said"), "Under sides");
 }
 
 /// How light a picture is, from 0 to 1.
