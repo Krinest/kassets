@@ -1078,7 +1078,18 @@ fn a_movement_that_is_played_has_its_cursor_in_sight(cx: &mut TestAppContext) {
     bench.noted();
     bench.resize(1280.0, 700.0);
     bench.settle();
-    // The panel is at its end, where the line of the last movement is, just over the titles held at the foot.
+    // The movements are the last that are unfolded: at the end of the panel, their last line is just over the titles
+    // held at the foot. A title that is not in sight first goes there, then folds.
+    let after = [
+        "pieces", "fixings", "rope", "look", "by-hand", "numbers", "made-of",
+    ];
+    for title in after {
+        for _ in 0..2 {
+            if bench.sees(title) && bench.expanded(title) == Some(true) {
+                bench.click(title);
+            }
+        }
+    }
     let room = bench.bounds("sections-scroll");
     bench.cx.simulate_event(ScrollEvent {
         position: room.center(),
@@ -1086,17 +1097,15 @@ fn a_movement_that_is_played_has_its_cursor_in_sight(cx: &mut TestAppContext) {
         ..ScrollEvent::default()
     });
     bench.settle();
-    let under = [
-        "pieces", "fixings", "rope", "look", "by-hand", "numbers", "made-of",
-    ]
-    .into_iter()
-    .find(|title| bench.sees(title))
-    .expect("a title after the movements");
-    let under = bench.bounds(under).top();
+    let under = after.into_iter().find(|title| bench.sees(title));
+    let under = bench
+        .bounds(under.expect("a title after the movements"))
+        .top();
     let line = bench.bounds("motion-close-line");
+    let is_in = line.top() >= room.top() + px(36.0) && line.bottom() <= under;
     assert!(
-        line.bottom() <= under && under - line.bottom() < px(31.0),
-        "{line:?} over {under:?}"
+        is_in && under - line.bottom() < px(31.0),
+        "{line:?} over {under:?}, in {room:?}"
     );
     assert!(!bench.sees("motion-close-again"));
 
@@ -1108,14 +1117,14 @@ fn a_movement_that_is_played_has_its_cursor_in_sight(cx: &mut TestAppContext) {
         "motion-close-again",
     ]
     .map(|id| (id, bench.sees(id)));
-    let after = (
+    let now = (
         bench.bounds("motion-close-line"),
         bench.label("motion-close-play"),
     );
     for id in ["motion-close-time-track", "motion-close-again"] {
         assert!(
             bench.sees(id),
-            "{id} is not drawn: {said:?} {after:?} {room:?} {under:?}"
+            "{id} is not drawn: {said:?} {now:?} {room:?} {under:?}"
         );
     }
     let (track, again) = (
