@@ -65,10 +65,10 @@ fn moved(one: &Picture, other: &Picture) -> Vec<usize> {
     moved.map(|(at, _)| at).collect()
 }
 
-/// The boxes in a window as low as a row of the list and the whole look of a part leave it.
+/// The boxes in a window as low as three rows of the list and the whole look of a part leave it.
 fn open_low(cx: &mut TestAppContext) -> (Screen, Entity<ModelView>, VisualTestContext) {
     let (screen, view, mut cx) = open_boxes(cx);
-    cx.simulate_resize(around(1500.0, 440.0));
+    cx.simulate_resize(around(1500.0, 496.0));
     settle(&mut cx);
     (screen, view, cx)
 }
