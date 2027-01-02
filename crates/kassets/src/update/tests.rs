@@ -54,7 +54,7 @@ impl Home {
     }
 
     /// A release whose binary says `says`.
-    fn publish_saying(&mut self, version: &str, says: &str, notes: &str) {
+    pub(crate) fn publish_saying(&mut self, version: &str, says: &str, notes: &str) {
         let release = self.path("releases").join(format!("v{version}"));
         let pack = self.path("pack");
         fs::create_dir_all(&release).unwrap();
