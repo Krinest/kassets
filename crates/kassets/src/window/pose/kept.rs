@@ -39,7 +39,8 @@ impl Pose {
             // else.
             aim: (is_by_hand && is_usual && self.file == *file).then_some(aim),
             light: Some(self.light.target()),
-            is_inside: self.is_inside(),
+            // What was turned on to go under a roof is not a choice.
+            is_inside: self.is_inside() && !self.is_inside_lent(),
             has_sizes: self.has_sizes,
             is_at_eye_level,
             eyes: Eyes {
