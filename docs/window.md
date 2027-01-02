@@ -1083,10 +1083,18 @@ closes; each of its buttons is a stop of the Tab key.
   is kept beside it: a window that opens later that day says it without asking, and one that opens while another
   asks waits for its answer. A computer without a network sees nothing of it; `Look now` says why, and keeps
   what it finds of the channel in use the same way, or takes away what was found before when it finds nothing.
-- **At the foot of the card, folded: the channel and the switch.** Stable, beta or next, each with its sentence,
+- **What was found for a channel stays said for it** until an answer of that channel replaces it, also when another
+  channel is looked at meanwhile and the network is away: back on `Stable`, the card still offers the version it
+  found, and says under its title that the last look could not be made. Never what was found for one channel is
+  said for another. An answer that says there is nothing newer takes it away.
+- **At the foot of the card, folded: the channel and the switch.** A chevron at the end of the line turns as they
+  unfold. Stable, beta or next, each with its sentence,
   looked at at once, and kept in `settings.toml` only once a version of it is installed, as `ka update --channel`
   keeps it: the card says so meanwhile, and a card closed without an install leaves `ka update` as it was. `Look
   for a new version at start` turns the look at start off.
+- **In a low window the card never reaches past it.** Its head, its buttons and the line of the channels stay in
+  sight; what is between them, and the channels once unfolded, scroll inside it, and the Tab key brings what it goes
+  to into sight.
 - A Kassets that a package of the system put there, out of the home folder, says its version, and no other is looked
   for: it is updated with the other packages. One that was not published says its version too.
 
