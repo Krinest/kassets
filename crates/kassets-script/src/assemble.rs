@@ -33,6 +33,9 @@ use crate::things::{
 };
 use crate::words::quoted;
 
+/// What led to the shapes of a part, then to each of them in their order.
+type Led = (Arc<[Shaped]>, Arc<[Calls]>);
+
 /// The places that all the variants change, and the materials of the parts they are put on with their
 /// layers, each time one is placed. Every look at the model goes through them.
 const MOST_DRESSED: u64 = 2_000_000;
@@ -222,8 +225,8 @@ struct Assembly<'a> {
     leads: Vec<Lead>,
     noted: Vec<Noted>,
     stands: Vec<Stand>,
-    /// What led to the shapes of a part, then to each of them, which its copies share.
-    shaped: HashMap<*const Content, (Arc<[Shaped]>, Arc<[Calls]>)>,
+    /// What led to the shapes of a part, which its copies share.
+    shaped: HashMap<*const Content, Led>,
     /// Those that hold others first. With the file that the part is, when it is one.
     dressed: Vec<(Dressed, Rc<Placed>, Option<Rc<FileModel>>)>,
     /// What the points carry, as the meshes are kept: the copies of a part share one.
@@ -1120,7 +1123,7 @@ impl Assembly<'_> {
 
     /// What led to the shapes of a part whose mesh is made, then to each of them in their order: its materials are
     /// known.
-    fn shaped(&mut self, content: &Rc<Content>) -> (Arc<[Shaped]>, Arc<[Calls]>) {
+    fn shaped(&mut self, content: &Rc<Content>) -> Led {
         let key = Rc::as_ptr(content);
         if let Some((known, each)) = self.shaped.get(&key) {
             return (Arc::clone(known), Arc::clone(each));

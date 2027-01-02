@@ -2637,11 +2637,6 @@ mod tests {
             assert_eq!(one.own.lines.len(), 12);
         }
     }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
 
     #[test]
     fn more_refused_shapes_are_one_link_to_all() {
