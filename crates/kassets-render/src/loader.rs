@@ -696,6 +696,13 @@ impl Loader {
         self.shared.lock().answer.take()
     }
 
+    /// How many models are kept for the next time, and the bytes they are counted for.
+    #[doc(hidden)]
+    pub fn kept(&self) -> (usize, u64) {
+        let state = self.shared.lock();
+        (state.seen.len(), held(&state.seen))
+    }
+
     /// What runs the scripts it reads.
     pub fn scripts(&self) -> &Scripts {
         &self.scripts
