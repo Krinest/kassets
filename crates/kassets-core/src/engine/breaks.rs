@@ -843,6 +843,7 @@ impl Entry {
         Some(kept.map_err(|what| Refusal {
             what,
             over_budget: false,
+            // Only its words are kept: the window, which shows the shapes, breaks without what is kept.
             shapes: Vec::new(),
         }))
     }
