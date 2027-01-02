@@ -874,7 +874,7 @@ fn walls_apart(cx: &mut TestAppContext) -> (Bench, PathBuf) {
 
 impl Bench {
     /// The wall is saved with smaller pieces: the images of the window until its new pieces are in the picture,
-    /// with how far apart the pieces of each were, and where the camera was.
+    /// and for a second after, with how far apart the pieces of each were, and where the camera was.
     fn breaks_again(&mut self, folder: &std::path::Path) -> Vec<(Option<Breaking>, Camera)> {
         let old = self.in_pieces().id;
         self.save(&folder.join("yard_wall.kasset"), &wall(0.1));
@@ -895,9 +895,15 @@ impl Bench {
                 card.map(|(id, _)| id)
             });
             if new.is_some() && drawn == new {
-                return images;
+                break;
             }
         }
+        // What moves once they are there.
+        for _ in 0..60 {
+            self.pass(16);
+            images.push((self.pieces_drawn(), self.looks().0));
+        }
+        images
     }
 }
 
