@@ -1677,6 +1677,8 @@ impl Render for ModelView {
         // Of this model: the one that takes its place is not dimmed, not even for a moment.
         let id = shown.map(Model::id);
         let late = fade(("late", id.unwrap_or(u64::MAX)), is_late, PANEL, window, cx);
+        let is_old = self.are_pieces_old(moment(cx).now);
+        let old = fade("pieces-old", is_old, PANEL, window, cx);
         // The same as long as something is in the picture: the words then go away by themselves.
         let place = ("coming", u64::from(id.is_some()));
         // Over a picture they are where a run is said: that one can be stopped, and has the name too.
@@ -1778,7 +1780,7 @@ impl Render for ModelView {
                 div()
                     .absolute()
                     .inset_0()
-                    .opacity(1.0 - (1.0 - DIMMED) * late)
+                    .opacity(1.0 - (1.0 - DIMMED) * late.max(old))
                     .child(picture.size_full()),
             )
             .children(reference_over)

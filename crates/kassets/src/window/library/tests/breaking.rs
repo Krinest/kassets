@@ -81,6 +81,16 @@ impl Bench {
         })
     }
 
+    /// The maps of the light that each picture drew, and whether the last one has the exact light.
+    fn lights(&self) -> (Vec<usize>, bool) {
+        self.sees_in(|view| {
+            let card = view.card().expect("a card");
+            let last = card.pictures.last().map(|(id, _)| *id);
+            let rests = last.and_then(|id| card.rests(id));
+            (card.lights.clone(), rests.is_some_and(|[is_lit, _]| is_lit))
+        })
+    }
+
     pub(super) fn shards(&self) -> Option<Shards> {
         self.sees_in(ModelView::shards)
     }
@@ -244,6 +254,33 @@ fn the_pieces_of_a_wall_are_seen_apart_and_back_together(cx: &mut TestAppContext
     assert!(bench.choices().is_empty() && !bench.can_undo());
     assert!(!bench.is_dotted(&folder.join("yard.kasset")));
     assert_eq!(content(&folder), before);
+}
+
+/// A step of a key is over before the next image when an image is slow, as without a card: no hand holds
+/// the pieces then. Their light is of a few directions, and the exact one comes over the images after.
+#[gpui_kit::test]
+fn a_step_of_apart_does_not_draw_the_whole_light_again(cx: &mut TestAppContext) {
+    // One direction of four: 32 of the 128 maps of what comes from around, 16 of the 64 of the main light.
+    const COARSE_MAPS: usize = 48;
+    let (mut bench, _) = yard(ON, cx);
+    bench.breaks();
+    bench.slides("pieces-apart", &[0.2, 0.5]);
+    assert!(bench.lights().1);
+    for _ in 0..2 {
+        let before = bench.lights().0.len();
+        let was = bench.pieces_drawn().expect("the pieces").apart;
+        bench.tap("right");
+        bench.pass(1000);
+        let apart = bench.pieces_drawn().expect("the pieces").apart;
+        assert!((apart - was - 0.01).abs() < 1e-4, "{was} {apart}");
+        let (lights, is_exact) = bench.lights();
+        let step = &lights[before..];
+        let is_coarse = |maps: &usize| *maps <= COARSE_MAPS;
+        assert!(!step.is_empty() && step.iter().all(is_coarse), "{step:?}");
+        assert!(!is_exact);
+    }
+    bench.settle();
+    assert!(bench.lights().1);
 }
 
 #[gpui_kit::test]
@@ -793,6 +830,134 @@ end,
     bench.press("shift-b");
     bench.waits_for_pieces();
     assert!(!bench.sees_in(ModelView::is_ready_to_place));
+}
+
+/// A yard of two walls of another script, placed by it.
+const WALLS: &str = "\
+local wall = require('./yard_wall.kasset')
+return ka.model({ version = 1, make = function()
+return ka.part('yard', { wall:make():named('wall_1'), wall:make():move(3, 0, 0):named('wall_2') })
+end })
+";
+
+/// The wall, in pieces of this size: of a tenth, they take seconds to be made.
+fn wall(pieces: f32) -> String {
+    format!(
+        "\
+local concrete = ka.matter('concrete', {{ pieces = {pieces} }})
+return ka.model({{ version = 1, make = function()
+return ka.part('wall', {{ ka.box(2, 1.5, 0.2):move(0, 0.75, 0) }}, {{ matter = concrete }})
+end }})
+"
+    )
+}
+
+/// The yard with its pieces all the way apart: the camera stepped back for them.
+fn walls_apart(cx: &mut TestAppContext) -> (Bench, PathBuf) {
+    let wall = wall(0.5);
+    let files = [
+        ("yard.kasset", WALLS),
+        ("yard_wall.kasset", &*wall),
+        ("kassets.toml", ON),
+    ];
+    let (mut bench, folder) = trusted(&files, cx);
+    bench.wait("the yard", |bench| bench.shown().as_deref() == Some("yard"));
+    bench.resize(1500.0, 1200.0);
+    bench.rests();
+    let whole = bench.looks().0;
+    bench.breaks();
+    bench.slides("pieces-apart", &[0.5, 1.0]);
+    assert!(bench.looks().0.distance > whole.distance);
+    (bench, folder)
+}
+
+impl Bench {
+    /// The wall is saved with smaller pieces: the images of the window until its new pieces are in the picture,
+    /// and for a second after: see [`Self::image`].
+    fn breaks_again(&mut self, folder: &std::path::Path) -> Vec<(Option<Breaking>, Camera, bool)> {
+        let old = self.in_pieces().id;
+        self.save(&folder.join("yard_wall.kasset"), &wall(0.1));
+        let mut images = Vec::new();
+        let start = Instant::now();
+        loop {
+            assert!(start.elapsed() < Duration::from_secs(120), "the new pieces");
+            thread::sleep(Duration::from_millis(5));
+            self.library.update(&mut self.cx, Library::woken);
+            self.pass(16);
+            images.push(self.image());
+            let new = self.shards().and_then(|shards| match shards.told().end {
+                Some(Ok(made)) => Some(made.id).filter(|id| *id != old),
+                _ => None,
+            });
+            let drawn = self.sees_in(|view| {
+                let card = view.card().and_then(|card| card.pictures.last().copied());
+                card.map(|(id, _)| id)
+            });
+            if new.is_some() && drawn == new {
+                break;
+            }
+        }
+        // What moves once they are there.
+        for _ in 0..60 {
+            self.pass(16);
+            images.push(self.image());
+        }
+        images
+    }
+
+    /// How far apart the pieces of the last image were, where the camera was, and whether they were dimmed.
+    fn image(&self) -> (Option<Breaking>, Camera, bool) {
+        let is_dimmed = self.library.read_with(&self.cx, |library, cx| {
+            let now = cx.background_executor().now();
+            library.view.read(cx).are_pieces_old(now)
+        });
+        (self.pieces_drawn(), self.looks().0, is_dimmed)
+    }
+}
+
+/// Of a building whose placed model is saved while it is apart, what is in the picture stays until the new pieces
+/// take its place.
+#[gpui_kit::test]
+fn a_placed_model_that_changes_keeps_the_pieces_apart_until_the_new_ones_are_there(
+    cx: &mut TestAppContext,
+) {
+    let (mut bench, folder) = walls_apart(cx);
+    let apart = bench.pieces_drawn().expect("the pieces").apart;
+    let images = bench.breaks_again(&folder);
+    let is_apart = |(drawn, _, _): &(Option<Breaking>, Camera, bool)| {
+        drawn.is_some_and(|drawn| (drawn.apart - apart).abs() < 1e-4)
+    };
+    let whole = images.iter().position(|image| !is_apart(image));
+    assert!(whole.is_none(), "{whole:?} of {}: {images:?}", images.len());
+    // The new ones take seconds: those of before are dimmed meanwhile.
+    assert!(
+        images.iter().any(|(_, _, is_dimmed)| *is_dimmed),
+        "{images:?}"
+    );
+    bench.settle();
+    let drawn = bench.pieces_drawn().expect("the new pieces");
+    assert!((drawn.apart - apart).abs() < 1e-4, "{drawn:?}");
+}
+
+#[gpui_kit::test]
+fn the_camera_stays_while_a_building_is_broken_again(cx: &mut TestAppContext) {
+    let (mut bench, folder) = walls_apart(cx);
+    let camera = bench.looks().0;
+    let images = bench.breaks_again(&folder);
+    let moved = images.iter().position(|(_, at, _)| {
+        (at.distance - camera.distance).abs() > 1e-3 || at.target.distance(camera.target) > 1e-3
+    });
+    assert!(
+        moved.is_none(),
+        "{moved:?} of {}: {camera:?} {images:?}",
+        images.len()
+    );
+    bench.settle();
+    assert!(
+        bench.is_back_at(&camera),
+        "{camera:?} {:?}",
+        bench.looks().0
+    );
 }
 
 #[gpui_kit::test]

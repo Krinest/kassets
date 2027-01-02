@@ -769,7 +769,7 @@ impl Scene {
         let places: Vec<_> = places.collect();
         self.queue
             .write_buffer(&self.places, 0, cast_slice(&places));
-        self.lighting.was_posed();
+        self.lighting.were_put_apart();
     }
 
     /// How its pieces are drawn: as nothing for a model that is whole.

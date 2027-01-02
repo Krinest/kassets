@@ -215,3 +215,16 @@ fn what_folds_is_in_the_menu_of_the_bar(cx: &mut TestAppContext) {
     );
     bench.press("escape");
 }
+
+#[gpui_kit::test]
+fn the_menu_of_the_size_says_the_same_under_more_and_on_its_pill(cx: &mut TestAppContext) {
+    let (mut bench, _) = all_at_once(cx);
+    bench.resize(640.0, 800.0);
+    bench.opens_by_the_keys(1);
+    assert_eq!(bench.label("size-of"), "Sizes…");
+    bench.press("escape");
+    bench.press("escape");
+    bench.resize(1280.0, 800.0);
+    bench.click("size-pill");
+    assert_eq!(bench.label("size-of"), "Sizes…");
+}
