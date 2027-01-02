@@ -23,6 +23,7 @@ mod made_of;
 mod marking;
 mod more;
 mod motions;
+mod nearing;
 mod numbers;
 mod panel;
 mod pixels;
@@ -107,6 +108,7 @@ use marking::{Marking, Marks};
 use more::BarMenu;
 use motions::Motions;
 pub use motions::{NoteMotions, WantMotions};
+use nearing::Nearing;
 use panel::Panel;
 pub use pixels::KeepPixels;
 use pixels::Pixels as Seeing;
@@ -228,6 +230,7 @@ pub struct ModelView {
     occurrence: Option<Occurrence>,
     /// What is chosen, seen alone.
     lonely: Lonely,
+    nearing: Nearing,
     /// The last occurrence that what was chosen was in, still said while its line goes away.
     around: Option<Around>,
     /// The models of the folder that place the one that is shown.
@@ -364,6 +367,7 @@ impl ModelView {
             sections: Sections::new(),
             occurrence: None,
             lonely: Lonely::default(),
+            nearing: Nearing::default(),
             around: None,
             used_by: UsedBy::default(),
             deciding: Deciding::new(cx),
@@ -1570,6 +1574,7 @@ impl Render for ModelView {
         self.settle_marks(window, cx);
         let hidden = self.all_hidden(window, cx);
         let alone = self.alone_line(window, cx);
+        let roofed = self.under_line(window, cx);
         let not_there = self.lost_card(window, cx);
         let unmet = self.unmet(cx);
         let strange = self.strange_card(window, cx);
@@ -1716,6 +1721,7 @@ impl Render for ModelView {
             .items_center()
             .gap(space::SM)
             .children(alone)
+            .children(roofed)
             .children(told)
             .children(met);
         // One under the other, however tall each is: none of them is over another one.

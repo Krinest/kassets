@@ -8,6 +8,7 @@ use kassets_render::{Noting, Told};
 
 use super::scripts::trusted;
 use super::*;
+use crate::window::pose::Act;
 use crate::window::view::DrawnPoint;
 
 const ON: &str = "[modules]\ndestruction = true\n";
@@ -27,6 +28,21 @@ hinge:move(0.0625, 1.1, 0):named('hinge_top'),
 hinge:move(0.0625, 0.3, 0):named('hinge_low'),
 ka.point('foot', { role = 'footing' }):anchors('post'),
 ka.part('lamp', { ka.box(0.1, 0.5, 0.1):move(5, 0.25, 0) }) })
+end })
+";
+
+/// A hook on a beam, under the roof of a shed that is closed, in a yard.
+const SHED: &str = "\
+return ka.model({ version = 1, make = function()
+local walls = ka.part('walls', {
+ka.box(0.1, 2.2, 3):move(-2, 1.1, 0), ka.box(0.1, 2.2, 3):move(2, 1.1, 0),
+ka.box(4.1, 2.2, 0.1):move(0, 1.1, -1.5), ka.box(4.1, 2.2, 0.1):move(0, 1.1, 1.5) })
+local roof = ka.part('roof', { ka.box(4.2, 0.1, 3.2):move(0, 2.25, 0) })
+local beam = ka.part('beam', { ka.box(3.8, 0.1, 0.1):move(0, 2, 0) })
+local hook = ka.part('hook', { ka.box(0.05, 0.15, 0.05):move(0.5, 1.875, 0) })
+local hold = ka.point('hold', { role = 'hinge' }):holds('beam', 'hook')
+return ka.part('shed', { walls, roof, beam, hook, hold:move(0.5, 1.95, 0),
+ka.part('yard', { ka.box(20, 0.05, 20):move(0, -0.025, 0) }) })
 end })
 ";
 
@@ -1454,4 +1470,30 @@ fn a_yard_of_many_ropes_lists_forty_ties_and_twenty_ropes(cx: &mut TestAppContex
     assert_eq!(bench.label("rope-19-more"), "And 3 more, under Fixings.");
     assert!(!bench.sees("rope-20-length"));
     assert_eq!(bench.label("ropes-more"), "And 12 more ropes.");
+}
+
+/// What the window does of it: the camera goes as from outside until the model is known well enough, then
+/// under the roof.
+#[gpui_kit::test]
+fn a_fixing_under_a_roof_is_seen_from_under_it(cx: &mut TestAppContext) {
+    let mut bench = gate(SHED, ON, cx);
+    let under =
+        |bench: &Bench| bench.of_fixings(|view| (view.pose.is_under(), view.pose.is_inside()));
+    bench.click("fixing-shed/hold");
+    bench.wait("the camera under the roof", |bench| under(bench).0);
+    bench.settle();
+    assert!(under(&bench).1);
+    let eye = bench.looks().0.eye();
+    assert!(
+        eye.x.abs() < 1.95 && eye.y < 2.2 && eye.z.abs() < 1.45,
+        "{eye}"
+    );
+    assert_eq!(bench.label("under-said"), "Under roof");
+    let centre = |library: &mut Library, cx: &mut Context<Library>| {
+        library
+            .view
+            .update(cx, |view, cx| view.act(Act::Centre, cx));
+    };
+    bench.library.update(&mut bench.cx, centre);
+    assert_eq!(under(&bench), (false, false));
 }

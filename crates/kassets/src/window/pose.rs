@@ -21,6 +21,8 @@ use kassets_render::{Beside, Camera, Company, EyeLevel, FIELD_OF_VIEW, Light, Vi
 use alone::Alone;
 use aside::Aside;
 use growing::Growing;
+use near::Near;
+pub use near::roof_line;
 use spread::Spread;
 
 /// The distance after one step closer, for a distance of 1.
@@ -196,6 +198,8 @@ pub struct Pose {
     /// What is seen alone, and where the camera was before.
     alone: Option<Alone>,
     spread: Spread,
+    /// What the camera came near.
+    near: Option<Near>,
 }
 
 /// Of use once a model is shown.
@@ -238,6 +242,7 @@ impl Default for Pose {
             company: None,
             alone: None,
             spread: Spread::default(),
+            near: None,
         }
     }
 }
@@ -246,6 +251,7 @@ impl Pose {
     /// Frames another model at once: from the view that is chosen, or else from the same side. The
     /// eyes stay where they are.
     pub fn show(&mut self, bounds: Bounds) {
+        self.forget_near();
         self.growing = None;
         self.alone = None;
         self.gather(false);
@@ -492,6 +498,15 @@ impl Pose {
         if !matches!(act, Act::Light(_)) {
             self.free_camera(at);
         }
+        if matches!(act, Act::Inside | Act::From(..)) {
+            self.keep_light();
+        }
+        if matches!(
+            act,
+            Act::Centre | Act::Look(_) | Act::EyeLevel | Act::From(..)
+        ) {
+            self.leave_near(at);
+        }
         match act {
             Act::Light(degrees) => self.turn_light(degrees, over, at),
             Act::Inside => self.light_inside(!self.is_inside(), over, at),
@@ -680,6 +695,7 @@ impl Pose {
         goal.target = self.near_the_model(goal.target);
         keep_above(self.lowest(), &mut goal);
         if goal != start {
+            self.leave_near(at);
             self.from.distance *= back;
             self.goal.distance *= back;
             self.aside.hold(at.now);

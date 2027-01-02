@@ -33,7 +33,7 @@ use super::breaking::{Drawing, says, to_write, wrong};
 use super::by_hand::by_key;
 use super::rope::{Tied, tied};
 use super::sections::{self, Drawn, Section};
-use super::{Model, ModelView, moment};
+use super::{Model, ModelView};
 use crate::output::{away, shown};
 use crate::window::said::sentence;
 use crate::window::zoned::{Way, Wish};
@@ -806,7 +806,7 @@ impl ModelView {
         };
         self.fixings.chosen = Some(path.clone());
         if let Some(around) = around {
-            self.pose.come_near(&around, moment(cx));
+            self.come_near(&around, cx);
         }
         cx.notify();
     }
