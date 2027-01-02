@@ -309,6 +309,8 @@ impl ModelView {
             cx.emit(NoteMotions);
         }
         self.motions.is_drawn = true;
+        // Its slider and its loop come under its line, which may be at the foot of the panel.
+        self.sections.bring_line(&format!("motion-{name}-time"));
         self.tick_motion(cx);
         cx.notify();
     }
@@ -644,7 +646,9 @@ impl ModelView {
         );
         let time = (there > 0.0).then(|| {
             let time = self.motion_time(motion, &words, there, cx);
-            sections::holds(&format!("motion-{name}-time"), time, window, cx)
+            let id = format!("motion-{name}-time");
+            let time = sections::holds(&id, time, window, cx);
+            time.children(self.sections.measuring(&id))
         });
         div()
             .flex()

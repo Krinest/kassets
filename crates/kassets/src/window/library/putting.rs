@@ -109,7 +109,9 @@ impl Library {
             Err(error) => {
                 let why = match error {
                     Unread::Untrusted(_) => "the scripts of its project are not run".to_owned(),
-                    error => shown(&error.to_string()),
+                    // The error says where it was: the name that the list had is enough.
+                    _ if !path.exists() => "it is not there any more".to_owned(),
+                    error => from_project(&shown(&error.to_string()), &folder),
                 };
                 let why = format!("{name} is not put down: {why}");
                 return self.new_is_read(Err(why.into()), cx);
@@ -174,8 +176,10 @@ impl Library {
     /// some room whatever the number of these. Each with the path of its model.
     fn offers_to_put(&self, holder: &str) -> Vec<(Offer, PathBuf)> {
         let rows = &self.rows;
+        // What was looked at is a copy of the row of then: the list says what is there now.
         let last = self.guests.last().iter();
         let last = last.filter(|row| row.place.variant.is_none());
+        let last = last.filter_map(|row| rows.find(&row.place.path));
         let last = last.filter(|row| !rows.is_export(&row.place.path));
         let kept = rows.files().take(FILES).count();
         let mut offers = Vec::new();
@@ -200,7 +204,8 @@ impl Library {
                 continue;
             };
             let is_given = offers.iter().any(|(offer, _)| offer.who.of.file == file);
-            if !row.is_lost && *file != *holder && !is_given {
+            // A file that is gone stays in the list for a while, and is not offered meanwhile.
+            if !self.is_absent(row) && *file != *holder && !is_given {
                 let offer = self.offer_to_put_of(row, &Of::opened(&file));
                 offers.push((offer, row.place.path.clone()));
             }
@@ -226,6 +231,18 @@ impl Library {
             picture: None,
         }
     }
+}
+
+/// A text with the paths of the project made shorter: what is said of a file is said from the folder of the project,
+/// and never with the place of that folder on this machine.
+fn from_project(text: &str, folder: &Folder) -> String {
+    let mut text = text.to_owned();
+    for root in [project::root_of(folder), folder.root()] {
+        // Its own path, then what is under it.
+        text = text.replace(&*root.join("").to_string_lossy(), "");
+        text = text.replace(&*root.to_string_lossy(), ".");
+    }
+    text
 }
 
 /// Where a model that was read is, and how high it is over its pivot, or the sentence that says why it cannot be
