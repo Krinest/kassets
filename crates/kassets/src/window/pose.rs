@@ -22,7 +22,7 @@ use alone::Alone;
 use aside::Aside;
 use growing::Growing;
 use near::Near;
-pub use near::roof_line;
+pub use near::{Point, roof_line};
 use spread::Spread;
 
 /// The distance after one step closer, for a distance of 1.

@@ -1036,7 +1036,11 @@ impl ModelView {
         if matches!(act, Act::Centre | Act::Look(_)) {
             self.frame_alone_now();
         }
+        let was = self.lit_near();
         self.pose.act(act, act.duration(), moment(cx));
+        if matches!(act, Act::Turn(..) | Act::Move(..) | Act::Closer { .. }) {
+            self.stay_lit(was, cx);
+        }
         cx.notify();
     }
 
@@ -1166,7 +1170,9 @@ impl ModelView {
             return cx.notify();
         }
         if !self.drag_reference(event, cx) {
+            let was = self.lit_near();
             self.hand.follow(event, &mut self.pose, moment(cx));
+            self.stay_lit(was, cx);
         }
         cx.notify();
     }
@@ -1239,7 +1245,9 @@ impl ModelView {
             true => cut.guest,
             false => cut.host,
         });
+        let was = self.lit_near();
         self.hand.scroll(event, &mut self.pose, aside, moment(cx));
+        self.stay_lit(was, cx);
         cx.notify();
     }
 

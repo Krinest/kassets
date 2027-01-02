@@ -275,7 +275,7 @@ impl Pose {
 
     /// The two sides of what is left of the picture, from its middle. None when nothing covers it,
     /// or nearly all is.
-    fn left(&self) -> Option<[f32; 2]> {
+    pub(super) fn left(&self) -> Option<[f32; 2]> {
         let Aside { taken, aspect, .. } = self.aside;
         let is_of_use = taken > 0.0 && aspect - taken >= LEAST;
         is_of_use.then_some([-aspect / 2.0, aspect / 2.0 - taken])
@@ -372,8 +372,9 @@ impl Pose {
         };
         if self.aside.place == Place::Framed {
             let distance = |aspect| self.framed_in(aspect).0.distance;
-            // At eye level, the numbers hold the distance.
-            let back = match self.is_at_eye_level {
+            // At eye level, the numbers hold the distance. Near a part, the camera is where it sees it, in
+            // the width that is left: farther, it could be behind a wall.
+            let back = match self.is_at_eye_level || self.near.is_some() {
                 true => 1.0,
                 false => distance(end - start) / distance(self.aside.aspect),
             };

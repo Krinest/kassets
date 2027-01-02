@@ -243,6 +243,15 @@ fn lightness(picture: &Picture) -> f32 {
 fn leaving_the_inside_never_gives_a_black_picture(cx: &mut TestAppContext) {
     let mut bench = shown(&script("house", HOUSE, HOUSE_FIXINGS), cx);
     goes_near(&mut bench, "fixing-house/long_foot");
+    // In a room of the house, closed, in the light of the inside.
+    let is_in = |at: Vec3| {
+        at.cmpgt(Vec3::new(-4.8, 0.7, -3.8)).all() && at.cmplt(Vec3::new(4.8, 3.3, 3.8)).all()
+    };
+    let before = eye(&bench);
+    assert!(
+        is_in(before) && is_under(&bench) == (true, true),
+        "{before}"
+    );
     let inside = bench.screen.picture();
     // A small drag, from the point.
     let from = in_window(&bench, Vec3::new(3.5, 0.7, 0.0));
@@ -253,6 +262,7 @@ fn leaving_the_inside_never_gives_a_black_picture(cx: &mut TestAppContext) {
     lets_go(&mut bench, to);
     bench.settle();
     let eye = eye(&bench);
+    assert!(is_in(eye) && eye != before, "{eye}");
     let left = bench.screen.picture();
     let (before, after) = (lightness(&inside), lightness(&left));
     assert!(after > before * 0.5, "{after} after {before}, from {eye}");

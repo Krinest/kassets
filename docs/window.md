@@ -1211,20 +1211,28 @@ are always in the usual light.
 ### Going near a part
 
 A click on a line of `Fixings` or of what is to know goes near what it is about, and glides there: from a little
-above, on its side of the model, near enough for it and for what is around it to tell which one it is. A fixing that
-holds a part to one much larger, a lamp to its roof or a bolt to its crate, goes near the smaller one and its point: the
-larger one may be what hides it. Both are lit, as ever. Of two parts about as large, it goes near both. The line
-under a roof names what covers the smaller one, and the part it is held to only when nothing else does.
+above, on its side of the model, near enough for it and for what is around it to tell which one it is. For a fixing,
+what is gone near is its point, with what is around it of the smaller part it holds: a bolt or a lamp whole, and of the
+foot of a long wall or of a beam, what is near the point, by the size of the model and of the part. Both parts are lit,
+as ever. The line under a roof names what covers the smaller one, and the part it is held to only when nothing else
+does. While the pieces are drawn apart, the point is not where they are: the camera goes near the smaller part, or
+near both when they are about as large.
 
-- **What is before it is gone around.** When something of the model is between the camera and the part, the other sides
-  are tried at the same height, the nearest first. A thin beam before it is not in the way: most of it has to be seen.
+- **The point is in the picture, and nothing is before it**, beside the panel that covers a part of the picture. What
+  the fixing holds, and the larger part where it touches the point, are not in the way. A part that is not of a fixing
+  has the same for its middle, and what is against it is not in the way either.
+- **What is before it is gone around.** When something of the model is between the camera and the point, the other
+  sides are tried at the same height, the nearest first.
 - **Under a roof, the camera comes in.** When no side is free and something covers the part, the camera is under it,
   at the height of the part, looking across: as far as it takes to see the part whole, or as the room behind lets it.
-  In a crate it is as close as the wall behind, never in it. When nothing works, it goes where it goes from outside.
-- **The light of the inside is on while the camera is there**, and a short line at the top of the picture says it,
-  `Under roof  Inside until the camera leaves`. A hand on the camera, `Centre`, a view or another line leave, and the
-  light is given back as it was. It is not what is kept: the next start has the light of before. A hand on `Inside`
-  meanwhile wins, and nothing is given back then.
+  The eye is never in the part, nor under the ground; in a crate it is as close as the wall behind. When no place shows
+  the point, it goes where it goes from outside, and the mark of the point is seen through the model.
+- **The light of the inside is on while something of the model is over the eye**, and a short line at the top of the
+  picture says it, `Under roof  Inside until the camera leaves`. A support on the ground seen from outside is not under
+  anything: nothing is said. `Centre`, a view or another line leave, and the light is given back as it was. A hand on
+  the camera leaves too, but the light stays while something is still over the eye: in a closed room, the light of
+  outside would give a black picture. It is not what is kept: the next start has the light of before. A hand on
+  `Inside` meanwhile wins, and nothing is given back then.
 - Another model is framed as if the camera had not come near: from where it was before.
 - The first time, the model may not yet be known well enough for it: the camera goes as from outside, then on once it
   is.
