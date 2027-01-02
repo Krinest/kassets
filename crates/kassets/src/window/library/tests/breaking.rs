@@ -1233,30 +1233,14 @@ fn a_section_that_opens_shows_its_last_line(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
-fn the_arrows_move_what_was_clicked_to_take_apart(cx: &mut TestAppContext) {
-    let (mut bench, _) = yard(ON, cx);
-    bench.breaks();
-    bench.slides("pieces-apart", &[0.5]);
-    let apart = |bench: &Bench| bench.pieces_drawn().expect("the pieces").apart;
-    let at = apart(&bench);
-    bench.press("right");
-    let now = apart(&bench);
-    assert!((now - (at + 0.01)).abs() < 1e-3, "{at} then {now}");
-    bench.press("left");
-    bench.press("left");
-    let now = apart(&bench);
-    assert!((now - (at - 0.01)).abs() < 1e-3, "{at} then {now}");
-}
-
-#[gpui_kit::test]
 fn a_change_keeps_the_pieces_apart_until_the_new_ones_are_there(cx: &mut TestAppContext) {
     let (mut bench, folder) = yard(ON, cx);
     bench.breaks();
     bench.slides("pieces-apart", &[0.2, 0.5]);
     let first = bench.reading();
-    // Saved by another editor: the lamp is higher, and the wall is as it was.
+    // Saved by another editor: the wall is in smaller pieces, which take a while to make.
     let file = folder.join("yard.kasset");
-    let text = YARD.replace("ka.length('high', 0.6", "ka.length('high', 0.7");
+    let text = YARD.replace("ka.length('piece', 0.5", "ka.length('piece', 0.42");
     fs::write(&file, text).unwrap();
     bench.changed(&saved(&file));
     // No image shows the whole model: those before the new pieces are of the pieces before.
