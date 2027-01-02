@@ -1288,8 +1288,9 @@ model that is shown, from a file or from a script, in the library and in a tab.
   a hand unfolds, by its title or by the keyboard, comes into sight: the panel glides until its title is at its place and
   as many of its first lines as fit are seen. One that unfolds by itself moves nothing. Each
   stays folded or unfolded as the hand left it, until another model is shown. The list keeps about a third of
-  the panel for the whole model, and gives way to the look of a part, down to a row; in a window too low for
-  that row, the look is whole and the list goes until the part is let go, but for a colour that unfolds.
+  the panel for the whole model, and gives way to the look of a part, down to three rows, with the row of the part in
+  sight: the look scrolls under it. A search that is typed gives the list back its share, with what it finds, and
+  Escape in the search gives the look its room again. The list grows and shrinks over the panel's time.
 - There is nothing at its place while no model is shown: before the first one, in an empty folder, for a model
   that cannot be read or a script that may not run. It stays, with what it holds, while the next model is read.
 - The first model is beside it from its first picture. Then the panel moves only [what it would

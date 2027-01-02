@@ -380,13 +380,10 @@ fn a_search_gives_the_list_its_share_back(cx: &mut TestAppContext) {
     assert!((after - before).abs() < 1.0, "{before} then {after}");
 }
 
-#[gpui_kit::test]
-fn the_last_title_opens_with_its_lines_in_sight(cx: &mut TestAppContext) {
-    let mut bench = opened(cx);
-    assert_eq!(bench.expanded("look"), Some(false));
-    bench.click("look");
+/// The title of the look is at its place, and its lines are seen under it: all of them, or as many as fit from the top.
+#[track_caller]
+fn last_is_in_sight(bench: &mut Bench) {
     assert_eq!(bench.expanded("look"), Some(true));
-    // Its title is at its place, and its lines are seen under it: all of them, or as many as fit from the top.
     let (title, room) = (bench.bounds("look"), bench.bounds("sections-scroll"));
     let (first, last) = (
         bench.bounds("part-tint-name"),
@@ -399,4 +396,27 @@ fn the_last_title_opens_with_its_lines_in_sight(cx: &mut TestAppContext) {
     let is_all = last.bottom() <= room.bottom();
     let is_top = title.top() - room.top() <= px(1.0);
     assert!(is_all || is_top, "{title:?} {last:?} in {room:?}");
+}
+
+#[gpui_kit::test]
+fn the_last_title_opens_with_its_lines_in_sight(cx: &mut TestAppContext) {
+    let mut bench = opened(cx);
+    assert_eq!(bench.expanded("look"), Some(false));
+    bench.click("look");
+    last_is_in_sight(&mut bench);
+    // Beside a long list of fixings, in a low window, where three rows of the list take their room from it.
+    bench.resize(1000.0, 640.0);
+    bench
+        .cx
+        .update(|window, cx| window.click(("part", 1_usize), cx));
+    bench.settle();
+    if bench.expanded("fixings") != Some(true) {
+        bench.click("fixings");
+    }
+    if bench.expanded("look") == Some(true) {
+        bench.click("look");
+    }
+    assert_eq!(bench.expanded("look"), Some(false));
+    bench.click("look");
+    last_is_in_sight(&mut bench);
 }
