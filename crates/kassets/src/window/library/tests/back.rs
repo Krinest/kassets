@@ -32,7 +32,7 @@ impl Bench {
     pub(super) fn left(self) -> TempDir {
         let Self {
             library,
-            mut cx,
+            cx,
             home,
             keeper,
             ..
