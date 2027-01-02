@@ -413,8 +413,11 @@ fn the_last_title_opens_with_its_lines_in_sight(cx: &mut TestAppContext) {
     if bench.expanded("fixings") != Some(true) {
         bench.click("fixings");
     }
-    if bench.expanded("look") == Some(true) {
-        bench.click("look");
+    // A title that is held at the foot takes the panel to it first, and folds at the next click.
+    for _ in 0..2 {
+        if bench.expanded("look") == Some(true) {
+            bench.click("look");
+        }
     }
     assert_eq!(bench.expanded("look"), Some(false));
     bench.click("look");
