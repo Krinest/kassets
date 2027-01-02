@@ -3,8 +3,8 @@
 use gpui_design_system::motion::HOVER;
 use gpui_design_system::{fade, palette};
 use gpui_kit::{
-    Context, Div, InteractiveElement, ParentElement, Role, SharedString, Styled, TestSupportExt,
-    Window, div, px,
+    Context, Div, InteractiveElement, ParentElement, Role, SharedString,
+    StatefulInteractiveElement, Styled, TestSupportExt, Window, div, px,
 };
 use kassets_core::glam::Vec3;
 use kassets_core::model::Bounds;

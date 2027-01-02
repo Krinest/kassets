@@ -214,7 +214,9 @@ fn through(bounds: &Bounds, from: Vec3, way: Vec3) -> Option<[f32; 2]> {
     (enters <= leaves && leaves >= 0.0).then_some([enters, leaves])
 }
 
+// The same large models as those of the library, for a time of its own.
 #[cfg(test)]
+#[allow(clippy::duplicate_mod)]
 #[path = "../../../../kassets-core/tests/large/mod.rs"]
 mod models;
 
