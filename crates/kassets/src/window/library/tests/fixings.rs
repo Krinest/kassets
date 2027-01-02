@@ -1550,14 +1550,17 @@ end })
 fn a_beam_under_an_open_hall_is_seen_from_its_free_side(cx: &mut TestAppContext) {
     let mut bench = gate(HALL, ON, cx);
     bench.click("fixing-hall/beam_hold");
-    bench.wait("the camera under the roof", |bench| is_under(bench).0);
+    // Out of the roof, nothing is over the eye, and it is not said under.
+    bench.wait("the camera at the height of the beam", |bench| {
+        bench.of_fixings(|view| view.pose.near().is_some() && !view.is_near_unseen())
+    });
     bench.settle();
     let camera = bench.looks().0;
     let eye = camera.eye();
-    // At the height of the beam, from where nothing is over it.
+    // At the height of the beam, from where nothing is over it, near the point of the fixing.
     assert!(eye.y > 7.0 && eye.y < 8.0, "{eye}");
     assert!(
-        camera.target.distance(Vec3::new(0.0, 7.85, 8.0)) < 0.5,
+        camera.target.distance(Vec3::new(-7.5, 7.85, 8.0)) < 1.0,
         "{camera:?}"
     );
 }

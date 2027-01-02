@@ -32,6 +32,7 @@ use kassets_render::{Loaded, PieceKey, Prepared, Told};
 
 use super::breaking::{Drawing, says, to_write, wrong};
 use super::by_hand::by_key;
+use super::nearing::Held;
 use super::rope::{Tied, tied};
 use super::sections::{self, Drawn, Section};
 use super::{Model, ModelView};
@@ -829,21 +830,26 @@ impl ModelView {
                     true => (one, other),
                     false => (other, one),
                 };
-                // What holds a part to what covers it is seen by that part, under what may hide it.
-                match room(&small.1) < room(&large.1) * SMALLER {
-                    true => {
-                        let at =
-                            point.map_or(small.1, |at| small.1.and(Bounds3 { min: at, max: at }));
-                        Some((at, Some(large.0)))
+                match point {
+                    // What is gone near is the point, with what is around it of the smaller part.
+                    Some(at) => {
+                        let held = Held {
+                            at,
+                            part: small.0,
+                            whole: small.1,
+                        };
+                        Some((self.pose.around_point(&small.1, at), Some(held)))
                     }
-                    false => Some((small.1.and(large.1), None)),
+                    // What holds a part to what covers it is seen by that part, under what may hide it.
+                    None if room(&small.1) < room(&large.1) * SMALLER => Some((small.1, None)),
+                    None => Some((small.1.and(large.1), None)),
                 }
             }
             _ => bounds_of(&ends).map(|around| (around, None)),
         };
         self.fixings.chosen = Some(path.clone());
-        if let Some((around, held_to)) = around {
-            self.come_near_held(&around, held_to, cx);
+        if let Some((around, held)) = around {
+            self.come_near_held(&around, held, cx);
         }
         cx.notify();
     }

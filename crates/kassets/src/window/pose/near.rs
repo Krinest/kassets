@@ -19,8 +19,14 @@ const PITCH: f32 = 25.0;
 const CENTRAL: f32 = 0.16;
 /// The sides that are tried, in degrees from the first one: the nearest first.
 const SIDES: [f32; 8] = [0.0, 45.0, -45.0, 90.0, -90.0, 135.0, -135.0, 180.0];
-/// Of the nine lines toward a part, how many reach it for it to be seen: a thin beam hides little.
-const SEEN: usize = 5;
+/// Of the size of the model, the half side of what is seen around the point of a large part, at least.
+const AROUND_MODEL: f32 = 0.07;
+/// Of the size of that part, the same: a long part shows more of itself.
+const AROUND_PART: f32 = 0.25;
+/// Of the half sides of the picture, what is left between the point and its edges.
+const MARGIN: f32 = 0.1;
+/// Of the size of what is gone near, how far from the point what is met is what holds it, and not before it.
+const HAIR: f32 = 0.02;
 /// Of the room behind the camera under a roof, what it leaves before the wall.
 const BEFORE_WALL: f32 = 0.1;
 /// Of the size of the part, how far from it a line starts that looks for what is around it: not on
@@ -29,6 +35,25 @@ const OFF: f32 = 1e-3;
 
 /// How far a line goes from a point before it meets something of the model, in lengths of its way.
 pub type Sight<'a> = &'a dyn Fn(Vec3, Vec3) -> Option<f32>;
+
+/// What has to be seen of what the camera goes near: the point of a fixing.
+pub struct Point<'a> {
+    pub at: Vec3,
+    /// The part that is held there, whole: the eye is never in it, and it is not before the point.
+    pub part: Bounds,
+    /// What a line meets, without that part.
+    pub sight: Sight<'a>,
+}
+
+/// The same, as the places that are tried look for it.
+struct Aim<'a> {
+    at: Vec3,
+    /// What a line to it meets there is not before it.
+    clear: Bounds,
+    /// Where the eye never is.
+    out_of: Bounds,
+    sight: Sight<'a>,
+}
 
 /// What the camera came near, until it leaves.
 #[derive(Clone, Copy, Debug)]
@@ -52,6 +77,38 @@ impl Pose {
     /// The same where what is before the part is seen: when something of the model is, another side is
     /// tried, then under what covers the part, in the light of the inside. Whether the camera is under.
     pub fn come_near_seeing(&mut self, part: &Bounds, sight: Sight, at: Moment) -> bool {
+        self.come_near_point(part, None, sight, at)
+    }
+
+    /// The same, where what has to be seen is a point, or else the middle of the part: in the picture, and
+    /// nothing before it. Under only when something of the model is over the eye.
+    pub fn come_near_point(
+        &mut self,
+        part: &Bounds,
+        point: Option<Point>,
+        sight: Sight,
+        at: Moment,
+    ) -> bool {
+        let aim = match point {
+            Some(point) => {
+                let hair = Vec3::splat(radius(part) * HAIR);
+                Aim {
+                    at: point.at,
+                    clear: Bounds {
+                        min: point.at - hair,
+                        max: point.at + hair,
+                    },
+                    out_of: point.part,
+                    sight: point.sight,
+                }
+            }
+            None => Aim {
+                at: middle(part),
+                clear: *part,
+                out_of: *part,
+                sight,
+            },
+        };
         let whole = self.both();
         let (size, from) = (radius(&whole), middle(part) - middle(&whole));
         let first = match from.x.hypot(from.z) > size * CENTRAL {
@@ -61,19 +118,83 @@ impl Pose {
         };
         let today = self.on_side(part, first);
         let mut sides = SIDES.iter().map(|turn| self.on_side(part, first + turn));
-        let side = sides.find(|camera| is_seen(camera.eye(), part, sight));
+        let side = sides.find(|camera| self.is_seen_from(camera, &aim));
         let under = side
             .is_none()
-            .then(|| self.under(part, first, sight))
+            .then(|| self.under(part, first, sight, &aim))
             .flatten();
-        self.stay_near(part, under.is_some(), at);
+        let camera = side.or(under).unwrap_or(today);
+        let is_under = is_covered(camera.eye(), sight);
+        self.stay_near(part, is_under, at);
         self.is_at_eye_level = false;
         self.free.named = None;
-        self.free.camera = side.or(under).unwrap_or(today);
+        self.free.camera = camera;
         self.free.back = (1.0, Vec3::ZERO);
         self.travel(COVER, at);
         self.place_framed(COVER, at);
-        under.is_some()
+        is_under
+    }
+
+    /// What is seen around the point of a fixing of this part: the part when it is small, or else what of
+    /// it is near the point, by the size of the model and of the part. With the point.
+    pub fn around_point(&self, part: &Bounds, point: Vec3) -> Bounds {
+        let size = radius(part);
+        let half = (radius(&self.both()) * AROUND_MODEL).max(size * AROUND_PART);
+        let spot = Bounds {
+            min: point,
+            max: point,
+        };
+        if size <= half * 2.0 {
+            return part.and(spot);
+        }
+        let near = Bounds {
+            min: part.min.max(point - half),
+            max: part.max.min(point + half),
+        };
+        match near.min.cmple(near.max).all() {
+            true => near.and(spot),
+            false => spot,
+        }
+    }
+
+    /// A hand took the camera from what it came near, in the light lent for it: while something of the
+    /// model is over the eye, the light stays, or a closed room would be black. Whether it stays.
+    pub fn stay_under(&mut self, part: &Bounds, sight: Sight, at: Moment) -> bool {
+        if self.near.is_some() || !is_covered(self.goal.eye(), sight) {
+            return false;
+        }
+        self.stay_near(part, true, at);
+        true
+    }
+
+    /// Whether the wanted place of the camera shows the point, and nothing before it, from out of the part.
+    fn is_seen_from(&self, camera: &Camera, aim: &Aim) -> bool {
+        let eye = camera.eye();
+        let is_in = eye.cmpgt(aim.out_of.min).all() && eye.cmplt(aim.out_of.max).all();
+        !is_in && self.frames(camera, aim.at) && reaches(eye, aim)
+    }
+
+    /// Whether a point is in the picture, with a margin, beside what covers it: there, the camera comes
+    /// near in the width that is left.
+    fn frames(&self, camera: &Camera, point: Vec3) -> bool {
+        let [right, up, back] = camera.axes();
+        let away = point - camera.eye();
+        let seen = (camera.field_of_view.to_radians() / 2.0).tan() * (1.0 - MARGIN);
+        let half = -away.dot(back) * seen;
+        half > 0.0
+            && away.dot(up).abs() <= half
+            && away.dot(right).abs() <= half * self.near_aspect()
+    }
+
+    /// The shape of the picture that the camera comes near in.
+    fn near_aspect(&self) -> f32 {
+        self.left()
+            .map_or(self.part_of(self.aspect), |[start, end]| end - start)
+    }
+
+    /// Where the eye goes, or went, to come near.
+    pub fn near_eye(&self) -> Vec3 {
+        self.free.camera.eye()
     }
 
     /// What the camera came near, while it has not left.
@@ -137,7 +258,7 @@ impl Pose {
 
     /// From a little above, on that side.
     fn on_side(&self, part: &Bounds, yaw: f32) -> Camera {
-        let aspect = self.part_of(self.aspect);
+        let aspect = self.near_aspect();
         let framed = |bounds: &Bounds| Camera::framing(bounds, yaw, PITCH, aspect);
         let (near, far) = (framed(part), framed(&self.both()));
         let least = far.distance * NEAREST;
@@ -153,10 +274,10 @@ impl Pose {
     /// At the height of the part, looking across: as far as it frames the part, or as the room behind
     /// lets it. The side where it is whole, or else the one with the most room. None when nothing
     /// covers it.
-    fn under(&self, part: &Bounds, first: f32, sight: Sight) -> Option<Camera> {
+    fn under(&self, part: &Bounds, first: f32, sight: Sight, aim: &Aim) -> Option<Camera> {
         let (top, up) = roof_line(part);
         sight(top, up)?;
-        let (aspect, target) = (self.part_of(self.aspect), middle(part));
+        let (aspect, target) = (self.near_aspect(), middle(part));
         let off = radius(part) * OFF;
         let mut best: Option<(f32, Camera)> = None;
         for turn in SIDES {
@@ -173,7 +294,7 @@ impl Pose {
                 ..framed
             };
             keep_above(self.lowest(), &mut camera);
-            if room <= 0.0 || !is_seen(camera.eye(), part, sight) {
+            if room <= 0.0 || !self.is_seen_from(&camera, aim) {
                 continue;
             }
             let share = camera.distance / framed.distance;
@@ -189,27 +310,34 @@ impl Pose {
 }
 
 /// The line that looks for what covers a part: up from the middle of its top.
-pub fn roof_line(part: &Bounds) -> (Vec3, Vec3) {
+fn roof_line(part: &Bounds) -> (Vec3, Vec3) {
     let top = middle(part).with_y(part.max.y + radius(part) * OFF);
     (top, Vec3::Y)
 }
 
-/// Whether enough of the lines from an eye to a part reach its box before they meet something: to
-/// its middle, and halfway from there to each of its corners.
+/// Whether something of the model is over the eye.
+fn is_covered(eye: Vec3, sight: Sight) -> bool {
+    sight(eye, Vec3::Y).is_some()
+}
+
+/// Whether the line from an eye to the point reaches it before it meets something.
+fn reaches(eye: Vec3, aim: &Aim) -> bool {
+    let way = aim.at - eye;
+    let enters = through(&aim.clear, eye, way).map_or(1.0, |[enters, _]| enters.max(0.0));
+    // What is against the point is not before it.
+    (aim.sight)(eye, way).is_none_or(|met| met >= enters * (1.0 - OFF))
+}
+
+/// Whether the line from an eye to the middle of a part reaches it before it meets something.
+#[cfg(test)]
 fn is_seen(eye: Vec3, part: &Bounds, sight: Sight) -> bool {
-    let (centre, half) = (middle(part), part.size() / 2.0);
-    let corner = |at: usize| {
-        let side = |axis: usize| if at >> axis & 1 == 0 { -0.5 } else { 0.5 };
-        centre + half * Vec3::new(side(0), side(1), side(2))
+    let aim = Aim {
+        at: middle(part),
+        clear: *part,
+        out_of: *part,
+        sight,
     };
-    let points = std::iter::once(centre).chain((0..8).map(corner));
-    let reaches = |point: &Vec3| {
-        let way = *point - eye;
-        let enters = through(part, eye, way).map_or(1.0, |[enters, _]| enters.max(0.0));
-        // What is against the part is not before it.
-        sight(eye, way).is_none_or(|met| met >= enters * (1.0 - OFF))
-    };
-    points.filter(reaches).count() >= SEEN
+    reaches(eye, &aim)
 }
 
 /// Where a line enters a box and leaves it, in lengths of its way, behind its start too. None when it
