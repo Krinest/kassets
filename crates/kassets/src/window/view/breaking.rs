@@ -195,6 +195,13 @@ impl Known {
     fn made(&self) -> usize {
         self.counts.iter().flatten().count()
     }
+
+    /// How many pieces the parts are in, each as many times as it is there.
+    fn all(&self) -> usize {
+        let own = self.parts.iter().flatten().flatten();
+        let counts = own.filter_map(|at| self.counts.get(*at)?.as_ref()?.as_ref().ok());
+        counts.map(|count| count.pieces).sum()
+    }
 }
 
 /// What the changes say of the parts to break.
@@ -950,6 +957,13 @@ impl ModelView {
         self.breaking.known.end.as_ref()?.as_ref().ok()
     }
 
+    /// The triangles of the model in its pieces and how many pieces there are, while they are in the picture.
+    pub(super) fn pieces_counted(&self) -> Option<(usize, usize)> {
+        let prepared = self.pieces_framed()?.0;
+        let is_seen = self.breaking.is_seen(self.now);
+        is_seen.then(|| (prepared.triangles_drawn(), self.breaking.known.all()))
+    }
+
     /// The scene that is drawn: the model in its pieces as long as something is seen of them.
     pub(super) fn scene_drawn(&self) -> Option<u64> {
         let model = self.shown.as_ref()?.id();
@@ -1476,12 +1490,7 @@ impl ModelView {
                 let [made, all] = [known.made(), known.counts.len()].map(|it| grouped(it as u64));
                 Some(format!("{made} of {all}"))
             }
-            (false, false) => {
-                let own = known.parts.iter().flatten().flatten();
-                let counts = own.filter_map(|at| known.counts.get(*at)?.as_ref()?.as_ref().ok());
-                let all: usize = counts.map(|count| count.pieces).sum();
-                Some(format!("{} in all", grouped(all as u64)))
-            }
+            (false, false) => Some(format!("{} in all", grouped(known.all() as u64))),
         };
         let wrong_ones = self.wrong_lines(cx);
         let rests = self.rests_said(cx);

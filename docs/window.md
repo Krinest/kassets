@@ -659,6 +659,8 @@ They are drawn in place of the model: with its cracks, then away from each other
 | Let go of the piece | The cross of its line | Escape |
 
 - **`Apart` and `Show` are there while the pieces are.** How far apart they were is kept for when they come back.
+- **`Numbers` says what is drawn while the pieces are in the picture**: their triangles, and how many pieces there are,
+  as `ka render --broken` draws them.
 - **The first button of the section is there for the whole model and for a part**, whatever the width of the picture:
   it does what Shift B does. When no part that is seen can be broken, it waits, and its tip says why.
 - **Everything goes away from the foot of the model**, what is not broken too: nothing goes through anything. When the
