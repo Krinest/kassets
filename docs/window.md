@@ -616,6 +616,8 @@ for any number that has both limits, whatever it is for.
 after its settings: a line for each, with the button that plays it or stops it, its name, and how long it lasts.
 The one that was played last, or whose line was chosen, has the slider of its time under its line, and beside it
 the button that plays it again and again. The section is there only for a script that declares some.
+A movement that is played from its line has its slider and its button brought into sight, once, as a section that a
+hand unfolds comes into sight; a hand that scrolls meanwhile is not opposed.
 
 | | Mouse | Keys |
 |---|---|---|
@@ -1693,6 +1695,9 @@ it. The script is not touched, but for the line that asks for that text, the fir
   camera moves, until the pointer does. Enter puts it down where it is seen.
   The model is put down as it is written. Each has its small picture, asked for as the list asks for its own: those at
   the top first, and none of a script that the project does not trust.
+  A model whose file is gone is not in it, from the moment that the window sees it go. One that goes as it is chosen
+  is said by the name that the list had, and never by the path of a file: `yard_crate is not put down: it is not there
+  any more`.
 - Up to 15 of the 60 are files, and an export is none of them. A model that is not in the list is there, first, once it
   was looked at in the library.
 - While one is waited for, or follows the pointer, a press of the left button is for it and does not turn the camera. The
