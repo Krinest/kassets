@@ -310,7 +310,7 @@ impl ModelView {
         }
         self.motions.is_drawn = true;
         // Its slider and its loop come under its line, which may be at the foot of the panel.
-        // self.sections.bring_line(&format!("motion-{name}-time"));
+        self.sections.bring_line(&format!("motion-{name}-time"));
         self.tick_motion(cx);
         cx.notify();
     }
