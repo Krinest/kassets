@@ -1529,6 +1529,7 @@ impl ModelView {
 
 impl Render for ModelView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let prof = std::time::Instant::now();
         let colors = palette(cx);
         let view = cx.entity();
         self.settle_guest(cx);
@@ -1547,7 +1548,9 @@ impl Render for ModelView {
             || is_painting;
         self.trials.settle();
         self.settle_zones(cx);
+        let p1 = std::time::Instant::now();
         self.settle_pieces(window, cx);
+        eprintln!("PROF settle_pieces {:?}", p1.elapsed());
         self.settle_piece(window, cx);
         self.settle_gaps(cx);
         self.pose.end_growth(moment(cx));
@@ -1586,8 +1589,13 @@ impl Render for ModelView {
             told => (told.map(|(_, told)| told), None),
         };
         let met = self.met_card(window, cx);
+        eprintln!("PROF before panel {:?}", prof.elapsed());
+        let p1 = std::time::Instant::now();
         let (panel, covered) = self.panel(window, cx);
+        eprintln!("PROF panel {:?}", p1.elapsed());
+        let p1 = std::time::Instant::now();
         self.settle_fixings(window, cx);
+        eprintln!("PROF settle_fixings {:?}", p1.elapsed());
         let before = self.before_button(window, cx);
         let pieces = self.pieces_button(window, cx);
         let reference_over = self.reference_over(window, cx);
@@ -1619,7 +1627,10 @@ impl Render for ModelView {
         let prepare = {
             let view = view.clone();
             move |bounds, window: &mut Window, cx: &mut App| {
-                view.update(cx, |this, cx| this.prepare(bounds, window, cx))
+                let p1 = std::time::Instant::now();
+                let laid = view.update(cx, |this, cx| this.prepare(bounds, window, cx));
+                eprintln!("PROF prepare {:?}", p1.elapsed());
+                laid
             }
         };
         let picture = canvas(prepare, {
@@ -1627,7 +1638,9 @@ impl Render for ModelView {
             move |bounds, laid: Laid, window, cx| {
                 let (overlays, pieces, marks, sweep, ring, guides) = laid;
                 view.update(cx, |this, cx| {
+                    let p1 = std::time::Instant::now();
                     this.paint(bounds, window, cx);
+                    eprintln!("PROF paint {:?}", p1.elapsed());
                     this.wait_for_layers(window, cx);
                 });
                 #[cfg(test)]

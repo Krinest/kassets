@@ -1280,7 +1280,8 @@ end })
         }
         let (draws, counts) = (bench.draws(), bench.sees_in(|view| view.counts_of_pieces()));
         let mut all = Vec::new();
-        for _ in 0..20 {
+        for at in 0..20 {
+            eprintln!("MEASURE turn {at} of {what}");
             let start = Instant::now();
             turn(bench);
             all.push(start.elapsed().as_secs_f64() * 1e3);
