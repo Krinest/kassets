@@ -828,20 +828,20 @@ mod tests {
             light: Duration::from_micros(50),
             commands: Duration::from_micros(400),
             sent: Duration::from_micros(150),
-            draws: 1_240,
-            pieces: Some(14_976),
+            draws: 52,
+            pieces: Some(20_784),
         };
-        let said = picture_said((1920, 953), (4.1, 0.6), took);
-        let steps = "light 0.05, commands 0.40, sent 0.15, for 1,240 draws";
-        let interface = "1920 x 953 in 4.10 ms, 0.60 of them in the interface";
-        assert_eq!(said, format!("{interface}: {steps} of 14,976 pieces"));
+        let said = picture_said((1960, 1508), (4.1, 0.6), took);
+        let steps = "light 0.05, commands 0.40, sent 0.15, for 52 draws";
+        let interface = "1960 x 1508 in 4.10 ms, 0.60 of them in the interface";
+        assert_eq!(said, format!("{interface}: {steps} of 20,784 pieces"));
         // A whole model has none.
         let whole = Took {
             pieces: None,
             ..took
         };
         assert_eq!(
-            picture_said((1920, 953), (4.1, 0.6), whole),
+            picture_said((1960, 1508), (4.1, 0.6), whole),
             format!("{interface}: {steps}")
         );
     }

@@ -2562,7 +2562,7 @@ does not move for the pointer.
 With `KASSETS_TIMES=1` in the environment, the window writes on the error output:
 
 - `picture: 1960 x 1508 in 4.10 ms, 0.60 of them in the interface: light 0.05, commands 0.40, sent 0.15, for
-  42 draws of 14,976 pieces`: a picture of the model, once the card has drawn it, and the part of that time that
+  52 draws of 20,784 pieces`: a picture of the model, once the card has drawn it, and the part of that time that
   the thread of the window gave to it, step by step: its light, what is in sight chosen and the commands of its draws
   written, then these commands checked and given to the card; and how many draws it asked, of how many pieces for a
   model [in its pieces](#what-a-model-breaks-into). Of a picture with a model beside it, the steps are those of the
