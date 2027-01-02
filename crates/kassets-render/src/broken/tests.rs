@@ -1195,6 +1195,27 @@ fn measure_pieces_turning() {
                 took.as_secs_f64() * 1e3 / times as f64,
                 choosing.as_secs_f64() * 1e3 / times as f64,
             );
+            if apart > 0.0 {
+                let (mut took, mut light) = (Duration::ZERO, 0);
+                for at in 0..times {
+                    request.breaking.apart = 0.3 + at as f32 * 0.02;
+                    scene.asked.take();
+                    let start = Instant::now();
+                    renderer
+                        .follow(&scene, &request, &Outline::default(), &view)
+                        .unwrap();
+                    took += start.elapsed();
+                    light += scene.lighting.forget_asked();
+                    done(&renderer);
+                }
+                let _ = writeln!(
+                    io::stderr(),
+                    "MEASURE {count} parts, shared {shared}, apart moving: {:.2} ms on the processor an image, {} triangles of light an image, {:?}",
+                    took.as_secs_f64() * 1e3 / times as f64,
+                    light / times,
+                    renderer.took(),
+                );
+            }
             scene.free();
         }
     }
