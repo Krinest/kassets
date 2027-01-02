@@ -329,6 +329,8 @@ pub struct DrawnPoint {
     pub is_lit: bool,
     /// Where its name is, when it is read.
     pub name_at: Option<Bounds<Pixels>>,
+    /// How much of its name there is, while it comes or goes.
+    pub name_shown: f32,
 }
 
 /// What shows the way a point faces.
@@ -736,6 +738,7 @@ impl ModelView {
             #[cfg(test)]
             self.marking.drawn.points.push(DrawnPoint {
                 row: one.row,
+                name_shown: named.as_ref().map_or(0.0, |(_, (_, by))| *by),
                 name: named.map(|(name, _)| name.to_string()),
                 name_at,
                 at: in_window(one.at),

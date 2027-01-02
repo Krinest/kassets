@@ -7,6 +7,7 @@ use gpui_kit::Bounds;
 use super::by_hand::{goes_to, lets_go, presses_at};
 use super::scripts::trusted;
 use super::*;
+use crate::window::pose::Act;
 use crate::window::tests::difference;
 use crate::window::view::{ARROW, Drawn, DrawnPoint, Face};
 
@@ -383,6 +384,121 @@ fn the_names_keep_their_places_while_the_model_turns(cx: &mut TestAppContext) {
             .collect()
     };
     assert_ne!(round(bench.names_from_points()), round(before));
+}
+
+/// Which side of its point a name is on, from where it is.
+fn side_of((across, down): (f32, f32)) -> &'static str {
+    match across.abs() < down.abs() {
+        true if down > 0.0 => "under",
+        true => "over",
+        false if across > 0.0 => "right",
+        false => "left",
+    }
+}
+
+impl Bench {
+    /// The camera goes around the model, to its right, in degrees.
+    fn turns_by(&mut self, degrees: f32) {
+        let turn = |library: &mut Library, cx: &mut Context<Library>| {
+            let act = |view: &mut ModelView, cx: &mut Context<ModelView>| {
+                view.act(Act::Turn(degrees, 0.0), cx);
+            };
+            library.view.update(cx, act);
+        };
+        self.library.update(&mut self.cx, turn);
+    }
+
+    /// The names that are read, or fade, by the row of their point: their side, and how much of them
+    /// there is.
+    fn names_shown(&self) -> BTreeMap<usize, (&'static str, f32)> {
+        let points = self.marks_drawn().points.into_iter();
+        let shown = points.filter_map(|point| {
+            let away = point.name_at?.center() - point.at;
+            let side = side_of((f32::from(away.x), f32::from(away.y)));
+            Some((point.row, (side, point.name_shown)))
+        });
+        shown.collect()
+    }
+}
+
+#[gpui_kit::test]
+fn a_small_turn_changes_few_names(cx: &mut TestAppContext) {
+    let mut bench = marked(&long_names(), cx);
+    bench.press("2");
+    bench.press("shift-p");
+    let sides = |bench: &Bench| {
+        let names = bench.names_from_points().into_iter();
+        let sides = names.map(|(row, away)| (row, side_of(away)));
+        sides.collect::<BTreeMap<_, _>>()
+    };
+    // From a little to the right of the row, then as little to its left: the nearest are at its other end.
+    bench.turns_by(10.0);
+    bench.settle();
+    let before = sides(&bench);
+    assert!(before.len() >= 4, "{before:?}");
+    bench.turns_by(-20.0);
+    bench.settle();
+    let now = sides(&bench);
+    let kept = before
+        .iter()
+        .filter(|(row, side)| now.get(*row) == Some(*side));
+    let kept = kept.count();
+    let count = before.len();
+    assert!(
+        kept * 5 >= count * 4,
+        "{kept} of {count}: {before:?} {now:?}"
+    );
+}
+
+/// Two points with long names, far apart on a board: seen from its side, and from a little above, one is
+/// before the other.
+const TWO_NAMES: &str = "\
+return ka.model({ version = 1, make = function()
+return ka.part('board', { ka.box(4, 2, 0.1),
+ka.point('a_rather_long_name_on_the_left'):move(-0.6, 0, 0.06),
+ka.point('a_rather_long_name_on_the_right'):move(0.6, 0.39, 0.06) })
+end })
+";
+
+#[gpui_kit::test]
+fn a_name_that_changes_its_side_fades(cx: &mut TestAppContext) {
+    let mut bench = marked(TWO_NAMES, cx);
+    bench.press("shift-p");
+    let before = bench.names_shown();
+    assert_eq!(before.len(), 2, "{before:?}");
+    // Each image of what moves, to see how much of a name there is.
+    bench.calm(false);
+    // From the side, the two names under their points would cover each other.
+    bench.turns_by(50.0);
+    let mut images = Vec::new();
+    for _ in 0..120 {
+        bench.one_image();
+        images.push(bench.names_shown());
+    }
+    let last = images.last().cloned().unwrap_or_default();
+    let mut has_moved = false;
+    for (row, (was, _)) in &before {
+        let Some((side, shown)) = last.get(row).copied() else {
+            continue;
+        };
+        if side == *was {
+            continue;
+        }
+        has_moved = true;
+        assert!(shown > 0.99, "{row}: {last:?}");
+        // It leaves its side, then comes on the other: it is never wholly on either while it goes.
+        let seen: Vec<(&str, f32)> = images
+            .iter()
+            .map(|names| names.get(row).copied().unwrap_or(("none", 0.0)))
+            .collect();
+        let first = seen.iter().position(|(on, _)| *on == side).unwrap_or(0);
+        assert!(seen[first].1 < 0.9, "{row} came at once: {seen:?}");
+        let left = seen[..first]
+            .iter()
+            .any(|(on, by)| *on != side && *by < 0.9);
+        assert!(left, "{row} did not leave: {seen:?}");
+    }
+    assert!(has_moved, "no name changed its side: {before:?} {last:?}");
 }
 
 #[gpui_kit::test]
