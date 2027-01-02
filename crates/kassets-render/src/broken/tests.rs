@@ -1219,9 +1219,9 @@ fn a_card_without_it_draws_the_same() {
     for is_broken in [false, true] {
         let [(picture, asked), (each, one_by_one), (alone, draws)] =
             different(&mut renderer, 8, is_broken);
-        // One for each mesh, nothing of them being the same.
-        assert!(asked < one_by_one, "{asked} and {one_by_one}");
-        assert_eq!(one_by_one, draws);
+        // As few: each mesh is shown once, and they follow each other in their room.
+        assert_eq!(asked, one_by_one);
+        assert!(one_by_one < draws, "{one_by_one} and {draws}");
         assert!(
             picture == each && each == alone,
             "it is not the same picture"

@@ -2613,7 +2613,11 @@ With `KASSETS_TIMES=1` in the environment, the window writes on the error output
   of a model share the memory of the card, and those of one material are drawn one after the other: nothing is
   given to the card again between their draws, within a room of its memory, 16 MiB of corners at most. A card that can
   be asked for several draws at once is asked for those in one for each room, as pictures without a window are; the
-  device of the window does not ask for it yet, and counts a draw for each mesh and material. What is seen through is drawn a piece after the other, the farthest first;
+  device of the window does not ask for it. There, the meshes that are each shown once, as the pieces of parts that
+  each break their own way, are drawn in one draw for each room and material, as long as nothing of them is hidden
+  between: what is out of sight is looked for by groups of 32 pieces, each piece of a group that is partly in sight,
+  and 64 triangles at most out of sight between two in sight are drawn with them. What is in sight is chosen and put in order again only when something else
+  than the camera changes. What is seen through is drawn a piece after the other, the farthest first;
 - `interface: stopped for 6.3 ms at most while chair came, in 840 ms`: from the choice of a model to its
   first picture, the longest time during which the window could not have answered. What is only spent
   to measure is left out.

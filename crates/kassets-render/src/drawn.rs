@@ -29,16 +29,20 @@ pub(crate) struct Run<'a> {
     pub indexes: Option<Range<u32>>,
 }
 
-/// Pieces drawn at once with those of other shapes are looked for in sight by groups of so many at most.
+/// Pieces drawn at once with those of other shapes are looked for in sight by groups of so many at most: a
+/// group that is all in sight is drawn without looking at its pieces, and only one that is partly in sight has
+/// each of them looked at.
 const GROUP: usize = 32;
-/// Pieces out of sight between two of one group, or of two that follow each other, are drawn with them when
+/// Pieces out of sight between two in sight, of one room and following each other, are drawn with them when
 /// they have so many triangles at most: the card draws them in less time than another draw takes the processor.
-const GAP: usize = 4096;
+const GAP: usize = 64;
 
 /// What a picture draws of the pieces that are solid or cut out, but for what is out of sight: it is the
 /// same as long as nothing but the camera changes.
 pub(crate) struct Groups {
     all: Vec<Group>,
+    /// The pieces of the groups that are drawn by their vertices, those of a group after the other.
+    members: Vec<Member>,
 }
 
 /// Pieces that are looked for in sight at once.
@@ -47,10 +51,66 @@ struct Group {
     piece: u32,
     /// Those of pieces that are drawn by their vertices: see [`Run::indexes`]. None for one piece alone.
     indexes: Option<Range<u32>>,
+    /// Those pieces among the members.
+    members: Range<usize>,
     /// Whether it follows the one before in its room, and may be drawn with it.
     follows: bool,
     /// Around where they are drawn.
     corners: [Vec3; 8],
+}
+
+/// A piece of a group that is drawn by its vertices.
+struct Member {
+    indexes: Range<u32>,
+    corners: [Vec3; 8],
+}
+
+/// Runs of pieces that are drawn by their vertices, while they are found in sight or not: see [`GAP`].
+#[derive(Default)]
+struct Joining {
+    /// The last run, while the next pieces may join it.
+    open: Option<usize>,
+    /// The triangles out of sight since.
+    skipped: usize,
+}
+
+impl Joining {
+    fn stop(&mut self) {
+        *self = Self::default();
+    }
+
+    /// The next pieces, in sight or not, of this piece and with this number.
+    fn add<'a>(
+        &mut self,
+        (runs, numbers): (&mut Vec<Run<'a>>, &mut Vec<u32>),
+        (piece, number): (&'a Piece, u32),
+        indexes: &Range<u32>,
+        is_seen: bool,
+    ) {
+        if !is_seen {
+            self.skipped += indexes.len() / 3;
+            if self.skipped > GAP {
+                self.open = None;
+            }
+            return;
+        }
+        self.skipped = 0;
+        match self.open.and_then(|at| runs.get_mut(at)) {
+            Some(Run {
+                indexes: Some(run), ..
+            }) => run.end = indexes.end,
+            _ => {
+                let at = numbers.len() as u32;
+                numbers.push(number);
+                self.open = Some(runs.len());
+                runs.push(Run {
+                    piece,
+                    numbers: at..at + 1,
+                    indexes: Some(indexes.clone()),
+                });
+            }
+        }
+    }
 }
 
 /// The order that a picture draws the pieces of a model in, once for all: those of one material follow each
@@ -151,6 +211,7 @@ impl Scene {
         #[cfg(test)]
         self.sorted.set(self.sorted.get() + 1);
         let mut all: Vec<Group> = Vec::new();
+        let mut members = Vec::new();
         // Of the last one, how many pieces it has, and what they have in common.
         let mut last = (0, None);
         let pieces = self.in_order().filter(|piece| {
@@ -177,9 +238,18 @@ impl Scene {
                     let indexes = indexes.expect("it is drawn by its vertices");
                     group.indexes = group.indexes.as_ref().map(|it| it.start..indexes.end);
                     group.corners = around(group.corners.iter().chain(&corners));
+                    group.members.end += 1;
+                    members.push(Member { indexes, corners });
                     last.0 += 1;
                 }
                 _ => {
+                    let at = members.len();
+                    if let Some(indexes) = &indexes {
+                        members.push(Member {
+                            indexes: indexes.clone(),
+                            corners,
+                        });
+                    }
                     all.push(Group {
                         piece: piece.index,
                         corners: match indexes {
@@ -187,13 +257,14 @@ impl Scene {
                             None => corners,
                         },
                         indexes,
+                        members: at..members.len(),
                         follows,
                     });
                     last = (1, kind);
                 }
             }
         }
-        Groups { all }
+        Groups { all, members }
     }
 
     /// What is solid or cut out in the picture of this view, without the zones, and the numbers of all these
@@ -208,14 +279,12 @@ impl Scene {
         let mut numbers = Vec::new();
         let mut groups = self.groups.borrow_mut();
         let groups = groups.get_or_insert_with(|| self.grouped());
-        // The last run, while the next group may join it, and the triangles out of sight since.
-        let mut open: Option<usize> = None;
-        let mut skipped = 0;
+        let mut joining = Joining::default();
         for group in &groups.all {
             let piece = &self.pieces[group.piece as usize];
             let is_seen = self.sees(&group.corners, view);
             let Some(indexes) = &group.indexes else {
-                (open, skipped) = (None, 0);
+                joining.stop();
                 if !is_seen {
                     continue;
                 }
@@ -239,30 +308,18 @@ impl Scene {
                 continue;
             };
             if !group.follows {
-                (open, skipped) = (None, 0);
+                joining.stop();
             }
-            if !is_seen {
-                skipped += indexes.len() / 3;
-                if skipped > GAP {
-                    open = None;
-                }
+            let number = self.by_vertex[piece.index as usize].expect("it has one");
+            if !is_seen || is_within(&group.corners, view) {
+                let lists = (&mut runs, &mut numbers);
+                joining.add(lists, (piece, number), indexes, is_seen);
                 continue;
             }
-            skipped = 0;
-            match open.and_then(|at| runs.get_mut(at)) {
-                Some(Run {
-                    indexes: Some(run), ..
-                }) => run.end = indexes.end,
-                _ => {
-                    let at = numbers.len() as u32;
-                    numbers.push(self.by_vertex[piece.index as usize].expect("it has one"));
-                    open = Some(runs.len());
-                    runs.push(Run {
-                        piece,
-                        numbers: at..at + 1,
-                        indexes: Some(indexes.clone()),
-                    });
-                }
+            for member in &groups.members[group.members.clone()] {
+                let is_seen = self.sees(&member.corners, view);
+                let lists = (&mut runs, &mut numbers);
+                joining.add(lists, (piece, number), &member.indexes, is_seen);
             }
         }
         (runs, numbers)
@@ -320,6 +377,15 @@ impl Scene {
         let [draws, all] = self.asked.get();
         self.asked.set([draws + 1, all + triangles]);
     }
+}
+
+/// Whether all of a box is in the picture of this view, as [`is_away`] sees it.
+fn is_within(corners: &[Vec3; 8], view: &Mat4) -> bool {
+    corners.iter().all(|corner| {
+        let at = *view * corner.extend(1.0);
+        let most = at.w * WIDER;
+        at.w > 0.0 && at.x.abs() <= most && at.y.abs() <= most
+    })
 }
 
 /// The corners of the box around these points.
