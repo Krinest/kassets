@@ -852,7 +852,7 @@ end }})
     )
 }
 
-/// The yard with its pieces apart.
+/// The yard with its pieces all the way apart: the camera stepped back for them.
 fn walls_apart(cx: &mut TestAppContext) -> (Bench, PathBuf) {
     let wall = wall(0.5);
     let files = [
@@ -865,8 +865,10 @@ fn walls_apart(cx: &mut TestAppContext) -> (Bench, PathBuf) {
     bench.resize(1500.0, 1200.0);
     bench.press("enter");
     bench.rests();
+    let whole = bench.looks().0;
     bench.breaks();
-    bench.slides("pieces-apart", &[0.2, 0.5]);
+    bench.slides("pieces-apart", &[0.5, 1.0]);
+    assert!(bench.looks().0.distance > whole.distance);
     (bench, folder)
 }
 
