@@ -4,7 +4,7 @@
 use gpui_kit::{KeyDownEvent, Keystroke, ScrollDelta, ScrollEvent};
 use kassets_core::changes::Changes;
 
-use super::super::again::came;
+use super::super::again::{came, left};
 use super::super::scripts::scripts;
 use super::more::*;
 use super::*;
@@ -777,6 +777,71 @@ fn the_last_model_that_is_chosen_is_the_one_that_comes(cx: &mut TestAppContext) 
     assert_eq!(places(&text).len(), 1);
     assert!(
         text.contains("yard_crate.kasset") && !text.contains("yard_shed"),
+        "{text}"
+    );
+}
+
+/// Whether the list of `Put down` offers this file.
+fn is_offered(bench: &Bench, file: &str) -> bool {
+    let offered = of_view(bench, ModelView::offered_to_put);
+    offered.iter().any(|offered| **offered == *file)
+}
+
+#[gpui_kit::test]
+fn a_model_that_is_gone_is_no_longer_offered_to_put_down(cx: &mut TestAppContext) {
+    let (mut bench, folder) = placing(cx);
+    let file = folder.join(NEW);
+    // It was looked at: the list holds what it was then.
+    bench.library.update(&mut bench.cx, |library, _| {
+        let row = library.rows.find(&file).expect("a row").clone();
+        library.guests.look_at(&row);
+    });
+    bench.click("put-down-open");
+    assert!(is_offered(&bench, NEW));
+    fs::remove_file(&file).unwrap();
+    bench.changed(&left(&file));
+    bench.pass(100);
+    assert!(!is_offered(&bench, NEW), "offered while it is waited for");
+    bench.wait_for_the_absent();
+    assert!(!is_offered(&bench, NEW), "offered after it left the list");
+    assert!(is_offered(&bench, "yard_shed.kasset"));
+}
+
+#[gpui_kit::test]
+fn a_model_gone_as_it_is_chosen_is_said_by_its_name(cx: &mut TestAppContext) {
+    let (mut bench, folder) = placing(cx);
+    let before = reading(&bench);
+    // Not told to the window: it still offers it.
+    fs::remove_file(folder.join(NEW)).unwrap();
+    chooses(&mut bench, NEW);
+    let said = told(&bench);
+    assert_eq!(said, "yard_crate is not put down: it is not there any more");
+    assert_eq!((reading(&bench), unsaved(&bench, &folder)), (before, None));
+}
+
+#[gpui_kit::test]
+fn a_letter_goes_first_to_a_name_that_begins_with_it(cx: &mut TestAppContext) {
+    // `bench_crate` comes first, and has a `c` inside; the fillers have none.
+    let fillers: Vec<String> = (0..10)
+        .map(|rank| format!("pillar_{rank:02}.kasset"))
+        .collect();
+    let mut files = vec![
+        ("a_yard.kasset", CRATE),
+        ("bench_crate.kasset", CRATE),
+        ("crate_front.kasset", CRATE),
+    ];
+    files.extend(fillers.iter().map(|name| (&**name, CRATE)));
+    let (mut bench, folder) = placing_in(&files, cx);
+    bench.click("put-down-open");
+    bench.write("c");
+    bench.press("enter");
+    bench.wait("the piece", |bench| {
+        of_view(bench, ModelView::has_new_piece)
+    });
+    bench.press("enter");
+    let text = unsaved(&bench, &folder).expect("it is put down");
+    assert!(
+        text.contains("crate_front.kasset") && !text.contains("bench_crate"),
         "{text}"
     );
 }
