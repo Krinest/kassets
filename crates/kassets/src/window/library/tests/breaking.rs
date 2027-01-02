@@ -873,8 +873,8 @@ fn walls_apart(cx: &mut TestAppContext) -> (Bench, PathBuf) {
 
 impl Bench {
     /// The wall is saved with smaller pieces: the images of the window until its new pieces are in the picture,
-    /// and for a second after, with how far apart the pieces of each were, and where the camera was.
-    fn breaks_again(&mut self, folder: &std::path::Path) -> Vec<(Option<Breaking>, Camera)> {
+    /// and for a second after: see [`Self::image`].
+    fn breaks_again(&mut self, folder: &std::path::Path) -> Vec<(Option<Breaking>, Camera, bool)> {
         let old = self.in_pieces().id;
         self.save(&folder.join("yard_wall.kasset"), &wall(0.1));
         let mut images = Vec::new();
@@ -884,7 +884,7 @@ impl Bench {
             thread::sleep(Duration::from_millis(5));
             self.library.update(&mut self.cx, Library::woken);
             self.pass(16);
-            images.push((self.pieces_drawn(), self.looks().0));
+            images.push(self.image());
             let new = self.shards().and_then(|shards| match shards.told().end {
                 Some(Ok(made)) => Some(made.id).filter(|id| *id != old),
                 _ => None,
@@ -900,9 +900,18 @@ impl Bench {
         // What moves once they are there.
         for _ in 0..60 {
             self.pass(16);
-            images.push((self.pieces_drawn(), self.looks().0));
+            images.push(self.image());
         }
         images
+    }
+
+    /// How far apart the pieces of the last image were, where the camera was, and whether they were dimmed.
+    fn image(&self) -> (Option<Breaking>, Camera, bool) {
+        let is_dimmed = self.library.read_with(&self.cx, |library, cx| {
+            let now = cx.background_executor().now();
+            library.view.read(cx).are_pieces_old(now)
+        });
+        (self.pieces_drawn(), self.looks().0, is_dimmed)
     }
 }
 
@@ -915,11 +924,16 @@ fn a_placed_model_that_changes_keeps_the_pieces_apart_until_the_new_ones_are_the
     let (mut bench, folder) = walls_apart(cx);
     let apart = bench.pieces_drawn().expect("the pieces").apart;
     let images = bench.breaks_again(&folder);
-    let is_apart = |(drawn, _): &(Option<Breaking>, Camera)| {
+    let is_apart = |(drawn, _, _): &(Option<Breaking>, Camera, bool)| {
         drawn.is_some_and(|drawn| (drawn.apart - apart).abs() < 1e-4)
     };
     let whole = images.iter().position(|image| !is_apart(image));
     assert!(whole.is_none(), "{whole:?} of {}: {images:?}", images.len());
+    // The new ones take seconds: those of before are dimmed meanwhile.
+    assert!(
+        images.iter().any(|(_, _, is_dimmed)| *is_dimmed),
+        "{images:?}"
+    );
     bench.settle();
     let drawn = bench.pieces_drawn().expect("the new pieces");
     assert!((drawn.apart - apart).abs() < 1e-4, "{drawn:?}");
@@ -930,7 +944,7 @@ fn the_camera_stays_while_a_building_is_broken_again(cx: &mut TestAppContext) {
     let (mut bench, folder) = walls_apart(cx);
     let camera = bench.looks().0;
     let images = bench.breaks_again(&folder);
-    let moved = images.iter().position(|(_, at)| {
+    let moved = images.iter().position(|(_, at, _)| {
         (at.distance - camera.distance).abs() > 1e-3 || at.target.distance(camera.target) > 1e-3
     });
     assert!(
