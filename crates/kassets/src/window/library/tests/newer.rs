@@ -942,7 +942,15 @@ fn the_card_of_a_version_scrolls_in_a_low_window(cx: &mut TestAppContext) {
     for _ in 0..12 {
         bench.press("tab");
         let key = bench.key_in_card();
-        assert!(key.is_empty() || is_in_sight(&mut bench, &key), "{key}");
+        if key.is_empty() {
+            continue;
+        }
+        let is_in = is_in_sight(&mut bench, &key);
+        let (it, area) = (
+            bench.bounds_of(&key),
+            bench.bounds_of("version-channels-body"),
+        );
+        assert!(is_in, "{key} {it:?} in {area:?}");
     }
 }
 
